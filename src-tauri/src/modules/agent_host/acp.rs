@@ -1,6 +1,5 @@
 //! ACP lifecycle and message normalization. No model-provider injection into Pi.
 use super::{
-    antigravity_history,
     bridge::lock,
     coordinator::{Host, Runtime},
     history,
@@ -225,7 +224,7 @@ fn with_auth_hint(harness: &str, error: String) -> String {
     }
     let hint = match harness {
         "acp:codex" => "请在终端运行 codex login（或设置 OPENAI_API_KEY）后重新连接。",
-        "acp:antigravity" => "请在 Windows CMD 运行 agy 并按提示完成 Google 登录后重新连接。",
+        "acp:antigravity" => "请检查当前 Antigravity 中转资源的 API Key、Base URL 与模型配置后重试。",
         _ => "请先在对应的命令行程序中完成登录，再重新连接此会话。",
     };
     format!("{error}
@@ -301,26 +300,36 @@ fn collect_codex_thinking_levels(
         .collect()
 }
 
-fn ensure_codex_thinking_defaults(
+fn ensure_harness_thinking_defaults(
     view: &mut SessionView,
     available_models: Option<&[Value]>,
     current_model_id: Option<&str>,
 ) {
-    if view.binding.harness_id != "acp:codex" {
+    let harness = view.binding.harness_id.as_str();
+    if !matches!(harness, "acp:codex" | "acp:antigravity") {
         return;
     }
     if view.thinking_levels.is_empty() {
-        let current_or_view = current_model_id.map(str::to_string).or_else(|| {
-            view.model
-                .as_ref()
-                .map(|m| text(m, "id"))
-                .filter(|s| !s.is_empty())
-        });
-        view.thinking_levels =
-            collect_codex_thinking_levels(available_models, current_or_view.as_deref());
+        if harness == "acp:codex" {
+            let current_or_view = current_model_id.map(str::to_string).or_else(|| {
+                view.model
+                    .as_ref()
+                    .map(|m| text(m, "id"))
+                    .filter(|s| !s.is_empty())
+            });
+            view.thinking_levels =
+                collect_codex_thinking_levels(available_models, current_or_view.as_deref());
+        } else {
+            view.thinking_levels = ["low", "medium", "high", "xhigh"]
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        }
     }
     if view.thinking_level.is_empty() || !view.thinking_levels.contains(&view.thinking_level) {
-        let from_model = current_model_id.and_then(codex_effort_from_model_id);
+        let from_model = (harness == "acp:codex")
+            .then(|| current_model_id.and_then(codex_effort_from_model_id))
+            .flatten();
         let from_pref = view.binding.preferences.thinking_level.clone();
         if let Some(level) = from_model.filter(|l| view.thinking_levels.contains(l)) {
             view.thinking_level = level;
@@ -364,7 +373,33 @@ fn apply_config_with_models(
         let current = text(option, "currentValue");
         let choices = options(option.get("options").unwrap_or(&Value::Null));
         if category == "model" || id == "model" {
-            view.models=choices.iter().map(|v|json!({"id":v.get("value"),"name":v.get("name").or_else(||v.get("label")),"provider":view.binding.harness_id,"configId":id})).collect();
+            view.models = choices
+                .iter()
+                .map(|v| {
+                    let val = text(v, "value");
+                    let raw_name = v
+                        .get("name")
+                        .or_else(|| v.get("label"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let name = if view.binding.harness_id == "acp:antigravity"
+                        && (raw_name.is_empty() || raw_name == val)
+                    {
+                        super::providers::agy_model_display_name(&val)
+                    } else if raw_name.is_empty() {
+                        val.clone()
+                    } else {
+                        raw_name
+                    };
+                    json!({
+                        "id": v.get("value"),
+                        "name": name,
+                        "provider": view.binding.harness_id,
+                        "configId": id,
+                    })
+                })
+                .collect();
             view.model = view
                 .models
                 .iter()
@@ -372,9 +407,14 @@ fn apply_config_with_models(
                 .cloned()
                 .or_else(|| {
                     (!current.is_empty()).then(|| {
+                        let name = if view.binding.harness_id == "acp:antigravity" {
+                            super::providers::agy_model_display_name(&current)
+                        } else {
+                            current.clone()
+                        };
                         json!({
                             "id": current,
-                            "name": current,
+                            "name": name,
                             "provider": view.binding.harness_id,
                             "configId": id,
                         })
@@ -395,7 +435,7 @@ fn apply_config_with_models(
         }
     }
     view.config_options = config;
-    ensure_codex_thinking_defaults(view, available_models, current_model_id);
+    ensure_harness_thinking_defaults(view, available_models, current_model_id);
 }
 #[derive(Debug, PartialEq, Eq)]
 enum AcpModelResolution {
@@ -602,9 +642,14 @@ fn apply_provider_scope_with_preferred(
                     continue;
                 }
                 seen_ids.push(id.clone());
+                let display_name = if name.is_empty() || name == id {
+                    super::providers::agy_model_display_name(&id)
+                } else {
+                    name
+                };
                 let mut item = json!({
                     "id": id,
-                    "name": name,
+                    "name": display_name,
                     "provider": provider_label,
                     "configId": config_id,
                 });
@@ -754,7 +799,7 @@ fn apply_session(view: &mut SessionView, response: &Value) {
     if !config.is_empty() {
         apply_config_with_models(view, config, available, current_model);
     } else {
-        ensure_codex_thinking_defaults(view, available, current_model);
+        ensure_harness_thinking_defaults(view, available, current_model);
     }
 }
 #[cfg(test)]
@@ -1079,18 +1124,12 @@ impl Host {
             .is_some_and(|v| !v.is_null());
         let resume = supports_load || supports_resume_cap;
         let view = self.view(id)?;
-        let desktop = antigravity_history::is_desktop(&view.binding);
         let imported_codex = harness == "acp:codex" && view.binding.imported;
-        let mut cwd = lock(&self.state)
+        let cwd = lock(&self.state)
             .workspaces
             .get(&view.binding.workspace_id)
             .map(|w| w.cwd.clone())
             .ok_or("工作目录不存在")?;
-        if desktop {
-            cwd = super::metadata::display_path(&antigravity_history::desktop_cwd(
-                view.binding.native_session_id.as_deref().ok_or("缺少 Antigravity 会话标识")?,
-            )?);
-        }
         self.update(id, Some(&runtime.instance), |v| {
             v.capabilities = Capabilities {
                 supports_resume: resume,
@@ -1106,7 +1145,6 @@ impl Host {
         });
         let native = lock(&runtime.native_id).clone();
         let was_fresh = native.is_none();
-        let was_empty = view.messages.is_empty();
         let mut recovered = false;
         let response = if let Some(native) = native {
             if !resume {
@@ -1121,26 +1159,6 @@ impl Host {
                         TIMEOUT,
                     )
                     .await;
-                let res = match res {
-                    Ok(v) => Ok(v),
-                    Err(err) if err.to_ascii_lowercase().contains("auth") || err.to_ascii_lowercase().contains("login") => {
-                        let auth_method = initialize
-                            .get("authMethods")
-                            .and_then(Value::as_array)
-                            .and_then(|arr| arr.iter().find(|m| text(m, "id") == "oauth-personal" || text(m, "type") == "agent"))
-                            .map(|m| text(m, "id"));
-                        if let Some(method_id) = auth_method.filter(|s| !s.is_empty()) {
-                            let _ = runtime.bridge.request("authenticate", json!({"methodId": method_id}), TIMEOUT).await;
-                            runtime
-                                .bridge
-                                .request("session/resume", json!({"sessionId":native,"cwd":cwd,"mcpServers":[]}), TIMEOUT)
-                                .await
-                        } else {
-                            Err(err)
-                        }
-                    }
-                    other => other,
-                };
                 match res {
                     Ok(v) => v,
                     Err(error) => {
@@ -1155,17 +1173,11 @@ impl Host {
                     }
                 }
             } else {
-                if !desktop {
-                    self.update(id, Some(&runtime.instance), |v| {
-                        v.messages.clear();
-                        v.history_available = false;
-                    });
-                }
-                if desktop {
-                    runtime.loading_desktop_history.store(true, std::sync::atomic::Ordering::Release);
-                } else {
-                    runtime.loading_history.store(true, std::sync::atomic::Ordering::Release);
-                }
+                self.update(id, Some(&runtime.instance), |v| {
+                    v.messages.clear();
+                    v.history_available = false;
+                });
+                runtime.loading_history.store(true, std::sync::atomic::Ordering::Release);
                 runtime.touch_activity();
                 let loaded = runtime
                     .bridge
@@ -1176,18 +1188,13 @@ impl Host {
                     )
                     .await;
                 let drained = runtime.bridge.drain_events().await;
-                if desktop {
-                    runtime.loading_desktop_history.store(false, std::sync::atomic::Ordering::Release);
+                runtime.loading_history.store(false, std::sync::atomic::Ordering::Release);
+                if loaded.is_ok() {
                     drained?;
-                } else {
-                    runtime.loading_history.store(false, std::sync::atomic::Ordering::Release);
-                    if loaded.is_ok() {
-                        drained?;
-                    }
                 }
                 match loaded {
                     Ok(value) => value,
-                    Err(error) if !require_resume && !desktop && !imported_codex && !is_antigravity && recoverable_missing_session(&error) => {
+                    Err(error) if !require_resume && !imported_codex && !is_antigravity && recoverable_missing_session(&error) => {
                         recovered = true;
                         *lock(&runtime.native_id) = None;
                         self.update(id, Some(&runtime.instance), |v| {
@@ -1212,33 +1219,11 @@ impl Host {
                 }
             }
         } else {
-            let res = runtime
+            runtime
                 .bridge
                 .request("session/new", json!({"cwd":cwd,"mcpServers":[]}), TIMEOUT)
-                .await;
-            match res {
-                Ok(v) => v,
-                Err(err) if is_antigravity && (err.to_ascii_lowercase().contains("auth") || err.to_ascii_lowercase().contains("login")) => {
-                    let auth_method = initialize
-                        .get("authMethods")
-                        .and_then(Value::as_array)
-                        .and_then(|arr| arr.iter().find(|m| text(m, "id") == "oauth-personal" || text(m, "type") == "agent"))
-                        .map(|m| text(m, "id"));
-                    if let Some(method_id) = auth_method.filter(|s| !s.is_empty()) {
-                        let _ = runtime.bridge.request("authenticate", json!({"methodId": method_id}), TIMEOUT).await;
-                        runtime
-                            .bridge
-                            .request("session/new", json!({"cwd":cwd,"mcpServers":[]}), TIMEOUT)
-                            .await
-                            .map_err(|error| with_auth_hint(&harness, format_acp_error(&error, &runtime.bridge.diagnostic_tail())))?
-                    } else {
-                        return Err(with_auth_hint(&harness, format_acp_error(&err, &runtime.bridge.diagnostic_tail())));
-                    }
-                }
-                Err(err) => {
-                    return Err(with_auth_hint(&harness, format_acp_error(&err, &runtime.bridge.diagnostic_tail())));
-                }
-            }
+                .await
+                .map_err(|err| with_auth_hint(&harness, format_acp_error(&err, &runtime.bridge.diagnostic_tail())))?
         };
         let native = response
             .get("sessionId")
@@ -1246,9 +1231,6 @@ impl Host {
             .map(str::to_string)
             .or_else(|| lock(&runtime.native_id).clone())
             .ok_or("代理没有返回会话标识")?;
-        if desktop && view.binding.native_session_id.as_deref() != Some(native.as_str()) {
-            return Err("Antigravity 返回的会话标识与桌面历史不一致".into());
-        }
         if (imported_codex || require_resume) && view.binding.native_session_id.is_some()
             && view.binding.native_session_id.as_deref() != Some(native.as_str()) {
             self.update(id, Some(&runtime.instance), |v| {
@@ -1265,27 +1247,30 @@ impl Host {
             id,
             &harness,
             !was_fresh,
-            desktop,
         );
         let available_models = response
             .pointer("/models/availableModels")
             .and_then(Value::as_array)
             .cloned();
+        let inferred_agy_path = if is_antigravity {
+            super::providers::agy_session_app_dir(self, id)
+                .map(|root| root.join("conversations").join(format!("{native_for_model}.db")))
+                .filter(|path| path.is_file())
+                .or_else(|| {
+                    super::providers::agy_roots(self)
+                        .into_iter()
+                        .map(|root| root.join("conversations").join(format!("{native_for_model}.db")))
+                        .find(|path| path.is_file())
+                })
+                .map(|path| metadata::display_path(&path))
+        } else {
+            None
+        };
         self.update(id, Some(&runtime.instance), |v| {
             v.binding.native_session_id = Some(native);
-            if is_antigravity && v.binding.native_session_path.is_none() {
-                if let Some(sid) = v.binding.native_session_id.as_deref() {
-                    let app_subdir = if desktop { "antigravity" } else { "antigravity-cli" };
-                    if let Some(home) = dirs::home_dir() {
-                        let path = home
-                            .join(".gemini")
-                            .join(app_subdir)
-                            .join("conversations")
-                            .join(format!("{sid}.db"));
-                        if path.is_file() {
-                            v.binding.native_session_path = Some(metadata::display_path(&path));
-                        }
-                    }
+            if v.binding.native_session_path.is_none() {
+                if let Some(path) = inferred_agy_path {
+                    v.binding.native_session_path = Some(path);
                 }
             }
             apply_session(v, &response);
@@ -1321,11 +1306,10 @@ impl Host {
             id,
             &harness,
             !was_fresh,
-            desktop,
         )?;
         let should_apply_default_model = match harness.as_str() {
             "acp:codex" => true,
-            "acp:antigravity" => active_provider.is_some() || (!desktop && (was_fresh || recovered || was_empty)),
+            "acp:antigravity" => active_provider.is_some(),
             _ => false,
         };
         let prefs = self.view(id)?.binding.preferences;
@@ -1472,12 +1456,12 @@ impl Host {
                     .set_acp_config(id, runtime, &thought_config_id, tier)
                     .await;
             } else if thought_config_id.is_empty()
-                && harness == "acp:codex"
+                && matches!(harness.as_str(), "acp:codex" | "acp:antigravity")
                 && view_after_model.thinking_levels.iter().any(|t| t == tier)
-                && view_after_model.thinking_level != tier
+                && (harness == "acp:antigravity" || view_after_model.thinking_level != tier)
             {
                 let _ = self
-                    .apply_codex_thinking_fallback(id, runtime, tier)
+                    .apply_thinking_fallback(id, runtime, tier)
                     .await;
             }
         }
@@ -1685,11 +1669,6 @@ impl Host {
             "session/update" => {
                 let update = params.get("update").unwrap_or(&Value::Null);
                 let kind = text(update, "sessionUpdate");
-                if runtime.loading_desktop_history.load(std::sync::atomic::Ordering::Acquire)
-                    && matches!(kind.as_str(), "agent_message_chunk" | "agent_thought_chunk" | "user_message_chunk" | "tool_call" | "tool_call_update" | "plan")
-                {
-                    return;
-                }
                 let event_ts = {
                     let explicit = history::parse_timestamp_ms(
                         update.get("timestamp").or_else(|| params.get("timestamp")),
@@ -1710,13 +1689,26 @@ impl Host {
                             id,
                             &v.binding.harness_id,
                             v.binding.native_session_id.is_some(),
-                            antigravity_history::is_desktop(&v.binding),
                         )
                     })
                 } else {
                     None
                 };
-                self.update(id, Some(&runtime.instance), |v| match kind.as_str() {
+                self.update(id, Some(&runtime.instance), |v| {
+                    if matches!(v.state.as_str(), "working" | "stopping")
+                        && matches!(
+                            kind.as_str(),
+                            "agent_message_chunk"
+                                | "agent_thought_chunk"
+                                | "user_message_chunk"
+                                | "tool_call"
+                                | "tool_call_update"
+                                | "plan"
+                        )
+                    {
+                        v.binding.updated_at = now();
+                    }
+                    match kind.as_str() {
                     "agent_message_chunk" | "agent_thought_chunk" | "user_message_chunk" => {
                         let role = if kind == "user_message_chunk" {
                             "user"
@@ -1957,6 +1949,7 @@ impl Host {
                         v.capabilities.supports_context_usage = true;
                     }
                     _ => {}
+                }
                 });
             }
             "session/request_permission" => {
@@ -2075,7 +2068,6 @@ impl Host {
                     id,
                     &v.binding.harness_id,
                     v.binding.native_session_id.is_some(),
-                    antigravity_history::is_desktop(&v.binding),
                 )
             },
         );
@@ -2109,7 +2101,7 @@ impl Host {
         Ok(response)
     }
 
-    pub(super) async fn apply_codex_thinking_fallback(
+    pub(super) async fn apply_thinking_fallback(
         &self,
         id: &str,
         runtime: &Arc<Runtime>,
@@ -2130,6 +2122,15 @@ impl Host {
             return self
                 .set_acp_config(id, runtime, &thought_config_id, level)
                 .await;
+        }
+        if view.binding.harness_id == "acp:antigravity" {
+            if let Some(ref relay) = runtime.agy_relay {
+                relay.set_thinking_level(Some(level));
+            }
+            self.update(id, Some(&runtime.instance), |v| {
+                v.thinking_level = level.to_string();
+            });
+            return Ok(json!({ "ok": true }));
         }
         let native = lock(&runtime.native_id).clone().ok_or("会话尚未初始化")?;
         if let Some(model_id) = view

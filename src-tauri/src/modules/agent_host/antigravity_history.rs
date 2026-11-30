@@ -1,20 +1,17 @@
-//! Read the desktop Antigravity search index without modifying its databases.
+//! Read Codev's isolated Antigravity CLI search index without touching ~/.gemini/antigravity*.
 use super::{metadata, protocol::*};
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const DESKTOP_APP_DIR: &str = "antigravity";
-const CLI_APP_DIR: &str = "antigravity-cli";
-
-fn index_path(app_dir: &str) -> Option<PathBuf> {
-    dirs::home_dir().map(|home| home.join(".gemini").join(app_dir).join("conversation_summaries.db"))
+fn index_path(app_root: &Path) -> PathBuf {
+    app_root.join("conversation_summaries.db")
 }
 
-fn open_index(app_dir: &str) -> Result<Connection, String> {
-    let path = index_path(app_dir).ok_or("无法定位 Antigravity 会话索引")?;
-    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| format!("无法读取 Antigravity 索引（{app_dir}）：{e}"))
+fn open_index(app_root: &Path) -> Result<Connection, String> {
+    let path = index_path(app_root);
+    Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("无法读取 Antigravity CLI 索引（{}）：{e}", path.display()))
 }
 
 fn workspace_path(uris: &str) -> Option<PathBuf> {
@@ -25,42 +22,25 @@ fn workspace_path(uris: &str) -> Option<PathBuf> {
     })
 }
 
-pub fn desktop_cwd(native_id: &str) -> Result<PathBuf, String> {
-    source_cwd(DESKTOP_APP_DIR, native_id)
-}
-
-pub fn source_cwd(app_dir: &str, native_id: &str) -> Result<PathBuf, String> {
-    let db = open_index(app_dir)?;
-    let uris: String = db
-        .query_row(
-            "SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?1",
-            [native_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("无法读取 Antigravity 会话工作目录：{e}"))?;
-    workspace_path(&uris).ok_or_else(|| "Antigravity 会话的原始工作目录不可用".into())
-}
-
-fn discover_source(app_dir: &str, id_prefix: &str) -> Result<Vec<(PathBuf, SessionBinding)>, String> {
-    if !index_path(app_dir).is_some_and(|path| path.is_file()) {
+fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, SessionBinding)>, String> {
+    if !index_path(app_root).is_file() {
         return Ok(vec![]);
     }
-    let db = open_index(app_dir)?;
+    let db = open_index(app_root)?;
     let mut query = db.prepare(
         "SELECT s.conversation_id, s.title, s.workspace_uris, \
          COALESCE(CAST(strftime('%s', s.last_modified_time) AS INTEGER), 0) \
          FROM conversation_summaries s WHERE s.title <> '' AND EXISTS \
          (SELECT 1 FROM conversations_fts f WHERE f.conversation_id = s.conversation_id \
          AND (length(f.user_body) > 0 OR length(f.agent_body) > 0))",
-    ).map_err(|e| format!("无法读取 Antigravity 会话（{app_dir}）：{e}"))?;
+    ).map_err(|e| format!("无法读取 Antigravity CLI 会话（{}）：{e}", app_root.display()))?;
     let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, u64>(3)?)))
         .map_err(|e| e.to_string())?;
     let mut found = Vec::new();
     for row in rows {
         let (native_id, title, uris, updated_at) = row.map_err(|e| e.to_string())?;
         let Some(cwd) = workspace_path(&uris) else { continue };
-        let Some(home) = dirs::home_dir() else { continue };
-        let path = home.join(".gemini").join(app_dir).join("conversations").join(format!("{native_id}.db"));
+        let path = app_root.join("conversations").join(format!("{native_id}.db"));
         if !path.is_file() { continue; }
         found.push((cwd, SessionBinding {
             id: metadata::stable_id(id_prefix, &native_id),
@@ -80,43 +60,12 @@ fn discover_source(app_dir: &str, id_prefix: &str) -> Result<Vec<(PathBuf, Sessi
     Ok(found)
 }
 
-pub fn discover() -> Result<Vec<(PathBuf, SessionBinding)>, String> {
-    let (desktop_res, cli_res) = std::thread::scope(|scope| {
-        let desktop_handle = scope.spawn(|| discover_source(DESKTOP_APP_DIR, "antigravity-desktop"));
-        let cli_handle = scope.spawn(|| discover_source(CLI_APP_DIR, "antigravity-cli"));
-        (
-            desktop_handle.join().unwrap_or_else(|_| Err("扫描 Antigravity 桌面历史异常".into())),
-            cli_handle.join().unwrap_or_else(|_| Err("扫描 Antigravity CLI 历史异常".into())),
-        )
-    });
-    let mut merged = Vec::new();
-    let mut seen_native = std::collections::HashSet::new();
-    let mut first_err: Option<String> = None;
-    for res in [desktop_res, cli_res] {
-        match res {
-            Ok(list) => {
-                for (cwd, binding) in list {
-                    if let Some(ref nid) = binding.native_session_id {
-                        if !seen_native.insert(nid.clone()) {
-                            continue;
-                        }
-                    }
-                    merged.push((cwd, binding));
-                }
-            }
-            Err(err) => {
-                if first_err.is_none() {
-                    first_err = Some(err);
-                }
-            }
-        }
+pub fn discover_in_roots(roots: &[PathBuf]) -> Result<Vec<(PathBuf, SessionBinding)>, String> {
+    let mut found = Vec::new();
+    for root in roots {
+        found.extend(discover_source(root, "antigravity-cli")?);
     }
-    if merged.is_empty() {
-        if let Some(err) = first_err {
-            return Err(err);
-        }
-    }
-    Ok(merged)
+    Ok(found)
 }
 
 fn offsets(value: ValueRef<'_>) -> Result<Vec<(i64, usize)>, String> {
@@ -130,8 +79,8 @@ fn offsets(value: ValueRef<'_>) -> Result<Vec<(i64, usize)>, String> {
     serde_json::from_slice(bytes).map_err(|e| format!("Antigravity 历史索引偏移无效：{e}"))
 }
 
-pub fn read_from(app_dir: &str, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
-    let db = open_index(app_dir)?;
+fn read_from_root(app_root: &Path, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+    let db = open_index(app_root)?;
     read_index(&db, native_id, before)
 }
 
@@ -154,17 +103,32 @@ fn read_index(db: &Connection, native_id: &str, before: Option<usize>) -> Result
                 messages.insert((step, role), Message {
                     id: id.clone(), kind: "message".into(), role: role.into(),
                     text: value.into(), status: "completed".into(),
-                    raw_kind: "antigravity_desktop_index".into(),
+                    raw_kind: "antigravity_cli_index".into(),
                     source_event_id: Some(id), ..Message::default()
                 });
             }
         }
     }
     let messages: Vec<Message> = messages.into_values().collect();
-    if messages.is_empty() { return Err("Antigravity 桌面会话暂无可读取的历史正文".into()); }
+    if messages.is_empty() { return Err("Antigravity CLI 会话暂无可读取的历史正文".into()); }
     let end = before.unwrap_or(messages.len()).min(messages.len());
     let start = end.saturating_sub(200);
     Ok((messages[start..end].to_vec(), start))
+}
+
+pub fn read_for_session_path(session_path: &Path, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+    let app_root = session_path
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Antigravity 会话路径无效")?;
+    read_from_root(app_root, native_id, before)
+}
+
+pub fn is_legacy_desktop_path(path: &str) -> bool {
+    let normalized = path.replace('\\', "/").to_ascii_lowercase();
+    Path::new(path).extension().is_some_and(|ext| ext == "db")
+        && normalized.contains("/antigravity/")
+        && !normalized.contains("/antigravity-cli/")
 }
 
 pub fn has_indexed_history(binding: &SessionBinding) -> bool {
@@ -172,18 +136,7 @@ pub fn has_indexed_history(binding: &SessionBinding) -> bool {
         && binding
             .native_session_path
             .as_deref()
-            .is_some_and(|path| Path::new(path).extension().is_some_and(|ext| ext == "db"))
-}
-
-pub fn is_desktop(binding: &SessionBinding) -> bool {
-    binding.harness_id == "acp:antigravity"
-        && binding.imported
-        && binding.native_session_path.as_deref().is_some_and(|path| {
-            let normalized = path.replace('\\', "/").to_ascii_lowercase();
-            Path::new(path).extension().is_some_and(|ext| ext == "db")
-                && normalized.contains("/antigravity/")
-                && !normalized.contains("/antigravity-cli/")
-        })
+            .is_some_and(|path| Path::new(path).extension().is_some_and(|ext| ext == "db") && !is_legacy_desktop_path(path))
 }
 
 #[cfg(test)]
@@ -192,7 +145,7 @@ mod tests {
     use rusqlite::params;
 
     #[test]
-    fn distinguishes_desktop_and_cli_sources_for_indexed_history() {
+    fn recognizes_cli_indexed_history_and_flags_legacy_desktop_paths() {
         let mut binding = SessionBinding {
             id: "s1".into(),
             workspace_id: "w1".into(),
@@ -207,11 +160,11 @@ mod tests {
             updated_at: 0,
             preferences: SessionPreferences::default(),
         };
-        assert!(is_desktop(&binding));
-        assert!(has_indexed_history(&binding));
+        assert!(is_legacy_desktop_path(binding.native_session_path.as_deref().unwrap()));
+        assert!(!has_indexed_history(&binding));
 
         binding.native_session_path = Some("C:/Users/demo/.gemini/antigravity-cli/conversations/n1.db".into());
-        assert!(!is_desktop(&binding));
+        assert!(!is_legacy_desktop_path(binding.native_session_path.as_deref().unwrap()));
         assert!(has_indexed_history(&binding));
     }
 
@@ -229,5 +182,42 @@ mod tests {
             vec![("user", "你好"), ("assistant", "答复"), ("user", "再见")]);
         db.execute("UPDATE conversations_fts SET user_step_byte_offsets = ?1", [b"[[1,1]]".as_slice()]).unwrap();
         assert!(read_index(&db, "session", None).is_err());
+    }
+
+    #[test]
+    fn discovers_and_reads_from_private_provider_roots() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let app_root = tmp.path().join("host/agent-providers/agy/p1/antigravity-cli");
+        let conv_dir = app_root.join("conversations");
+        std::fs::create_dir_all(&conv_dir).unwrap();
+        let conv_db = conv_dir.join("conv-1.db");
+        std::fs::write(&conv_db, b"").unwrap();
+
+        let idx = Connection::open(app_root.join("conversation_summaries.db")).unwrap();
+        idx.execute_batch(
+            "CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, last_modified_time TEXT);
+             CREATE TABLE conversations_fts (conversation_id TEXT, chunk_index INTEGER, user_body TEXT, agent_body TEXT, user_step_byte_offsets BLOB, agent_step_byte_offsets BLOB);",
+        ).unwrap();
+        let uri = serde_json::to_string(&vec![tauri::Url::from_directory_path(&repo).unwrap().to_string()]).unwrap();
+        idx.execute(
+            "INSERT INTO conversation_summaries VALUES (?1, ?2, ?3, ?4)",
+            params!["conv-1", "Isolated Session", uri, "2026-11-30T05:00:00Z"],
+        ).unwrap();
+        idx.execute(
+            "INSERT INTO conversations_fts VALUES (?1, 0, ?2, ?3, ?4, ?5)",
+            params!["conv-1", "hello", "world", b"[[0,0]]".as_slice(), b"[[1,0]]".as_slice()],
+        ).unwrap();
+        drop(idx);
+
+        let found = discover_in_roots(&[app_root]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.native_session_id.as_deref(), Some("conv-1"));
+        let session_path = found[0].1.native_session_path.as_deref().unwrap();
+        let (messages, _) = read_for_session_path(Path::new(session_path), "conv-1", None).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].text, "hello");
+        assert_eq!(messages[1].text, "world");
     }
 }

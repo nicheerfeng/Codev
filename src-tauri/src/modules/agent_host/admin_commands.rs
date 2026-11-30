@@ -78,7 +78,7 @@ impl Host {
                 if !adapter.supports_workspace_skill_scan() {
                     return Err("该代理的技能由运行时提供".into());
                 }
-                let mut cwd = lock(&self.state)
+                let cwd = lock(&self.state)
                     .workspaces
                     .get(&wid)
                     .map(|w| w.cwd.clone())
@@ -88,16 +88,6 @@ impl Host {
                     || HarnessAdapter::for_harness_id(&session.binding.harness_id) != adapter
                 {
                     return Err("技能目录与当前会话不匹配".into());
-                }
-                if super::antigravity_history::is_desktop(&session.binding) {
-                    let native = session
-                        .binding
-                        .native_session_id
-                        .as_deref()
-                        .ok_or("缺少 Antigravity 会话标识")?;
-                    cwd = super::metadata::display_path(&super::antigravity_history::desktop_cwd(
-                        native,
-                    )?);
                 }
                 let skills = tokio::task::spawn_blocking(move || {
                     let home = dirs::home_dir().unwrap_or_default();

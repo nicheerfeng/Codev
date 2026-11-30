@@ -19,7 +19,7 @@ pub struct NativeHistory {
 }
 
 impl NativeHistory {
-    pub fn scan(&mut self, workspaces: &[Workspace]) -> (Vec<(PathBuf, SessionBinding)>, Vec<String>) {
+    pub fn scan(&mut self, workspaces: &[Workspace], agy_roots: &[PathBuf]) -> (Vec<(PathBuf, SessionBinding)>, Vec<String>) {
         let mut found = Vec::new();
         let mut errors = Vec::new();
         if let Some(home) = history::pi_home() {
@@ -33,9 +33,9 @@ impl NativeHistory {
             self.scan_dir(&home.join("sessions"), 6, false, false, &mut found, &mut errors);
             self.scan_dir(&home.join("archived_sessions"), 6, false, true, &mut found, &mut errors);
         }
-        match antigravity_history::discover() {
+        match antigravity_history::discover_in_roots(agy_roots) {
             Ok(sessions) => found.extend(sessions),
-            Err(error) => errors.push(format!("Antigravity 桌面历史读取失败：{error}")),
+            Err(error) => errors.push(format!("Antigravity CLI 历史读取失败：{error}")),
         }
         (found, errors)
     }
@@ -115,10 +115,13 @@ mod tests {
         let file = dir.path().join("session.jsonl");
         let entries = [
             json!({"type":"session","id":"pi-live","cwd":root}),
-            json!({"type":"message","message":{"role":"user","content":"hello"}}),
+            json!({"type":"message","message":{"role":"user","content":"hello","timestamp":1_700_000_000_000_u64}}),
+            json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"timestamp":1_700_000_120_000_u64}}),
+            json!({"type":"compaction","timestamp":"2026-11-30T02:23:56.229Z"}),
         ];
         std::fs::write(&file, entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
         let (cwd, binding) = parse_summary(&file, true, None).unwrap();
+        assert_eq!(binding.updated_at, 1_700_000_120, "updated_at should follow last conversation interaction, ignoring compaction");
         let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
         let workspace = host.workspace(&cwd.to_string_lossy()).unwrap();
         let live_id = host.create(&workspace.id, "pi", "live").unwrap();
@@ -134,12 +137,20 @@ mod tests {
             view.instance_id = None;
             view.binding.title = "我的标题".into();
             view.binding.pinned = true;
+            view.binding.updated_at = 9_999_999_999;
         });
         host.persist(&live_id).unwrap();
         host.apply_native_history(vec![(cwd.clone(), binding.clone())]).unwrap();
         let view = host.view(&live_id).unwrap();
         assert_eq!(view.binding.title, "我的标题");
         assert!(view.binding.pinned);
+        assert_eq!(view.binding.updated_at, 1_700_000_120, "apply_native_history must heal polluted updated_at on persisted native sessions");
+
+        // Opening/reading history must not overwrite updated_at to now()
+        host.update(&live_id, None, |v| {
+            v.history_loaded = true;
+        });
+        assert_eq!(host.view(&live_id).unwrap().binding.updated_at, 1_700_000_120);
 
         lock(&host.store).set_preference("hiddenNativeSessions", &json!([super::super::coordinator::native_session_key(&view.binding)])).unwrap();
         lock(&host.store).remove_session(&live_id).unwrap();
@@ -168,7 +179,7 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
     let mut cwd = String::new();
     let mut title = String::new();
     let mut first_user = None;
-    let mut last_user_at = 0;
+    let mut last_interaction_at = 0;
     for line in BufReader::new(file).lines() {
         let Ok(line) = line else { return None };
         let Ok(entry) = serde_json::from_str::<Value>(&line) else { continue };
@@ -187,11 +198,18 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
         let message = if pi && kind == "message" { entry.get("message") }
             else if !pi && kind == "response_item" { entry.get("payload") }
             else { None };
-        if let Some(message) = message.filter(|m| text(m, "role") == "user") {
-            if let Some(value) = message.get("content").and_then(user_text) {
-                if first_user.is_none() { first_user = Some(value); }
+        if let Some(message) = message {
+            let role = text(message, "role");
+            if matches!(role.as_str(), "user" | "assistant" | "toolResult") {
                 let timestamp = history::parse_timestamp_ms(message.get("timestamp").or_else(|| entry.get("timestamp")));
-                if timestamp > 0 { last_user_at = timestamp / 1000; }
+                if timestamp > 0 {
+                    last_interaction_at = last_interaction_at.max(timestamp / 1000);
+                }
+            }
+            if role == "user" && first_user.is_none() {
+                if let Some(value) = message.get("content").and_then(user_text) {
+                    first_user = Some(value);
+                }
             }
         }
     }
@@ -200,7 +218,7 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
     let cwd = std::fs::canonicalize(cwd).ok()?;
     let path = metadata::display_path(&std::fs::canonicalize(path).ok()?);
     let harness = if pi { "pi" } else { "acp:codex" };
-    let updated_at = if last_user_at > 0 { last_user_at } else {
+    let updated_at = if last_interaction_at > 0 { last_interaction_at } else {
         modified.and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
     };
     Some((cwd, SessionBinding {

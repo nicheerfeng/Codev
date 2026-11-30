@@ -9,16 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(120);
 
-fn build_context_value(usage: &Value, model: &Option<Value>) -> Value {
-    let summed = ["input", "output", "cacheRead", "cacheWrite"]
-        .iter()
-        .filter_map(|k| usage.get(k).and_then(Value::as_u64))
-        .sum::<u64>();
-    let total = usage
-        .get("totalTokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        .max(summed);
+pub(super) fn build_context_value(usage: &Value, model: &Option<Value>) -> Value {
+    let total = history::usage_total_tokens(usage);
     let window = model
         .as_ref()
         .and_then(|m| m.get("contextWindow"))
@@ -183,7 +175,8 @@ impl Host {
                 tokio::task::spawn_blocking(move || {
                     let history = history::read_pi(&path, None).ok();
                     let (_, usage) = history::pi_tail_summary(&path);
-                    (history, usage)
+                    let tail_error = history::pi_tail_error(&path);
+                    (history, usage, tail_error)
                 })
                 .await
                 .ok()
@@ -193,9 +186,9 @@ impl Host {
         } else {
             None
         };
-        let (native_messages, tail_usage) = match native_history {
-            Some((msgs, usage)) => (msgs, usage),
-            None => (None, None),
+        let (native_messages, tail_usage, tail_error) = match native_history {
+            Some((msgs, usage, err)) => (msgs, usage, err),
+            None => (None, None, None),
         };
         let messages = if initial && native_messages.is_none() {
             runtime
@@ -285,9 +278,16 @@ impl Host {
                     .cloned()
                     .unwrap_or_default();
             }
-            if v.context.is_null() {
+            let context_missing_or_zero = v.context.is_null()
+                || v.context.get("tokens").and_then(Value::as_u64) == Some(0);
+            if context_missing_or_zero {
                 if let Some(usage) = tail_usage {
                     v.context = build_context_value(&usage, &v.model);
+                }
+            }
+            if initial && v.error.is_none() {
+                if let Some(err) = tail_error {
+                    v.error = Some(err);
                 }
             }
             if initial {
@@ -339,7 +339,21 @@ impl Host {
         }
         let kind = text(&frame, "type");
         let mut finished = false;
-        self.update(id, Some(&runtime.instance), |v| match kind.as_str() {
+        self.update(id, Some(&runtime.instance), |v| {
+            if matches!(
+                kind.as_str(),
+                "agent_start"
+                    | "message_start"
+                    | "message_update"
+                    | "message_end"
+                    | "tool_execution_start"
+                    | "tool_execution_update"
+                    | "tool_execution_end"
+                    | "agent_end"
+            ) {
+                v.binding.updated_at = now();
+            }
+            match kind.as_str() {
             "agent_start" => {
                 v.state = "working".into();
                 v.error = None;
@@ -424,7 +438,11 @@ impl Host {
                         }
                         _ => {}
                     }
-                    if let Some(usage) = frame.get("usage").or_else(|| delta.get("usage")) {
+                    if let Some(usage) = frame
+                        .get("usage")
+                        .or_else(|| delta.get("usage"))
+                        .filter(|u| history::is_valid_pi_usage(None, u))
+                    {
                         v.context = build_context_value(usage, &v.model);
                     }
                 } else {
@@ -468,11 +486,9 @@ impl Host {
                         .unwrap_or_else(new_id);
                     let parts = history::message_parts(m, &message_id);
                     let final_msg = parts.into_iter().find(|p| p.kind == "message");
-                    let mut rendered_error_message = false;
                     if let Some(mut part) = final_msg {
                         part.streaming = false;
                         part.status = if part.is_error { "error" } else { "completed" }.into();
-                        rendered_error_message = part.is_error;
                         if part.created_at == 0 {
                             part.created_at = streaming_idx
                                 .map(|i| v.messages[i].created_at)
@@ -497,17 +513,18 @@ impl Host {
                             v.messages[idx].status = "completed".into();
                         }
                     }
-                    if !rendered_error_message {
-                        if let Some(error) = m
-                            .get("errorMessage")
-                            .and_then(Value::as_str)
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                        {
-                            v.error = Some(error.into());
-                        }
+                    if let Some(error) = m
+                        .get("errorMessage")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        v.error = Some(error.into());
                     }
-                    if let Some(usage) = m.get("usage") {
+                    if let Some(usage) = m
+                        .get("usage")
+                        .filter(|u| history::is_valid_pi_usage(Some(m), u))
+                    {
                         v.context = build_context_value(usage, &v.model);
                     }
                 } else if role == "user" {
@@ -713,6 +730,7 @@ impl Host {
                 v.state = "crashed".into();
             }
             _ => {}
+        }
         });
         if finished {
             self.turn_finished(id, runtime);
@@ -762,6 +780,7 @@ impl Host {
                     .filter(|v| {
                         v.instance_id.as_deref() == Some(runtime.instance.as_str())
                             && !v.busy()
+                            && v.error.is_none()
                     })
                     .and_then(|v| {
                         if v.queue.is_empty() {

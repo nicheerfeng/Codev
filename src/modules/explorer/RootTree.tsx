@@ -1016,6 +1016,20 @@ export const RootTree = memo(
                     }
                     isFile={!menuTarget.isDir}
                   />
+                  {onAddAsRoot && (
+                    <ContextMenuItem
+                      className={COMPACT_ITEM}
+                      onSelect={() =>
+                        onAddAsRoot(
+                          menuTarget.isDir
+                            ? menuTarget.path
+                            : parentOf(menuTarget.path, rootPath),
+                        )
+                      }
+                    >
+                      {t("Add folder to workspace")}
+                    </ContextMenuItem>
+                  )}
                   <ContextMenuItem
                     className={COMPACT_ITEM}
                     onSelect={() => void revealInFinder(menuTarget.path)}

@@ -49,30 +49,33 @@ function modelNames(model: string, models: string[] = []) {
 }
 
 function getResources(data: Inventory, codex: boolean): Resource[] {
+  const resources: Resource[] = [];
   const native = data.native;
   const hasNativeRoute = native?.status === "read" &&
     (native.providerId !== "openai" || !!native.baseUrl);
-  const resources: Resource[] = [{
-    id: codex && hasNativeRoute ? OFFICIAL : "",
-    kind: "official",
-    name: codex ? "OpenAI Official" : "Google 官方登录",
-    description: codex ? "使用 Codex CLI 登录账号" : "使用 Antigravity 登录账号",
-    baseUrl: "",
-    model: codex && !hasNativeRoute ? native?.model ?? "" : "",
-    models: [],
-    hasKey: false,
-  }];
-  if (codex && hasNativeRoute) {
+  if (codex) {
     resources.push({
-      id: "",
-      kind: "native",
-      name: native.providerName || native.providerId || "Codex 原生资源",
-      baseUrl: native.baseUrl ?? "",
-      description: "来自 Codex 原生配置",
-      model: native.model ?? "",
-      models: modelNames(native.model ?? "", native.models),
-      hasKey: !!native.hasKey,
+      id: hasNativeRoute ? OFFICIAL : "",
+      kind: "official",
+      name: "OpenAI Official",
+      description: "使用 Codex CLI 登录账号",
+      baseUrl: "",
+      model: !hasNativeRoute ? native?.model ?? "" : "",
+      models: [],
+      hasKey: false,
     });
+    if (hasNativeRoute) {
+      resources.push({
+        id: "",
+        kind: "native",
+        name: native.providerName || native.providerId || "Codex 原生资源",
+        baseUrl: native.baseUrl ?? "",
+        description: "来自 Codex 原生配置",
+        model: native.model ?? "",
+        models: modelNames(native.model ?? "", native.models),
+        hasKey: !!native.hasKey,
+      });
+    }
   }
   return resources.concat(data.items.map((item) => ({
     ...item,
@@ -449,7 +452,7 @@ export function HarnessModelsPanel({
         description={
           codex
             ? "在此切换 Codex 激活的 API 供应商；未保存修改需点击“保存资源”后应用到线程。"
-            : "选择 Antigravity 使用的账号或中转资源（选定中转时同时接管桌面端与 CLI 会话；历史按来源就地写回原目录，切回官方登录即退让回原生账号）。"
+            : "Antigravity 仅支持通过第三方中转资源接入，不接入个人 Google 账号或桌面端数据，独立保存在 ~/.gemini/antigravity-cli。"
         }
         actions={
           <>
@@ -503,6 +506,18 @@ export function HarnessModelsPanel({
           )}
           {renderEditor()}
         </div>
+      )}
+
+      {data && !codex && resources.length === 0 && draft?.resource.id !== NEW && (
+        <SettingNote role="status">
+          <div className="flex items-center justify-between gap-3">
+            <span>已禁用个人 Google 账号登录，请添加至少一个第三方中转资源后再使用 Antigravity。</span>
+            <Button size="xs" variant="outline" disabled={busy} onClick={addResource}>
+              <HugeiconsIcon icon={PlusSignIcon} size={12} />
+              添加资源
+            </Button>
+          </div>
+        </SettingNote>
       )}
 
       <ul className="space-y-2.5">

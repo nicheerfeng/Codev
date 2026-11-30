@@ -103,9 +103,9 @@ impl HarnessAdapter {
         matches!(self, Self::Antigravity)
     }
 
-    /// Whether thinking level can fall back to Codex config when no ACP config option is declared.
-    pub fn supports_codex_thinking_fallback(self) -> bool {
-        matches!(self, Self::Codex)
+    /// Whether thinking level can fall back to host-managed config when no ACP config option is declared.
+    pub fn supports_thinking_fallback(self) -> bool {
+        matches!(self, Self::Codex | Self::Antigravity)
     }
 
     /// Whether this adapter supports session fork/clone via native RPC.
@@ -372,6 +372,7 @@ impl Host {
                 .swap(false, std::sync::atomic::Ordering::AcqRel);
             self.update(id, Some(&runtime.instance), |v| {
                 v.state = SessionPhase::Idle.as_str().into();
+                v.binding.updated_at = now();
                 if was_cancelled {
                     v.error = None;
                 }

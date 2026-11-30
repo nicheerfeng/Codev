@@ -244,9 +244,7 @@ const Message = memo(function Message({
   }
   if (message.kind === "notice") {
     return (
-      <details
-        className={`agent-notice ${message.isError ? "text-destructive" : ""}`}
-      >
+      <details className="agent-notice">
         <summary>{message.text}</summary>
       </details>
     );
@@ -1305,11 +1303,6 @@ export function AgentTranscript({
                 <div className="agent-activity">
                   <span className="agent-state-dot is-working" />
                   {statusLabel(session.state)}
-                </div>
-              )}
-              {session.error && (
-                <div className="agent-error" role="alert">
-                  {session.error}
                 </div>
               )}
             </div>

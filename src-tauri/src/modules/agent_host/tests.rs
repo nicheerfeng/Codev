@@ -31,13 +31,13 @@ fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std
         cancelled: AtomicBool::new(false),
         closing: AtomicBool::new(false),
         loading_history: AtomicBool::new(false),
-        loading_desktop_history: AtomicBool::new(false),
         supports_prompt_steer: AtomicBool::new(false),
         active_prompts: AtomicUsize::new(0),
         cancel_seq: AtomicU64::new(0),
         last_activity_ms: AtomicU64::new(now_ms()),
         update_steps_calls: Mutex::new(HashSet::new()),
         pending_config: Mutex::new(PendingRuntimeConfig::default()),
+        agy_relay: None,
     });
     lock(&host.runtimes).insert(sid.into(), runtime.clone());
     host.update(sid, None, |v| {
@@ -567,7 +567,68 @@ fn codex_default_session_exposes_thinking_levels_when_config_omits_thought_level
         &json!({ "level": "xhigh" }),
     )
     .unwrap();
-    assert_eq!(setting, ("__codex_thinking__".into(), "xhigh".into()));
+    assert_eq!(setting, ("__thinking_fallback__".into(), "xhigh".into()));
+}
+
+#[tokio::test]
+async fn agy_gateway_session_exposes_display_names_and_thinking_levels() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "acp:antigravity", "Agy Gateway Test").unwrap();
+    let (runtime, _rx) = attach_runtime(&host, &sid, Wire::Acp);
+
+    host.update(&sid, Some(&runtime.instance), |v| {
+        super::acp::apply_session_for_test(
+            v,
+            &json!({
+                "sessionId": "native-agy-1",
+                "models": {
+                    "currentModelId": "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                    "availableModels": [
+                        { "modelId": "gemini-4-hydrogen-GLOBALAI_GEMINI", "name": "gemini-4-hydrogen-GLOBALAI_GEMINI" }
+                    ]
+                },
+                "configOptions": [
+                    {
+                        "id": "model",
+                        "name": "Model",
+                        "category": "model",
+                        "type": "select",
+                        "currentValue": "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                        "options": [{ "value": "gemini-4-hydrogen-GLOBALAI_GEMINI", "name": "gemini-4-hydrogen-GLOBALAI_GEMINI" }]
+                    }
+                ]
+            }),
+        );
+    });
+
+    let view = host.view(&sid).unwrap();
+    assert!(view.capabilities.supports_thinking);
+    assert_eq!(view.thinking_levels, vec!["low", "medium", "high", "xhigh"]);
+    assert_eq!(view.thinking_level, "medium");
+    assert_eq!(view.models[0]["id"], "gemini-4-hydrogen-GLOBALAI_GEMINI");
+    assert_eq!(view.models[0]["name"], "Gemini 4 Hydrogen");
+    assert_eq!(view.model.as_ref().unwrap()["name"], "Gemini 4 Hydrogen");
+
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "agy-think-1".into(),
+            operation: "session.thinking".into(),
+            session_id: Some(sid.clone()),
+            instance_id: None,
+            payload: json!({ "level": "high" }),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(host.view(&sid).unwrap().thinking_level, "high");
+    assert_eq!(
+        host.view(&sid).unwrap().binding.preferences.thinking_level.as_deref(),
+        Some("high")
+    );
 }
 
 #[tokio::test]
@@ -1089,4 +1150,154 @@ async fn acp_cancel_watchdog_recovers_wedged_stopping_session() {
     assert!(view.instance_id.is_none());
     assert!(view.error.as_deref().is_some_and(|e| e.contains("超时")));
 }
+
+#[tokio::test]
+async fn pi_error_turn_preserves_context_queue_and_routes_error_to_notice() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "pi", "error-preserve").unwrap();
+    let (runtime, _rx) = attach_runtime(&host, &sid, Wire::Pi);
+
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_start"}));
+    host.handle_frame(
+        &sid,
+        &runtime,
+        json!({
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "ok"}],
+                "usage": {"input": 100, "output": 50, "cacheRead": 25, "cacheWrite": 25, "totalTokens": 200},
+                "stopReason": "stop"
+            }
+        }),
+    );
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_end"}));
+
+    // Queue a follow-up while starting next failing turn
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.state = "working".into();
+        v.capabilities.supports_queue = true;
+    });
+    host.accept_prompt(&sid, json!({ "text": "keep-in-queue", "queue": true }))
+        .unwrap();
+
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_start"}));
+    host.handle_frame(
+        &sid,
+        &runtime,
+        json!({"type": "message_start", "message": {"role": "assistant", "content": []}}),
+    );
+    host.handle_frame(
+        &sid,
+        &runtime,
+        json!({
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "content": [],
+                "stopReason": "error",
+                "errorMessage": "400: max_output_tokens out of range",
+                "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0}
+            }
+        }),
+    );
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_end"}));
+    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+
+    let view = host.view(&sid).unwrap();
+    assert_eq!(view.state, "idle");
+    assert_eq!(view.context["tokens"], json!(200), "error turn 0-usage must not overwrite context");
+    assert_eq!(view.error.as_deref(), Some("400: max_output_tokens out of range"));
+    assert_eq!(view.messages.iter().filter(|m| m.role == "assistant").count(), 1, "empty-content error must not inject transcript message");
+    assert_eq!(view.queue.len(), 1, "failed turn must pause auto-drain and preserve queue");
+
+    let desktop = Principal {
+        id: "desktop".into(),
+        desktop: true,
+    };
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "clear-err".into(),
+            operation: "session.error.clear".into(),
+            session_id: Some(sid.clone()),
+            instance_id: None,
+            payload: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(host.view(&sid).unwrap().error.is_none());
+
+    host.runtime_failed(&sid, &runtime, "disconnected");
+    assert_eq!(host.view(&sid).unwrap().queue.len(), 1, "runtime_failed must preserve queued messages");
+}
+
+#[test]
+fn pi_history_skips_zero_error_usage_and_empty_error_messages() {
+    let dir = TempDir::new().expect("tmp");
+    let pi_file = dir.path().join("pi-error-tail.jsonl");
+    let lines = [
+        json!({"type":"session","id":"s1"}),
+        json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"hi"}]}}),
+        json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop","usage":{"input":1000,"output":200,"totalTokens":1200}}}),
+        json!({"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":[{"type":"text","text":"继续"}]}}),
+        json!({"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"400: invalid","usage":{"input":0,"output":0,"totalTokens":0}}}),
+    ];
+    std::fs::write(
+        &pi_file,
+        lines.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n"),
+    )
+    .unwrap();
+
+    let (msgs, _) = history::read_pi(&pi_file, None).unwrap();
+    assert_eq!(msgs.len(), 3, "empty-content error record must not render as assistant message");
+    assert!(!msgs.iter().any(|m| m.text.contains("400: invalid")));
+
+    let (_, tail_usage) = history::pi_tail_summary(&pi_file);
+    assert_eq!(
+        tail_usage.as_ref().and_then(|u| u.get("totalTokens")),
+        Some(&json!(1200))
+    );
+    assert_eq!(history::pi_tail_error(&pi_file).as_deref(), Some("400: invalid"));
+}
+
+#[tokio::test]
+async fn antigravity_disables_official_login_and_strips_legacy_desktop_sessions() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "acp:antigravity", "agy-no-login").unwrap();
+
+    // 1. Activating empty ("Google 官方登录") is rejected for acp:antigravity
+    let activate_err = super::providers::activate(&host, "acp:antigravity", "")
+        .await
+        .unwrap_err();
+    assert!(activate_err.contains("第三方中转"));
+
+    // 2. Resolving session provider without configured relay rejects instead of falling back to OAuth
+    let resolve_err = super::providers::agy_for_session(&host, &sid, false)
+        .err()
+        .expect("expected error when no relay provider configured");
+    assert!(resolve_err.contains("第三方中转"));
+
+    // 3. Legacy cached desktop session is removed on apply_native_history while CLI session stays
+    let desktop_sid = host.create(&ws.id, "acp:antigravity", "legacy-desktop").unwrap();
+    host.update(&desktop_sid, None, |v| {
+        v.binding.imported = true;
+        v.binding.native_session_path = Some("C:/Users/demo/.gemini/antigravity/conversations/d1.db".into());
+    });
+    host.persist(&desktop_sid).unwrap();
+    host.apply_native_history(vec![]).unwrap();
+    assert!(host.view(&desktop_sid).is_err(), "legacy desktop session must be pruned");
+    assert!(host.view(&sid).is_ok(), "fresh CLI session remains intact");
+}
+
+
 

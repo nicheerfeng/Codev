@@ -391,6 +391,19 @@ export function mergeTurnGitChanges(
   return [...byKey.values()];
 }
 
+function isDeliverableAssistantMessage(message?: AgentMessage): boolean {
+  if (!message || message.kind !== "message" || message.role !== "assistant") {
+    return false;
+  }
+  if (message.streaming) return false;
+  const resolved = splitInlineThinking(
+    message.text,
+    message.thinking,
+    message.streaming,
+  );
+  return hasVisibleText(resolved.text) || Boolean(message.images?.length);
+}
+
 /**
  * Turn 级信息流聚合（参考 CodexScope PiTimeline）：
  * 同一用户回合内的思考、工具调用与中间过渡说明统一收拢到一个过程流块；
@@ -455,9 +468,13 @@ export function buildTranscriptBlocks(
         unresolvedErrorCount,
         recoveredErrorCount,
       } = buildStepsAndTicker(processEntries);
-      const times = rawMessages
+      const executionTimes = rawMessages
+        .filter((m) => m.kind !== "notice")
         .map((m) => m.createdAt ?? 0)
         .filter((t) => t > 0);
+      const times = executionTimes.length
+        ? executionTimes
+        : rawMessages.map((m) => m.createdAt ?? 0).filter((t) => t > 0);
       const startedAt =
         turnStartedAt ?? (times.length ? Math.min(...times) : undefined);
       const lastTime = times.length ? Math.max(...times) : undefined;
@@ -525,6 +542,13 @@ export function buildTranscriptBlocks(
       blocks.push({ id: m.id, kind: "message", message: m });
       turnStartedAt = m.createdAt && m.createdAt > 0 ? m.createdAt : undefined;
       lastUserTime = turnStartedAt;
+    } else if (
+      m.kind === "notice" &&
+      (turn.length === 0 || isDeliverableAssistantMessage(turn[turn.length - 1]))
+    ) {
+      // 压缩等系统提示发生在轮次之外（可能隔日触发），不应拉长上一轮耗时或吞没终答。
+      flushTurn(false, false);
+      blocks.push({ id: m.id, kind: "message", message: m });
     } else {
       turn.push(m);
     }

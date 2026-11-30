@@ -412,9 +412,8 @@ pub fn sync(directory: &Path) -> Result<Value, String> {
         sources.push(("codex", home.join("sessions"), 9, false));
         sources.push(("codex", home.join("archived_sessions"), 9, false));
     }
-    if let Some(home) = dirs::home_dir() {
-        sources.push(("agy", home.join(".gemini/antigravity-cli/brain"), 6, true));
-        sources.push(("agy", home.join(".gemini/antigravity/brain"), 6, true));
+    for root in super::providers::agy_roots_in(directory) {
+        sources.push(("agy", root.join("brain"), 6, true));
     }
     let mut errors = Vec::new();
     let mut count = 0;

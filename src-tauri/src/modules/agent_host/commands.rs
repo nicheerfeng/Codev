@@ -219,6 +219,7 @@ impl Host {
                         .map(|v| {
                             v.state = SessionPhase::Working.as_str().into();
                             v.error = None;
+                            v.binding.updated_at = now();
                             v.queue.remove(0)
                         })
                 };
@@ -320,6 +321,11 @@ impl Host {
                     v.queue.insert(0, item);
                 });
                 Ok(json!({ "prioritized": true }))
+            }
+            "session.error.clear" => {
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                self.update(id, None, |v| v.error = None);
+                Ok(json!({}))
             }
             "session.close" => {
                 principal.require_desktop()?;
@@ -638,6 +644,7 @@ impl Host {
                         return Ok(());
                     }
                     view.revision += 1;
+                    view.binding.updated_at = now();
                     state.dirty.insert(id.into());
                     drop(state);
                     self.schedule_prompt(id.into(), item);
@@ -665,6 +672,7 @@ impl Host {
                         view.queue.push(item);
                     }
                     view.revision += 1;
+                    view.binding.updated_at = now();
                     state.dirty.insert(id.into());
                     return Ok(());
                 }
@@ -673,6 +681,7 @@ impl Host {
             view.state = SessionPhase::Working.as_str().into();
             view.binding.archived = false;
             view.error = None;
+            view.binding.updated_at = now();
             view.revision += 1;
             state.dirty.insert(id.into());
         }
@@ -768,14 +777,14 @@ impl Host {
         let adapter = HarnessAdapter::for_harness_id(&view.binding.harness_id);
         if config_id.is_empty()
             && operation == "session.thinking"
-            && adapter.supports_codex_thinking_fallback()
+            && adapter.supports_thinking_fallback()
         {
             if value.is_empty()
                 || (!view.thinking_levels.is_empty() && !view.thinking_levels.contains(&value))
             {
                 return Err("该模型不支持此思考等级".into());
             }
-            return Ok(("__codex_thinking__".into(), value));
+            return Ok(("__thinking_fallback__".into(), value));
         }
         if config_id.is_empty()
             || !view
@@ -982,9 +991,9 @@ impl Host {
                 });
                 return Ok(result);
             }
-            if config_id == "__codex_thinking__" {
+            if config_id == "__thinking_fallback__" {
                 lock(&runtime.pending_config).thinking = None;
-                return self.apply_codex_thinking_fallback(id, runtime, &value).await;
+                return self.apply_thinking_fallback(id, runtime, &value).await;
             }
             if operation == "session.model" {
                 let model_id = text(payload, "modelId");
@@ -1137,6 +1146,7 @@ impl Host {
         self.update(id, Some(&runtime.instance), |v| {
             v.state = SessionPhase::Working.as_str().into();
             v.error = None;
+            v.binding.updated_at = now();
             v.statuses.remove("turnGit");
             for m in &mut v.messages {
                 m.streaming = false;

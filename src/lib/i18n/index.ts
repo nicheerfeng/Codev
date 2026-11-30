@@ -124,7 +124,7 @@ const ZH: Record<string, string> = {
   "Loading WSL distros...": "正在加载 WSL 发行版…",
   "WSL unavailable": "WSL 不可用",
   "No WSL distros found": "未找到 WSL 发行版",
-  "Add folder to workspace": "添加文件夹到工作区",
+  "Add folder to workspace": "添加到文件树根工作区",
   "Choose folder": "选择文件夹",
   "Choose a folder to add it immediately.": "选择文件夹后将立即加入工作区。",
   "Choose a folder first": "请先选择文件夹",

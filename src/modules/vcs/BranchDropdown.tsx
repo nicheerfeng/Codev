@@ -62,10 +62,12 @@ export function BranchDropdown({
   const [branchInput, setBranchInput] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const agentConnected = useAgentStore((s) => s.connection === "connected");
+
   useEffect(() => {
-    if (!gitUiEnabled || !cwd) return;
+    if (!gitUiEnabled || !cwd || !agentConnected) return;
     void refreshSnapshot(cwd).catch(() => undefined);
-  }, [gitUiEnabled, cwd, refreshSnapshot]);
+  }, [gitUiEnabled, cwd, agentConnected, refreshSnapshot]);
 
   useEffect(() => {
     if (!gitUiEnabled || !open || !snapshot) return;

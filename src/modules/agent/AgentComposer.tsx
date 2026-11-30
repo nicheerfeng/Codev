@@ -20,6 +20,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowUp01Icon,
+  Cancel01Icon,
   Delete02Icon,
   PencilEdit01Icon,
 } from "@hugeicons/core-free-icons";
@@ -413,6 +414,13 @@ export function AgentComposer({ session }: { session: SessionView }) {
       setSending(true);
       try {
         if (local === "compact") {
+          recordPrompt(original.text);
+          if (
+            useAgentStore.getState().drafts[session.id]?.text === original.text
+          )
+            update({ ...EMPTY, localCommand: null });
+          setTrigger(null);
+          input.current?.focus();
           await useAgentStore
             .getState()
             .command(
@@ -443,12 +451,19 @@ export function AgentComposer({ session }: { session: SessionView }) {
             views: { ...current.views, [view.id]: view },
           }));
           await useAgentStore.getState().select(view.id);
+          recordPrompt(original.text);
+          if (
+            useAgentStore.getState().drafts[session.id]?.text === original.text
+          )
+            update({ ...EMPTY, localCommand: null });
+          setTrigger(null);
         }
-        recordPrompt(original.text);
-        if (useAgentStore.getState().drafts[session.id]?.text === original.text)
-          update({ ...EMPTY, localCommand: null });
-        setTrigger(null);
       } catch (error) {
+        if (
+          local === "compact" &&
+          !useAgentStore.getState().drafts[session.id]?.text
+        )
+          update({ ...EMPTY, text: original.text, localCommand: "compact" });
         report(error);
       } finally {
         setSending(false);
@@ -486,6 +501,28 @@ export function AgentComposer({ session }: { session: SessionView }) {
   };
   return (
     <footer className="agent-composer-wrap">
+      {session.error && (
+        <div
+          data-testid="agent-composer-notice"
+          role="status"
+          className="relative mx-auto mb-2 w-full max-w-[768px] px-7 text-center text-xs leading-5 text-muted-foreground"
+        >
+          <div className="reader-scrollbar max-h-20 overflow-y-auto [overflow-wrap:anywhere]">
+            {session.error}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="absolute top-0 right-0 text-muted-foreground hover:text-foreground"
+            aria-label="关闭提示"
+            title="关闭提示"
+            onClick={() => void action("session.error.clear")}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={12} />
+          </Button>
+        </div>
+      )}
       {session.state === "compacting" && (
         <div className="agent-compacting" role="status">
           <span className="agent-state-dot is-working" />

@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useAgentStore } from "@/modules/agent/store";
 import { buildCommitGraphLayout } from "@/modules/vcs/CommitGraph";
 import { CommitGraphRailCell, RefBadgeList } from "@/modules/vcs/CommitGraphSvg";
 import {
@@ -151,10 +152,12 @@ export function VcsPanel({
     [],
   );
 
+  const agentConnected = useAgentStore((s) => s.connection === "connected");
+
   useEffect(() => {
-    if (!root) return;
+    if (!root || !agentConnected) return;
     void refreshSnapshot(root).catch(() => undefined);
-  }, [root, refreshSnapshot]);
+  }, [root, agentConnected, refreshSnapshot]);
 
   useEffect(() => {
     if (!snapshot) return;

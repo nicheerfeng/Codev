@@ -37,8 +37,11 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import {
+  anchorDraggedSession,
   moveDisplayedItem,
-  promoteLiveOrder,
+  pruneExpiredSessionAnchors,
+  sortSessionsNaturally,
+  type SessionManualAnchors,
 } from "@/modules/agent/sidebarOrder";
 import { useAgentProjectRequest } from "./agentProjectRequest";
 import {
@@ -57,7 +60,7 @@ import {
 } from "./types";
 
 const WS_ORDER_KEY = STORAGE_KEYS.agentWorkspaceOrder;
-const SESSION_ORDER_KEY = STORAGE_KEYS.agentSessionOrder;
+const SESSION_ANCHORS_KEY = STORAGE_KEYS.agentSessionManualOrder;
 const ORGANIZATION_KEY = STORAGE_KEYS.agentProjectOrganization;
 const SESSION_PAGE = 5;
 const SESSION_MORE = 50;
@@ -93,6 +96,33 @@ function readOrder(key: string): string[] {
   return Array.isArray(raw)
     ? raw.filter((v): v is string => typeof v === "string")
     : [];
+}
+
+function readSessionAnchors(key: string): SessionManualAnchors {
+  const raw = readJson<unknown>(key, {});
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: SessionManualAnchors = {};
+  for (const [id, entry] of Object.entries(raw)) {
+    if (
+      entry &&
+      typeof entry === "object" &&
+      typeof (entry as { sortTime?: unknown }).sortTime === "number" &&
+      Number.isFinite((entry as { sortTime: number }).sortTime) &&
+      typeof (entry as { baseUpdatedAt?: unknown }).baseUpdatedAt ===
+        "number" &&
+      Number.isFinite((entry as { baseUpdatedAt: number }).baseUpdatedAt)
+    ) {
+      result[id] = {
+        sortTime: (entry as { sortTime: number }).sortTime,
+        baseUpdatedAt: (entry as { baseUpdatedAt: number }).baseUpdatedAt,
+      };
+    }
+  }
+  return result;
+}
+
+function saveSessionAnchors(key: string, anchors: SessionManualAnchors) {
+  writeJson(key, anchors);
 }
 
 function saveOrder(key: string, order: string[]) {
@@ -158,8 +188,8 @@ export function AgentSidebar({
   const [wsOrder, setWsOrder] = useState<string[]>(() =>
     readOrder(WS_ORDER_KEY),
   );
-  const [sessionOrder, setSessionOrder] = useState<string[]>(() =>
-    readOrder(SESSION_ORDER_KEY),
+  const [sessionAnchors, setSessionAnchors] = useState<SessionManualAnchors>(
+    () => readSessionAnchors(SESSION_ANCHORS_KEY),
   );
   const [creating, setCreating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -176,8 +206,6 @@ export function AgentSidebar({
     after: boolean;
   } | null>(null);
   const selectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const knownLive = useRef<Set<string> | null>(null);
-  const knownSessions = useRef<Set<string> | null>(null);
 
   const updateOrganization = (next: Organization) => {
     setOrganization(next);
@@ -190,19 +218,10 @@ export function AgentSidebar({
     [],
   );
   useEffect(() => {
-    const ids = Object.keys(sessions);
-    if (!ids.length) return;
-    const previous = knownSessions.current;
-    knownSessions.current = new Set(ids);
-    const added = Object.values(sessions)
-      .filter((session) => !previous || !previous.has(session.id))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map((session) => session.id);
-    if (!added.length) return;
-    setSessionOrder((current) => {
-      const unseen = added.filter((id) => !current.includes(id));
-      const next = previous ? [...unseen, ...current] : [...current, ...unseen];
-      saveOrder(SESSION_ORDER_KEY, next);
+    if (!Object.keys(sessions).length) return;
+    setSessionAnchors((current) => {
+      const next = pruneExpiredSessionAnchors(sessions, current);
+      if (next !== current) saveSessionAnchors(SESSION_ANCHORS_KEY, next);
       return next;
     });
   }, [sessions]);
@@ -287,36 +306,6 @@ export function AgentSidebar({
     }
   }, [workspaceId, organization.projectGroups]);
 
-  const liveSessionIds = useMemo(
-    () =>
-      Object.values(sessions)
-        .filter((s) => s.state === "working")
-        .map((s) => s.id),
-    [sessions],
-  );
-  useEffect(() => {
-    if (!Object.keys(sessions).length) return;
-    const previous = knownLive.current;
-    knownLive.current = new Set(liveSessionIds);
-    if (!previous) return;
-    const newly = liveSessionIds.filter((id) => !previous.has(id));
-    if (!newly.length || dragState.current || renaming || selectTimer.current)
-      return;
-    setSessionOrder((prev) => {
-      const base = [
-        ...new Set([
-          ...prev,
-          ...Object.values(sessions)
-            .sort((a, b) => b.updatedAt - a.updatedAt)
-            .map((session) => session.id),
-        ]),
-      ];
-      const next = promoteLiveOrder(base, newly);
-      saveOrder(SESSION_ORDER_KEY, next);
-      return next;
-    });
-  }, [liveSessionIds, sessions, renaming]);
-
   const choose = (session: SessionSummary) => {
     void useAgentStore.getState().select(session.id).catch(report);
     onSelect?.();
@@ -342,31 +331,22 @@ export function AgentSidebar({
           .includes(search.toLowerCase()),
     );
 
-  const sortSessions = (list: SessionSummary[]) => {
-    const rank = new Map(sessionOrder.map((id, idx) => [id, idx]));
-    return list.sort(
-      (a, b) =>
-        Number(b.pinned) - Number(a.pinned) ||
-        (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-          (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER) ||
-        b.updatedAt - a.updatedAt,
-    );
-  };
-
   const rows = useMemo(
     () =>
-      sortSessions(
+      sortSessionsNaturally(
         Object.values(sessions).filter((s) => !s.archived && matchesSearch(s)),
+        sessionAnchors,
       ),
-    [sessions, search, sessionOrder, workspaces],
+    [sessions, search, sessionAnchors, workspaces],
   );
 
   const archivedRows = useMemo(
     () =>
-      sortSessions(
+      sortSessionsNaturally(
         Object.values(sessions).filter((s) => s.archived && matchesSearch(s)),
+        sessionAnchors,
       ),
-    [sessions, search, sessionOrder, workspaces],
+    [sessions, search, sessionAnchors, workspaces],
   );
 
   const latest = (workspace: string) =>
@@ -510,18 +490,23 @@ export function AgentSidebar({
           sessions[targetId]?.pinned !== sessions[cur.id]?.pinned
         )
           return;
-        const visibleIds = rows
+        const visibleRows = rows
           .filter((r) => r.workspaceId === workspace)
           .slice(0, search ? undefined : (limits[workspace] ?? SESSION_PAGE))
-          .map((r) => r.id);
-        const base = [...new Set([...sessionOrder, ...rows.map((r) => r.id)])];
+          .filter((r) => r.pinned === sessions[cur.id]?.pinned);
+        const visibleIds = visibleRows.map((r) => r.id);
         const rect = targetRow!.getBoundingClientRect();
         const gap =
           visibleIds.indexOf(targetId) +
           (event.clientY > rect.top + rect.height / 2 ? 1 : 0);
-        const next = moveDisplayedItem(base, visibleIds, cur.id, gap);
-        setSessionOrder(next);
-        saveOrder(SESSION_ORDER_KEY, next);
+        const next = anchorDraggedSession(
+          visibleRows,
+          sessionAnchors,
+          cur.id,
+          gap,
+        );
+        setSessionAnchors(next);
+        saveSessionAnchors(SESSION_ANCHORS_KEY, next);
       }
     } else if (cur.kind === "workspace") {
       if (search) return;

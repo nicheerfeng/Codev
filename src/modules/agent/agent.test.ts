@@ -749,4 +749,68 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       "message",
     ]);
   });
+
+  it("does not let later compaction notice inflate previous turn duration or swallow final reply", () => {
+    const tUser = Date.parse("2026-11-28T10:33:29.529Z");
+    const tTool = Date.parse("2026-11-28T10:58:56.904Z");
+    const tReply = Date.parse("2026-11-28T10:58:56.965Z");
+    const tCompactionDaysLater = Date.parse("2026-11-30T02:23:56.229Z");
+
+    const blocks = buildTranscriptBlocks(
+      [
+        makeMessage({
+          id: "u1",
+          role: "user",
+          text: "继续调研",
+          createdAt: tUser,
+        }),
+        makeMessage({
+          id: "t1",
+          kind: "toolCall",
+          toolName: "write",
+          arguments: { path: "SQL_ARCHITECTURE_UPGRADE_PLAN.md" },
+          status: "completed",
+          createdAt: tTool,
+        }),
+        makeMessage({
+          id: "a1",
+          role: "assistant",
+          text: "已完成架构方案。",
+          createdAt: tReply,
+        }),
+        makeMessage({
+          id: "c1",
+          kind: "notice",
+          role: "system",
+          text: "此处已由 Pi 压缩上下文",
+          createdAt: tCompactionDaysLater,
+        }),
+      ],
+      false,
+      "/repo",
+    );
+
+    expect(blocks.map((b) => b.kind)).toEqual([
+      "message",
+      "process",
+      "message",
+      "message",
+    ]);
+    const proc = blocks[1];
+    expect(proc.kind).toBe("process");
+    if (proc.kind === "process") {
+      expect(proc.startedAt).toBe(tUser);
+      expect(proc.finishedAt).toBe(tReply);
+    }
+    const finalReply = blocks[2];
+    expect(finalReply.kind).toBe("message");
+    if (finalReply.kind === "message") {
+      expect(finalReply.message.id).toBe("a1");
+    }
+    const notice = blocks[3];
+    expect(notice.kind).toBe("message");
+    if (notice.kind === "message") {
+      expect(notice.message.kind).toBe("notice");
+    }
+  });
 });

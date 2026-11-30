@@ -209,17 +209,14 @@ pub fn message_parts(value: &Value, id: &str) -> Vec<Message> {
             }
         }
     }
-    if let Some(error) = value
+    if value
         .get("errorMessage")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .is_some_and(|s| !s.is_empty())
     {
         message.is_error = true;
         message.status = "error".into();
-        if message.text.is_empty() {
-            message.text = error.into();
-        }
     }
     let mut output = vec![];
     if !message.text.is_empty() || !message.thinking.is_empty() || !message.images.is_empty() {
@@ -314,9 +311,56 @@ pub fn read_pi(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usiz
     Ok((messages[start..end].to_vec(), start))
 }
 
-/// Fast tail scan of a Pi JSONL session for `source_event_id` backfills and latest usage.
+pub(crate) fn usage_total_tokens(usage: &Value) -> u64 {
+    let summed = ["input", "output", "cacheRead", "cacheWrite"]
+        .iter()
+        .filter_map(|k| usage.get(k).and_then(Value::as_u64))
+        .sum::<u64>();
+    usage
+        .get("totalTokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .max(summed)
+}
+
+pub(crate) fn is_valid_pi_usage(message: Option<&Value>, usage: &Value) -> bool {
+    if let Some(msg) = message {
+        let stop = text(msg, "stopReason");
+        if matches!(stop.as_str(), "error" | "aborted") {
+            return false;
+        }
+    }
+    usage_total_tokens(usage) > 0
+}
+
+pub(crate) fn pi_tail_error(path: &Path) -> Option<String> {
+    let records = tail_records_window(path, 32768);
+    let mut last_error: Option<String> = None;
+    for record in &records {
+        if let Some(message) = record.get("message") {
+            let role = text(message, "role");
+            if role == "user" {
+                last_error = None;
+            } else if role == "assistant" {
+                if let Some(err) = message
+                    .get("errorMessage")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    last_error = Some(err.into());
+                } else {
+                    last_error = None;
+                }
+            }
+        }
+    }
+    last_error
+}
+
+/// Fast tail scan of a Pi JSONL session for `source_event_id` backfills and latest valid usage.
 pub fn pi_tail_summary(path: &Path) -> (Vec<(String, String, String)>, Option<Value>) {
-    let records = tail_records(path);
+    let records = tail_records_window(path, 32768);
     let mut entries = vec![];
     let mut latest_usage = None;
     for record in &records {
@@ -324,7 +368,10 @@ pub fn pi_tail_summary(path: &Path) -> (Vec<(String, String, String)>, Option<Va
         if let Some(message) = record.get("message") {
             let role = text(message, "role");
             if role == "assistant" {
-                if let Some(usage) = message.get("usage") {
+                if let Some(usage) = message
+                    .get("usage")
+                    .filter(|u| is_valid_pi_usage(Some(message), u))
+                {
                     latest_usage = Some(usage.clone());
                 }
             }
@@ -337,15 +384,29 @@ pub fn pi_tail_summary(path: &Path) -> (Vec<(String, String, String)>, Option<Va
             }
         }
     }
+    if latest_usage.is_none() {
+        for record in tail_records_window(path, 512 * 1024) {
+            if let Some(message) = record.get("message") {
+                if text(message, "role") == "assistant" {
+                    if let Some(usage) = message
+                        .get("usage")
+                        .filter(|u| is_valid_pi_usage(Some(message), u))
+                    {
+                        latest_usage = Some(usage.clone());
+                    }
+                }
+            }
+        }
+    }
     (entries, latest_usage)
 }
 
-fn tail_records(path: &Path) -> Vec<Value> {
+fn tail_records_window(path: &Path, window: u64) -> Vec<Value> {
     let Ok(mut file) = std::fs::File::open(path) else {
         return vec![];
     };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let _ = file.seek(SeekFrom::Start(len.saturating_sub(32768)));
+    let _ = file.seek(SeekFrom::Start(len.saturating_sub(window)));
     BufReader::new(file)
         .lines()
         .filter_map(Result::ok)

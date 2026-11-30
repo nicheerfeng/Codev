@@ -150,12 +150,15 @@ export default function App() {
       .catch(() => undefined);
   }, []);
   const prefsHydrated = usePreferencesStore((state) => state.hydrated);
+  const agentConnected = useAgentStore(
+    (state) => state.connection === "connected",
+  );
   useEffect(() => {
-    if (!prefsHydrated) return;
+    if (!prefsHydrated || !agentConnected) return;
     void agentClient
       .request("host.policy.set", { gitUiEnabled })
       .catch(() => undefined);
-  }, [prefsHydrated, gitUiEnabled]);
+  }, [prefsHydrated, agentConnected, gitUiEnabled]);
   const [showWelcome, setShowWelcome] = useState(() => shouldShowWelcome(null));
   const [needsInitialLayout] = useState(() => needsFirstLayout());
   const [initialFirstSizes] = useState(() =>

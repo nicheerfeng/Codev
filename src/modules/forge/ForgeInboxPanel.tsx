@@ -227,8 +227,10 @@ export function ForgeInboxPanel({
   }, [inboxes, selectedRepoFullName, activeSnapRepoName]);
 
   const rootsKey = workspaceRoots.join("\n");
+  const agentConnected = useAgentStore((s) => s.connection === "connected");
 
   const refreshReposList = useCallback(async () => {
+    if (useAgentStore.getState().connection !== "connected") return;
     setReposLoading(true);
     try {
       await loadForgeRepos(workspaceRoots);
@@ -241,6 +243,7 @@ export function ForgeInboxPanel({
 
   const reload = useCallback(
     async (force = false) => {
+      if (!force && useAgentStore.getState().connection !== "connected") return;
       setSyncing(true);
       try {
         if (targetRoot) {
@@ -253,7 +256,9 @@ export function ForgeInboxPanel({
         if (force) await syncForge(forgeTarget, stateFilter);
         else await fetchInbox(forgeTarget, stateFilter);
       } catch (err) {
-        toast.error(String(err));
+        const message = err instanceof Error ? err.message : String(err);
+        if (!force && message.includes("请先连接代理主机")) return;
+        toast.error(message);
       } finally {
         setSyncing(false);
       }
@@ -275,13 +280,14 @@ export function ForgeInboxPanel({
   }, [hydrateForgeCache]);
 
   useEffect(() => {
+    if (!agentConnected) return;
     void refreshReposList();
-  }, [rootsKey, refreshReposList]);
+  }, [agentConnected, rootsKey, refreshReposList]);
 
   useEffect(() => {
-    if (!forgeTarget) return;
+    if (!agentConnected || !forgeTarget) return;
     void reload(false);
-  }, [selectedRepoFullName, targetRoot, stateFilter]);
+  }, [agentConnected, selectedRepoFullName, targetRoot, stateFilter]);
 
   useEffect(() => {
     const num = selectedIssue?.number ?? selectedPr?.number;

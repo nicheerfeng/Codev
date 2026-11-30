@@ -98,13 +98,13 @@ pub struct Runtime {
     pub cancelled: AtomicBool,
     pub closing: AtomicBool,
     pub loading_history: AtomicBool,
-    pub loading_desktop_history: AtomicBool,
     pub supports_prompt_steer: AtomicBool,
     pub active_prompts: AtomicUsize,
     pub cancel_seq: AtomicU64,
     pub last_activity_ms: AtomicU64,
     pub update_steps_calls: Mutex<HashSet<String>>,
     pub pending_config: Mutex<PendingRuntimeConfig>,
+    pub agy_relay: Option<Arc<super::providers::LoopbackRelay>>,
 }
 
 impl Runtime {
@@ -644,7 +644,6 @@ impl Host {
             ));
             f(view);
             view.revision += 1;
-            view.binding.updated_at = now();
             // Bound the live presentation. Native history remains intact and pageable.
             if view.messages.len() > 600 {
                 let remove = view.messages.len() - 600;
@@ -825,7 +824,8 @@ impl Host {
         if workspaces.is_empty() { return Ok(()); }
         let host = self.clone();
         let (discovered, errors) = tokio::task::spawn_blocking(move || {
-            lock(&host.native_history).scan(&workspaces)
+            let agy_roots = super::providers::agy_roots(&host);
+            lock(&host.native_history).scan(&workspaces, &agy_roots)
         }).await.map_err(|error| error.to_string())?;
         self.apply_native_history(discovered)?;
         if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
@@ -849,6 +849,7 @@ impl Host {
         };
         let mut state = lock(&self.state);
         let mut changed = false;
+        let mut updated_saved = Vec::new();
         for (cwd, mut binding) in discovered {
             if hidden.contains(&native_session_key(&binding)) { continue; }
             let cwd = normalize(&metadata::display_path(&cwd));
@@ -871,11 +872,19 @@ impl Host {
                     existing.binding.native_session_path = binding.native_session_path.clone();
                     changed = true;
                 }
-                if existing.instance_id.is_none() && !saved_ids.contains(&existing.binding.id)
-                    && (existing.binding.title != binding.title || existing.binding.updated_at != binding.updated_at) {
-                    existing.binding.title = binding.title;
-                    existing.binding.updated_at = binding.updated_at;
-                    changed = true;
+                if existing.instance_id.is_none() {
+                    let is_saved = saved_ids.contains(&existing.binding.id);
+                    if !is_saved && existing.binding.title != binding.title {
+                        existing.binding.title = binding.title;
+                        changed = true;
+                    }
+                    if binding.updated_at > 0 && existing.binding.updated_at != binding.updated_at {
+                        existing.binding.updated_at = binding.updated_at;
+                        changed = true;
+                        if is_saved {
+                            updated_saved.push(existing.binding.clone());
+                        }
+                    }
                 }
                 continue;
             }
@@ -895,12 +904,26 @@ impl Host {
             state.sessions.insert(binding.id.clone(), SessionView::new(binding));
             changed = true;
         }
+        let legacy_desktop: Vec<String> = state
+            .sessions
+            .values()
+            .filter(|session| {
+                session.instance_id.is_none()
+                    && session.binding.harness_id == "acp:antigravity"
+                    && session
+                        .binding
+                        .native_session_path
+                        .as_deref()
+                        .is_some_and(antigravity_history::is_legacy_desktop_path)
+            })
+            .map(|session| session.binding.id.clone())
+            .collect();
         let missing: Vec<String> = state.sessions.values().filter(|session| {
             session.instance_id.is_none() && session.binding.native_session_path.as_ref().is_some_and(|path| {
                 std::fs::metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
             })
         }).map(|session| session.binding.id.clone()).collect();
-        for id in missing {
+        for id in missing.into_iter().chain(legacy_desktop.iter().cloned()) {
             state.sessions.remove(&id);
             state.dirty.remove(&id);
             state.dirty_messages.remove(&id);
@@ -908,6 +931,16 @@ impl Host {
             changed = true;
         }
         state.global_dirty |= changed;
+        drop(state);
+        if !legacy_desktop.is_empty() || !updated_saved.is_empty() {
+            let store = lock(&self.store);
+            for id in legacy_desktop {
+                let _ = store.remove_session(&id);
+            }
+            for binding in updated_saved {
+                let _ = store.save_session(&binding);
+            }
+        }
         Ok(())
     }
     pub fn create(&self, workspace_id: &str, harness: &str, title: &str) -> Result<String, String> {
@@ -946,23 +979,24 @@ impl Host {
         let mut view = self.view(id)?;
         if view.binding.native_session_path.is_none()
             && view.binding.harness_id == "acp:antigravity"
-            && !antigravity_history::is_desktop(&view.binding)
         {
             if let Some(sid) = view.binding.native_session_id.as_deref() {
-                if let Some(inferred) = dirs::home_dir().map(|home| {
-                    home.join(".gemini")
-                        .join("antigravity-cli")
-                        .join("conversations")
-                        .join(format!("{sid}.db"))
-                }) {
-                    if inferred.is_file() {
-                        let inferred_str = metadata::display_path(&inferred);
-                        self.update(id, None, |v| {
-                            v.binding.native_session_path = Some(inferred_str);
-                        });
-                        self.persist(id)?;
-                        view = self.view(id)?;
-                    }
+                let inferred = super::providers::agy_session_app_dir(self, id)
+                    .map(|root| root.join("conversations").join(format!("{sid}.db")))
+                    .filter(|path| path.is_file())
+                    .or_else(|| {
+                        super::providers::agy_roots(self)
+                            .into_iter()
+                            .map(|root| root.join("conversations").join(format!("{sid}.db")))
+                            .find(|path| path.is_file())
+                    });
+                if let Some(inferred) = inferred {
+                    let inferred_str = metadata::display_path(&inferred);
+                    self.update(id, None, |v| {
+                        v.binding.native_session_path = Some(inferred_str);
+                    });
+                    self.persist(id)?;
+                    view = self.view(id)?;
                 }
             }
         }
@@ -976,18 +1010,31 @@ impl Host {
         let previous_instance = view.instance_id.clone();
         let previous_revision = view.revision;
         let pi = view.binding.harness_id == "pi";
-        let desktop = antigravity_history::is_desktop(&view.binding);
         let indexed_agy = antigravity_history::has_indexed_history(&view.binding);
         let native_id = view.binding.native_session_id.clone();
         let path = PathBuf::from(path);
-        let (messages, offset) = tokio::task::spawn_blocking(move || {
+        let ((messages, offset), pi_tail) = tokio::task::spawn_blocking(move || -> Result<_, String> {
             if pi {
-                history::read_pi(&path, before)
+                let res = history::read_pi(&path, before)?;
+                let tail = if before.is_none() {
+                    let (_, usage) = history::pi_tail_summary(&path);
+                    let err = history::pi_tail_error(&path);
+                    Some((usage, err))
+                } else {
+                    None
+                };
+                Ok((res, tail))
             } else if indexed_agy {
-                let app_dir = if desktop { "antigravity" } else { "antigravity-cli" };
-                antigravity_history::read_from(app_dir, native_id.as_deref().ok_or("缺少 Antigravity 会话标识")?, before)
+                Ok((
+                    antigravity_history::read_for_session_path(
+                        &path,
+                        native_id.as_deref().ok_or("缺少 Antigravity 会话标识")?,
+                        before,
+                    )?,
+                    None,
+                ))
             } else {
-                history::read_codex(&path, before)
+                Ok((history::read_codex(&path, before)?, None))
             }
         })
         .await
@@ -1012,6 +1059,20 @@ impl Host {
                 v.messages = older;
             } else {
                 v.messages = messages;
+                if let Some((tail_usage, tail_error)) = pi_tail {
+                    let context_missing_or_zero = v.context.is_null()
+                        || v.context.get("tokens").and_then(Value::as_u64) == Some(0);
+                    if context_missing_or_zero {
+                        if let Some(usage) = tail_usage {
+                            v.context = super::native_pi::build_context_value(&usage, &v.model);
+                        }
+                    }
+                    if v.error.is_none() {
+                        if let Some(err) = tail_error {
+                            v.error = Some(err);
+                        }
+                    }
+                }
             }
             v.history_loaded = true;
             v.history_available = true;
@@ -1070,7 +1131,7 @@ impl Host {
             .into_iter()
             .find(|h| h.id == view.binding.harness_id)
             .ok_or("代理配置不存在")?;
-        let mut cwd = lock(&self.state)
+        let cwd = lock(&self.state)
             .workspaces
             .get(&view.binding.workspace_id)
             .map(|w| w.cwd.clone())
@@ -1078,32 +1139,39 @@ impl Host {
         let (binary, mut args) = registry::launch(&descriptor)?;
         let mut environment = Vec::new();
         let mut agy_temp_dir: Option<PathBuf> = None;
+        let mut agy_relay: Option<Arc<super::providers::LoopbackRelay>> = None;
         if descriptor.id == "acp:codex" && super::providers::codex_official_selected(self)? {
             environment.push(("MODEL_PROVIDER", Some("openai".into())));
             environment.push(("OPENAI_BASE_URL", None));
         }
         if descriptor.id == "acp:antigravity" {
-            environment = vec![("GEMINI_API_KEY", None), ("GOOGLE_GEMINI_BASE_URL", None)];
-            let desktop = antigravity_history::is_desktop(&view.binding);
-            let provider = super::providers::agy_for_session(self, id, view.binding.native_session_id.is_some(), desktop)?;
-            if let Some(provider) = provider {
-                if args.iter().any(|arg| arg.starts_with("--gemini-dir") || arg.starts_with("--gemini_dir")) { return Err("请移除自定义 gemini-dir 后使用第三方供应商".into()); }
-                let (extra, env) = super::providers::agy_launch(self, &provider, desktop)?;
-                args.extend(extra);
-                environment = env;
+            if view.binding.native_session_path.as_deref().is_some_and(antigravity_history::is_legacy_desktop_path) {
+                return Err("已禁用 Antigravity 桌面端会话读写，请新建或使用 CLI 独立会话".into());
             }
+            if args.iter().any(|arg| arg.starts_with("--gemini-dir") || arg.starts_with("--gemini_dir") || arg.starts_with("--app-data-dir") || arg.starts_with("--app_data_dir")) {
+                return Err("请移除自定义 gemini-dir / app-data-dir 参数后使用第三方中转资源".into());
+            }
+            let Some(provider) = super::providers::agy_for_session(self, id, view.binding.native_session_id.is_some())? else {
+                return Err("Antigravity 仅支持第三方中转接入，请先在 Agent 设置中添加并启用中转资源".into());
+            };
+            let harness_prefs = self.harness_preferences(&descriptor.id);
+            let initial_thinking = view
+                .binding
+                .preferences
+                .thinking_level
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| harness_prefs.thinking_level.as_deref().filter(|s| !s.is_empty()))
+                .unwrap_or("medium");
+            let (extra, env, relay) = super::providers::agy_launch(self, &provider, Some(initial_thinking)).await?;
+            agy_relay = Some(relay);
+            args.extend(extra);
+            args.push("--disable-telemetry".into());
+            args.extend(["--cloud_code_endpoint".into(), "http://127.0.0.1:0".into()]);
+            environment = env;
             environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
             environment.push(("PYTHONUNBUFFERED", Some("1".into())));
             environment.push(("AGY_ACP_FORCE_FILE_STORAGE", Some("1".into())));
-        }
-        if antigravity_history::is_desktop(&view.binding) {
-            cwd = metadata::display_path(&antigravity_history::desktop_cwd(
-                view.binding.native_session_id.as_deref().ok_or("缺少 Antigravity 会话标识")?,
-            )?);
-            if args.iter().any(|arg| arg.starts_with("--app-data-dir") || arg.starts_with("--app_data_dir")) {
-                return Err("请从 Antigravity 代理配置中移除自定义 app-data-dir，以便连接桌面会话".into());
-            }
-            args.extend(["--app-data-dir".into(), "antigravity".into()]);
         }
         let wire = if descriptor.kind == "nativePi" {
             Wire::Pi
@@ -1176,13 +1244,13 @@ impl Host {
             cancelled: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             loading_history: AtomicBool::new(false),
-            loading_desktop_history: AtomicBool::new(false),
             supports_prompt_steer: AtomicBool::new(false),
             active_prompts: AtomicUsize::new(0),
             cancel_seq: AtomicU64::new(0),
             last_activity_ms: AtomicU64::new(now_ms()),
             update_steps_calls: Mutex::new(HashSet::new()),
             pending_config: Mutex::new(PendingRuntimeConfig::default()),
+            agy_relay,
         });
         lock(&self.runtimes).insert(id.into(), runtime.clone());
         let weak = Arc::downgrade(self);
@@ -1277,7 +1345,6 @@ impl Host {
             v.instance_id = None;
             v.error = Some(error.into());
             v.pending_requests.clear();
-            v.queue.clear();
             for m in &mut v.messages {
                 m.streaming = false;
             }
