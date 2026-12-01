@@ -1,4 +1,5 @@
 import { STORAGE_KEYS, readJson, writeJson } from "@/lib/clientStorage";
+import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   useEffect,
@@ -7,7 +8,6 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -33,6 +33,7 @@ import {
   Cancel01Icon,
   Folder01Icon,
   Layers01Icon,
+  PlusSignIcon,
   Refresh01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
@@ -54,6 +55,7 @@ import { ArchivedSessionsSection } from "./ArchivedSessionsSection";
 import { HarnessIcon } from "./HarnessIcon";
 import {
   isBusy,
+  isChatWorkspace,
   statusLabel,
   type SessionSummary,
   type SessionView,
@@ -62,6 +64,7 @@ import {
 const WS_ORDER_KEY = STORAGE_KEYS.agentWorkspaceOrder;
 const SESSION_ANCHORS_KEY = STORAGE_KEYS.agentSessionManualOrder;
 const ORGANIZATION_KEY = STORAGE_KEYS.agentProjectOrganization;
+const CHAT_GROUP_ID = "__chat__";
 const SESSION_PAGE = 5;
 const SESSION_MORE = 50;
 
@@ -229,7 +232,10 @@ export function AgentSidebar({
     if (!workspaces.length) return;
     setWsOrder((current) => {
       const unseen = workspaces
-        .filter((workspace) => !current.includes(workspace.id))
+        .filter(
+          (workspace) =>
+            !isChatWorkspace(workspace) && !current.includes(workspace.id),
+        )
         .map((workspace) => workspace.id);
       if (!unseen.length) return current;
       const next = [...current, ...unseen];
@@ -270,6 +276,30 @@ export function AgentSidebar({
       .catch(report);
   };
 
+  const toggleWorkspace = (
+    targetWorkspaceId: string,
+    currentlyOpen: boolean,
+    selectOnExpand = false,
+  ) => {
+    if (!currentlyOpen) {
+      refreshSessions();
+      if (selectOnExpand) {
+        useAgentStore.getState().setWorkspace(targetWorkspaceId);
+      }
+    } else {
+      setLimits((prev) => {
+        if (!(targetWorkspaceId in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetWorkspaceId];
+        return next;
+      });
+    }
+    setExpanded((prev) => ({
+      ...prev,
+      [targetWorkspaceId]: !currentlyOpen,
+    }));
+  };
+
   const projectRequest = useAgentProjectRequest((s) => s.request);
   useEffect(() => {
     if (!projectRequest) return;
@@ -306,9 +336,27 @@ export function AgentSidebar({
     }
   }, [workspaceId, organization.projectGroups]);
 
+  const chatWorkspaceIds = useMemo(
+    () => new Set(workspaces.filter(isChatWorkspace).map((w) => w.id)),
+    [workspaces],
+  );
+  const isChatSession = (session?: SessionSummary | null) =>
+    !!session && chatWorkspaceIds.has(session.workspaceId);
+
   const choose = (session: SessionSummary) => {
     void useAgentStore.getState().select(session.id).catch(report);
     onSelect?.();
+  };
+  const startChatSession = (harnessId?: string) => {
+    setCollapsedGroups((current) =>
+      current.filter((id) => id !== CHAT_GROUP_ID),
+    );
+    setCreating(true);
+    void useAgentStore
+      .getState()
+      .createChatSession(harnessId)
+      .catch(report)
+      .finally(() => setCreating(false));
   };
   const finishRename = (session: SessionSummary) => {
     const title = name.trim();
@@ -319,17 +367,21 @@ export function AgentSidebar({
   const loadSession = (id: string) =>
     useAgentStore.getState().command<SessionView>("session.open", {}, id);
 
-  const matchesSearch = (s: SessionSummary) =>
-    `${s.title} ${s.preview ?? ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase()) ||
-    workspaces.some(
-      (workspace) =>
-        workspace.id === s.workspaceId &&
-        `${workspace.title} ${workspace.cwd}`
-          .toLowerCase()
-          .includes(search.toLowerCase()),
+  const matchesSearch = (s: SessionSummary) => {
+    const query = search.toLowerCase();
+    return (
+      `${s.title} ${s.preview ?? ""}`.toLowerCase().includes(query) ||
+      workspaces.some(
+        (workspace) =>
+          workspace.id === s.workspaceId &&
+          (isChatWorkspace(workspace)
+            ? "聊天 全局对话".includes(query)
+            : `${workspace.title} ${workspace.cwd}`
+                .toLowerCase()
+                .includes(query)),
+      )
     );
+  };
 
   const rows = useMemo(
     () =>
@@ -339,6 +391,18 @@ export function AgentSidebar({
       ),
     [sessions, search, sessionAnchors, workspaces],
   );
+
+  const chatRows = useMemo(
+    () => rows.filter((s) => chatWorkspaceIds.has(s.workspaceId)),
+    [rows, chatWorkspaceIds],
+  );
+  const chatOpen = !collapsedGroups.includes(CHAT_GROUP_ID) || !!search;
+  const chatVisible = chatOpen
+    ? chatRows.slice(
+        0,
+        search ? undefined : (limits[CHAT_GROUP_ID] ?? SESSION_PAGE),
+      )
+    : [];
 
   const archivedRows = useMemo(
     () =>
@@ -360,10 +424,11 @@ export function AgentSidebar({
     return workspaces
       .filter(
         (workspace) =>
-          !query ||
-          workspace.title.toLowerCase().includes(query) ||
-          workspace.cwd.toLowerCase().includes(query) ||
-          rows.some((row) => row.workspaceId === workspace.id),
+          !isChatWorkspace(workspace) &&
+          (!query ||
+            workspace.title.toLowerCase().includes(query) ||
+            workspace.cwd.toLowerCase().includes(query) ||
+            rows.some((row) => row.workspaceId === workspace.id)),
       )
       .sort((a, b) => {
         return (
@@ -434,7 +499,11 @@ export function AgentSidebar({
         : hit?.dataset.agentWorkspaceId;
     const sameContainer =
       cur.kind === "session"
-        ? sessions[id ?? ""]?.workspaceId === sessions[cur.id]?.workspaceId &&
+        ? (isChatSession(sessions[cur.id])
+            ? isChatSession(sessions[id ?? ""])
+            : !isChatSession(sessions[id ?? ""]) &&
+              sessions[id ?? ""]?.workspaceId ===
+                sessions[cur.id]?.workspaceId) &&
           sessions[id ?? ""]?.pinned === sessions[cur.id]?.pinned
         : (organization.projectGroups[id ?? ""] ?? "") ===
           (organization.projectGroups[cur.id] ?? "");
@@ -484,15 +553,22 @@ export function AgentSidebar({
       const targetId = targetRow?.dataset.agentSessionRow;
       if (targetId && targetId !== cur.id) {
         const workspace = sessions[cur.id]?.workspaceId;
+        const draggedChat = isChatSession(sessions[cur.id]);
+        const targetChat = isChatSession(sessions[targetId]);
         if (
           !workspace ||
-          sessions[targetId]?.workspaceId !== workspace ||
+          (draggedChat
+            ? !targetChat
+            : targetChat || sessions[targetId]?.workspaceId !== workspace) ||
           sessions[targetId]?.pinned !== sessions[cur.id]?.pinned
         )
           return;
+        const limitKey = draggedChat ? CHAT_GROUP_ID : workspace;
         const visibleRows = rows
-          .filter((r) => r.workspaceId === workspace)
-          .slice(0, search ? undefined : (limits[workspace] ?? SESSION_PAGE))
+          .filter((r) =>
+            draggedChat ? isChatSession(r) : r.workspaceId === workspace,
+          )
+          .slice(0, search ? undefined : (limits[limitKey] ?? SESSION_PAGE))
           .filter((r) => r.pinned === sessions[cur.id]?.pinned);
         const visibleIds = visibleRows.map((r) => r.id);
         const rect = targetRow!.getBoundingClientRect();
@@ -530,6 +606,248 @@ export function AgentSidebar({
         saveOrder(WS_ORDER_KEY, next);
       }
     }
+  };
+
+  const renderSessionRow = (session: SessionSummary) => {
+    const liveSession = views[session.id] ?? session;
+    return (
+      <ContextMenu key={session.id}>
+        <ContextMenuTrigger asChild>
+          <div
+            className={`agent-session-row ${session.id === selected ? "is-selected" : ""} ${dropTarget?.kind === "session" && dropTarget.id === session.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
+            data-agent-session-row={session.id}
+            onContextMenu={() => {
+              if (selectTimer.current) clearTimeout(selectTimer.current);
+              selectTimer.current = null;
+            }}
+          >
+            {renaming === session.id ? (
+              <form
+                className="flex min-w-0 flex-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  finishRename(session);
+                }}
+              >
+                <Input
+                  autoFocus
+                  aria-label="重命名会话"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onBlur={() => finishRename(session)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setRenaming(null);
+                  }}
+                  className="h-6 text-xs!"
+                />
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="agent-session-select"
+                onPointerDown={(e) =>
+                  startPointerReorder(e, "session", session.id)
+                }
+                onPointerMove={movePointerReorder}
+                onPointerUp={endPointerReorder}
+                onPointerCancel={cancelPointerReorder}
+                onLostPointerCapture={cancelPointerReorder}
+                onDoubleClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (selectTimer.current) clearTimeout(selectTimer.current);
+                  selectTimer.current = null;
+                  setRenaming(session.id);
+                  setName(session.title);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "F2") {
+                    e.preventDefault();
+                    if (selectTimer.current) clearTimeout(selectTimer.current);
+                    selectTimer.current = null;
+                    setRenaming(session.id);
+                    setName(session.title);
+                  }
+                }}
+                onClick={() => {
+                  if (suppressClick.current) {
+                    suppressClick.current = false;
+                    return;
+                  }
+                  if (selectTimer.current) clearTimeout(selectTimer.current);
+                  selectTimer.current = setTimeout(() => {
+                    selectTimer.current = null;
+                    choose(session);
+                  }, 220);
+                }}
+                title={`${session.title}\n${harnesses.find((h) => h.id === session.harnessId)?.displayName ?? session.harnessId} · ${statusLabel(liveSession.state)}\n可拖拽排序或拖入视口；双击或 F2 重命名`}
+              >
+                <span
+                  role="img"
+                  aria-label={
+                    views[session.id]?.pendingRequests?.length
+                      ? "等待输入"
+                      : isBusy(liveSession)
+                        ? "运行中"
+                        : unread.includes(session.id)
+                          ? "已完成，待查看"
+                          : "就绪"
+                  }
+                  className={`agent-state-dot ${views[session.id]?.pendingRequests?.length ? "is-waiting" : isBusy(liveSession) ? "is-working" : unread.includes(session.id) ? "is-unread" : ""}`}
+                />
+                <HarnessIcon
+                  harnessId={session.harnessId}
+                  harness={harnesses.find((h) => h.id === session.harnessId)}
+                  readOnly={session.readOnly}
+                  size={14}
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {session.pinned ? "· " : ""}
+                  {session.title || "新会话"}
+                </span>
+              </button>
+            )}
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="rounded-xl">
+          <ContextMenuItem
+            onSelect={() => {
+              setRenaming(session.id);
+              setName(session.title);
+            }}
+          >
+            重命名
+          </ContextMenuItem>
+          {(views[session.id]?.capabilities.supportsFork ??
+            session.harnessId === "pi") &&
+            !session.readOnly && (
+              <ContextMenuItem
+                disabled={isBusy(liveSession)}
+                onSelect={() => {
+                  const state = useAgentStore.getState();
+                  if (!canAcceptViewportSlot(state.slots)) {
+                    notifyAgent(
+                      `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
+                      "info",
+                    );
+                    return;
+                  }
+                  void loadSession(session.id)
+                    .then(() =>
+                      useAgentStore
+                        .getState()
+                        .command<SessionView>("session.fork", {}, session.id),
+                    )
+                    .then((view) => {
+                      useAgentStore.setState((state) => ({
+                        sessions: {
+                          ...state.sessions,
+                          [view.id]: view,
+                        },
+                        views: {
+                          ...state.views,
+                          [view.id]: view,
+                        },
+                      }));
+                      return useAgentStore.getState().select(view.id);
+                    })
+                    .catch(report);
+                }}
+              >
+                分叉线程
+              </ContextMenuItem>
+            )}
+          {!isChatSession(session) && (
+            <ContextMenuItem
+              onSelect={() =>
+                void loadSession(session.id)
+                  .then((view) => {
+                    if (!view.nativeSessionPath)
+                      throw new Error("当前线程没有本地会话路径");
+                    return navigator.clipboard.writeText(
+                      view.nativeSessionPath,
+                    );
+                  })
+                  .catch(report)
+              }
+            >
+              复制会话路径
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem
+            onSelect={() =>
+              void loadSession(session.id)
+                .then((view) => exportSessionMarkdown(view, session))
+                .catch(report)
+            }
+          >
+            导出 Markdown
+          </ContextMenuItem>
+          {!mobile && session.harnessId === "pi" && (
+            <ContextMenuItem
+              onSelect={() =>
+                void (async () => {
+                  const title = (session.title || "Pi 会话").replace(
+                    /[\\/:*?"<>|]/g,
+                    "_",
+                  );
+                  const outputPath = await save({
+                    title: "导出完整 Pi 会话",
+                    defaultPath: `${title}.html`,
+                    filters: [{ name: "网页", extensions: ["html"] }],
+                  });
+                  if (!outputPath) return;
+                  await useAgentStore
+                    .getState()
+                    .command("session.export_html", { outputPath }, session.id);
+                  notifyAgent("已导出完整 Pi 会话");
+                })().catch(report)
+              }
+            >
+              导出完整网页
+            </ContextMenuItem>
+          )}
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            onSelect={() =>
+              command("session.pin", { value: !session.pinned }, session.id)
+            }
+          >
+            {session.pinned ? "取消置顶" : "置顶"}
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={isBusy(liveSession)}
+            onSelect={() =>
+              command(
+                "session.archive",
+                { value: !session.archived },
+                session.id,
+              )
+            }
+          >
+            {session.archived ? "恢复线程" : "归档线程"}
+          </ContextMenuItem>
+          {!mobile && (
+            <ContextMenuItem
+              onSelect={() => {
+                if (
+                  isBusy(liveSession) &&
+                  !window.confirm("该线程正在运行，确定要断开并终止任务吗？")
+                )
+                  return;
+                command(
+                  "session.close",
+                  isBusy(liveSession) ? { force: true } : {},
+                  session.id,
+                );
+              }}
+            >
+              {isBusy(liveSession) ? "强制断开并终止任务" : "断开代理进程"}
+            </ContextMenuItem>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
+    );
   };
 
   return (
@@ -674,19 +992,10 @@ export function AgentSidebar({
                               type="button"
                               className="w-3 shrink-0 text-[10px] opacity-70"
                               aria-label={isOpen ? "折叠项目" : "展开项目"}
-                              onClick={() => {
-                                if (!isOpen) refreshSessions();
-                                setExpanded((prev) => ({
-                                  ...prev,
-                                  [workspace.id]: !isOpen,
-                                }));
-                                if (isOpen)
-                                  setLimits((prev) => {
-                                    const next = { ...prev };
-                                    delete next[workspace.id];
-                                    return next;
-                                  });
-                              }}
+                              aria-expanded={isOpen}
+                              onClick={() =>
+                                toggleWorkspace(workspace.id, isOpen)
+                              }
                             >
                               <HugeiconsIcon
                                 icon={
@@ -698,7 +1007,8 @@ export function AgentSidebar({
                             <button
                               type="button"
                               className="min-w-0 flex-1 truncate text-left"
-                              title={`${workspace.cwd}\n可按住拖拽排序`}
+                              aria-expanded={isOpen}
+                              title={`${workspace.cwd}\n点击展开或折叠；可按住拖拽排序`}
                               onPointerDown={(e) =>
                                 startPointerReorder(
                                   e,
@@ -715,13 +1025,7 @@ export function AgentSidebar({
                                   suppressClick.current = false;
                                   return;
                                 }
-                                useAgentStore
-                                  .getState()
-                                  .setWorkspace(workspace.id);
-                                setExpanded((prev) => ({
-                                  ...prev,
-                                  [workspace.id]: true,
-                                }));
+                                toggleWorkspace(workspace.id, isOpen, true);
                               }}
                             >
                               <HugeiconsIcon
@@ -831,7 +1135,6 @@ export function AgentSidebar({
                               onSelect={() =>
                                 void navigator.clipboard
                                   .writeText(workspace.cwd)
-                                  .then(() => toast.success("已复制工作区路径"))
                                   .catch(report)
                               }
                             >
@@ -851,256 +1154,7 @@ export function AgentSidebar({
                       {!list.length && isOpen && (
                         <p className="agent-sidebar-empty">暂无会话</p>
                       )}
-                      {visible.map((session) => {
-                        const liveSession = views[session.id] ?? session;
-                        return (
-                          <ContextMenu key={session.id}>
-                            <ContextMenuTrigger asChild>
-                              <div
-                                className={`agent-session-row ${session.id === selected ? "is-selected" : ""} ${dropTarget?.kind === "session" && dropTarget.id === session.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
-                                data-agent-session-row={session.id}
-                                onContextMenu={() => {
-                                  if (selectTimer.current)
-                                    clearTimeout(selectTimer.current);
-                                  selectTimer.current = null;
-                                }}
-                              >
-                                {renaming === session.id ? (
-                                  <form
-                                    className="flex min-w-0 flex-1"
-                                    onSubmit={(e) => {
-                                      e.preventDefault();
-                                      finishRename(session);
-                                    }}
-                                  >
-                                    <Input
-                                      autoFocus
-                                      aria-label="重命名会话"
-                                      value={name}
-                                      onChange={(e) => setName(e.target.value)}
-                                      onBlur={() => finishRename(session)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Escape")
-                                          setRenaming(null);
-                                      }}
-                                      className="h-6 text-xs!"
-                                    />
-                                  </form>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="agent-session-select"
-                                    onPointerDown={(e) =>
-                                      startPointerReorder(
-                                        e,
-                                        "session",
-                                        session.id,
-                                      )
-                                    }
-                                    onPointerMove={movePointerReorder}
-                                    onPointerUp={endPointerReorder}
-                                    onPointerCancel={cancelPointerReorder}
-                                    onLostPointerCapture={cancelPointerReorder}
-                                    onDoubleClick={(event) => {
-                                      event.preventDefault();
-                                      event.stopPropagation();
-                                      if (selectTimer.current)
-                                        clearTimeout(selectTimer.current);
-                                      selectTimer.current = null;
-                                      setRenaming(session.id);
-                                      setName(session.title);
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "F2") {
-                                        e.preventDefault();
-                                        if (selectTimer.current)
-                                          clearTimeout(selectTimer.current);
-                                        selectTimer.current = null;
-                                        setRenaming(session.id);
-                                        setName(session.title);
-                                      }
-                                    }}
-                                    onClick={() => {
-                                      if (suppressClick.current) {
-                                        suppressClick.current = false;
-                                        return;
-                                      }
-                                      if (selectTimer.current)
-                                        clearTimeout(selectTimer.current);
-                                      selectTimer.current = setTimeout(() => {
-                                        selectTimer.current = null;
-                                        choose(session);
-                                      }, 220);
-                                    }}
-                                    title={`${session.title}\n${harnesses.find((h) => h.id === session.harnessId)?.displayName ?? session.harnessId} · ${statusLabel(liveSession.state)}\n可拖拽排序或拖入视口；双击或 F2 重命名`}
-                                  >
-                                    <span
-                                      role="img"
-                                      aria-label={
-                                        views[session.id]?.pendingRequests
-                                          ?.length
-                                          ? "等待输入"
-                                          : isBusy(liveSession)
-                                            ? "运行中"
-                                            : unread.includes(session.id)
-                                              ? "已完成，待查看"
-                                              : "就绪"
-                                      }
-                                      className={`agent-state-dot ${views[session.id]?.pendingRequests?.length ? "is-waiting" : isBusy(liveSession) ? "is-working" : unread.includes(session.id) ? "is-unread" : ""}`}
-                                    />
-                                    <HarnessIcon
-                                      harnessId={session.harnessId}
-                                      harness={harnesses.find(
-                                        (h) => h.id === session.harnessId,
-                                      )}
-                                      readOnly={session.readOnly}
-                                      size={14}
-                                    />
-                                    <span className="min-w-0 flex-1 truncate">
-                                      {session.pinned ? "· " : ""}
-                                      {session.title || "新会话"}
-                                    </span>
-                                  </button>
-                                )}
-                              </div>
-                            </ContextMenuTrigger>
-                            <ContextMenuContent className="rounded-xl">
-                              <ContextMenuItem
-                                onSelect={() => {
-                                  setRenaming(session.id);
-                                  setName(session.title);
-                                }}
-                              >
-                                重命名
-                              </ContextMenuItem>
-                              {(views[session.id]?.capabilities.supportsFork ??
-                                session.harnessId === "pi") &&
-                                !session.readOnly && (
-                                  <ContextMenuItem
-                                    disabled={isBusy(liveSession)}
-                                    onSelect={() => {
-                                      const state = useAgentStore.getState();
-                                      if (!canAcceptViewportSlot(state.slots)) {
-                                        notifyAgent(
-                                          `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
-                                          "info",
-                                        );
-                                        return;
-                                      }
-                                      void loadSession(session.id)
-                                        .then(() =>
-                                          useAgentStore
-                                            .getState()
-                                            .command<SessionView>(
-                                              "session.fork",
-                                              {},
-                                              session.id,
-                                            ),
-                                        )
-                                        .then((view) => {
-                                          useAgentStore.setState((state) => ({
-                                            sessions: {
-                                              ...state.sessions,
-                                              [view.id]: view,
-                                            },
-                                            views: {
-                                              ...state.views,
-                                              [view.id]: view,
-                                            },
-                                          }));
-                                          return useAgentStore
-                                            .getState()
-                                            .select(view.id);
-                                        })
-                                        .catch(report);
-                                    }}
-                                  >
-                                    分叉线程
-                                  </ContextMenuItem>
-                                )}
-                              <ContextMenuItem
-                                onSelect={() =>
-                                  void loadSession(session.id)
-                                    .then((view) => {
-                                      if (!view.nativeSessionPath)
-                                        throw new Error(
-                                          "当前线程没有本地会话路径",
-                                        );
-                                      return navigator.clipboard.writeText(
-                                        view.nativeSessionPath,
-                                      );
-                                    })
-                                    .then(() => toast.success("已复制会话路径"))
-                                    .catch(report)
-                                }
-                              >
-                                复制会话路径
-                              </ContextMenuItem>
-                              <ContextMenuItem
-                                onSelect={() =>
-                                  void loadSession(session.id)
-                                    .then((view) =>
-                                      exportSessionMarkdown(view, session),
-                                    )
-                                    .catch(report)
-                                }
-                              >
-                                导出 Markdown
-                              </ContextMenuItem>
-                              <ContextMenuSeparator />
-                              <ContextMenuItem
-                                onSelect={() =>
-                                  command(
-                                    "session.pin",
-                                    { value: !session.pinned },
-                                    session.id,
-                                  )
-                                }
-                              >
-                                {session.pinned ? "取消置顶" : "置顶"}
-                              </ContextMenuItem>
-                              <ContextMenuItem
-                                disabled={isBusy(liveSession)}
-                                onSelect={() =>
-                                  command(
-                                    "session.archive",
-                                    { value: !session.archived },
-                                    session.id,
-                                  )
-                                }
-                              >
-                                {session.archived ? "恢复线程" : "归档线程"}
-                              </ContextMenuItem>
-                              {!mobile && (
-                                <>
-                                  <ContextMenuItem
-                                    onSelect={() => {
-                                      if (
-                                        isBusy(liveSession) &&
-                                        !window.confirm(
-                                          "该线程正在运行，确定要断开并终止任务吗？",
-                                        )
-                                      )
-                                        return;
-                                      command(
-                                        "session.close",
-                                        isBusy(liveSession)
-                                          ? { force: true }
-                                          : {},
-                                        session.id,
-                                      );
-                                    }}
-                                  >
-                                    {isBusy(liveSession)
-                                      ? "强制断开并终止任务"
-                                      : "断开代理进程"}
-                                  </ContextMenuItem>
-                                </>
-                              )}
-                            </ContextMenuContent>
-                          </ContextMenu>
-                        );
-                      })}
+                      {visible.map(renderSessionRow)}
                       {isOpen && list.length > visible.length && (
                         <button
                           type="button"
@@ -1122,11 +1176,88 @@ export function AgentSidebar({
                 })}
           </section>
         ))}
-        {!workspaces.length && (
+        {!workspaces.some((w) => !isChatWorkspace(w)) && (
           <div className="agent-sidebar-empty">
             {mobile ? "请先在桌面添加工作目录。" : "添加工作目录。"}
           </div>
         )}
+        <section className="agent-project-group" data-agent-chat-section="">
+          <ContextMenu>
+            <ContextMenuTrigger asChild>
+              <div className="agent-sidebar-root">
+                <button
+                  type="button"
+                  className="agent-group-toggle"
+                  aria-expanded={!collapsedGroups.includes(CHAT_GROUP_ID)}
+                  onClick={() =>
+                    setCollapsedGroups((current) =>
+                      current.includes(CHAT_GROUP_ID)
+                        ? current.filter((id) => id !== CHAT_GROUP_ID)
+                        : [...current, CHAT_GROUP_ID],
+                    )
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={
+                      collapsedGroups.includes(CHAT_GROUP_ID)
+                        ? ArrowRight01Icon
+                        : ArrowDown01Icon
+                    }
+                    size={12}
+                  />
+                  <span className="truncate">聊天</span>
+                </button>
+                <button
+                  type="button"
+                  title="新建聊天"
+                  aria-label="新建聊天"
+                  disabled={creating}
+                  onClick={() => startChatSession()}
+                >
+                  <HugeiconsIcon icon={PlusSignIcon} size={13} />
+                </button>
+              </div>
+            </ContextMenuTrigger>
+            {!mobile && (
+              <ContextMenuContent>
+                {harnesses.map((harness) => (
+                  <ContextMenuItem
+                    key={harness.id}
+                    disabled={creating}
+                    onSelect={() => startChatSession(harness.id)}
+                  >
+                    使用 {harness.displayName} 新建聊天
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuContent>
+            )}
+          </ContextMenu>
+          {chatOpen && (
+            <>
+              {!chatRows.length && (
+                <p className="agent-sidebar-empty">
+                  {search ? "暂无匹配聊天" : "暂无聊天，点 + 随时开始"}
+                </p>
+              )}
+              {chatVisible.map(renderSessionRow)}
+              {chatRows.length > chatVisible.length && (
+                <button
+                  type="button"
+                  className="agent-sidebar-empty"
+                  onClick={() =>
+                    setLimits((s) => ({
+                      ...s,
+                      [CHAT_GROUP_ID]:
+                        (s[CHAT_GROUP_ID] ?? SESSION_PAGE) + SESSION_MORE,
+                    }))
+                  }
+                >
+                  显示更多（{chatRows.length - chatVisible.length}）
+                </button>
+              )}
+            </>
+          )}
+        </section>
         <ArchivedSessionsSection
           archive={archive}
           onToggleArchive={() => setArchive(!archive)}

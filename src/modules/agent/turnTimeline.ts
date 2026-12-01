@@ -113,6 +113,15 @@ function isVisibleMessage(message: AgentMessage): boolean {
   );
 }
 
+export function isActiveToolMessage(message: AgentMessage): boolean {
+  return (
+    isTool(message) &&
+    (message.status === "running" ||
+      message.status === "pending" ||
+      message.status === "in_progress")
+  );
+}
+
 function toolTickerStatus(message: AgentMessage): LiveTickerLine["status"] {
   const desc = describeToolCall(message);
   if (desc.isGrepEmpty) return "done";
@@ -123,11 +132,7 @@ function toolTickerStatus(message: AgentMessage): LiveTickerLine["status"] {
   ) {
     return "error";
   }
-  if (
-    message.status === "running" ||
-    message.status === "pending" ||
-    message.status === "in_progress"
-  ) {
+  if (isActiveToolMessage(message)) {
     return "running";
   }
   return "done";
@@ -168,14 +173,12 @@ function buildStepsAndTicker(
   toolCount: number;
   liveStepTitle: string;
   unresolvedErrorCount: number;
-  recoveredErrorCount: number;
 } {
   const steps: TurnStep[] = [];
   const tickerItems: LiveTickerLine[] = [];
   const rawMessages: AgentMessage[] = [];
   const failedCats = new Set<ToolCategory>();
   const failedNoticeIds = new Set<string>();
-  let recoveredErrorCount = 0;
   let toolCount = 0;
 
   for (const entry of processEntries) {
@@ -252,7 +255,6 @@ function buildStepsAndTicker(
       let recoveredAfterFailure = false;
       if (succeeded && failedCats.has(desc.category)) {
         recoveredAfterFailure = true;
-        recoveredErrorCount += 1;
         failedCats.delete(desc.category);
       } else if (failed) {
         failedCats.add(desc.category);
@@ -316,15 +318,7 @@ function buildStepsAndTicker(
   }
 
   let liveStepTitle = "处理中";
-  const runningTool = [...rawMessages]
-    .reverse()
-    .find(
-      (m) =>
-        isTool(m) &&
-        (m.status === "running" ||
-          m.status === "in_progress" ||
-          m.status === "pending"),
-    );
+  const runningTool = [...rawMessages].reverse().find(isActiveToolMessage);
   if (runningTool) {
     liveStepTitle = activeVerbForCategory(
       describeToolCall(runningTool).category,
@@ -342,7 +336,6 @@ function buildStepsAndTicker(
     toolCount,
     liveStepTitle,
     unresolvedErrorCount: failedCats.size + failedNoticeIds.size,
-    recoveredErrorCount,
   };
 }
 
@@ -404,6 +397,36 @@ function isDeliverableAssistantMessage(message?: AgentMessage): boolean {
   return hasVisibleText(resolved.text) || Boolean(message.images?.length);
 }
 
+function turnAwaitingBackgroundTools(
+  visible: AgentMessage[],
+  isLiveTurn: boolean,
+): AgentMessage[] {
+  if (!isLiveTurn || visible.length < 2) return [];
+  const last = visible[visible.length - 1];
+  if (!isDeliverableAssistantMessage(last)) return [];
+  return visible.slice(0, -1).filter(isActiveToolMessage);
+}
+
+/**
+ * Returns active background tool calls when the current live turn already has
+ * a non-streaming assistant reply delivered after those tools (e.g. agy waiting
+ * on non-daemon background commands before closing `session/prompt`).
+ */
+export function findAwaitingBackgroundTools(
+  messages: AgentMessage[],
+  busy: boolean,
+): AgentMessage[] {
+  if (!busy) return [];
+  const turn: AgentMessage[] = [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (!isVisibleMessage(m)) continue;
+    if (m.kind === "message" && m.role === "user") break;
+    turn.unshift(m);
+  }
+  return turnAwaitingBackgroundTools(turn, true);
+}
+
 /**
  * Turn 级信息流聚合（参考 CodexScope PiTimeline）：
  * 同一用户回合内的思考、工具调用与中间过渡说明统一收拢到一个过程流块；
@@ -432,8 +455,10 @@ export function buildTranscriptBlocks(
       last?.kind === "message" && last.role === "assistant"
         ? splitInlineThinking(last.text, last.thinking, last.streaming)
         : null;
+    const awaitingBackground =
+      turnAwaitingBackgroundTools(visible, isLiveTurn).length > 0;
     const lastIsDeliverable =
-      !isLiveTurn &&
+      (!isLiveTurn || awaitingBackground) &&
       last?.kind === "message" &&
       last.role === "assistant" &&
       (hasVisibleText(lastResolved?.text) || Boolean(last.images?.length));
@@ -466,7 +491,6 @@ export function buildTranscriptBlocks(
         toolCount,
         liveStepTitle,
         unresolvedErrorCount,
-        recoveredErrorCount,
       } = buildStepsAndTicker(processEntries);
       const executionTimes = rawMessages
         .filter((m) => m.kind !== "notice")
@@ -505,12 +529,12 @@ export function buildTranscriptBlocks(
         tickerItems,
         rawMessages,
         running: processLive,
-        statusTitle: processLive
-          ? liveStepTitle
-          : unresolvedErrorCount > 0
-            ? "已执行（含失败）"
-            : recoveredErrorCount > 0
-              ? "已完成（已恢复）"
+        statusTitle: awaitingBackground
+          ? "已回复 · 等待后台任务"
+          : processLive
+            ? liveStepTitle
+            : unresolvedErrorCount > 0
+              ? "已执行（含失败）"
               : "已完成",
         summaryText: summaryParts.join(" · ") || "执行完成",
         stepCount: Math.max(steps.length, tickerItems.length),

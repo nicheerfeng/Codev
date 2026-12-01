@@ -37,6 +37,9 @@ fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std
         last_activity_ms: AtomicU64::new(now_ms()),
         update_steps_calls: Mutex::new(HashSet::new()),
         pending_config: Mutex::new(PendingRuntimeConfig::default()),
+        pi_steering: Mutex::new(Vec::new()),
+        pi_running: AtomicBool::new(false),
+        pi_models_at_start: None,
         agy_relay: None,
     });
     lock(&host.runtimes).insert(sid.into(), runtime.clone());
@@ -135,6 +138,9 @@ async fn pi_delta_streaming_tool_only_cleanup_and_empty_error_do_not_block() {
         }
     }));
     host.handle_frame(&sid, &runtime, json!({"type": "agent_end"}));
+    assert_eq!(host.view(&sid).unwrap().state, "working");
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_settled", "aborted": false}));
+    assert_eq!(host.view(&sid).unwrap().state, "idle");
 
     let view = host.view(&sid).unwrap();
     assert!(view.error.is_none(), "empty errorMessage must not populate v.error");
@@ -1206,6 +1212,8 @@ async fn pi_error_turn_preserves_context_queue_and_routes_error_to_notice() {
         }),
     );
     host.handle_frame(&sid, &runtime, json!({"type": "agent_end"}));
+    assert_eq!(host.view(&sid).unwrap().state, "working");
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_settled", "aborted": false}));
     tokio::time::sleep(std::time::Duration::from_millis(40)).await;
 
     let view = host.view(&sid).unwrap();
@@ -1297,6 +1305,184 @@ async fn antigravity_disables_official_login_and_strips_legacy_desktop_sessions(
     host.apply_native_history(vec![]).unwrap();
     assert!(host.view(&desktop_sid).is_err(), "legacy desktop session must be pruned");
     assert!(host.view(&sid).is_ok(), "fresh CLI session remains intact");
+}
+
+#[tokio::test]
+async fn chat_workspace_uses_lazy_isolated_dir_retires_on_discard_and_gcs_orphans() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+
+    // 1. session.create with kind=chat creates a hidden chat workspace under chat-sessions without eagerly making the folder
+    let created = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "chat-create-1".into(),
+                operation: "session.create".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({ "kind": "chat", "harnessId": "pi", "connect": false }),
+            },
+        )
+        .await
+        .unwrap();
+    let sid = created["id"].as_str().unwrap().to_string();
+    let wid = created["workspaceId"].as_str().unwrap().to_string();
+    assert!(host.is_chat_session(&sid));
+    let ws = lock(&host.state).workspaces.get(&wid).unwrap().clone();
+    assert_eq!(ws.kind, "chat");
+    assert_eq!(ws.title, "聊天");
+    assert!(ws.cwd.contains("chat-sessions"));
+    assert!(!std::path::Path::new(&ws.cwd).exists(), "scratch dir must be lazy until runtime starts");
+
+    // 2. Discarding the empty chat session removes both the session and its hidden chat workspace + dir
+    std::fs::create_dir_all(&ws.cwd).unwrap();
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "chat-discard-1".into(),
+            operation: "session.discard_empty".into(),
+            session_id: Some(sid.clone()),
+            instance_id: None,
+            payload: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(host.view(&sid).is_err());
+    assert!(!lock(&host.state).workspaces.contains_key(&wid));
+    assert!(!std::path::Path::new(&ws.cwd).exists());
+
+    // 3. gc_orphan_chat_dirs keeps live chat dirs and removes stale unreferenced dirs
+    let live = host.create_chat_session("acp:antigravity", "Live Chat").unwrap();
+    let live_wid = host.view(&live).unwrap().binding.workspace_id;
+    let live_cwd = lock(&host.state).workspaces.get(&live_wid).unwrap().cwd.clone();
+    std::fs::create_dir_all(&live_cwd).unwrap();
+    let orphan_dir = host.chat_sessions_root().join("2026-01-01").join("orphan-chat");
+    std::fs::create_dir_all(&orphan_dir).unwrap();
+
+    host.gc_orphan_chat_dirs(std::time::Duration::ZERO);
+    assert!(std::path::Path::new(&live_cwd).exists());
+    assert!(!orphan_dir.exists());
+
+    // 4. session.delete removes an existing chat session and retires its workspace + scratch dir
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "chat-del-1".into(),
+            operation: "session.delete".into(),
+            session_id: Some(live.clone()),
+            instance_id: None,
+            payload: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(host.view(&live).is_err());
+    assert!(!lock(&host.state).workspaces.contains_key(&live_wid));
+    assert!(!std::path::Path::new(&live_cwd).exists());
+}
+
+#[tokio::test]
+async fn compact_live_images_codex_input_image_and_session_image_read_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let host = test_host(&dir);
+    let desktop = Principal { desktop: true, id: "desktop".into() };
+    let ws = host.workspace(repo.to_string_lossy().as_ref()).unwrap();
+
+    // 1. Live view compaction preserves thumbnailData & uri instead of stripping >256KB image to unavailable
+    let sid = host.create(&ws.id, "acp:antigravity", "Img Session").unwrap();
+    let huge = "A".repeat(300 * 1024);
+    let thumb = "THUMB_B64".to_string();
+    let local_png = repo.join("sample.png");
+    let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+    std::fs::write(&local_png, png_bytes).unwrap();
+    let local_uri = local_png.to_string_lossy().replace('\\', "/");
+
+    host.update(&sid, None, |v| {
+        v.messages.push(Message {
+            id: "u-img".into(),
+            kind: "message".into(),
+            role: "user".into(),
+            text: "check".into(),
+            images: vec![json!({
+                "type": "image",
+                "id": "img-1",
+                "mimeType": "image/png",
+                "data": huge,
+                "thumbnailData": thumb,
+                "uri": local_uri,
+            })],
+            ..Message::default()
+        });
+    });
+    let view = host.view(&sid).unwrap();
+    let stored = &view.messages[0].images[0];
+    assert_eq!(stored["data"], json!("THUMB_B64"));
+    assert_eq!(stored["thumbnailData"], json!("THUMB_B64"));
+    assert_eq!(stored["uri"], json!(local_uri));
+    assert!(stored.get("unavailable").is_none());
+
+    // prompt_wire_images keeps only type/data/mimeType
+    let wire = history::prompt_wire_images(&[json!({
+        "type": "image",
+        "id": "i1",
+        "mimeType": "image/png",
+        "data": "RAW",
+        "thumbnailData": "THUMB",
+        "uri": local_uri,
+    })]);
+    assert_eq!(wire, vec![json!({ "type": "image", "mimeType": "image/png", "data": "RAW" })]);
+
+    // 2. session.image.read returns base64 for allowed session file and rejects outside unreferenced path
+    let read_res = host.dispatch(&desktop, Command {
+        request_id: "img-read-1".into(),
+        operation: "session.image.read".into(),
+        session_id: Some(sid.clone()),
+        instance_id: None,
+        payload: json!({ "uri": local_uri }),
+    }).await.unwrap();
+    assert_eq!(read_res["mimeType"], json!("image/png"));
+    assert_eq!(read_res["data"], json!(crate::modules::voice::base64_encode(png_bytes)));
+
+    let outside = dir.path().join("outside.png");
+    std::fs::write(&outside, png_bytes).unwrap();
+    let blocked = host.dispatch(&desktop, Command {
+        request_id: "img-read-2".into(),
+        operation: "session.image.read".into(),
+        session_id: Some(sid.clone()),
+        instance_id: None,
+        payload: json!({ "uri": outside.to_string_lossy().to_string() }),
+    }).await;
+    assert!(blocked.is_err());
+
+    // 3. Codex JSONL input_image with huge inline data:image/...;base64,... sets native-history URI and lazy-reads full data
+    let big_b64 = "iVBORw0KGgo=".to_string() + &"B".repeat(270 * 1024);
+    let codex_file = dir.path().join("codex-rollout.jsonl");
+    let codex_row = json!({
+        "timestamp": "2026-11-30T10:00:00Z",
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "user",
+            "content": [
+                { "type": "input_text", "text": "look at codex image" },
+                { "type": "input_image", "image_url": format!("data:image/png;base64,{big_b64}") }
+            ]
+        }
+    });
+    std::fs::write(&codex_file, format!("{codex_row}\n")).unwrap();
+    let (codex_msgs, _) = history::read_codex(&codex_file, None).unwrap();
+    assert_eq!(codex_msgs.len(), 1);
+    assert_eq!(codex_msgs[0].images[0]["uri"], json!("native-history:0:1"));
+    assert!(codex_msgs[0].images[0].get("unavailable").is_none());
+
+    let resolved_codex = history::read_native_history_image(&codex_file, "native-history:0:1").unwrap();
+    assert_eq!(resolved_codex["mimeType"], json!("image/png"));
+    assert_eq!(resolved_codex["data"], json!(big_b64));
 }
 
 

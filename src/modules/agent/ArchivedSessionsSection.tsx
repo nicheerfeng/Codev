@@ -7,7 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HarnessIcon } from "./HarnessIcon";
-import type { SessionSummary, Workspace } from "./types";
+import { isChatWorkspace, type SessionSummary, type Workspace } from "./types";
 
 export function ArchivedSessionsSection({
   archive,
@@ -76,7 +76,11 @@ export function ArchivedSessionsSection({
                         <span className="min-w-0 flex-1 truncate">
                           {session.title}
                         </span>
-                        {ws?.title && <small>{ws.title}</small>}
+                        {ws && (
+                          <small>
+                            {isChatWorkspace(ws) ? "聊天" : ws.title}
+                          </small>
+                        )}
                       </button>
                     </div>
                   </ContextMenuTrigger>

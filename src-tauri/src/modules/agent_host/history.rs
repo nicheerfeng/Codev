@@ -130,7 +130,322 @@ pub fn content_text(value: &Value) -> String {
         .to_string()
 }
 
+pub(super) const LIVE_IMAGE_MAX_BASE64: usize = 256 * 1024;
+pub(super) const HISTORY_IMAGE_MAX_BASE64: usize = 5 * 1024 * 1024;
+pub(super) const NATIVE_HISTORY_IMAGE_URI_PREFIX: &str = "native-history:";
+
+fn mime_for_image_ext(ext: &str) -> Option<&'static str> {
+    match ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        "svg" => Some("image/svg+xml"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+pub fn sniff_image_mime_bytes(bytes: &[u8], fallback_hint: Option<&str>) -> Option<String> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Some("image/png".into());
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg".into());
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif".into());
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp".into());
+    }
+    if bytes.starts_with(b"BM") {
+        return Some("image/bmp".into());
+    }
+    if bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]) {
+        return Some("image/x-icon".into());
+    }
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && matches!(&bytes[8..12], b"avif" | b"avis") {
+        return Some("image/avif".into());
+    }
+    if let Ok(head) = std::str::from_utf8(&bytes[..bytes.len().min(512)]) {
+        let lower = head.trim_start().to_ascii_lowercase();
+        if lower.starts_with("<svg") || (lower.starts_with("<?xml") && lower.contains("<svg")) {
+            return Some("image/svg+xml".into());
+        }
+    }
+    fallback_hint.and_then(|hint| {
+        if let Some(ext) = Path::new(hint).extension().and_then(|s| s.to_str()) {
+            mime_for_image_ext(ext).map(str::to_string)
+        } else {
+            let trimmed = hint.trim();
+            trimmed.starts_with("image/").then(|| trimmed.to_string())
+        }
+    })
+}
+
+pub fn parse_data_image_url(raw: &str) -> Option<(String, String)> {
+    let rest = raw.trim().strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    let mut parts = meta.split(';');
+    let mime = parts.next()?.trim();
+    if !mime.starts_with("image/") || !parts.any(|p| p.trim().eq_ignore_ascii_case("base64")) {
+        return None;
+    }
+    let data = payload.trim();
+    if data.is_empty() {
+        return None;
+    }
+    Some((mime.to_string(), data.to_string()))
+}
+
+pub fn file_uri_to_path(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with(NATIVE_HISTORY_IMAGE_URI_PREFIX) {
+        return None;
+    }
+    if trimmed.starts_with("file://") {
+        return url::Url::parse(trimmed).ok()?.to_file_path().ok();
+    }
+    Some(PathBuf::from(trimmed))
+}
+
+fn infer_mime_from_value(value: &Value, uri: Option<&str>) -> String {
+    value
+        .get("mimeType")
+        .or_else(|| value.get("mime_type"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            uri.and_then(|u| Path::new(u).extension().and_then(|s| s.to_str()))
+                .and_then(mime_for_image_ext)
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "image/png".into())
+}
+
+fn build_normalized_image(
+    id: Option<String>,
+    mime_type: String,
+    data: Option<String>,
+    thumbnail_data: Option<String>,
+    uri: Option<String>,
+    explicit_unavailable: bool,
+) -> Value {
+    let clean_thumb = thumbnail_data.filter(|s| !s.is_empty() && s.len() <= LIVE_IMAGE_MAX_BASE64);
+    let clean_data = data.filter(|s| !s.is_empty() && s.len() < HISTORY_IMAGE_MAX_BASE64);
+    let clean_uri = uri.filter(|s| !s.trim().is_empty());
+    let unavailable =
+        (explicit_unavailable && clean_data.is_none() && clean_thumb.is_none())
+            || (clean_data.is_none() && clean_thumb.is_none() && clean_uri.is_none());
+
+    let mut obj = serde_json::Map::new();
+    obj.insert("type".into(), json!("image"));
+    obj.insert("mimeType".into(), json!(mime_type));
+    if let Some(id) = id.filter(|s| !s.is_empty()) {
+        obj.insert("id".into(), json!(id));
+    }
+    if let Some(data) = clean_data {
+        obj.insert("data".into(), json!(data));
+    }
+    if let Some(thumb) = clean_thumb {
+        obj.insert("thumbnailData".into(), json!(thumb));
+    }
+    if let Some(uri) = clean_uri {
+        obj.insert("uri".into(), json!(uri));
+    }
+    if unavailable {
+        obj.insert("unavailable".into(), json!(true));
+    }
+    Value::Object(obj)
+}
+
+/// Normalize image/input_image/embedded-resource payloads across Pi, Codex, Antigravity, and generic ACP.
+pub fn normalize_image_value(part: &Value) -> Option<Value> {
+    let kind = text(part, "type");
+    let id = part.get("id").and_then(Value::as_str).map(str::to_string);
+    let explicit_unavailable = part
+        .get("unavailable")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    match kind.as_str() {
+        "image" => {
+            let mut uri = part
+                .get("uri")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let mut mime = infer_mime_from_value(part, uri.as_deref());
+            let mut data = part
+                .get("data")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if let Some(ref raw_data) = data {
+                if let Some((parsed_mime, parsed_b64)) = parse_data_image_url(raw_data) {
+                    mime = parsed_mime;
+                    data = Some(parsed_b64);
+                }
+            }
+            if uri.is_none() {
+                if let Some(url_str) = part.get("url").and_then(Value::as_str) {
+                    if let Some((parsed_mime, parsed_b64)) = parse_data_image_url(url_str) {
+                        mime = parsed_mime;
+                        if data.is_none() {
+                            data = Some(parsed_b64);
+                        }
+                    } else if !url_str.trim().is_empty() {
+                        uri = Some(url_str.trim().to_string());
+                        mime = infer_mime_from_value(part, uri.as_deref());
+                    }
+                }
+            }
+            let thumb = part
+                .get("thumbnailData")
+                .or_else(|| part.get("thumbnail_data"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            Some(build_normalized_image(
+                id,
+                mime,
+                data,
+                thumb,
+                uri,
+                explicit_unavailable,
+            ))
+        }
+        "input_image" | "image_url" => {
+            let url_val = part
+                .get("image_url")
+                .or_else(|| part.get("url"))
+                .and_then(|v| v.as_str().or_else(|| v.get("url").and_then(Value::as_str)))?;
+            if let Some((mime, b64)) = parse_data_image_url(url_val) {
+                Some(build_normalized_image(
+                    id,
+                    mime,
+                    Some(b64),
+                    None,
+                    None,
+                    explicit_unavailable,
+                ))
+            } else {
+                let uri = url_val.trim().to_string();
+                if uri.is_empty() {
+                    return None;
+                }
+                let mime = infer_mime_from_value(part, Some(&uri));
+                Some(build_normalized_image(
+                    id,
+                    mime,
+                    None,
+                    None,
+                    Some(uri),
+                    explicit_unavailable,
+                ))
+            }
+        }
+        "resource" => {
+            let res = part.get("resource")?;
+            let uri = res.get("uri").and_then(Value::as_str).map(str::to_string);
+            let mime = infer_mime_from_value(res, uri.as_deref());
+            if !mime.starts_with("image/") {
+                return None;
+            }
+            let data = res.get("blob").and_then(Value::as_str).map(str::to_string);
+            Some(build_normalized_image(
+                id,
+                mime,
+                data,
+                None,
+                uri,
+                explicit_unavailable,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Keep snapshot payloads compact while preserving `thumbnailData` and `uri` instead of destroying >256 KB images.
+pub fn compact_live_image_for_view(image: &Value) -> Value {
+    let data = image.get("data").and_then(Value::as_str);
+    let too_large = data.is_some_and(|s| s.len() > LIVE_IMAGE_MAX_BASE64);
+    if !too_large {
+        return image.clone();
+    }
+    let thumb = image
+        .get("thumbnailData")
+        .or_else(|| image.get("thumbnail_data"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && s.len() <= LIVE_IMAGE_MAX_BASE64)
+        .map(str::to_string);
+    let uri = image
+        .get("uri")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string);
+    let id = image.get("id").and_then(Value::as_str).map(str::to_string);
+    let mime = infer_mime_from_value(image, uri.as_deref());
+    build_normalized_image(id, mime, thumb.clone(), thumb, uri, false)
+}
+
+/// Strip UI-only fields (`thumbnailData`, `uri`, `id`) before sending standard image parts to agent runtimes.
+pub fn prompt_wire_images(images: &[Value]) -> Vec<Value> {
+    images
+        .iter()
+        .filter_map(|image| {
+            let data = image.get("data").and_then(Value::as_str)?;
+            let mime = image
+                .get("mimeType")
+                .or_else(|| image.get("mime_type"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())?;
+            Some(json!({
+                "type": "image",
+                "data": data,
+                "mimeType": mime,
+            }))
+        })
+        .collect()
+}
+
+pub fn read_native_history_image(path: &Path, uri: &str) -> Result<Value, String> {
+    let spec = uri
+        .strip_prefix(NATIVE_HISTORY_IMAGE_URI_PREFIX)
+        .ok_or("无效的历史图片标识")?;
+    let (line_str, part_str) = spec.split_once(':').ok_or("无效的历史图片索引")?;
+    let target_line: usize = line_str.parse().map_err(|_| "无效的历史图片行号")?;
+    let target_part: usize = part_str.parse().map_err(|_| "无效的历史图片序号")?;
+    let file = std::fs::File::open(path).map_err(|e| format!("无法打开原生历史文件：{e}"))?;
+    let line = BufReader::new(file)
+        .lines()
+        .nth(target_line)
+        .ok_or("历史记录行不存在")?
+        .map_err(|e| e.to_string())?;
+    let value: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+    let part = value
+        .pointer(&format!("/message/content/{target_part}"))
+        .or_else(|| value.pointer(&format!("/payload/content/{target_part}")))
+        .ok_or("历史图片内容不存在")?;
+    let normalized = normalize_image_value(part).ok_or("历史记录条目不是图片")?;
+    let data = normalized
+        .get("data")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or("历史图片内容为空或超出限制")?;
+    let mime = normalized
+        .get("mimeType")
+        .and_then(Value::as_str)
+        .unwrap_or("image/png");
+    Ok(json!({ "data": data, "mimeType": mime }))
+}
+
 pub fn message_parts(value: &Value, id: &str) -> Vec<Message> {
+    message_parts_with_line(value, id, None)
+}
+
+fn message_parts_with_line(value: &Value, id: &str, line_idx: Option<usize>) -> Vec<Message> {
     let role = text(value, "role");
     let content = value.get("content").cloned().unwrap_or(Value::Null);
     let created_at = parse_timestamp_ms(value.get("timestamp"));
@@ -169,24 +484,31 @@ pub fn message_parts(value: &Value, id: &str) -> Vec<Message> {
     let mut tools = vec![];
     if let Some(parts) = content.as_array() {
         for (i, part) in parts.iter().enumerate() {
+            if let Some(mut image) = normalize_image_value(part) {
+                if let Some(lidx) = line_idx {
+                    let needs_ref = image
+                        .get("data")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| s.len() > LIVE_IMAGE_MAX_BASE64)
+                        && image.get("uri").and_then(Value::as_str).is_none();
+                    if needs_ref {
+                        if let Some(obj) = image.as_object_mut() {
+                            obj.insert(
+                                "uri".into(),
+                                json!(format!("{NATIVE_HISTORY_IMAGE_URI_PREFIX}{lidx}:{i}")),
+                            );
+                        }
+                        image = compact_live_image_for_view(&image);
+                    }
+                }
+                message.images.push(image);
+                continue;
+            }
             match text(part, "type").as_str() {
                 "thinking" => {
                     if let Some(t) = part.get("thinking").and_then(Value::as_str) {
                         message.thinking.push_str(t);
                     }
-                }
-                "image" => {
-                    let image = if part
-                        .get("data")
-                        .and_then(Value::as_str)
-                        .map(|s| s.len() < 5 * 1024 * 1024)
-                        .unwrap_or(false)
-                    {
-                        part.clone()
-                    } else {
-                        json!({"type":"image","mimeType":part.get("mimeType"),"unavailable":true})
-                    };
-                    message.images.push(image);
                 }
                 "toolCall" => {
                     let mut tool = Message {
@@ -253,9 +575,9 @@ pub fn read_pi(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usiz
     if file.metadata().map_err(|e| e.to_string())?.len() > 128 * 1024 * 1024 {
         return Err("会话超过 128 MiB，请先使用 Pi 导出或缩减历史".into());
     }
-    let mut records: HashMap<String, (Option<String>, Value)> = HashMap::new();
+    let mut records: HashMap<String, (Option<String>, usize, Value)> = HashMap::new();
     let mut leaf = None;
-    for line in BufReader::new(file).lines() {
+    for (line_idx, line) in BufReader::new(file).lines().enumerate() {
         let line = line.map_err(|e| e.to_string())?;
         let Ok(value) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -269,7 +591,7 @@ pub fn read_pi(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usiz
             .and_then(Value::as_str)
             .map(str::to_string);
         leaf = Some(id.clone());
-        records.insert(id, (parent, value));
+        records.insert(id, (parent, line_idx, value));
     }
     let mut chain = vec![];
     let mut seen = HashSet::new();
@@ -277,18 +599,18 @@ pub fn read_pi(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usiz
         if !seen.insert(id.clone()) {
             break;
         }
-        let Some((parent, value)) = records.get(&id) else {
+        let Some((parent, line_idx, value)) = records.get(&id) else {
             break;
         };
-        chain.push((id, value.clone()));
+        chain.push((id, *line_idx, value.clone()));
         leaf = parent.clone();
     }
     chain.reverse();
     let mut messages: Vec<Message> = vec![];
-    for (id, entry) in chain {
+    for (id, line_idx, entry) in chain {
         let entry_ts = parse_timestamp_ms(entry.get("timestamp"));
         if let Some(value) = entry.get("message") {
-            for mut part in message_parts(value, &id) {
+            for mut part in message_parts_with_line(value, &id, Some(line_idx)) {
                 if part.created_at == 0 {
                     part.created_at = entry_ts;
                 }
@@ -540,7 +862,7 @@ pub fn read_codex(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, u
                 }
             }
             _ => {
-                for mut part in message_parts(payload, &format!("codex:{i}")) {
+                for mut part in message_parts_with_line(payload, &format!("codex:{i}"), Some(i)) {
                     if part.created_at == 0 {
                         part.created_at = ts;
                     }

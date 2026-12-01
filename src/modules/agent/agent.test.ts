@@ -1,7 +1,18 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { splitUserAttachmentText, withAttachmentPrompt } from "./attachments";
+import {
+  base64ImageSrc,
+  prepareAgentImageFromBytes,
+  splitUserAttachmentText,
+  withAttachmentPrompt,
+} from "./attachments";
+import {
+  closeImageLightbox,
+  getImageLightbox,
+  openImageLightbox,
+  updateImageLightboxSrc,
+} from "../reader/imageLightboxStore";
 import {
   moveDisplayedItem,
   promoteLiveOrder,
@@ -15,6 +26,7 @@ import {
   mergeView,
   shareMessage,
   useAgentStore,
+  withInflightPrompt,
 } from "./store";
 import {
   collectTurnFileChanges,
@@ -23,7 +35,10 @@ import {
   groupProcessSteps,
   summarizeProcessBlock,
 } from "./toolFormat";
-import { buildTranscriptBlocks } from "./turnTimeline";
+import {
+  buildTranscriptBlocks,
+  findAwaitingBackgroundTools,
+} from "./turnTimeline";
 import type { AgentMessage, SessionView } from "./types";
 
 function makeMessage(overrides: Partial<AgentMessage> = {}): AgentMessage {
@@ -215,6 +230,10 @@ describe("agent Phase 1 store & transport contracts", () => {
     try {
       const client = new AgentHostClient();
       const frames: string[] = [];
+      let readyCount = 0;
+      client.onReady(() => {
+        readyCount += 1;
+      });
       client.connect(
         { endpoint: "ws://127.0.0.1:9999/v1/ws", token: "tok" },
         (frame) => frames.push(frame.type),
@@ -234,6 +253,7 @@ describe("agent Phase 1 store & transport contracts", () => {
           },
         }),
       });
+      expect(readyCount).toBe(1);
       // Simulate sequence gap (sequence 5 while expecting 2)
       lastSocket!.onmessage?.({
         data: JSON.stringify({
@@ -267,6 +287,7 @@ describe("agent Phase 1 store & transport contracts", () => {
       });
       await new Promise((r) => setTimeout(r, 0));
       expect(frames).toContain("resync");
+      expect(readyCount).toBe(2);
       expect(lastSocket!.closed).toBe(false);
       client.disconnect();
     } finally {
@@ -667,7 +688,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     const proc = blocks[1];
     expect(proc.kind).toBe("process");
     if (proc.kind === "process") {
-      expect(proc.statusTitle).toBe("已完成（已恢复）");
+      expect(proc.statusTitle).toBe("已完成");
       expect(proc.fileChanges).toHaveLength(2);
       expect(proc.fileChanges[0]).toMatchObject({
         path: "d:/repo/src/a.ts",
@@ -812,5 +833,276 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     if (notice.kind === "message") {
       expect(notice.message.kind).toBe("notice");
     }
+  });
+
+  it("renders a permanent chat section between projects and archive and centers sidebar header action icons", () => {
+    const sidebarSource = readFileSync(
+      resolve(__dirname, "AgentSidebar.tsx"),
+      "utf8",
+    );
+    const cssSource = readFileSync(resolve(__dirname, "agent.css"), "utf8");
+    const paneSource = readFileSync(
+      resolve(__dirname, "AgentPane.tsx"),
+      "utf8",
+    );
+    const composerSource = readFileSync(
+      resolve(__dirname, "AgentComposer.tsx"),
+      "utf8",
+    );
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+
+    const projectSectionIdx = sidebarSource.indexOf('{ id: "", name: "项目" }');
+    const chatSectionIdx = sidebarSource.indexOf("data-agent-chat-section=");
+    const archiveSectionIdx = sidebarSource.indexOf("<ArchivedSessionsSection");
+    expect(projectSectionIdx).toBeGreaterThan(-1);
+    expect(chatSectionIdx).toBeGreaterThan(projectSectionIdx);
+    expect(archiveSectionIdx).toBeGreaterThan(chatSectionIdx);
+    expect(sidebarSource).toContain('aria-label="新建聊天"');
+    expect(sidebarSource).toContain("!isChatWorkspace(workspace)");
+    expect(cssSource).toContain(
+      ".agent-sidebar-root>button:not(.agent-group-toggle){display:inline-flex;align-items:center;justify-content:center",
+    );
+
+    expect(paneSource).toContain('activeChatMode ? "聊天" : activeWorkspace?.title');
+    expect(paneSource).toContain("`${titleName} (聊天)`");
+    expect(composerSource).toContain("{!chatMode && (");
+    expect(transcriptSource).toContain("usePreferencesStore((s) => s.gitUiEnabled) && !chatMode");
+  });
+
+  it("toggles project collapse/expand when clicking the project title button as well as the chevron", () => {
+    const sidebarSource = readFileSync(
+      resolve(__dirname, "AgentSidebar.tsx"),
+      "utf8",
+    );
+    expect(sidebarSource).toContain("const toggleWorkspace = (");
+    expect(sidebarSource).toContain("toggleWorkspace(workspace.id, isOpen)");
+    expect(sidebarSource).toContain(
+      "toggleWorkspace(workspace.id, isOpen, true)",
+    );
+  });
+
+  it("surfaces delivered non-streaming reply and background wait status when agy holds prompt open for an active background command", () => {
+    const bgTool = makeMessage({
+      id: "t1",
+      kind: "toolCall",
+      toolName: "run_command",
+      arguments: { CommandLine: "pnpm tauri dev" },
+      status: "in_progress",
+      createdAt: 2000,
+    });
+    const streamingMsgs: AgentMessage[] = [
+      makeMessage({ id: "u1", role: "user", text: "启动调试窗口", createdAt: 1000 }),
+      bgTool,
+      makeMessage({
+        id: "a1",
+        role: "assistant",
+        text: "正在启动",
+        streaming: true,
+        status: "streaming",
+        createdAt: 3000,
+      }),
+    ];
+    expect(findAwaitingBackgroundTools(streamingMsgs, true)).toEqual([]);
+
+    const settledMsgs: AgentMessage[] = [
+      streamingMsgs[0],
+      bgTool,
+      makeMessage({
+        id: "a1",
+        role: "assistant",
+        text: "已启动便携调试窗口，请确认。",
+        streaming: false,
+        status: "completed",
+        createdAt: 3500,
+      }),
+    ];
+    expect(findAwaitingBackgroundTools(settledMsgs, true).map((m) => m.id)).toEqual(["t1"]);
+    expect(findAwaitingBackgroundTools(settledMsgs, false)).toEqual([]);
+
+    const blocks = buildTranscriptBlocks(settledMsgs, true, "d:/repo");
+    expect(blocks.map((b) => b.kind)).toEqual(["message", "process", "message"]);
+    expect(blocks[1]).toMatchObject({
+      kind: "process",
+      running: true,
+      statusTitle: "已回复 · 等待后台任务",
+    });
+    expect(blocks[2]).toMatchObject({
+      kind: "message",
+      message: { id: "a1", text: "已启动便携调试窗口，请确认。" },
+    });
+  });
+
+  it("normalizes image payloads, preserves uri, and safely upgrades lightbox src", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+    const prepared = await prepareAgentImageFromBytes(pngBytes, "image/png", {
+      uri: "C:/tmp/demo.png",
+    });
+    expect(prepared.mimeType).toBe("image/png");
+    expect(prepared.uri).toBe("C:/tmp/demo.png");
+    expect(prepared.id).toBeTruthy();
+    expect(base64ImageSrc("UklGRgAA", "image/png")).toBe(
+      "data:image/webp;base64,UklGRgAA",
+    );
+    expect(base64ImageSrc("/9j/AAAA", "image/png")).toBe(
+      "data:image/jpeg;base64,/9j/AAAA",
+    );
+
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+    expect(transcriptSource).toContain('"session.image.read"');
+    expect(transcriptSource).toContain("resolveFullSrc");
+
+    openImageLightbox("thumb://1", "preview");
+    updateImageLightboxSrc("thumb://other", "full://stale");
+    expect(getImageLightbox()?.src).toBe("thumb://1");
+    updateImageLightboxSrc("thumb://1", "full://1");
+    expect(getImageLightbox()?.src).toBe("full://1");
+    closeImageLightbox();
+  });
+
+  it("keeps viewport running/waiting state synced across summary/host.changed, inflight prompts, and active CSS", async () => {
+    const baseSummary = {
+      id: "vp-sync-1",
+      workspaceId: "w1",
+      harnessId: "pi",
+      title: "Viewport Sync",
+      updatedAt: 1,
+      archived: false,
+      pinned: false,
+      readOnly: false,
+      imported: false,
+      instanceId: "inst-1",
+      revision: 1,
+      state: "idle" as const,
+    };
+    consumeFrameForTest({
+      type: "snapshot",
+      snapshot: {
+        protocolVersion: 1,
+        serverId: "srv-vp",
+        sequence: 1,
+        workspaces: [{ id: "w1", cwd: "/repo", title: "repo" }],
+        sessions: [baseSummary],
+        harnesses: [],
+      },
+    });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 2,
+        kind: "session.patch",
+        sessionId: "vp-sync-1",
+        instanceId: "inst-1",
+        payload: {
+          view: makeView({
+            ...baseSummary,
+            revision: 2,
+            state: "waiting",
+            pendingRequests: [
+              {
+                id: "req-1",
+                kind: "approval",
+                title: "Allow tool",
+                message: "Allow tool?",
+                options: [],
+                defaultValue: "",
+              },
+            ],
+          }),
+          messageOrder: [],
+          messageUpserts: [],
+        },
+      },
+    });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 3,
+        kind: "session.summary",
+        sessionId: "vp-sync-1",
+        instanceId: "inst-1",
+        payload: {
+          ...baseSummary,
+          revision: 3,
+          state: "working",
+        },
+      },
+    });
+    expect(useAgentStore.getState().views["vp-sync-1"]?.state).toBe("working");
+    expect(useAgentStore.getState().views["vp-sync-1"]?.revision).toBe(3);
+    expect(useAgentStore.getState().views["vp-sync-1"]?.pendingRequests).toEqual(
+      [],
+    );
+
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 4,
+        kind: "session.summary",
+        sessionId: "vp-sync-1",
+        instanceId: "inst-1",
+        payload: {
+          ...baseSummary,
+          revision: 1,
+          state: "idle",
+        },
+      },
+    });
+    expect(useAgentStore.getState().views["vp-sync-1"]?.state).toBe("working");
+    expect(useAgentStore.getState().sessions["vp-sync-1"]?.state).toBe(
+      "working",
+    );
+
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 5,
+        kind: "host.changed",
+        payload: {
+          workspaces: [{ id: "w1", cwd: "/repo", title: "repo" }],
+          sessions: [{ ...baseSummary, revision: 4, state: "idle" }],
+          harnesses: [],
+        },
+      },
+    });
+    expect(useAgentStore.getState().views["vp-sync-1"]?.state).toBe("idle");
+    expect(useAgentStore.getState().views["vp-sync-1"]?.revision).toBe(4);
+
+    let release!: () => void;
+    const inflight = withInflightPrompt(
+      "vp-sync-1",
+      "session.prompt",
+      () =>
+        new Promise<void>((resolvePromise) => {
+          release = resolvePromise;
+        }),
+    );
+    expect(useAgentStore.getState().inflightPrompts["vp-sync-1"]).toBe(1);
+    release();
+    await inflight;
+    expect(useAgentStore.getState().inflightPrompts["vp-sync-1"]).toBeUndefined();
+
+    const cssSource = readFileSync(resolve(__dirname, "agent.css"), "utf8");
+    expect(cssSource).toContain(
+      ".agent-viewport-heading.is-active .agent-viewport-title:not(.is-running):not(.is-waiting)>.agent-viewport-pill",
+    );
+    expect(cssSource).toContain(
+      ".agent-viewport-heading .agent-viewport-title.is-running>.agent-viewport-pill",
+    );
+    expect(cssSource).toContain(
+      ".agent-viewport-heading .agent-viewport-title.is-waiting>.agent-viewport-pill",
+    );
+
+    const paneSource = readFileSync(resolve(__dirname, "AgentPane.tsx"), "utf8");
+    expect(paneSource).toContain("state.inflightPrompts[id]");
   });
 });

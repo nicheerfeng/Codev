@@ -3,7 +3,7 @@
 //! execution delegates to `adapter.rs`.
 
 use super::{
-    adapter::{HarnessAdapter, SessionPhase, INTERACTIVE_PROMPT_TIMEOUT, QUERY_TIMEOUT},
+    adapter::{HarnessAdapter, SessionPhase, QUERY_TIMEOUT},
     bridge::{lock, Wire},
     coordinator::{CachedRequest, Host, Runtime},
     protocol::*,
@@ -150,11 +150,15 @@ impl Host {
                 .map(super::coordinator::summary)
                 .collect::<Vec<_>>())),
             "session.create" => {
-                let id = self.create(
-                    &text(payload, "workspaceId"),
-                    &text(payload, "harnessId"),
-                    &text(payload, "title"),
-                )?;
+                let id = if text(payload, "kind") == "chat" {
+                    self.create_chat_session(&text(payload, "harnessId"), &text(payload, "title"))?
+                } else {
+                    self.create(
+                        &text(payload, "workspaceId"),
+                        &text(payload, "harnessId"),
+                        &text(payload, "title"),
+                    )?
+                };
                 if payload
                     .get("connect")
                     .and_then(Value::as_bool)
@@ -166,7 +170,10 @@ impl Host {
             }
             "session.open" | "runtime.subscribe" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                if !self.view(id)?.history_loaded && self.view(id)?.instance_id.is_none() {
+                let view = self.view(id)?;
+                if payload.get("loadHistory").and_then(Value::as_bool) != Some(false)
+                    && !view.history_loaded && view.instance_id.is_none()
+                {
                     self.load_history(id, None).await?;
                 }
                 if payload.get("connect").and_then(Value::as_bool) == Some(true) {
@@ -193,9 +200,34 @@ impl Host {
             }
             "session.prompt" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                self.ensure_runtime_for_prompt(id).await?;
-                let _gate = self.provider_gate.read().await;
+                let _providers = tokio::time::timeout(Duration::from_secs(20), self.provider_gate.read())
+                    .await.map_err(|_| "等待代理供应商配置超时，消息未发送")?;
+                let runtime = self.start_runtime(id, false, false, command.instance_id.as_deref()).await?;
+                let runtime = self.refresh_pi_runtime_for_send(id, runtime).await?;
+                let _gate = tokio::time::timeout(Duration::from_secs(20), runtime.gate.lock())
+                    .await.map_err(|_| "等待会话配置超时，消息未发送")?;
+                if runtime.closing.load(std::sync::atomic::Ordering::Acquire)
+                    || self.view(id)?.instance_id.as_deref() != Some(runtime.instance.as_str())
+                {
+                    return Err("会话运行实例已变化，消息未发送".into());
+                }
+                let view = self.view(id)?;
+                if !view.busy() {
+                    self.apply_pending_config(id, &runtime).await?;
+                }
+                if runtime.bridge.wire == Wire::Pi && view.state == "working" && !view.queue_paused && payload["steer"] == true {
+                    let images = payload["images"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+                    validate_prompt_payload(&text(payload, "text"), images)?;
+                    if !images.is_empty() && !view.capabilities.supports_images {
+                        return Err("当前代理没有声明图片能力".into());
+                    }
+                    if self.adapter_steer_prompt(id, &runtime, payload.clone()).await? {
+                        return Ok(json!({"accepted": true}));
+                    }
+                }
                 self.accept_prompt(id, payload.clone())?;
+                drop(_gate);
+                self.flush();
                 Ok(json!({"accepted": true}))
             }
             "session.cancel" => {
@@ -205,25 +237,39 @@ impl Host {
                     .cloned()
                     .ok_or("会话没有运行")?;
                 self.adapter_cancel_turn(id, runtime).await?;
+                self.flush();
                 Ok(json!({}))
             }
             "session.queue.flush" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                self.ensure_runtime_for_prompt(id).await?;
+                let _providers = self.provider_gate.read().await;
+                let runtime = self.start_runtime(id, false, false, command.instance_id.as_deref()).await?;
+                let runtime = self.refresh_pi_runtime_for_send(id, runtime).await?;
+                let _gate = runtime.gate.lock().await;
+                if !self.view(id)?.busy() {
+                    self.apply_pending_config(id, &runtime).await?;
+                }
                 let next = {
                     let mut state = lock(&self.state);
-                    state
+                    let popped = state
                         .sessions
                         .get_mut(id)
                         .filter(|v| !v.busy() && !v.queue.is_empty())
                         .map(|v| {
                             v.state = SessionPhase::Working.as_str().into();
+                            v.queue_paused = false;
                             v.error = None;
                             v.binding.updated_at = now();
+                            v.revision += 1;
                             v.queue.remove(0)
-                        })
+                        });
+                    if popped.is_some() {
+                        state.dirty.insert(id.into());
+                    }
+                    popped
                 };
                 if let Some(next) = next {
+                    self.flush();
                     self.schedule_prompt(id.to_string(), next);
                     return Ok(json!({ "flushed": true }));
                 }
@@ -231,23 +277,27 @@ impl Host {
             }
             "session.queue.clear" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                self.update(id, None, |v| v.queue.clear());
+                self.update(id, None, |v| { v.queue.clear(); v.queue_paused = false; });
                 Ok(json!({}))
             }
-            "session.queue.remove" => {
+            "session.queue.take" | "session.queue.remove" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                let idx = payload
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .map(|n| n as usize);
-                let qid = text(payload, "id");
-                self.update(id, None, |v| {
-                    if !qid.is_empty() {
-                        v.queue.retain(|item| text(item, "id") != qid);
-                    } else if let Some(i) = idx.filter(|i| *i < v.queue.len()) {
-                        v.queue.remove(i);
+                let index = payload["index"].as_u64().map(|value| value as usize);
+                let queue_id = text(payload, "id");
+                let mut removed = None;
+                self.update(id, None, |view| {
+                    let index = if queue_id.is_empty() {
+                        index.filter(|index| *index < view.queue.len())
+                    } else {
+                        view.queue.iter().position(|item| text(item, "id") == queue_id)
+                    };
+                    if let Some(index) = index {
+                        removed = Some(view.queue.remove(index));
                     }
                 });
+                if operation == "session.queue.take" {
+                    return removed.ok_or_else(|| "这条消息已开始发送或已移出队列".into());
+                }
                 Ok(json!({}))
             }
             "session.queue.update" => {
@@ -294,7 +344,9 @@ impl Host {
                     .and_then(Value::as_u64)
                     .map(|n| n as usize);
                 let qid = text(payload, "id");
-                let mut extracted: Option<Value> = None;
+                let active_runtime = { lock(&self.runtimes).get(id).cloned() };
+                let _gate = if let Some(runtime) = &active_runtime { Some(runtime.gate.lock().await) } else { None };
+                let mut extracted: Option<(usize, Value)> = None;
                 self.update(id, None, |v| {
                     let pos = if !qid.is_empty() {
                         v.queue.iter().position(|item| text(item, "id") == qid)
@@ -302,16 +354,20 @@ impl Host {
                         idx.filter(|i| *i < v.queue.len())
                     };
                     if let Some(i) = pos {
-                        extracted = Some(v.queue.remove(i));
+                        extracted = Some((i, v.queue.remove(i)));
                     }
                 });
-                let Some(mut item) = extracted else {
+                let Some((position, mut item)) = extracted else {
                     return Err("排队消息不存在".into());
                 };
-                let active_runtime = { lock(&self.runtimes).get(id).cloned() };
-                if let Some(runtime) = active_runtime {
-                    if self.adapter_steer_prompt(id, &runtime, item.clone()).await? {
-                        return Ok(json!({ "steered": true }));
+                if let Some(runtime) = active_runtime.as_ref() {
+                    match self.adapter_steer_prompt(id, runtime, item.clone()).await {
+                        Ok(true) => return Ok(json!({"steered": true})),
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.update(id, None, |v| v.queue.insert(position.min(v.queue.len()), item));
+                            return Err(error);
+                        }
                     }
                 }
                 self.update(id, None, |v| {
@@ -392,47 +448,31 @@ impl Host {
                 {
                     return Err("只能清理未发送消息的新会话".into());
                 }
-                let _refresh = self.native_refresh.lock().await;
-                self.stop_runtime(id)?;
-                lock(&self.store).remove_session(id)?;
-                let mut st = lock(&self.state);
-                st.sessions.remove(id);
-                st.published_messages.remove(id);
-                st.dirty.remove(id);
-                st.global_dirty = true;
+                self.remove_session_record(id, &view, false).await?;
                 Ok(json!({"discarded": true}))
+            }
+            "session.delete" => {
+                principal.require_desktop()?;
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                let view = self.view(id)?;
+                if view.busy() {
+                    return Err("运行中的会话不能删除，请先停止".into());
+                }
+                self.remove_session_record(id, &view, true).await?;
+                Ok(json!({"deleted": true}))
             }
             "session.file.read" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 self.agent_file(id, payload, false).await
             }
+            "session.image.read" => {
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                self.read_session_image(id, &text(payload, "uri")).await
+            }
             "session.model" | "session.thinking" | "session.config" | "session.compact"
             | "session.commands" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let runtime = self.ensure_runtime(id).await?;
-                if matches!(
-                    operation,
-                    "session.model" | "session.thinking" | "session.config"
-                ) {
-                    let view = self.view(id)?;
-                    if view.busy() {
-                        self.queue_session_setting(id, &runtime, operation, payload)?;
-                        let _ = self.save_setting_preference(
-                            id,
-                            runtime.bridge.wire,
-                            &view,
-                            operation,
-                            payload,
-                            true,
-                        );
-                        let updated = self.view(id)?;
-                        return Ok(json!({
-                            "deferred": true,
-                            "model": updated.model,
-                            "thinkingLevel": updated.thinking_level,
-                        }));
-                    }
-                }
                 let _gate = runtime.gate.lock().await;
                 let view = self.view(id)?;
                 if view.busy() {
@@ -476,6 +516,20 @@ impl Host {
                 }
                 Ok(result)
             }
+            "session.export_html" => {
+                principal.require_desktop()?;
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                let view = self.view(id)?;
+                if view.binding.harness_id != "pi" {
+                    return Err("仅 Pi 会话支持原生网页导出".into());
+                }
+                let source = view.binding.native_session_path.ok_or("该会话还没有原生历史可以导出")?;
+                let output = text(payload, "outputPath");
+                let descriptor = self.harnesses().into_iter().find(|item| item.id == "pi").ok_or("Pi 未配置")?;
+                let (binary, args) = super::registry::launch(&descriptor)?;
+                tokio::task::spawn_blocking(move || super::pi_settings::export_session(&binary, args, &source, &output))
+                    .await.map_err(|error| error.to_string())?
+            }
             "session.fork" => {
                 principal.require_desktop()?;
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -488,6 +542,40 @@ impl Host {
             }
             _ => Err(format!("不支持的会话操作：{operation}")),
         }
+    }
+
+    async fn remove_session_record(
+        self: &Arc<Self>,
+        id: &str,
+        view: &SessionView,
+        hide_native: bool,
+    ) -> Result<(), String> {
+        let _refresh = self.native_refresh.lock().await;
+        self.stop_runtime(id)?;
+        {
+            let store = lock(&self.store);
+            if hide_native
+                && view.binding.imported
+                && view.binding.native_session_id.is_some()
+            {
+                let mut hidden = store
+                    .preference("hiddenNativeSessions")
+                    .and_then(|v| serde_json::from_value::<std::collections::HashSet<String>>(v).ok())
+                    .unwrap_or_default();
+                hidden.insert(super::coordinator::native_session_key(&view.binding));
+                let _ = store.set_preference("hiddenNativeSessions", &json!(hidden));
+            }
+            store.remove_session(id)?;
+        }
+        {
+            let mut st = lock(&self.state);
+            st.sessions.remove(id);
+            st.published_messages.remove(id);
+            st.dirty.remove(id);
+            st.global_dirty = true;
+        }
+        self.retire_chat_workspace_if_unused(&view.binding.workspace_id);
+        Ok(())
     }
 
     async fn fork_pi_session(
@@ -508,16 +596,25 @@ impl Host {
         {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
+        let editing = payload["editLast"].as_bool().unwrap_or(false);
+        let original = if editing {
+            let last = source.messages.iter().rev().find(|message| message.role == "user").ok_or("找不到最后一条用户消息")?;
+            if Some(last.id.as_str()) != payload["messageId"].as_str() {
+                return Err("最后一条消息已变化，请重新选择".into());
+            }
+            Some(last)
+        } else { None };
         let entry_id = payload
             .get("entryId")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let title = format!("{} · 分叉", source.binding.title);
+        let title = format!("{} · {}", source.binding.title, if editing { "重编辑" } else { "分叉" });
         let next = self.create(&source.binding.workspace_id, "pi", &title)?;
         self.update(&next, None, |v| {
             v.binding.native_session_path = source.binding.native_session_path.clone();
+            v.binding.preferences = source.binding.preferences.clone();
             v.binding.read_only = true;
         });
         self.persist(&next)?;
@@ -538,55 +635,47 @@ impl Host {
             }
         };
         let _gate = runtime.gate.lock().await;
-        let (rpc_method, rpc_params) = if let Some(ref eid) = entry_id {
-            ("fork", json!({ "entryId": eid }))
-        } else {
-            ("clone", json!({}))
-        };
-        let cloned = runtime
-            .bridge
-            .request(rpc_method, rpc_params, QUERY_TIMEOUT)
-            .await
-            .and_then(|result| {
-                if result.get("cancelled") == Some(&json!(true)) {
-                    Err("Pi 已取消分叉".into())
-                } else {
-                    Ok(result)
-                }
+        let prepared = async {
+            let mut chosen = entry_id;
+            if let Some(original) = original {
+                let messages = runtime.bridge.request("get_fork_messages", json!({}), Duration::from_secs(8)).await?;
+                let last = messages["messages"].as_array().and_then(|items| items.last()).ok_or("Pi 未返回可编辑的用户消息")?;
+                let native_id = last["entryId"].as_str().ok_or("Pi 未返回原生消息标识")?;
+                let matches = original.source_event_id.as_deref().map_or_else(
+                    || last["text"].as_str().is_some_and(|value| value.trim() == original.text.trim()),
+                    |expected| native_id == expected,
+                );
+                if !matches { return Err("原生会话的最后一条消息已变化，请重新读取会话".into()); }
+                chosen = Some(native_id.into());
+            }
+            let (method, params) = if let Some(entry) = chosen {
+                ("fork", json!({"entryId": entry}))
+            } else { ("clone", json!({})) };
+            let result = runtime.bridge.request(method, params, Duration::from_secs(25)).await?;
+            if result["cancelled"] == true { return Err("Pi 已取消分叉".into()); }
+            self.refresh_pi(&next, &runtime, true).await?;
+            let new_path = self.view(&next)?.binding.native_session_path;
+            if new_path.is_none() || new_path == source.binding.native_session_path {
+                return Err("Pi 没有生成独立会话，分叉已撤销".into());
+            }
+            let _ = runtime.bridge.request("set_session_name", json!({"name": title}), Duration::from_secs(5)).await;
+            self.update(&next, Some(&runtime.instance), |v| {
+                v.binding.read_only = false;
+                v.binding.title = title;
             });
-        let prepared = match cloned {
-            Ok(_) => self.refresh_pi(&next, &runtime, true).await,
-            Err(e) => Err(e),
-        };
-        if let Err(error) = prepared {
-            drop(_gate);
-            cleanup_failed_fork(&next);
-            return Err(error);
-        }
-        let new_path = self.view(&next)?.binding.native_session_path;
-        if new_path.is_none() || new_path == source.binding.native_session_path {
-            drop(_gate);
-            cleanup_failed_fork(&next);
-            return Err("Pi 没有生成独立会话，分叉已撤销".into());
-        }
-        runtime
-            .bridge
-            .request("set_session_name", json!({"name": title}), QUERY_TIMEOUT)
-            .await?;
-        self.update(&next, Some(&runtime.instance), |v| {
-            v.binding.read_only = false;
-            v.binding.title = title;
-        });
-        self.persist(&next)?;
-        Ok(json!(self.view(&next)?))
+            self.persist(&next)?;
+            let view = self.view(&next)?;
+            Ok(if let Some(original) = original {
+                json!({"view": view, "text": result["text"].as_str().unwrap_or(&original.text), "images": original.images})
+            } else { json!(view) })
+        }.await;
+        drop(_gate);
+        if prepared.is_err() { cleanup_failed_fork(&next); }
+        prepared
     }
 
     pub fn accept_prompt(self: &Arc<Self>, id: &str, payload: Value) -> Result<(), String> {
         let runtime = lock(&self.runtimes).get(id).cloned().ok_or("代理未连接")?;
-        let _gate = runtime
-            .gate
-            .try_lock()
-            .map_err(|_| "正在应用会话配置，请稍后发送")?;
         let msg_text = text(&payload, "text");
         let images = payload
             .get("images")
@@ -609,40 +698,10 @@ impl Host {
                 if let Some(obj) = item.as_object_mut() {
                     obj.entry("id").or_insert_with(|| json!(new_id()));
                 }
-                if item.get("steer").and_then(Value::as_bool) == Some(true)
+                if adapter != HarnessAdapter::Pi
+                    && item.get("steer").and_then(Value::as_bool) == Some(true)
                     && adapter.supports_live_steer(&runtime)
                 {
-                    if adapter == HarnessAdapter::Pi {
-                        let runtime_cloned = runtime.clone();
-                        let host_cloned = self.clone();
-                        let sid = id.to_string();
-                        let steer_text = msg_text.clone();
-                        let imgs = images.clone();
-                        tokio::spawn(async move {
-                            let _ = runtime_cloned
-                                .bridge
-                                .request(
-                                    "steer",
-                                    json!({ "message": steer_text, "images": imgs }),
-                                    INTERACTIVE_PROMPT_TIMEOUT,
-                                )
-                                .await;
-                            host_cloned.update(&sid, Some(&runtime_cloned.instance), |v| {
-                                v.messages.push(Message {
-                                    id: new_id(),
-                                    kind: "message".into(),
-                                    role: "user".into(),
-                                    text: steer_text,
-                                    images: imgs,
-                                    status: "completed".into(),
-                                    created_at: now_ms(),
-                                    raw_kind: "pending_user_echo".into(),
-                                    ..Message::default()
-                                });
-                            });
-                        });
-                        return Ok(());
-                    }
                     view.revision += 1;
                     view.binding.updated_at = now();
                     state.dirty.insert(id.into());
@@ -721,10 +780,34 @@ impl Host {
 
     pub fn schedule_prompt(self: &Arc<Self>, id: String, payload: Value) {
         let host = self.clone();
-        let instance = self.view(&id).ok().and_then(|v| v.instance_id);
+        let Some(runtime) = lock(&self.runtimes).get(&id).cloned() else { return };
+        let cancel_seq = runtime.cancel_seq.load(std::sync::atomic::Ordering::Acquire);
         tokio::spawn(async move {
-            if let Err(error) = host.prompt_now(&id, payload).await {
-                host.update(&id, instance.as_deref(), |v| {
+            let pi_gate = if runtime.bridge.wire == Wire::Pi {
+                let guard = runtime.gate.lock().await;
+                if runtime.cancel_seq.load(std::sync::atomic::Ordering::Acquire) != cancel_seq
+                    || !host.view(&id).is_ok_and(|view| view.state == "working" && view.instance_id.as_deref() == Some(runtime.instance.as_str()))
+                {
+                    host.update(&id, None, |view| {
+                        let mut item = payload;
+                        if let Some(fields) = item.as_object_mut() {
+                            fields.entry("id").or_insert_with(|| json!(new_id()));
+                        }
+                        view.queue.insert(0, item);
+                        view.queue_paused = true;
+                    });
+                    return;
+                }
+                runtime.cancelled.store(false, std::sync::atomic::Ordering::Release);
+                Some(guard)
+            } else {
+                None
+            };
+            if let Err(error) = host.prompt_now(&id, &runtime, payload, pi_gate).await {
+                if runtime.bridge.wire == Wire::Pi && runtime.cancel_seq.load(std::sync::atomic::Ordering::Acquire) != cancel_seq {
+                    return;
+                }
+                host.update(&id, Some(&runtime.instance), |v| {
                     if !error.ends_with("响应超时") && !error.contains("长时间无响应") {
                         v.state = SessionPhase::Idle.as_str().into();
                         for m in &mut v.messages {
@@ -949,7 +1032,7 @@ impl Host {
                     if operation == "session.compact" {
                         Duration::from_secs(3600)
                     } else {
-                        QUERY_TIMEOUT
+                        Duration::from_secs(12)
                     },
                 )
                 .await;
@@ -1096,47 +1179,41 @@ impl Host {
     }
 
     pub async fn apply_pending_config(&self, id: &str, runtime: &Arc<Runtime>) -> Result<(), String> {
-        let pending = std::mem::take(&mut *lock(&runtime.pending_config));
+        let mut pending = std::mem::take(&mut *lock(&runtime.pending_config));
         if pending.is_empty() {
             return Ok(());
         }
-        if let Some((provider, model_id)) = pending.model {
-            self.apply_session_setting(
-                id,
-                runtime,
-                "session.model",
-                &json!({ "provider": provider, "modelId": model_id }),
-            )
-            .await?;
+        let result = async {
+            if let Some((provider, model_id)) = &pending.model {
+                self.apply_session_setting(id, runtime, "session.model", &json!({ "provider": provider, "modelId": model_id })).await?;
+                pending.model = None;
+            }
+            if let Some(level) = &pending.thinking {
+                self.apply_session_setting(id, runtime, "session.thinking", &json!({ "level": level })).await?;
+                pending.thinking = None;
+            }
+            while let Some((config_id, value)) = pending.configs.first() {
+                self.apply_session_setting(id, runtime, "session.config", &json!({ "configId": config_id, "value": value })).await?;
+                pending.configs.remove(0);
+            }
+            Ok(())
+        }.await;
+        if result.is_err() {
+            *lock(&runtime.pending_config) = pending;
         }
-        if let Some(level) = pending.thinking {
-            self.apply_session_setting(
-                id,
-                runtime,
-                "session.thinking",
-                &json!({ "level": level }),
-            )
-            .await?;
-        }
-        for (config_id, value) in pending.configs {
-            self.apply_session_setting(
-                id,
-                runtime,
-                "session.config",
-                &json!({ "configId": config_id, "value": value }),
-            )
-            .await?;
-        }
-        Ok(())
+        result
     }
 
-    async fn prompt_now(self: &Arc<Self>, id: &str, payload: Value) -> Result<(), String> {
-        let runtime = {
-            lock(&self.runtimes)
-                .get(id)
-                .cloned()
-                .ok_or("代理已断开，请重新连接")?
-        };
+    async fn prompt_now(
+        self: &Arc<Self>,
+        id: &str,
+        runtime: &Arc<Runtime>,
+        payload: Value,
+        pi_gate: Option<tokio::sync::MutexGuard<'_, ()>>,
+    ) -> Result<(), String> {
+        if runtime.closing.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("代理已断开，请重新连接".into());
+        }
         let message = text(&payload, "text");
         let images = payload
             .get("images")
@@ -1166,13 +1243,13 @@ impl Host {
                 ..Message::default()
             });
         });
-        runtime
-            .cancelled
-            .store(false, std::sync::atomic::Ordering::Release);
+        if runtime.bridge.wire != Wire::Pi {
+            runtime.cancelled.store(false, std::sync::atomic::Ordering::Release);
+        }
         self.persist(id)?;
         let turn_id = new_id();
         self.vcs.suppress_turn_baseline(id, &turn_id);
-        let baseline_task = if self.vcs_background_enabled() {
+        let baseline_task = if self.vcs_background_enabled() && !self.is_chat_session(id) {
             self.session_cwd(id).and_then(|cwd| {
                 if self.vcs.begin_turn_baseline(id, &turn_id, &cwd) {
                     None
@@ -1195,13 +1272,83 @@ impl Host {
                 .await;
             });
         }
-        {
-            let _gate = runtime.gate.lock().await;
-            self.apply_pending_config(id, &runtime).await?;
-        }
         self.capture_initial_session_preferences(id);
-        self.adapter_execute_prompt(id, &runtime, &turn_id, message, images)
+        self.adapter_execute_prompt(id, runtime, &turn_id, message, images, pi_gate).await
+    }
+
+    pub(super) async fn read_session_image(
+        &self,
+        id: &str,
+        uri: &str,
+    ) -> Result<Value, String> {
+        let uri = uri.trim();
+        if uri.is_empty() {
+            return Err("缺少图片地址".into());
+        }
+        let view = self.view(id)?;
+        if uri.starts_with("native-history:") {
+            let native_path = view
+                .binding
+                .native_session_path
+                .as_deref()
+                .ok_or("原生历史路径不存在")?;
+            let path = std::path::PathBuf::from(native_path);
+            let uri_owned = uri.to_string();
+            return tokio::task::spawn_blocking(move || {
+                super::history::read_native_history_image(&path, &uri_owned)
+            })
             .await
+            .map_err(|e| e.to_string())?;
+        }
+        let path = super::history::file_uri_to_path(uri).ok_or("图片地址格式无效")?;
+        let canonical = std::fs::canonicalize(&path).map_err(|_| "原图文件已不存在")?;
+        let is_session_image_ref = view.messages.iter().any(|message| {
+            message.images.iter().any(|image| {
+                image
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .and_then(super::history::file_uri_to_path)
+                    .and_then(|p| std::fs::canonicalize(p).ok())
+                    .is_some_and(|p| p == canonical)
+            })
+        });
+        let allowed_root = is_session_image_ref
+            || self
+                .session_cwd(id)
+                .and_then(|cwd| std::fs::canonicalize(cwd).ok())
+                .is_some_and(|root| canonical.starts_with(root))
+            || std::fs::canonicalize(&self.directory)
+                .ok()
+                .is_some_and(|root| canonical.starts_with(root))
+            || super::providers::agy_roots(self)
+                .into_iter()
+                .filter_map(|root| std::fs::canonicalize(root).ok())
+                .any(|root| canonical.starts_with(root));
+        if !allowed_root {
+            return Err("无权读取该路径的图片".into());
+        }
+        let uri_hint = uri.to_string();
+        tokio::task::spawn_blocking(move || -> Result<Value, String> {
+            use std::io::Read;
+            const MAX_IMAGE_FILE_BYTES: u64 = 12 * 1024 * 1024;
+            let file = std::fs::File::open(&canonical).map_err(|e| format!("读取原图失败：{e}"))?;
+            let len = file.metadata().map_err(|e| e.to_string())?.len();
+            if len > MAX_IMAGE_FILE_BYTES {
+                return Err("原图体积超过 12 MiB 限制".into());
+            }
+            let mut bytes = Vec::with_capacity(len as usize);
+            file.take(MAX_IMAGE_FILE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| format!("读取原图失败：{e}"))?;
+            let mime = super::history::sniff_image_mime_bytes(&bytes, Some(&uri_hint))
+                .ok_or("目标文件不是有效图片")?;
+            Ok(json!({
+                "data": crate::modules::voice::base64_encode(&bytes),
+                "mimeType": mime,
+            }))
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     fn capture_initial_session_preferences(&self, id: &str) {
@@ -1302,6 +1449,7 @@ fn is_read_only_operation(operation: &str) -> bool {
             | "runtime.subscribe"
             | "session.history"
             | "session.file.read"
+            | "session.image.read"
             | "host.remote.status"
             | "host.devices"
             | "vcs.snapshot"

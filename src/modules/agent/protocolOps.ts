@@ -79,6 +79,8 @@ export const HOST_OPS = {
   sessionCompact: "session.compact",
   sessionCommands: "session.commands",
   sessionFork: "session.fork",
+  sessionExportHtml: "session.export_html",
+  sessionQueueTake: "session.queue.take",
   sessionQueueFlush: "session.queue.flush",
   sessionQueueClear: "session.queue.clear",
   sessionQueueRemove: "session.queue.remove",

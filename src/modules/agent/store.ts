@@ -10,6 +10,7 @@ import { agentClient, type ConnectionOptions } from "./client";
 import { emitHostEvent } from "./hostEvents";
 import {
   isBusy,
+  isChatWorkspace,
   type AgentImage,
   type AgentMessage,
   type Frame,
@@ -49,6 +50,7 @@ type State = {
   opened: string[];
   drafts: Record<string, Draft>;
   sendRevisions: Record<string, number>;
+  inflightPrompts: Record<string, number>;
   temporarySessions: string[];
   quickHarnesses: string[];
   projectHarnesses: Record<string, string[]>;
@@ -57,6 +59,7 @@ type State = {
   connectRemote: (options: ConnectionOptions) => void;
   select: (id: string, viewport?: number) => Promise<void>;
   createSession: (workspaceId?: string, harnessId?: string) => Promise<void>;
+  createChatSession: (harnessId?: string) => Promise<void>;
   setQuickHarnesses: (harnessIds: string[]) => Promise<void>;
   setProjectHarnesses: (
     workspaceId: string,
@@ -218,38 +221,88 @@ function storeView(incoming: SessionView) {
     };
   });
 }
-async function openSession(id: string) {
-  const view = await agentClient.request<SessionView>("session.open", {}, id);
-  storeView(view);
-  if (view.readOnly || view.instanceId) return;
-  try {
-    const connected = await agentClient.request<SessionView>(
-      "session.connect",
-      {},
+const openingSessions = new Map<string, Promise<void>>();
+const connectingSessions = new Set<string>();
+
+function readSessionHistory(id: string) {
+  void agentClient.request("session.history", {}, id).catch((error) => {
+    console.warn("读取会话历史失败", error);
+  });
+}
+
+function openSession(id: string, warmPi = false) {
+  const serverId = useAgentStore.getState().serverId;
+  const key = `${serverId}:${id}`;
+  const pending = openingSessions.get(key);
+  if (pending) return pending;
+  const opened = (async () => {
+    const view = await agentClient.request<SessionView>(
+      "session.open",
+      { loadHistory: false },
       id,
     );
-    storeView(connected);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    useAgentStore.setState((state) => ({
-      views: { ...state.views, [id]: { ...state.views[id], error: message } },
-      sessions: {
-        ...state.sessions,
-        [id]: { ...state.sessions[id], error: message },
-      },
-    }));
-  }
+    if (useAgentStore.getState().serverId !== serverId) return;
+    storeView(view);
+    const state = useAgentStore.getState();
+    const shouldConnect =
+      state.selected === id &&
+      !view.readOnly &&
+      !view.instanceId &&
+      (view.harnessId !== "pi" || warmPi);
+    const nativeReplay =
+      view.harnessId === "acp:codex" &&
+      !view.readOnly &&
+      (shouldConnect || view.state === "starting");
+    if (!view.historyLoaded && !nativeReplay) readSessionHistory(id);
+    if (shouldConnect && !connectingSessions.has(key)) {
+      connectingSessions.add(key);
+      void agentClient
+        .request<SessionView>("session.connect", {}, id)
+        .catch((error) => {
+          const current = useAgentStore.getState();
+          if (
+            current.serverId !== serverId ||
+            !current.views[id] ||
+            current.views[id]?.state === "idle"
+          )
+            return;
+          const message =
+            error instanceof Error ? error.message : String(error);
+          useAgentStore.setState({
+            views: {
+              ...current.views,
+              [id]: { ...current.views[id], error: message },
+            },
+          });
+          if (nativeReplay && !current.views[id]?.historyLoaded)
+            readSessionHistory(id);
+        })
+        .finally(() => connectingSessions.delete(key));
+    }
+  })().finally(() => openingSessions.delete(key));
+  openingSessions.set(key, opened);
+  return opened;
 }
-export function focusAgentSession(id: string) {
+
+export function focusAgentSession(id: string, open = true) {
   const state = useAgentStore.getState();
   markTaskRead(`agent:${id}`);
   saveLocal("codev.agent.selected", id);
+  const sessionWsId = state.sessions[id]?.workspaceId;
+  const sessionWs = state.workspaces.find((w) => w.id === sessionWsId);
   useAgentStore.setState({
     selected: id,
     activeViewport: Math.max(0, state.slots.indexOf(id)),
-    workspaceId: state.sessions[id]?.workspaceId ?? state.workspaceId,
+    workspaceId:
+      sessionWs && !isChatWorkspace(sessionWs)
+        ? sessionWs.id
+        : state.workspaceId,
     unread: state.unread.filter((v) => v !== id),
   });
+  const view = state.views[id];
+  if (open && (state.selected !== id || !view)) {
+    void openSession(id).catch(state.report);
+  }
 }
 export function consumeFrameForTest(frame: Frame) {
   consume(frame);
@@ -309,13 +362,19 @@ function restore(snapshot: HostSnapshot) {
       ...nextSlots.filter((id): id is string => !!id),
     ]),
   ];
+  const regularWorkspaces = snapshot.workspaces.filter(
+    (w) => !isChatWorkspace(w),
+  );
+  const selectedWs = selected
+    ? snapshot.workspaces.find((w) => w.id === sessions[selected]?.workspaceId)
+    : undefined;
   const workspaceId =
     previous.workspaceId &&
-    snapshot.workspaces.some((w) => w.id === previous.workspaceId)
+    regularWorkspaces.some((w) => w.id === previous.workspaceId)
       ? previous.workspaceId
-      : ((selected
-          ? sessions[selected]?.workspaceId
-          : snapshot.workspaces[0]?.id) ?? null);
+      : selectedWs && !isChatWorkspace(selectedWs)
+        ? selectedWs.id
+        : (regularWorkspaces[0]?.id ?? null);
   useAgentStore.setState({
     serverId: snapshot.serverId,
     workspaces: snapshot.workspaces,
@@ -337,6 +396,50 @@ function restore(snapshot: HostSnapshot) {
     });
   }
 }
+export function syncSummaryIntoView(
+  prevView: State["views"][string] | undefined,
+  summary: State["sessions"][string],
+): State["views"][string] | undefined {
+  if (!prevView) return undefined;
+  const sameInstance = prevView.instanceId === summary.instanceId;
+  if (sameInstance && (prevView.revision ?? 0) > (summary.revision ?? 0)) {
+    return prevView;
+  }
+  return {
+    ...prevView,
+    ...summary,
+    pendingRequests:
+      sameInstance && summary.state === "waiting"
+        ? prevView.pendingRequests
+        : [],
+  };
+}
+
+export async function withInflightPrompt<T>(
+  sessionId: string | undefined,
+  operation: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!sessionId || operation !== "session.prompt") return run();
+  useAgentStore.setState((s) => ({
+    inflightPrompts: {
+      ...s.inflightPrompts,
+      [sessionId]: (s.inflightPrompts[sessionId] ?? 0) + 1,
+    },
+  }));
+  try {
+    return await run();
+  } finally {
+    useAgentStore.setState((s) => {
+      const nextCount = (s.inflightPrompts[sessionId] ?? 1) - 1;
+      const next = { ...s.inflightPrompts };
+      if (nextCount > 0) next[sessionId] = nextCount;
+      else delete next[sessionId];
+      return { inflightPrompts: next };
+    });
+  }
+}
+
 function consume(frame: Frame) {
   if (frame.type === "snapshot" || frame.type === "resync") {
     restore(frame.snapshot);
@@ -393,7 +496,12 @@ function consume(frame: Frame) {
         }),
       );
       const nextViews = Object.fromEntries(
-        Object.entries(s.views).filter(([id]) => !!nextSessions[id]),
+        Object.entries(s.views)
+          .filter(([id]) => !!nextSessions[id])
+          .map(([id, prevView]) => [
+            id,
+            syncSummaryIntoView(prevView, nextSessions[id]) ?? prevView,
+          ]),
       );
       const nextSlots = s.slots.map((id) =>
         id && nextSessions[id] ? id : null,
@@ -407,9 +515,12 @@ function consume(frame: Frame) {
         opened: s.opened.filter((id) => !!nextSessions[id]),
         selected: s.selected && nextSessions[s.selected] ? s.selected : null,
         workspaceId:
-          s.workspaceId && value.workspaces.some((w) => w.id === s.workspaceId)
+          s.workspaceId &&
+          value.workspaces.some(
+            (w) => w.id === s.workspaceId && !isChatWorkspace(w),
+          )
             ? s.workspaceId
-            : (value.workspaces[0]?.id ?? null),
+            : (value.workspaces.find((w) => !isChatWorkspace(w))?.id ?? null),
       };
     });
     return;
@@ -442,6 +553,24 @@ function consume(frame: Frame) {
     };
   } else view = event.payload as SessionView;
   const previous = state.sessions[view.id];
+  const prevView = state.views[view.id];
+  const isStaleSummary =
+    event.kind === "session.summary" &&
+    ((previous &&
+      previous.instanceId === view.instanceId &&
+      (previous.revision ?? 0) > (view.revision ?? 0)) ||
+      (prevView &&
+        prevView.instanceId === view.instanceId &&
+        (prevView.revision ?? 0) > (view.revision ?? 0)));
+  if (isStaleSummary) return;
+
+  const messages = Array.isArray(view.messages)
+    ? view.messages
+    : (prevView?.messages ?? []);
+  const lastAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === "assistant" && m.kind === "message" && !!m.text);
+
   if (view.archived) {
     markTaskRead(`agent:${view.id}`);
     if (state.unread.includes(view.id)) {
@@ -451,10 +580,15 @@ function consume(frame: Frame) {
     }
   } else if (
     previous &&
+    previous.state !== "starting" &&
+    previous.state !== "stopping" &&
     isBusy(previous) &&
     (view.state === "idle" || view.state === "crashed")
   ) {
-    if (state.selected !== view.id || document.hidden) {
+    if (
+      state.selected !== view.id ||
+      (typeof document !== "undefined" && document.hidden)
+    ) {
       markUnreadTask(`agent:${view.id}`);
       useAgentStore.setState({
         unread: [...new Set([...state.unread, view.id])],
@@ -464,11 +598,6 @@ function consume(frame: Frame) {
       const workspaceTitle = state.workspaces.find(
         (w) => w.id === view.workspaceId,
       )?.title;
-      const lastAssistant = [...view.messages]
-        .reverse()
-        .find(
-          (m) => m.role === "assistant" && m.kind === "message" && !!m.text,
-        );
       void import("./notify")
         .then((m) =>
           m.notifyAgentTurnFinished({
@@ -484,30 +613,49 @@ function consume(frame: Frame) {
       !state.mobile &&
       event.kind === "session.patch" &&
       !view.error &&
-      previous.state !== "compacting"
+      previous.state !== "compacting" &&
+      lastAssistant
     ) {
-      const message = [...view.messages]
-        .reverse()
-        .find(
-          (m) => m.role === "assistant" && m.kind === "message" && !!m.text,
-        );
-      if (message)
-        void import("@/modules/voice/output")
-          .then((module) =>
-            module.speakFinalIfEnabled(
-              message.text,
-              `${state.serverId}:${view.id}:${message.id}`,
-            ),
-          )
-          .catch((e) => console.warn("Agent 语音输出不可用", e));
+      void import("@/modules/voice/output")
+        .then((module) =>
+          module.speakFinalIfEnabled(
+            lastAssistant.text,
+            `${state.serverId}:${view.id}:${lastAssistant.id}`,
+          ),
+        )
+        .catch((e) => console.warn("Agent 语音输出不可用", e));
     }
   }
-  useAgentStore.setState((s) => ({
-    sessions: { ...s.sessions, [view.id]: view },
-    ...(event.kind === "session.patch"
-      ? { views: { ...s.views, [view.id]: view } }
-      : {}),
-  }));
+  useAgentStore.setState((s) => {
+    const prevSummary = s.sessions[view.id];
+    const prevView = s.views[view.id];
+    const nextSummary = prevSummary ? { ...prevSummary, ...view } : view;
+    if (event.kind === "session.patch") {
+      return {
+        sessions: { ...s.sessions, [view.id]: nextSummary },
+        views: { ...s.views, [view.id]: view },
+      };
+    }
+    const syncedView = syncSummaryIntoView(prevView, nextSummary);
+    const keepNewerView =
+      prevView &&
+      syncedView === prevView &&
+      prevView.instanceId === nextSummary.instanceId &&
+      (prevView.revision ?? 0) > (nextSummary.revision ?? 0);
+    return {
+      sessions: {
+        ...s.sessions,
+        [view.id]: keepNewerView
+          ? {
+              ...nextSummary,
+              state: prevView.state,
+              revision: prevView.revision,
+            }
+          : nextSummary,
+      },
+      ...(syncedView ? { views: { ...s.views, [view.id]: syncedView } } : {}),
+    };
+  });
 }
 function establish(options: ConnectionOptions, mobile: boolean) {
   useAgentStore.setState({ mobile, error: "" });
@@ -515,6 +663,15 @@ function establish(options: ConnectionOptions, mobile: boolean) {
   let initialReady = true;
   stopReady = agentClient.onReady(() => {
     const state = useAgentStore.getState();
+    if (state.selected)
+      void openSession(state.selected, initialReady && !mobile).catch(
+        state.report,
+      );
+    for (const id of new Set(state.slots)) {
+      if (!id || id === state.selected || !state.sessions[id]?.instanceId)
+        continue;
+      void openSession(id).catch(state.report);
+    }
     if (!mobile) {
       void agentClient
         .request<string[] | null>("host.quick_harnesses.get")
@@ -554,23 +711,17 @@ function establish(options: ConnectionOptions, mobile: boolean) {
     }
     if (initialReady && !mobile) {
       for (const id of state.temporarySessions) {
-        if (!state.sessions[id]) continue;
+        if (!state.sessions[id] || state.slots.includes(id)) continue;
         void agentClient
           .request<SessionView>("session.open", {}, id)
           .then((view) => {
             storeView(view);
-            discardEmptySession(id, []);
+            discardEmptySession(id, useAgentStore.getState().slots);
           })
           .catch(state.report);
       }
     }
     initialReady = false;
-    for (const id of new Set([
-      ...state.slots.filter((id): id is string => !!id),
-      ...(state.selected ? [state.selected] : []),
-    ])) {
-      void openSession(id).catch((e) => useAgentStore.getState().report(e));
-    }
   });
   agentClient.connect(options, consume, (connection, error) =>
     useAgentStore.setState({
@@ -597,6 +748,7 @@ export const useAgentStore = create<State>((set, get) => ({
   opened: [],
   drafts: readStored<Record<string, Draft>>("codev.agent.drafts", {}),
   sendRevisions: {},
+  inflightPrompts: {},
   temporarySessions: readStored<string[]>("codev.agent.temporarySessions", []),
   quickHarnesses: ["pi", "acp:codex", "acp:antigravity"],
   projectHarnesses: {},
@@ -663,7 +815,7 @@ export const useAgentStore = create<State>((set, get) => ({
     });
     if (state.selected !== id) discardEmptySession(state.selected, slots);
     saveLocal("codev.agent.slots", JSON.stringify(slots));
-    focusAgentSession(id);
+    focusAgentSession(id, false);
     await openSession(id);
     const current = get();
     if (current.selected !== id) discardEmptySession(id, current.slots);
@@ -693,6 +845,43 @@ export const useAgentStore = create<State>((set, get) => ({
       JSON.stringify(temporarySessions),
     );
     set({ temporarySessions });
+    storeView(view);
+    await get().select(view.id);
+  },
+  createChatSession: async (harnessId) => {
+    const state = get();
+    if (!canAcceptViewportSlot(state.slots)) {
+      notifyAgent(
+        `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再新建`,
+        "info",
+      );
+      return;
+    }
+    const view = await agentClient.request<SessionView>("session.create", {
+      kind: "chat",
+      harnessId: harnessId ?? state.harnessId,
+      connect: false,
+    });
+    const temporarySessions = [...get().temporarySessions, view.id];
+    saveLocal(
+      "codev.agent.temporarySessions",
+      JSON.stringify(temporarySessions),
+    );
+    set((current) => ({
+      temporarySessions,
+      workspaces: current.workspaces.some((w) => w.id === view.workspaceId)
+        ? current.workspaces
+        : [
+            ...current.workspaces,
+            {
+              id: view.workspaceId,
+              cwd: "",
+              title: "聊天",
+              manual: true,
+              kind: "chat",
+            },
+          ],
+    }));
     storeView(view);
     await get().select(view.id);
   },
@@ -798,11 +987,8 @@ export const useAgentStore = create<State>((set, get) => ({
     ) {
       get().bumpSend(id);
     }
-    const result = await agentClient.request<T>(
-      operation,
-      payload,
-      id,
-      session?.instanceId,
+    const result = await withInflightPrompt(id, operation, () =>
+      agentClient.request<T>(operation, payload, id, session?.instanceId),
     );
     if (
       operation === "session.prompt" &&

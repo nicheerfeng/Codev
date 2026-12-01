@@ -1297,7 +1297,6 @@ export function NotepadPopover() {
                     className="h-6 px-2 text-[10.5px]"
                     onClick={() => {
                       void copyToClipboard(markdownDraft);
-                      toast.success("已复制 Markdown");
                     }}
                   >
                     复制 MD
@@ -1311,7 +1310,6 @@ export function NotepadPopover() {
                       replaceFromMarkdown(markdownDraft);
                       setMarkdownDirty(false);
                       setViewMode("todo");
-                      toast.success("已应用 Markdown 更新");
                     }}
                   >
                     应用并切回

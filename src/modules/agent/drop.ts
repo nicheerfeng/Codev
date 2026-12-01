@@ -1,7 +1,11 @@
-import { addPathAttachments, isImagePath, readPathImage } from "./attachments";
+import {
+  addPathAttachments,
+  isImagePath,
+  readPathImage,
+} from "./attachments";
 import type { ExplorerPathDropTarget } from "@/modules/explorer/lib/useExplorerDnd";
 import { useEffect } from "react";
-import { useAgentStore } from "./store";
+import { notifyAgent, useAgentStore } from "./store";
 
 async function detectKind(path: string): Promise<"file" | "dir"> {
   try {
@@ -34,10 +38,21 @@ async function insertDroppedPaths(node: HTMLElement, paths: string[]) {
     if (supportsImages && isImagePath(clean) && nextImages.length < 4) {
       try {
         const img = await readPathImage(clean);
+        const totalSize =
+          nextImages.reduce((sum, item) => sum + item.data.length, 0) +
+          img.data.length;
+        if (totalSize > 12 * 1024 * 1024) {
+          throw new Error("图片合计过大，请减少图片后发送");
+        }
         nextImages.push(img);
         continue;
-      } catch {
-        /* fallback to file chip if image read fails */
+      } catch (error) {
+        notifyAgent(
+          error instanceof Error
+            ? `${error.message}，已改用文件路径关联`
+            : "图片加载失败，已改用文件路径关联",
+          "info",
+        );
       }
     }
     const kind = await detectKind(clean);

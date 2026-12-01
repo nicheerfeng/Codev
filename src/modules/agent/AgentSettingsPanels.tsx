@@ -139,6 +139,7 @@ export function HarnessGeneralPanel({
     !!docConfig &&
     !docConfig.disabled &&
     docConfig.value !== (docConfig.savedValue ?? "");
+  const readMode = typeof policy?.read === "string" ? policy.read : "allow";
   const permissionMode = policy?.permission ?? "ask";
   const allowOutside =
     policy?.allowOutsideWorkspace ?? permissionMode === "allow_all";
@@ -195,7 +196,7 @@ export function HarnessGeneralPanel({
                   value={permissionMode}
                   onValueChange={(value) =>
                     void onSavePolicy(harness.id, {
-                      read: policy?.read ?? "allow",
+                      read: readMode,
                       write: policy?.write ?? "allow",
                       permission: value,
                       allowOutsideWorkspace:
@@ -235,7 +236,7 @@ export function HarnessGeneralPanel({
                   checked={allowOutside}
                   onCheckedChange={(checked) =>
                     void onSavePolicy(harness.id, {
-                      read: policy?.read ?? "allow",
+                      read: readMode,
                       write: policy?.write ?? "allow",
                       permission: permissionMode,
                       allowOutsideWorkspace: checked,
@@ -252,11 +253,10 @@ export function HarnessGeneralPanel({
                   value={policy?.write ?? "allow"}
                   onValueChange={(value) =>
                     void onSavePolicy(harness.id, {
-                      read: policy?.read ?? "allow",
+                      read: readMode,
                       write: value,
                       permission: permissionMode,
-                      allowOutsideWorkspace:
-                        policy?.allowOutsideWorkspace ?? false,
+                      allowOutsideWorkspace: allowOutside,
                     })
                   }
                 >

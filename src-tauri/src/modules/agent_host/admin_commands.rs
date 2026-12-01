@@ -632,15 +632,24 @@ impl Host {
                 Ok(json!({}))
             }
             "host.policy.get" => {
-                let policies = lock(&self.store)
+                let raw = lock(&self.store)
                     .preference("hostToolsPolicy")
-                    .unwrap_or_else(|| json!({}));
+                    .and_then(|v| v.as_object().cloned())
+                    .unwrap_or_default();
+                let mut normalized = serde_json::Map::new();
+                for (harness_id, entry) in raw {
+                    let policy = super::protocol::HostToolsPolicy::from_value(&entry);
+                    normalized.insert(
+                        harness_id,
+                        serde_json::to_value(&policy).map_err(|e| e.to_string())?,
+                    );
+                }
                 let trusted = lock(&self.store)
                     .preference("trustedPiExtensions")
                     .unwrap_or_else(|| json!({}));
                 let git_ui_enabled = self.vcs_background_enabled();
                 Ok(json!({
-                    "policies": policies,
+                    "policies": Value::Object(normalized),
                     "trustedPiExtensions": trusted,
                     "gitUiEnabled": git_ui_enabled,
                 }))
@@ -648,15 +657,29 @@ impl Host {
             "host.policy.set" => {
                 principal.require_desktop()?;
                 if let Some(harness_id) = payload.get("harnessId").and_then(Value::as_str) {
-                    let read = payload
-                        .get("read")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true);
-                    let write = text(payload, "write");
-                    let write_val = match write.as_str() {
-                        "deny" | "ask" | "allow" => write,
-                        _ => "ask".into(),
-                    };
+                    let mut policy = self.host_tools_policy(harness_id);
+                    if let Some(read) = payload.get("read").and_then(Value::as_str) {
+                        if matches!(read, "deny" | "ask" | "allow") {
+                            policy.read = read.into();
+                        }
+                    } else if let Some(read) = payload.get("read").and_then(Value::as_bool) {
+                        policy.read = if read { "allow" } else { "deny" }.into();
+                    }
+                    if let Some(write) = payload.get("write").and_then(Value::as_str) {
+                        if matches!(write, "deny" | "ask" | "allow") {
+                            policy.write = write.into();
+                        }
+                    }
+                    if let Some(permission) = payload.get("permission").and_then(Value::as_str) {
+                        if matches!(permission, "ask" | "allow_read" | "allow_all" | "deny") {
+                            policy.permission = permission.into();
+                        }
+                    }
+                    if let Some(allow_outside) =
+                        payload.get("allowOutsideWorkspace").and_then(Value::as_bool)
+                    {
+                        policy.allow_outside_workspace = allow_outside;
+                    }
                     let store = lock(&self.store);
                     let mut all = store
                         .preference("hostToolsPolicy")
@@ -664,7 +687,7 @@ impl Host {
                         .unwrap_or_default();
                     all.insert(
                         harness_id.into(),
-                        json!({ "read": read, "write": write_val }),
+                        serde_json::to_value(&policy).map_err(|e| e.to_string())?,
                     );
                     store.set_preference("hostToolsPolicy", &Value::Object(all))?;
                 }

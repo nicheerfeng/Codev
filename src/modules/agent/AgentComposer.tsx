@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,7 +11,13 @@ import {
 import { VoiceInputButton } from "@/modules/voice/VoiceInputButton";
 import { SkillMentionInput } from "@/modules/agent/SkillMentionInput";
 import { ZoomableImage } from "@/modules/reader/ZoomableImage";
-import { draftHasPayload, withAttachmentPrompt } from "./attachments";
+import {
+  base64ImageSrc,
+  draftHasPayload,
+  prepareAgentImageFromFile,
+  splitUserAttachmentText,
+  withAttachmentPrompt,
+} from "./attachments";
 import {
   Popover,
   PopoverContent,
@@ -33,7 +39,15 @@ import {
 } from "./store";
 import { ContextViz } from "./ContextViz";
 import { BranchDropdown } from "@/modules/vcs/BranchDropdown";
-import { choices, isBusy, type AgentImage, type SessionView } from "./types";
+import { describeToolCall } from "./toolFormat";
+import { findAwaitingBackgroundTools } from "./turnTimeline";
+import {
+  choices,
+  isBusy,
+  isChatWorkspace,
+  type AgentImage,
+  type SessionView,
+} from "./types";
 
 type Skill = {
   name: string;
@@ -81,37 +95,23 @@ const EMPTY: Draft = {
   localCommand: null,
 };
 
-async function readImage(file: File): Promise<AgentImage> {
-  if (
-    !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(
-      file.type,
-    ) ||
-    file.size > 3.5 * 1024 * 1024
-  )
-    throw new Error("请选择不超过 3.5 MiB 的 PNG、JPEG、WebP 或 GIF 图片");
-  const data = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < data.length; i += 8192)
-    binary += String.fromCharCode(...data.subarray(i, i + 8192));
-  const id =
-    typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
-          byte.toString(16).padStart(2, "0"),
-        ).join("");
-  return { type: "image", id, data: btoa(binary), mimeType: file.type };
-}
 export function AgentComposer({ session }: { session: SessionView }) {
   const draft = useAgentStore((s) => s.drafts[session.id] ?? EMPTY);
   const connected = useAgentStore((s) => s.connection === "connected");
   const mobile = useAgentStore((s) => s.mobile);
-  const cwd = useAgentStore(
-    (s) => s.workspaces.find((w) => w.id === session.workspaceId)?.cwd ?? "",
+  const workspace = useAgentStore((s) =>
+    s.workspaces.find((w) => w.id === session.workspaceId),
   );
+  const cwd = workspace?.cwd ?? "";
+  const chatMode = isChatWorkspace(workspace);
   const input = useRef<HTMLTextAreaElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const waitingToSend = useAgentStore(
+    (s) => (s.inflightPrompts[session.id] ?? 0) > 0,
+  );
   const [ime, setIme] = useState(false);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(false);
@@ -239,7 +239,21 @@ export function AgentComposer({ session }: { session: SessionView }) {
     });
   };
   const busy = isBusy(session);
-  const configDisabled = !connected || !session.instanceId || session.readOnly;
+  const starting = session.state === "starting";
+  const awaitingBackgroundTools = useMemo(
+    () => findAwaitingBackgroundTools(session.messages, busy),
+    [session.messages, busy],
+  );
+  const awaitingBackground = awaitingBackgroundTools.length > 0;
+  const awaitingBackgroundTarget = useMemo(() => {
+    if (!awaitingBackgroundTools.length) return "";
+    const desc = describeToolCall(awaitingBackgroundTools[0]);
+    return desc.target || desc.title;
+  }, [awaitingBackgroundTools]);
+  const liveSteerAwaitingBackground =
+    busy && awaitingBackground && session.harnessId === "acp:antigravity";
+  const configDisabled =
+    !connected || !session.instanceId || starting || session.readOnly;
   const deferHint = busy ? "（运行中修改将在下回合生效）" : "";
   const update = (patch: Partial<typeof draft>) =>
     useAgentStore.getState().setDraft(session.id, patch);
@@ -357,7 +371,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
   };
   const addImages = async (files: File[]) => {
     try {
-      const images = await Promise.all(files.map(readImage));
+      const images = await Promise.all(files.map(prepareAgentImageFromFile));
       const current = useAgentStore.getState().drafts[session.id] ?? EMPTY;
       if (current.images.length + images.length > 4)
         throw new Error("每条消息最多 4 张图片");
@@ -375,8 +389,15 @@ export function AgentComposer({ session }: { session: SessionView }) {
     }
   };
   const send = async (steer = false) => {
-    if (sending || !connected || session.readOnly || !draftHasPayload(draft))
+    if (
+      sending ||
+      useAgentStore.getState().inflightPrompts[session.id] ||
+      !connected ||
+      session.readOnly ||
+      !draftHasPayload(draft)
+    )
       return;
+    setSendError(null);
     const original = {
       text: draft.text,
       images: [...draft.images],
@@ -472,43 +493,43 @@ export function AgentComposer({ session }: { session: SessionView }) {
     }
     const finalText = withAttachmentPrompt(original.text, original.files);
     setSending(true);
+    const steerNow =
+      busy && !starting && (steer || liveSteerAwaitingBackground);
     try {
       await useAgentStore.getState().command(
         "session.prompt",
         {
           text: finalText,
           images: original.images,
-          queue: busy && !steer,
-          steer: busy && steer,
+          queue: busy && (!steerNow || session.harnessId === "pi"),
+          steer: steerNow,
         },
         session.id,
       );
       recordPrompt(original.text);
       setPasteNotice(null);
-      const current = useAgentStore.getState().drafts[session.id];
-      if (
-        current?.text === original.text &&
-        current.images.length === original.images.length &&
-        (current.files?.length ?? 0) === original.files.length
-      )
+      if (useAgentStore.getState().drafts[session.id] === draft)
         update({ ...EMPTY, localCommand: null });
       input.current?.focus();
     } catch (error) {
-      report(error);
+      setSendError(error instanceof Error ? error.message : String(error));
     } finally {
       setSending(false);
     }
   };
+  const notice = sendError ?? session.error;
+  const sendLabel =
+    busy && !starting && !liveSteerAwaitingBackground ? "加入发送队列" : "发送";
   return (
     <footer className="agent-composer-wrap">
-      {session.error && (
+      {notice && (
         <div
           data-testid="agent-composer-notice"
           role="status"
           className="relative mx-auto mb-2 w-full max-w-[768px] px-7 text-center text-xs leading-5 text-muted-foreground"
         >
           <div className="reader-scrollbar max-h-20 overflow-y-auto [overflow-wrap:anywhere]">
-            {session.error}
+            {notice}
           </div>
           <Button
             type="button"
@@ -517,10 +538,19 @@ export function AgentComposer({ session }: { session: SessionView }) {
             className="absolute top-0 right-0 text-muted-foreground hover:text-foreground"
             aria-label="关闭提示"
             title="关闭提示"
-            onClick={() => void action("session.error.clear")}
+            onClick={() => {
+              if (sendError) setSendError(null);
+              else void action("session.error.clear");
+            }}
           >
             <HugeiconsIcon icon={Cancel01Icon} size={12} />
           </Button>
+        </div>
+      )}
+      {waitingToSend && (
+        <div className="agent-compacting" role="status">
+          <span className="agent-state-dot is-working" />
+          等待会话接收消息…
         </div>
       )}
       {session.state === "compacting" && (
@@ -529,10 +559,31 @@ export function AgentComposer({ session }: { session: SessionView }) {
           正在压缩上下文…
         </div>
       )}
+      {!session.error &&
+        session.state !== "compacting" &&
+        awaitingBackground && (
+          <div
+            data-testid="agent-composer-background-wait"
+            role="status"
+            className="mx-auto mb-2 flex w-full max-w-[768px] items-center justify-center gap-1.5 px-4 text-center text-xs leading-5 text-muted-foreground"
+          >
+            <span className="agent-state-dot is-working shrink-0" />
+            <span className="truncate">
+              模型已回复，正在等待后台任务完成
+              {awaitingBackgroundTarget
+                ? `（${awaitingBackgroundTarget}）`
+                : ""}
+              ；可直接发送新消息，或点停止结束后台任务
+            </span>
+          </div>
+        )}
       {!!session.queue.length && (
         <div className="agent-queue-card" data-testid="agent-queue-card">
           <div className="agent-queue-head">
-            <span>待发送 · {session.queue.length}</span>
+            <span>
+              {session.queuePaused ? "发送已暂停" : "待发送"} ·{" "}
+              {session.queue.length}
+            </span>
             <div className="agent-queue-head-actions">
               {!busy && (
                 <button
@@ -554,15 +605,17 @@ export function AgentComposer({ session }: { session: SessionView }) {
           </div>
           {session.queue.map((item, idx) => {
             const firstImage = item.images?.[0];
+            const firstImagePayload =
+              firstImage?.thumbnailData || firstImage?.data;
             return (
               <div
                 className="agent-queue-row"
                 key={item.id || `${idx}:${item.text.slice(0, 80)}`}
               >
-                {firstImage?.data && firstImage?.mimeType && (
+                {firstImagePayload && firstImage?.mimeType && (
                   <img
                     className="agent-queue-thumb"
-                    src={`data:${firstImage.mimeType};base64,${firstImage.data}`}
+                    src={base64ImageSrc(firstImagePayload, firstImage.mimeType)}
                     alt="待发送图片"
                   />
                 )}
@@ -580,7 +633,10 @@ export function AgentComposer({ session }: { session: SessionView }) {
                     type="button"
                     title="插队优先发送"
                     aria-label="插队优先发送"
-                    disabled={Boolean(item.steer && idx === 0 && !busy)}
+                    disabled={
+                      session.state === "stopping" ||
+                      Boolean(item.steer && idx === 0 && !busy)
+                    }
                     onClick={() =>
                       void action("session.queue.steer", {
                         id: item.id,
@@ -595,19 +651,30 @@ export function AgentComposer({ session }: { session: SessionView }) {
                     title="退回输入框编辑"
                     aria-label="退回输入框编辑"
                     onClick={() => {
-                      update({
-                        text: draft.text
-                          ? `${draft.text}\n${item.text}`
-                          : item.text,
-                        images: item.images?.length
-                          ? [...draft.images, ...item.images]
-                          : draft.images,
-                      });
-                      void action("session.queue.remove", {
-                        id: item.id,
-                        index: idx,
-                      });
-                      input.current?.focus();
+                      const state = useAgentStore.getState();
+                      void state
+                        .command<{ text: string; images: AgentImage[] }>(
+                          "session.queue.take",
+                          { id: item.id, index: idx },
+                          session.id,
+                        )
+                        .then((entry) => {
+                          const { body, attachments } = splitUserAttachmentText(
+                            entry.text,
+                          );
+                          const current =
+                            useAgentStore.getState().drafts[session.id] ??
+                            EMPTY;
+                          update({
+                            text: [current.text, body]
+                              .filter(Boolean)
+                              .join("\n"),
+                            files: [...(current.files ?? []), ...attachments],
+                            images: [...current.images, ...entry.images],
+                          });
+                          input.current?.focus();
+                        })
+                        .catch(report);
                     }}
                   >
                     <HugeiconsIcon icon={PencilEdit01Icon} size={13} />
@@ -661,27 +728,41 @@ export function AgentComposer({ session }: { session: SessionView }) {
       <div className="agent-composer" data-agent-composer={session.id}>
         {!!draft.images.length && (
           <div className="agent-images">
-            {draft.images.map((image, index) => (
-              <div
-                key={image.id ?? `${image.mimeType}:${image.data.slice(-24)}`}
-              >
-                <ZoomableImage
-                  src={`data:${image.mimeType};base64,${image.data}`}
-                  alt={`待发送图片 ${index + 1}`}
-                />
-                <button
-                  type="button"
-                  aria-label={`移除图片 ${index + 1}`}
-                  onClick={() =>
-                    update({
-                      images: draft.images.filter((_, i) => i !== index),
-                    })
+            {draft.images.map((image, index) => {
+              const thumbPayload = image.thumbnailData || image.data;
+              const thumbSrc = base64ImageSrc(thumbPayload, image.mimeType);
+              const fullSrc = image.data
+                ? base64ImageSrc(image.data, image.mimeType)
+                : "";
+              return (
+                <div
+                  key={
+                    image.id ?? `${image.mimeType}:${thumbPayload.slice(-24)}`
                   }
                 >
-                  ×
-                </button>
-              </div>
-            ))}
+                  <ZoomableImage
+                    src={thumbSrc}
+                    resolveFullSrc={
+                      fullSrc && fullSrc !== thumbSrc
+                        ? async () => fullSrc
+                        : undefined
+                    }
+                    alt={`待发送图片 ${index + 1}`}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`移除图片 ${index + 1}`}
+                    onClick={() =>
+                      update({
+                        images: draft.images.filter((_, i) => i !== index),
+                      })
+                    }
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
         {!!draft.files?.length && (
@@ -1051,27 +1132,32 @@ export function AgentComposer({ session }: { session: SessionView }) {
             session={session}
             onCompact={() => void action("session.compact")}
           />
-          {busy && (
+          {busy && !starting && (
             <Button
               size="icon-sm"
               variant="secondary"
               className="rounded-full agent-stop-pulse"
-              title="停止当前任务"
-              aria-label="停止当前任务"
+              title={
+                awaitingBackground ? "停止后台任务并结束回合" : "停止当前任务"
+              }
+              aria-label={
+                awaitingBackground ? "停止后台任务并结束回合" : "停止当前任务"
+              }
               disabled={!connected || session.state === "stopping"}
               onClick={() => void action("session.cancel")}
             >
               <span className="size-2.5 rounded-xs bg-current" />
             </Button>
           )}
-          {(!busy || session.capabilities.supportsQueue) && (
+          {(!busy || starting || session.capabilities.supportsQueue) && (
             <Button
               size="icon-sm"
               className="rounded-full"
-              title={busy ? "加入发送队列" : "发送"}
-              aria-label={busy ? "加入发送队列" : "发送"}
+              title={sendLabel}
+              aria-label={sendLabel}
               disabled={
                 sending ||
+                waitingToSend ||
                 !connected ||
                 session.readOnly ||
                 !draftHasPayload(draft)
@@ -1083,11 +1169,13 @@ export function AgentComposer({ session }: { session: SessionView }) {
           )}
         </div>
       </div>
-      <BranchDropdown
-        cwd={cwd}
-        harnessId={session.harnessId}
-        disabled={mobile}
-      />
+      {!chatMode && (
+        <BranchDropdown
+          cwd={cwd}
+          harnessId={session.harnessId}
+          disabled={mobile}
+        />
+      )}
     </footer>
   );
 }

@@ -21,6 +21,18 @@ export function openImageLightbox(src: string, alt = ""): void {
   emit();
 }
 
+/** 仅当灯箱仍停留在 `previousSrc` 时平滑替换为高清原图 `nextSrc`。 */
+export function updateImageLightboxSrc(
+  previousSrc: string,
+  nextSrc: string,
+): void {
+  if (!state || !nextSrc || state.src !== previousSrc || state.src === nextSrc) {
+    return;
+  }
+  state = { ...state, src: nextSrc };
+  emit();
+}
+
 /** 关闭灯箱。 */
 export function closeImageLightbox(): void {
   if (!state) return;

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(120);
+const METADATA_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) fn build_context_value(usage: &Value, model: &Option<Value>) -> Value {
     let total = history::usage_total_tokens(usage);
@@ -42,104 +43,115 @@ fn public_model(model: &Value) -> Value {
     Value::Object(output)
 }
 
+fn apply_pi_state(view: &mut SessionView, state: &Value) {
+    view.model = state.get("model").filter(|model| model.is_object()).map(public_model);
+    view.thinking_level = text(state, "thinkingLevel");
+    view.capabilities.supports_images = view.model.as_ref()
+        .and_then(|model| model["input"].as_array())
+        .is_some_and(|input| input.iter().any(|value| value == "image"));
+    view.capabilities.supports_context_usage = view.model.as_ref()
+        .and_then(|model| model["contextWindow"].as_u64()).is_some_and(|window| window > 0);
+    if state["isCompacting"] == true {
+        view.state = "compacting".into();
+    } else if state["isStreaming"] == true {
+        view.state = "working".into();
+    }
+    if let Some(path) = state["sessionFile"].as_str() {
+        view.binding.native_session_path = Some(super::metadata::display_path(std::path::Path::new(path)));
+    }
+    if let Some(id) = state["sessionId"].as_str() {
+        view.binding.native_session_id = Some(id.into());
+    }
+    if let Some(title) = state["sessionName"].as_str().filter(|title| !title.trim().is_empty()) {
+        view.binding.title = title.into();
+    }
+}
+
 impl Host {
     pub async fn initialize_pi(
         self: &Arc<Self>,
         id: &str,
         runtime: &Arc<Runtime>,
     ) -> Result<(), String> {
-        self.refresh_pi(id, runtime, true).await?;
-        self.restore_pi_preferences(id, runtime).await;
+        let view = self.view(id)?;
+        let fresh = view.binding.native_session_id.is_none() && view.binding.native_session_path.is_none();
+        let prefs = view.binding.preferences;
+        let defaults = self.harness_preferences(&view.binding.harness_id);
+        let mut state = runtime.bridge.request("get_state", json!({}), QUERY_TIMEOUT).await?;
+        let model_pref = if prefs.model_id.as_deref().is_some_and(|id| !id.is_empty()) {
+            &prefs
+        } else if fresh {
+            &defaults
+        } else {
+            &prefs
+        };
+        if let Some(model_id) = model_pref.model_id.as_deref().filter(|id| !id.is_empty()) {
+            let current = state.get("model").unwrap_or(&Value::Null);
+            let provider = model_pref.model_provider.as_deref().filter(|p| !p.is_empty());
+            if text(current, "id") != model_id || provider.is_some_and(|p| text(current, "provider") != p) {
+                let provider = match provider {
+                    Some(provider) => provider.to_owned(),
+                    None => runtime.bridge.request("get_available_models", json!({}), QUERY_TIMEOUT).await?
+                        .get("models").and_then(Value::as_array)
+                        .and_then(|models| models.iter().find(|model| text(model, "id") == model_id))
+                        .map(|model| text(model, "provider"))
+                        .ok_or_else(|| format!("Pi 找不到会话保存的模型：{model_id}"))?,
+                };
+                runtime.bridge.request("set_model", json!({"provider": provider, "modelId": model_id}), QUERY_TIMEOUT).await
+                    .map_err(|error| format!("无法恢复 Pi 会话模型 {model_id}：{error}"))?;
+                state = runtime.bridge.request("get_state", json!({}), QUERY_TIMEOUT).await?;
+            }
+        }
+        let thinking = prefs.thinking_level.as_deref().filter(|level| !level.is_empty())
+            .or_else(|| fresh.then_some(defaults.thinking_level.as_deref()).flatten().filter(|level| !level.is_empty()));
+        if let Some(level) = thinking.filter(|level| text(&state, "thinkingLevel") != *level) {
+            let levels = runtime.bridge.request("get_available_thinking_levels", json!({}), QUERY_TIMEOUT).await?;
+            if levels["levels"].as_array().is_some_and(|levels| levels.iter().any(|value| value.as_str() == Some(level))) {
+                runtime.bridge.request("set_thinking_level", json!({"level": level}), QUERY_TIMEOUT).await
+                    .map_err(|error| format!("无法恢复 Pi 思考等级 {level}：{error}"))?;
+                state["thinkingLevel"] = json!(level);
+            }
+        }
+        self.update(id, Some(&runtime.instance), |v| {
+            apply_pi_state(v, &state);
+            let model = v.model.as_ref();
+            if let Some(model) = model {
+                v.models = vec![model.clone()];
+            }
+            v.capabilities.supports_resume = true;
+            v.capabilities.supports_fork = true;
+            v.capabilities.supports_file_mentions = true;
+            v.capabilities.supports_queue = true;
+            v.capabilities.supports_compaction = true;
+            v.capabilities.supports_extension_ui = true;
+        });
+        *lock(&runtime.native_id) = self.view(id)?.binding.native_session_id;
         Ok(())
     }
 
-    async fn restore_pi_preferences(&self, id: &str, runtime: &Arc<Runtime>) {
-        let Ok(view) = self.view(id) else {
-            return;
-        };
-        let is_empty_fresh = view.messages.is_empty();
-        let prefs = view.binding.preferences;
-        let harness_prefs = self.harness_preferences(&view.binding.harness_id);
-        let mut changed = false;
-
-        let desired_model = prefs
-            .model_id
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(|mid| (prefs.model_provider.clone().unwrap_or_default(), mid.to_string()))
-            .or_else(|| {
-                if is_empty_fresh {
-                    harness_prefs
-                        .model_id
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                        .map(|mid| {
-                            (
-                                harness_prefs.model_provider.clone().unwrap_or_default(),
-                                mid.to_string(),
-                            )
-                        })
-                } else {
-                    None
+    pub(super) async fn refresh_pi_metadata(&self, id: &str, runtime: &Runtime) {
+        let Ok(before) = self.view(id) else { return };
+        let (models, levels, commands) = tokio::join!(
+            runtime.bridge.request("get_available_models", json!({}), METADATA_TIMEOUT),
+            runtime.bridge.request("get_available_thinking_levels", json!({}), METADATA_TIMEOUT),
+            runtime.bridge.request("get_commands", json!({}), METADATA_TIMEOUT),
+        );
+        self.update(id, Some(&runtime.instance), |v| {
+            if v.model == before.model && v.thinking_level == before.thinking_level {
+                if let Some(models) = models.ok().and_then(|v| v["models"].as_array().cloned()) {
+                    v.models = models.iter().map(public_model).collect();
+                    v.capabilities.supports_model_selection = !v.models.is_empty();
                 }
-            });
-        if let Some((provider, model_id)) = desired_model {
-            let matched = view.models.iter().find(|m| {
-                text(m, "id") == model_id
-                    && (provider.is_empty() || text(m, "provider") == provider)
-            });
-            if let Some(m) = matched {
-                let target_provider = text(m, "provider");
-                let already = view
-                    .model
-                    .as_ref()
-                    .is_some_and(|cur| text(cur, "id") == model_id && text(cur, "provider") == target_provider);
-                if !already
-                    && runtime
-                        .bridge
-                        .request(
-                            "set_model",
-                            json!({"provider": target_provider, "modelId": model_id}),
-                            QUERY_TIMEOUT,
-                        )
-                        .await
-                        .is_ok()
-                {
-                    changed = true;
+                if let Some(levels) = levels.ok().and_then(|v| v["levels"].as_array().cloned()) {
+                    v.thinking_levels = levels.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+                    v.capabilities.supports_thinking = v.thinking_levels.len() > 1;
                 }
             }
-        }
-        if changed {
-            let _ = self.refresh_pi(id, runtime, false).await;
-        }
-
-        let Ok(view) = self.view(id) else {
-            return;
-        };
-        let desired_thinking = prefs
-            .thinking_level
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                is_empty_fresh
-                    .then_some(harness_prefs.thinking_level.as_deref())
-                    .flatten()
-                    .filter(|s| !s.is_empty())
-            });
-        if let Some(level) = desired_thinking {
-            if view.thinking_levels.iter().any(|l| l == level) && view.thinking_level != level
-                && runtime
-                    .bridge
-                    .request("set_thinking_level", json!({"level": level}), QUERY_TIMEOUT)
-                    .await
-                    .is_ok()
-                {
-                    changed = true;
-                }
-        }
-        if changed {
-            let _ = self.refresh_pi(id, runtime, false).await;
-        }
+            if let Some(commands) = commands.ok().and_then(|v| v["commands"].as_array().cloned()) {
+                v.capabilities.supports_skills = !commands.is_empty();
+                v.commands = commands;
+            }
+        });
     }
     pub async fn refresh_pi(
         &self,
@@ -149,22 +161,17 @@ impl Host {
     ) -> Result<(), String> {
         let state = runtime
             .bridge
-            .request("get_state", json!({}), QUERY_TIMEOUT)
+            .request("get_state", json!({}), Duration::from_secs(10))
             .await?;
-        let models = runtime
-            .bridge
-            .request("get_available_models", json!({}), QUERY_TIMEOUT)
-            .await?;
-        let levels = runtime
-            .bridge
-            .request("get_available_thinking_levels", json!({}), QUERY_TIMEOUT)
-            .await
-            .ok();
-        let commands = runtime
-            .bridge
-            .request("get_commands", json!({}), QUERY_TIMEOUT)
-            .await
-            .ok();
+        let (models, levels) = tokio::join!(
+            runtime.bridge.request("get_available_models", json!({}), METADATA_TIMEOUT),
+            runtime.bridge.request("get_available_thinking_levels", json!({}), METADATA_TIMEOUT),
+        );
+        let commands = if initial {
+            runtime.bridge.request("get_commands", json!({}), METADATA_TIMEOUT).await.ok()
+        } else {
+            None
+        };
         // Read native history in bounded pages; get_entries can return an unbounded lifetime transcript.
         let session_path = state
             .get("sessionFile")
@@ -200,45 +207,12 @@ impl Host {
             None
         };
         self.update(id, Some(&runtime.instance), |v| {
-            v.models = models
-                .get("models")
-                .and_then(Value::as_array)
-                .map(|models| models.iter().map(public_model).collect())
-                .unwrap_or_default();
-            v.model = state
-                .get("model")
-                .filter(|m| m.is_object())
-                .map(public_model);
-            v.thinking_level = text(&state, "thinkingLevel");
-            if state.get("isCompacting") == Some(&json!(true)) {
-                v.state = "compacting".into();
-            } else if state.get("isStreaming") == Some(&json!(true)) {
-                v.state = "working".into();
+            if let Some(models) = models.ok().and_then(|data| data["models"].as_array().cloned()) {
+                v.models = models.iter().map(public_model).collect();
             }
-            v.thinking_levels = levels
-                .as_ref()
-                .and_then(|l| l.get("levels"))
-                .and_then(Value::as_array)
-                .map(|levels| {
-                    levels
-                        .iter()
-                        .filter_map(|l| l.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
-            if let Some(path) = state.get("sessionFile").and_then(Value::as_str) {
-                v.binding.native_session_path =
-                    Some(super::metadata::display_path(std::path::Path::new(path)));
-            }
-            if let Some(sid) = state.get("sessionId").and_then(Value::as_str) {
-                v.binding.native_session_id = Some(sid.into());
-            }
-            if let Some(title) = state
-                .get("sessionName")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-            {
-                v.binding.title = title.into();
+            apply_pi_state(v, &state);
+            if let Some(levels) = levels.ok().and_then(|data| data["levels"].as_array().cloned()) {
+                v.thinking_levels = levels.iter().filter_map(Value::as_str).map(str::to_owned).collect();
             }
             v.capabilities = Capabilities {
                 supports_resume: true,
@@ -354,10 +328,13 @@ impl Host {
                 v.binding.updated_at = now();
             }
             match kind.as_str() {
-            "agent_start" => {
-                v.state = "working".into();
-                v.error = None;
-            }
+                "agent_start" => {
+                    runtime.pi_running.store(true, std::sync::atomic::Ordering::Release);
+                    if v.state != "stopping" {
+                        v.state = "working".into();
+                        v.error = None;
+                    }
+                }
             "message_start" => {
                 let m = frame.get("message").unwrap_or(&Value::Null);
                 let role = text(m, "role");
@@ -533,6 +510,14 @@ impl Host {
                         if part.created_at == 0 {
                             part.created_at = now_ms();
                         }
+                        {
+                            let mut tracked = lock(&runtime.pi_steering);
+                            if let Some(index) = tracked.iter().position(|item| {
+                                item["text"].as_str() == Some(part.text.as_str()) && item["images"].as_array().map_or(0, Vec::len) == part.images.len()
+                            }) {
+                                tracked.remove(index);
+                            }
+                        }
                         part.raw_kind = "confirmed_user".into();
                         part.source_event_id = None;
                         if let Some(pending) = v.messages.iter_mut().find(|old| {
@@ -542,13 +527,7 @@ impl Host {
                                 && old.images.len() == part.images.len()
                         }) {
                             pending.raw_kind = "confirmed_user".into();
-                        } else if !v
-                            .messages
-                            .iter()
-                            .rev()
-                            .take(6)
-                            .any(|old| old.role == "user" && old.text == part.text && old.images.len() == part.images.len())
-                        {
+                        } else {
                             v.messages.push(part);
                         }
                     }
@@ -689,33 +668,40 @@ impl Host {
                 }
             }
             "agent_end" => {
-                finished = v.busy();
-                v.state = "idle".into();
-                for m in &mut v.messages {
-                    m.streaming = false;
+                for message in &mut v.messages {
+                    message.streaming = false;
                 }
             }
             "agent_settled" => {
-                if !v.busy() {
-                    if let Some(error) = frame
-                        .get("error")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                    {
+                runtime.pi_running.store(false, std::sync::atomic::Ordering::Release);
+                finished = v.busy() && v.state != "starting";
+                if finished {
+                    v.state = "idle".into();
+                    if frame["aborted"] == true {
+                        v.error = None;
+                    }
+                }
+                if let Some(error) = frame["error"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    if frame["aborted"] != true {
                         v.error = Some(error.into());
                     }
                 }
             }
             "auto_compaction_start" | "compaction_start" => {
-                v.state = "compacting".into();
+                if v.state != "stopping" { v.state = "compacting".into(); }
             }
             "auto_compaction_end" | "compaction_end" => {
-                v.state = "idle".into();
-                finished = !v.queue.is_empty();
+                if v.state == "compacting" {
+                    if runtime.pi_running.load(std::sync::atomic::Ordering::Acquire) {
+                        v.state = "working".into();
+                    } else {
+                        v.state = "idle".into();
+                        finished = true;
+                    }
+                }
             }
             "auto_retry_start" => {
-                v.state = "working".into();
+                if v.state != "stopping" { v.state = "working".into(); }
             }
             "auto_retry_end" => {
                 if frame.get("success") == Some(&json!(false)) {
@@ -741,59 +727,57 @@ impl Host {
         let host = self.clone();
         let id = id.to_string();
         let runtime = runtime.clone();
+        let pi_history_path = if runtime.bridge.wire == Wire::Pi {
+            self.view(&id).ok().and_then(|view| view.binding.native_session_path)
+        } else {
+            None
+        };
         tokio::spawn(async move {
-            let _gate = runtime.gate.lock().await;
-            if runtime.bridge.wire == Wire::Pi {
-                let _ = host.refresh_pi(&id, &runtime, false).await;
-                if let Ok(view) = host.view(&id) {
-                    if let Some(path) = view.binding.native_session_path {
-                        if let Ok((entries, _)) = tokio::task::spawn_blocking(move || {
-                            history::pi_tail_summary(std::path::Path::new(&path))
-                        })
-                        .await
-                        {
-                            host.update(&id, Some(&runtime.instance), |v| {
-                                for (entry_id, role, entry_text) in entries {
-                                    if let Some(current) = v.messages.iter_mut().rev().find(|m| {
-                                        m.source_event_id.is_none()
-                                            && m.role == role
-                                            && m.text == entry_text
-                                    }) {
-                                        current.source_event_id = Some(entry_id);
-                                    }
-                                }
+            let queue_runtime = if runtime.bridge.wire == Wire::Pi && host.view(&id).is_ok_and(|v| {
+                !v.busy() && !v.queue_paused && !v.queue.is_empty() && v.error.is_none()
+                    && v.instance_id.as_deref() == Some(runtime.instance.as_str())
+            }) {
+                let _providers = host.provider_gate.read().await;
+                match host.refresh_pi_runtime_for_send(&id, runtime.clone()).await {
+                    Ok(replacement) => Some(replacement),
+                    Err(error) => {
+                        host.update(&id, None, |view| view.error = Some(error));
+                        None
+                    }
+                }
+            } else { Some(runtime.clone()) };
+            if let Some(queue_runtime) = queue_runtime {
+                let _gate = queue_runtime.gate.lock().await;
+                if host.view(&id).is_ok_and(|view| {
+                    view.instance_id.as_deref() == Some(queue_runtime.instance.as_str()) && !view.busy()
+                }) {
+                    if let Err(error) = host.apply_pending_config(&id, &queue_runtime).await {
+                        host.update(&id, Some(&queue_runtime.instance), |view| view.error = Some(error));
+                    } else {
+                        let next = lock(&host.state).sessions.get_mut(&id)
+                            .filter(|view| !view.busy() && !view.queue_paused && !view.queue.is_empty() && view.error.is_none())
+                            .map(|view| {
+                                view.state = "working".into();
+                                view.queue.remove(0)
                             });
-                        }
+                        if let Some(next) = next { host.schedule_prompt(id.clone(), next); }
                     }
                 }
             }
-            if let Err(error) = host.apply_pending_config(&id, &runtime).await {
-                host.update(&id, Some(&runtime.instance), |v| {
-                    v.error = Some(error);
-                });
-            }
-            let next = {
-                let mut state = lock(&host.state);
-                state
-                    .sessions
-                    .get_mut(&id)
-                    .filter(|v| {
-                        v.instance_id.as_deref() == Some(runtime.instance.as_str())
-                            && !v.busy()
-                            && v.error.is_none()
-                    })
-                    .and_then(|v| {
-                        if v.queue.is_empty() {
-                            None
-                        } else {
-                            v.state = "working".into();
-                            Some(v.queue.remove(0))
+            if let Some(path) = pi_history_path {
+                if let Ok((entries, _)) = tokio::task::spawn_blocking(move || {
+                    history::pi_tail_summary(std::path::Path::new(&path))
+                }).await {
+                    host.update(&id, Some(&runtime.instance), |v| {
+                        for (entry_id, role, entry_text) in entries {
+                            if let Some(current) = v.messages.iter_mut().rev().find(|m| {
+                                m.source_event_id.is_none() && m.role == role && m.text == entry_text
+                            }) {
+                                current.source_event_id = Some(entry_id);
+                            }
                         }
-                    })
-            };
-            drop(_gate);
-            if let Some(next) = next {
-                host.schedule_prompt(id.clone(), next);
+                    });
+                }
             }
             if host.vcs_background_enabled() {
                 if let Some(cwd) = host.session_cwd(&id) {

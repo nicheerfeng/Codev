@@ -190,7 +190,14 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
                     Some(Ok(WsMessage::Text(raw)))=>{
                         let command=match serde_json::from_str::<Command>(&raw){Ok(c)=>c,Err(e)=>{let _=send.send(WsMessage::Text(json!({"type":"protocol.error","error":e.to_string()}).to_string().into())).await;continue;}};
                         if !host.principal_active(&principal){break;}
-                        if matches!(command.operation.as_str(),"session.open"|"runtime.subscribe"|"session.connect"){if let Some(id)=&command.session_id{subscribed.insert(id.clone());}}
+                        if matches!(
+                            command.operation.as_str(),
+                            "session.open" | "runtime.subscribe" | "session.connect" | "session.prompt"
+                        ) {
+                            if let Some(id) = &command.session_id {
+                                subscribed.insert(id.clone());
+                            }
+                        }
                         if command.operation=="runtime.unsubscribe"{if let Some(id)=&command.session_id{subscribed.remove(id);}let _=send.send(WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":true,"data":{}}).to_string().into())).await;continue;}
                         let Ok(permit)=capacity.clone().try_acquire_owned()else{let _=send.send(WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":false,"error":"并发请求过多"}).to_string().into())).await;continue;};
                         let host=host.clone();let principal=principal.clone();let replies=replies.clone();

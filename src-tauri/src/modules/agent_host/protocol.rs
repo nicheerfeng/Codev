@@ -65,6 +65,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_workspace_kind() -> String {
+    "regular".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
@@ -73,6 +77,14 @@ pub struct Workspace {
     pub title: String,
     #[serde(default = "default_true")]
     pub manual: bool,
+    #[serde(default = "default_workspace_kind")]
+    pub kind: String,
+}
+
+impl Workspace {
+    pub fn is_chat(&self) -> bool {
+        self.kind == "chat"
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +195,22 @@ impl Default for HostToolsPolicy {
     }
 }
 
+impl HostToolsPolicy {
+    /// Parses a stored policy JSON object, normalizing legacy boolean `read` values.
+    pub fn from_value(value: &Value) -> Self {
+        let Some(mut obj) = value.as_object().cloned() else {
+            return Self::default();
+        };
+        if let Some(read_bool) = obj.get("read").and_then(Value::as_bool) {
+            obj.insert(
+                "read".into(),
+                Value::String(if read_bool { "allow" } else { "deny" }.into()),
+            );
+        }
+        serde_json::from_value::<Self>(Value::Object(obj)).unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingRequest {
@@ -214,6 +242,8 @@ pub struct SessionView {
     pub pending_requests: Vec<PendingRequest>,
     #[serde(serialize_with = "serialize_queue")]
     pub queue: Vec<Value>,
+    #[serde(default)]
+    pub queue_paused: bool,
     pub context: Value,
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub statuses: serde_json::Map<String, Value>,
@@ -240,6 +270,7 @@ impl SessionView {
             commands: vec![],
             pending_requests: vec![],
             queue: vec![],
+            queue_paused: false,
             context: Value::Null,
             statuses: serde_json::Map::new(),
             error: None,
@@ -265,6 +296,7 @@ impl SessionView {
             commands: self.commands.clone(),
             pending_requests: self.pending_requests.clone(),
             queue: self.queue.clone(),
+            queue_paused: self.queue_paused,
             context: self.context.clone(),
             statuses: self.statuses.clone(),
             error: self.error.clone(),

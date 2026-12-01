@@ -46,7 +46,11 @@ import {
 import { MarkdownLink } from "@/modules/markdown/MarkdownLink";
 import { MarkdownTable } from "@/modules/markdown/MarkdownTable";
 import { ZoomableImage } from "@/modules/reader/ZoomableImage";
-import { splitUserAttachmentText } from "./attachments";
+import {
+  base64ImageSrc,
+  createThumbnailBase64,
+  splitUserAttachmentText,
+} from "./attachments";
 import {
   speakVoice,
   stopVoiceOutput,
@@ -77,7 +81,9 @@ import {
 import { useAgentStore } from "./store";
 import {
   isBusy,
+  isChatWorkspace,
   statusLabel,
+  type AgentImage,
   type AgentMessage,
   type SessionView,
 } from "./types";
@@ -99,6 +105,160 @@ type ScrollMemoryEntry = {
 };
 
 const scrollMemory = new Map<string, ScrollMemoryEntry>();
+const MAX_CACHED_IMAGE_THUMBS = 120;
+const sessionThumbCache = new Map<string, string>();
+const sessionThumbInflight = new Map<string, Promise<string | null>>();
+
+function rememberThumbCache(key: string, src: string): void {
+  if (sessionThumbCache.size >= MAX_CACHED_IMAGE_THUMBS) {
+    const oldest = sessionThumbCache.keys().next().value;
+    if (oldest) sessionThumbCache.delete(oldest);
+  }
+  sessionThumbCache.set(key, src);
+}
+
+async function fetchSessionImagePayload(
+  sessionId: string,
+  uri: string,
+): Promise<{ data: string; mimeType: string } | null> {
+  try {
+    const res = await useAgentStore
+      .getState()
+      .command<{ data?: string; mimeType?: string }>(
+        "session.image.read",
+        { uri },
+        sessionId,
+      );
+    if (!res?.data) return null;
+    return { data: res.data, mimeType: res.mimeType || "image/png" };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveSessionThumbSrc(
+  sessionId: string,
+  uri: string,
+  fallbackMime: string,
+): Promise<string | null> {
+  const key = `${sessionId}:${uri}`;
+  const cached = sessionThumbCache.get(key);
+  if (cached) return cached;
+  let pending = sessionThumbInflight.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const full = await fetchSessionImagePayload(sessionId, uri);
+      if (!full) return null;
+      let thumbPayload = full.data;
+      if (full.data.length > 160 * 1024 && typeof atob === "function") {
+        try {
+          const decoded = atob(full.data);
+          const bytes = new Uint8Array(decoded.length);
+          for (let i = 0; i < decoded.length; i += 1) {
+            bytes[i] = decoded.charCodeAt(i);
+          }
+          const small = await createThumbnailBase64(bytes, full.mimeType);
+          if (small) thumbPayload = small;
+        } catch {
+          // keep full data URL fallback if thumbnail conversion fails
+        }
+      }
+      const src = base64ImageSrc(thumbPayload, full.mimeType || fallbackMime);
+      rememberThumbCache(key, src);
+      return src;
+    })().finally(() => {
+      sessionThumbInflight.delete(key);
+    });
+    sessionThumbInflight.set(key, pending);
+  }
+  return pending;
+}
+
+function AgentMessageThumbnail({
+  image,
+  sessionId,
+  messageId,
+}: {
+  image: AgentImage;
+  sessionId?: string;
+  messageId: string;
+}) {
+  const inlinePayload = image.thumbnailData || image.data;
+  const inlineSrc = inlinePayload
+    ? base64ImageSrc(inlinePayload, image.mimeType)
+    : "";
+  const cacheKey = sessionId && image.uri ? `${sessionId}:${image.uri}` : "";
+  const cachedSrc = cacheKey ? (sessionThumbCache.get(cacheKey) ?? null) : null;
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(cachedSrc);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+    if (inlineSrc || !image.uri || image.unavailable || !sessionId) {
+      setLoadedSrc(cachedSrc);
+      return;
+    }
+    if (cachedSrc) {
+      setLoadedSrc(cachedSrc);
+      return;
+    }
+    let cancelled = false;
+    void resolveSessionThumbSrc(sessionId, image.uri, image.mimeType).then(
+      (src) => {
+        if (cancelled) return;
+        if (src) setLoadedSrc(src);
+        else setFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    inlineSrc,
+    cachedSrc,
+    image.uri,
+    image.mimeType,
+    image.unavailable,
+    sessionId,
+  ]);
+
+  const displaySrc = inlineSrc || loadedSrc;
+  const canUpgradeFromUri = Boolean(
+    sessionId && image.uri && !image.unavailable,
+  );
+  const canUpgradeInline = Boolean(
+    image.data && image.thumbnailData && image.data !== image.thumbnailData,
+  );
+
+  if (displaySrc) {
+    return (
+      <ZoomableImage
+        src={displaySrc}
+        resolveFullSrc={
+          canUpgradeFromUri
+            ? async () => {
+                const full = await fetchSessionImagePayload(
+                  sessionId!,
+                  image.uri!,
+                );
+                return full
+                  ? base64ImageSrc(full.data, full.mimeType)
+                  : undefined;
+              }
+            : canUpgradeInline
+              ? async () => base64ImageSrc(image.data, image.mimeType)
+              : undefined
+        }
+        alt="消息附件"
+        loading="lazy"
+      />
+    );
+  }
+  if (!image.unavailable && image.uri && sessionId && !failed) {
+    return <span key={`${messageId}:loading-image`}>加载图片…</span>;
+  }
+  return <span key={`${messageId}:native-image`}>原生历史中的图片</span>;
+}
 
 function formatClockTime(ts?: number): string {
   if (!ts || ts <= 0) return "";
@@ -109,6 +269,7 @@ function formatClockTime(ts?: number): string {
 
 const Message = memo(function Message({
   message,
+  sessionId,
   canFork,
   canEdit,
   voicePlaybackEnabled,
@@ -119,6 +280,7 @@ const Message = memo(function Message({
   onOpenDiff,
 }: {
   message: AgentMessage;
+  sessionId?: string;
   canFork?: boolean;
   canEdit?: boolean;
   voicePlaybackEnabled?: boolean;
@@ -258,18 +420,18 @@ const Message = memo(function Message({
   const isPlaying = speakingThis && voice.status === "playing";
   const imageList = !!message.images?.length && (
     <div className="agent-message-images">
-      {message.images.map((image) =>
-        image.data ? (
-          <ZoomableImage
-            key={image.id ?? `${image.mimeType}:${image.data.slice(-32)}`}
-            src={`data:${image.mimeType};base64,${image.data}`}
-            alt="消息附件"
-            loading="lazy"
-          />
-        ) : (
-          <span key={`${message.id}:native-image`}>原生历史中的图片</span>
-        ),
-      )}
+      {message.images.map((image, idx) => (
+        <AgentMessageThumbnail
+          key={
+            image.id ??
+            image.uri ??
+            `${image.mimeType}:${(image.thumbnailData || image.data || String(idx)).slice(-32)}`
+          }
+          image={image}
+          sessionId={sessionId}
+          messageId={message.id}
+        />
+      ))}
     </div>
   );
   return (
@@ -340,7 +502,6 @@ const Message = memo(function Message({
                 void copyOp
                   .then(() => {
                     setCopied(true);
-                    toast.success("已复制到剪贴板");
                   })
                   .catch((error) => useAgentStore.getState().report(error));
               }}
@@ -375,18 +536,21 @@ const Message = memo(function Message({
               />
             </Button>
           )}
-          {user && canEdit && resolved.text && onEditToComposer && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              title="撤回到输入框重编辑"
-              aria-label="撤回到输入框重编辑"
-              onClick={() => onEditToComposer(resolved.text)}
-            >
-              <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={13} />
-            </Button>
-          )}
+          {user &&
+            canEdit &&
+            (resolved.text || message.images?.length) &&
+            onEditToComposer && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                title="编辑上一条并从该位置分叉"
+                aria-label="编辑上一条消息"
+                onClick={() => onEditToComposer(resolved.text)}
+              >
+                <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={13} />
+              </Button>
+            )}
           {canFork &&
             message.sourceEventId &&
             onFork &&
@@ -419,6 +583,7 @@ function formatElapsed(milliseconds: number) {
 
 function renderTurnStep(
   step: TurnStep,
+  sessionId: string,
   onOpenDiff?: (path: string, diff: string) => void,
 ) {
   if (step.kind === "thinking") {
@@ -477,7 +642,7 @@ function renderTurnStep(
   if (step.kind === "notice") {
     return (
       <div key={step.id} data-agent-message-id={step.message.id}>
-        <Message message={step.message} />
+        <Message message={step.message} sessionId={sessionId} />
       </div>
     );
   }
@@ -487,6 +652,7 @@ function renderTurnStep(
         <Message
           key={step.messages[0].id}
           message={step.messages[0]}
+          sessionId={sessionId}
           onOpenDiff={onOpenDiff}
         />
       );
@@ -524,7 +690,12 @@ function renderTurnStep(
         </summary>
         <div className="agent-explore-sublist">
           {step.messages.map((m) => (
-            <Message key={m.id} message={m} onOpenDiff={onOpenDiff} />
+            <Message
+              key={m.id}
+              message={m}
+              sessionId={sessionId}
+              onOpenDiff={onOpenDiff}
+            />
           ))}
         </div>
       </details>
@@ -534,6 +705,7 @@ function renderTurnStep(
     <Message
       key={step.id}
       message={step.message}
+      sessionId={sessionId}
       recoveredAfterFailure={step.recoveredAfterFailure}
       onOpenDiff={onOpenDiff}
     />
@@ -542,6 +714,7 @@ function renderTurnStep(
 
 export function TurnProcessView({
   block,
+  sessionId,
   now,
   cwd,
   mobile,
@@ -550,6 +723,7 @@ export function TurnProcessView({
   onOpenDiff,
 }: {
   block: TurnProcessBlock;
+  sessionId: string;
   now: number;
   cwd: string;
   mobile?: boolean;
@@ -644,7 +818,9 @@ export function TurnProcessView({
         {open && (
           <div className="agent-turn-timeline">
             {block.steps.length ? (
-              block.steps.map((step) => renderTurnStep(step, onOpenDiff))
+              block.steps.map((step) =>
+                renderTurnStep(step, sessionId, onOpenDiff),
+              )
             ) : (
               <div className="agent-step-narrative">等待首条步骤返回…</div>
             )}
@@ -903,36 +1079,75 @@ export function AgentTranscript({
     }
     return undefined;
   }, [session.messages]);
-  const handleEditToComposer = (text: string) => {
+  const editingLast = useRef(false);
+  const [isEditingLast, setEditingLast] = useState(false);
+  const handleEditToComposer = async (text: string) => {
     const store = useAgentStore.getState();
     const current = store.views[session.id];
-    if (current && lastUserMessageId) {
-      const idx = current.messages.findIndex((m) => m.id === lastUserMessageId);
-      if (idx >= 0) {
-        useAgentStore.setState((state) => {
-          const target = state.views[session.id];
-          if (!target) return state;
-          return {
-            views: {
-              ...state.views,
-              [session.id]: {
-                ...target,
-                messages: target.messages.slice(0, idx),
-              },
-            },
-          };
-        });
-      }
-    }
-    store.setDraft(session.id, { text });
+    if (
+      !current ||
+      isBusy(current) ||
+      !lastUserMessageId ||
+      editingLast.current
+    )
+      return;
     const root = scroll.current?.closest(".agent-viewport") ?? document;
-    const input = root.querySelector<HTMLTextAreaElement>(
-      ".agent-composer textarea",
-    );
-    if (input) {
-      input.focus();
-      const len = text.length;
-      input.setSelectionRange(len, len);
+    if (session.harnessId !== "pi") {
+      store.setDraft(session.id, { text });
+      root
+        .querySelector<HTMLTextAreaElement>(".agent-composer textarea")
+        ?.focus();
+      return;
+    }
+    editingLast.current = true;
+    setEditingLast(true);
+    try {
+      const result = await store.command<{
+        view: SessionView;
+        text: string;
+        images: AgentImage[];
+      }>(
+        "session.fork",
+        { editLast: true, messageId: lastUserMessageId },
+        session.id,
+      );
+      const view = result.view;
+      const attachments = splitUserAttachmentText(result.text);
+      useAgentStore.setState((state) => ({
+        views: { ...state.views, [view.id]: view },
+        sessions: { ...state.sessions, [view.id]: view },
+      }));
+      const images = await Promise.all(
+        result.images.map(async (image) => {
+          if (image.data) return image;
+          if (!image.uri) return null;
+          const original = await fetchSessionImagePayload(
+            session.id,
+            image.uri,
+          );
+          return original ? { ...image, ...original } : null;
+        }),
+      );
+      store.setDraft(view.id, {
+        text: attachments.body,
+        files: attachments.attachments,
+        images: images.filter((image): image is AgentImage => !!image),
+      });
+      if (images.some((image) => !image))
+        toast.warning("部分原图无法读取，已保留其他草稿内容");
+      const index = useAgentStore.getState().slots.indexOf(session.id);
+      if (index < 0) return;
+      await store.select(view.id, index);
+      requestAnimationFrame(() =>
+        root
+          .querySelector<HTMLTextAreaElement>(".agent-composer textarea")
+          ?.focus(),
+      );
+    } catch (error) {
+      store.report(error);
+    } finally {
+      editingLast.current = false;
+      setEditingLast(false);
     }
   };
   const query = filter.trim().toLowerCase();
@@ -992,13 +1207,15 @@ export function AgentTranscript({
     [session.messages],
   );
   const mobile = useAgentStore((s) => s.mobile);
-  const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled);
-  const cwd =
-    useAgentStore(
-      (s) => s.workspaces.find((w) => w.id === session.workspaceId)?.cwd,
-    ) ?? "";
-  const turnGit =
-    (session.statuses?.turnGit as VcsTurnDiffSummary | undefined) ?? null;
+  const sessionWorkspace = useAgentStore((s) =>
+    s.workspaces.find((w) => w.id === session.workspaceId),
+  );
+  const chatMode = isChatWorkspace(sessionWorkspace);
+  const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled) && !chatMode;
+  const cwd = sessionWorkspace?.cwd ?? "";
+  const turnGit = chatMode
+    ? null
+    : ((session.statuses?.turnGit as VcsTurnDiffSummary | undefined) ?? null);
   const blocks = useMemo(
     () => buildTranscriptBlocks(session.messages, turnRunning, cwd, turnGit),
     [session.messages, turnRunning, cwd, turnGit],
@@ -1240,6 +1457,7 @@ export function AgentTranscript({
                   <TurnProcessView
                     key={block.id}
                     block={block}
+                    sessionId={session.id}
                     now={now}
                     cwd={cwd}
                     mobile={mobile}
@@ -1259,13 +1477,20 @@ export function AgentTranscript({
                   >
                     <Message
                       message={block.message}
+                      sessionId={session.id}
                       hideThinking={block.hideThinking}
                       canFork={
-                        !session.readOnly && !!session.capabilities.supportsFork
+                        !session.readOnly &&
+                        !mobile &&
+                        !!session.capabilities.supportsFork &&
+                        block.message.role === "user"
                       }
                       canEdit={
                         !session.readOnly &&
                         !running &&
+                        !isEditingLast &&
+                        (session.harnessId !== "pi" ||
+                          (!mobile && !!session.nativeSessionPath)) &&
                         block.message.role === "user" &&
                         block.message.id === lastUserMessageId
                       }
@@ -1346,9 +1571,9 @@ export function AgentTranscript({
                 </button>
               </TooltipTrigger>
               <TooltipContent
-                side="left"
+                side="right"
                 sideOffset={8}
-                className="max-w-72 whitespace-pre-wrap break-words text-[11px] leading-relaxed"
+                className="pointer-events-none max-w-72 whitespace-pre-wrap break-words text-[11px] leading-relaxed"
               >
                 <span className="mr-1.5 font-mono text-muted-foreground">
                   #{turn.index}

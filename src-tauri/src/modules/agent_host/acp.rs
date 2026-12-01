@@ -25,16 +25,22 @@ fn parse_semver3(version: &str) -> Option<(u32, u32, u32)> {
     Some((major, minor, patch))
 }
 
-fn detect_agy_cli_version() -> Option<(u32, u32, u32)> {
-    static VERSION: OnceLock<Option<(u32, u32, u32)>> = OnceLock::new();
-    *VERSION.get_or_init(|| {
-        let bin = super::registry::resolve_binary("agy")?;
-        let mut cmd = super::registry::command_for(&bin, &["--version".to_string()]);
-        let output = cmd.output().ok()?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        parse_semver3(&stdout).or_else(|| parse_semver3(&stderr))
-    })
+async fn detect_agy_cli_version() -> Option<(u32, u32, u32)> {
+    static VERSION: OnceLock<(u32, u32, u32)> = OnceLock::new();
+    if let Some(version) = VERSION.get() {
+        return Some(*version);
+    }
+    let bin = super::registry::resolve_binary("agy")?;
+    let command = super::registry::command_for(&bin, &["--version".to_owned()]);
+    let mut child = tokio::process::Command::from(command);
+    child.kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(2), child.output())
+        .await.ok()?.ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let version = parse_semver3(&stdout).or_else(|| parse_semver3(&stderr))?;
+    let _ = VERSION.set(version);
+    Some(version)
 }
 
 fn antigravity_client_info(cli_version: Option<(u32, u32, u32)>) -> Value {
@@ -1055,6 +1061,22 @@ pub(super) fn merge_acp_prompt_usage(existing: &Value, reply_usage: &Value) -> V
     Value::Object(map)
 }
 
+fn apply_acp_usage_update(view: &mut SessionView, update: &Value) {
+    view.context = merge_acp_usage_update(&view.context, update);
+    view.capabilities.supports_context_usage = true;
+    // agy 1.5.x emits usage_update right after each reply finishes even when keeping session/prompt open for background tasks.
+    if view.binding.harness_id == "acp:antigravity" {
+        for message in &mut view.messages {
+            if message.kind == "message" && message.role == "assistant" && message.streaming {
+                message.streaming = false;
+                if message.status == "streaming" {
+                    message.status = "completed".into();
+                }
+            }
+        }
+    }
+}
+
 impl Host {
     pub async fn initialize_acp(
         self: &Arc<Self>,
@@ -1066,11 +1088,7 @@ impl Host {
         let policy = self.host_tools_policy(&harness);
         let is_antigravity = harness == "acp:antigravity";
         let client_info = if is_antigravity {
-            let ver = tokio::task::spawn_blocking(detect_agy_cli_version)
-                .await
-                .ok()
-                .flatten();
-            antigravity_client_info(ver)
+            antigravity_client_info(detect_agy_cli_version().await)
         } else {
             json!({ "name": "Codev", "version": env!("CARGO_PKG_VERSION") })
         };
@@ -1393,8 +1411,8 @@ impl Host {
                     true
                 } else {
                     self.apply_acp_model_target(id, runtime, &native_for_model, target)
-                        .await
-                        .is_ok()
+                        .await.map_err(|error| format!("无法恢复会话模型 {candidate}：{error}"))?;
+                    true
                 };
                 if applied {
                     applied_explicit_model = true;
@@ -1452,9 +1470,8 @@ impl Host {
                 && view_after_model.thinking_levels.iter().any(|t| t == tier)
                 && view_after_model.thinking_level != tier
             {
-                let _ = self
-                    .set_acp_config(id, runtime, &thought_config_id, tier)
-                    .await;
+                self.set_acp_config(id, runtime, &thought_config_id, tier)
+                    .await.map_err(|error| format!("无法恢复会话思考等级 {tier}：{error}"))?;
             } else if thought_config_id.is_empty()
                 && matches!(harness.as_str(), "acp:codex" | "acp:antigravity")
                 && view_after_model.thinking_levels.iter().any(|t| t == tier)
@@ -1741,8 +1758,8 @@ impl Host {
                             } else {
                                 message.text.push_str(&chunk);
                             }
-                            if text(content, "type") == "image" {
-                                message.images.push(content.clone());
+                            if let Some(img) = history::normalize_image_value(content) {
+                                message.images.push(img);
                             }
                         }
                     }
@@ -1945,8 +1962,7 @@ impl Host {
                         });
                     }
                     "usage_update" => {
-                        v.context = merge_acp_usage_update(&v.context, update);
-                        v.capabilities.supports_context_usage = true;
+                        apply_acp_usage_update(v, update);
                     }
                     _ => {}
                 }
@@ -2496,5 +2512,51 @@ mod tests {
         );
         assert_eq!(next["tokens"], json!(26046));
         assert_eq!(next["usage"]["input"], json!(8345));
+    }
+
+    #[test]
+    fn settles_streaming_antigravity_reply_on_usage_update() {
+        let make_view = |harness_id: &str| {
+            let mut view = SessionView::new(SessionBinding {
+                id: "s1".into(),
+                workspace_id: "w1".into(),
+                harness_id: harness_id.into(),
+                title: "test".into(),
+                native_session_id: None,
+                native_session_path: None,
+                archived: false,
+                pinned: false,
+                read_only: false,
+                imported: false,
+                updated_at: 1,
+                preferences: SessionPreferences::default(),
+            });
+            view.messages.push(Message {
+                id: "m1".into(),
+                kind: "message".into(),
+                role: "assistant".into(),
+                text: "launched dev server".into(),
+                streaming: true,
+                status: "streaming".into(),
+                ..Message::default()
+            });
+            view
+        };
+
+        let mut agy_view = make_view("acp:antigravity");
+        apply_acp_usage_update(
+            &mut agy_view,
+            &json!({ "sessionUpdate": "usage_update", "used": 108, "size": 1048576 }),
+        );
+        assert!(!agy_view.messages[0].streaming);
+        assert_eq!(agy_view.messages[0].status, "completed");
+
+        let mut codex_view = make_view("acp:codex");
+        apply_acp_usage_update(
+            &mut codex_view,
+            &json!({ "sessionUpdate": "usage_update", "used": 108, "size": 1048576 }),
+        );
+        assert!(codex_view.messages[0].streaming);
+        assert_eq!(codex_view.messages[0].status, "streaming");
     }
 }

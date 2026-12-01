@@ -591,13 +591,10 @@ export function AgentSettings({
                         }}
                         docConfig={docConfig}
                         onSavePolicy={async (harnessId, patch) => {
-                          if (
-                            await act("host.policy.set", {
-                              harnessId,
-                              ...patch,
-                            })
-                          )
-                            toast.success("已更新代理权限策略");
+                          await act("host.policy.set", {
+                            harnessId,
+                            ...patch,
+                          });
                         }}
                       />
                     </div>

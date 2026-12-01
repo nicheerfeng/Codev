@@ -26,7 +26,13 @@ export type Workspace = {
   cwd: string;
   title: string;
   manual?: boolean;
+  kind?: "regular" | "chat";
 };
+export function isChatWorkspace(
+  workspace?: Pick<Workspace, "kind"> | null,
+): boolean {
+  return workspace?.kind === "chat";
+}
 export type Model = {
   id: string;
   provider?: string;
@@ -39,6 +45,8 @@ export type AgentImage = {
   id?: string;
   data: string;
   mimeType: string;
+  thumbnailData?: string;
+  uri?: string;
   unavailable?: boolean;
 };
 export type AgentMessage = {
@@ -117,6 +125,7 @@ export type SessionView = SessionSummary & {
     input?: { hint?: string } | null;
   }>;
   pendingRequests: PendingRequest[];
+  queuePaused?: boolean;
   queue: Array<{
     id?: string;
     index?: number;

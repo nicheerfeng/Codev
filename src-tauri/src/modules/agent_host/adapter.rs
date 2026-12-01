@@ -129,6 +129,11 @@ impl Host {
     ) -> Result<(), String> {
         let view = self.view(id)?;
         let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
+        let pi_gate = if adapter == HarnessAdapter::Pi {
+            Some(runtime.gate.lock().await)
+        } else {
+            None
+        };
         let cancel_token = {
             let _replies = runtime.reply_gate.lock().await;
             runtime
@@ -163,18 +168,18 @@ impl Host {
             }
             self.update(id, Some(&runtime.instance), |v| {
                 v.state = SessionPhase::Stopping.as_str().into();
-                v.queue.clear();
+                if adapter == HarnessAdapter::Pi {
+                    v.queue_paused = true;
+                } else {
+                    v.queue.clear();
+                }
                 v.pending_requests.clear();
             });
             token
         };
 
         let result = match adapter {
-            HarnessAdapter::Pi => runtime
-                .bridge
-                .request("abort", json!({}), QUERY_TIMEOUT)
-                .await
-                .map(|_| ()),
+            HarnessAdapter::Pi => self.stop_pi_turn(id, &runtime).await,
             _ => {
                 let native = lock(&runtime.native_id).clone();
                 runtime.bridge.send(json!({
@@ -188,28 +193,48 @@ impl Host {
         if let Err(e) = result {
             self.update(id, Some(&runtime.instance), |v| {
                 v.error = Some(e.clone());
-                v.state = SessionPhase::Idle.as_str().into();
+                if v.state == SessionPhase::Stopping.as_str() {
+                    v.state = if adapter == HarnessAdapter::Pi && runtime.pi_running.load(std::sync::atomic::Ordering::Acquire) {
+                        SessionPhase::Working
+                    } else {
+                        SessionPhase::Idle
+                    }.as_str().into();
+                }
             });
             return Err(e);
         }
 
-        match adapter {
-            HarnessAdapter::Pi => {
-                self.update(id, Some(&runtime.instance), |v| {
-                    if v.state == SessionPhase::Stopping.as_str() {
-                        v.state = SessionPhase::Idle.as_str().into();
-                    }
-                });
-                self.turn_finished(id, &runtime);
+        drop(pi_gate);
+        if adapter != HarnessAdapter::Pi {
+            self.spawn_cancel_watchdog(id.to_string(), runtime, cancel_token, ACP_CANCEL_TIMEOUT);
+        }
+        Ok(())
+    }
+
+    async fn stop_pi_turn(&self, id: &str, runtime: &Runtime) -> Result<(), String> {
+        let queued = runtime.bridge.request("clear_queue", json!({}), Duration::from_secs(8)).await?;
+        runtime.bridge.drain_events().await?;
+        let mut tracked = std::mem::take(&mut *lock(&runtime.pi_steering));
+        let mut restored = Vec::new();
+        for (key, steer) in [("steering", true), ("followUp", false)] {
+            for entry in queued[key].as_array().into_iter().flatten() {
+                let text = entry.as_str().or_else(|| entry["text"].as_str()).or_else(|| entry["message"].as_str());
+                let Some(text) = text else { continue };
+                let original = if steer {
+                    tracked.iter().position(|item| item["text"].as_str() == Some(text)).map(|index| tracked.remove(index))
+                } else { None };
+                restored.push(original.unwrap_or_else(|| json!({"id": new_id(), "text": text, "images": entry.get("images").cloned().unwrap_or(json!([])), "steer": steer})));
             }
-            _ => {
-                self.spawn_cancel_watchdog(
-                    id.to_string(),
-                    runtime,
-                    cancel_token,
-                    ACP_CANCEL_TIMEOUT,
-                );
-            }
+        }
+        if !restored.is_empty() {
+            self.update(id, Some(&runtime.instance), |view| view.queue.splice(..0, restored).for_each(drop));
+        }
+        runtime.bridge.request("abort", json!({}), Duration::from_secs(15)).await?;
+        runtime.bridge.drain_events().await?;
+        runtime.pi_running.store(false, std::sync::atomic::Ordering::Release);
+        // An idle process does not emit a settle event for abort.
+        if self.view(id)?.state == SessionPhase::Stopping.as_str() {
+            self.update(id, Some(&runtime.instance), |view| view.state = SessionPhase::Idle.as_str().into());
         }
         Ok(())
     }
@@ -225,33 +250,18 @@ impl Host {
         let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
         match adapter {
             HarnessAdapter::Pi => {
+                if view.state != SessionPhase::Working.as_str() || view.queue_paused {
+                    return Ok(false);
+                }
                 let msg_text = text(&item, "text");
-                let imgs = item
-                    .get("images")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                runtime
-                    .bridge
-                    .request(
-                        "steer",
-                        json!({ "message": msg_text, "images": imgs }),
-                        INTERACTIVE_PROMPT_TIMEOUT,
-                    )
-                    .await?;
-                self.update(id, Some(&runtime.instance), |v| {
-                    v.messages.push(Message {
-                        id: new_id(),
-                        kind: "message".into(),
-                        role: "user".into(),
-                        text: msg_text,
-                        images: imgs,
-                        status: "completed".into(),
-                        created_at: now_ms(),
-                        raw_kind: "pending_user_echo".into(),
-                        ..Message::default()
-                    });
-                });
+                let imgs = item.get("images").and_then(Value::as_array).cloned().unwrap_or_default();
+                let wire_imgs = super::history::prompt_wire_images(&imgs);
+                let id = new_id();
+                lock(&runtime.pi_steering).push(json!({"id": id, "text": msg_text, "images": imgs, "steer": true}));
+                if let Err(error) = runtime.bridge.request("steer", json!({"message": msg_text, "images": wire_imgs}), Duration::from_secs(8)).await {
+                    lock(&runtime.pi_steering).retain(|item| item["id"].as_str() != Some(id.as_str()));
+                    return Err(error);
+                }
                 Ok(true)
             }
             _ if adapter.supports_live_steer(runtime) => {
@@ -270,44 +280,35 @@ impl Host {
         turn_id: &str,
         message: String,
         images: Vec<Value>,
+        pi_gate: Option<tokio::sync::MutexGuard<'_, ()>>,
     ) -> Result<(), String> {
         if runtime.bridge.wire == Wire::Pi {
-            if let Ok(state) = runtime.bridge.request("get_state", json!({}), QUERY_TIMEOUT).await {
-                if state.get("isStreaming") == Some(&json!(true)) {
-                    let _ = runtime.bridge.request("abort", json!({}), QUERY_TIMEOUT).await;
-                }
-            }
+            runtime.pi_running.store(true, std::sync::atomic::Ordering::Release);
+            let wire_images = super::history::prompt_wire_images(&images);
             let reply = match runtime
                 .bridge
-                .request(
+                .request_with_send_hook(
                     "prompt",
-                    json!({"message": message, "images": images}),
+                    json!({"message": message, "images": wire_images}),
                     INTERACTIVE_PROMPT_TIMEOUT,
+                    || drop(pi_gate),
                 )
                 .await
             {
                 Ok(reply) => reply,
                 Err(e) => {
+                    runtime.pi_running.store(false, std::sync::atomic::Ordering::Release);
                     self.vcs.suppress_turn_baseline(id, turn_id);
                     return Err(e);
                 }
             };
             if reply.get("disposition").and_then(Value::as_str) == Some("handled") {
-                let state = match runtime.bridge.request("get_state", json!({}), QUERY_TIMEOUT).await {
-                    Ok(state) => state,
-                    Err(e) => {
-                        self.vcs.suppress_turn_baseline(id, turn_id);
-                        return Err(e);
-                    }
-                };
-                if state.get("isStreaming") != Some(&json!(true))
-                    && state.get("isCompacting") != Some(&json!(true))
+                let _ = runtime.bridge.drain_events().await;
+                let _gate = runtime.gate.lock().await;
+                if runtime.pi_running.swap(false, std::sync::atomic::Ordering::AcqRel)
+                    && self.view(id)?.state == SessionPhase::Working.as_str()
                 {
-                    self.update(id, Some(&runtime.instance), |v| {
-                        if v.state == SessionPhase::Working.as_str() {
-                            v.state = SessionPhase::Idle.as_str().into();
-                        }
-                    });
+                    self.update(id, Some(&runtime.instance), |v| v.state = SessionPhase::Idle.as_str().into());
                     self.turn_finished(id, runtime);
                 }
             }
@@ -316,13 +317,7 @@ impl Host {
 
         let native = lock(&runtime.native_id).clone().ok_or("代理尚未初始化")?;
         let mut prompt = vec![json!({"type": "text", "text": message})];
-        for image in images {
-            prompt.push(json!({
-                "type": "image",
-                "data": image.get("data"),
-                "mimeType": image.get("mimeType"),
-            }));
-        }
+        prompt.extend(super::history::prompt_wire_images(&images));
         runtime.touch_activity();
         runtime
             .active_prompts

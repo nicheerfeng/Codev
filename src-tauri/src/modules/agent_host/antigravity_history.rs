@@ -1,7 +1,9 @@
-//! Read Codev's isolated Antigravity CLI search index without touching ~/.gemini/antigravity*.
-use super::{metadata, protocol::*};
+//! Read Codev's isolated Antigravity CLI history from transcripts and optional search index.
+use super::{history, metadata, protocol::*};
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
-use std::collections::BTreeMap;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 fn index_path(app_root: &Path) -> PathBuf {
@@ -12,6 +14,37 @@ fn open_index(app_root: &Path) -> Result<Connection, String> {
     let path = index_path(app_root);
     Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("无法读取 Antigravity CLI 索引（{}）：{e}", path.display()))
+}
+
+fn table_exists(db: &Connection, table_name: &str) -> bool {
+    db.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
+        [table_name],
+        |_| Ok(true),
+    )
+    .unwrap_or(false)
+}
+
+fn fts_has_body(db: &Connection, conversation_id: &str) -> bool {
+    db.query_row(
+        "SELECT 1 FROM conversations_fts WHERE conversation_id = ?1 \
+         AND (length(user_body) > 0 OR length(agent_body) > 0) LIMIT 1",
+        [conversation_id],
+        |_| Ok(true),
+    )
+    .unwrap_or(false)
+}
+
+fn transcript_path(app_root: &Path, native_id: &str) -> Option<PathBuf> {
+    let logs = app_root
+        .join("brain")
+        .join(native_id)
+        .join(".system_generated")
+        .join("logs");
+    ["transcript_full.jsonl", "transcript.jsonl"]
+        .into_iter()
+        .map(|name| logs.join(name))
+        .find(|path| path.is_file())
 }
 
 fn workspace_path(uris: &str) -> Option<PathBuf> {
@@ -27,12 +60,14 @@ fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, Ses
         return Ok(vec![]);
     }
     let db = open_index(app_root)?;
+    if !table_exists(&db, "conversation_summaries") {
+        return Ok(vec![]);
+    }
+    let has_fts = table_exists(&db, "conversations_fts");
     let mut query = db.prepare(
         "SELECT s.conversation_id, s.title, s.workspace_uris, \
          COALESCE(CAST(strftime('%s', s.last_modified_time) AS INTEGER), 0) \
-         FROM conversation_summaries s WHERE s.title <> '' AND EXISTS \
-         (SELECT 1 FROM conversations_fts f WHERE f.conversation_id = s.conversation_id \
-         AND (length(f.user_body) > 0 OR length(f.agent_body) > 0))",
+         FROM conversation_summaries s WHERE s.title <> ''",
     ).map_err(|e| format!("无法读取 Antigravity CLI 会话（{}）：{e}", app_root.display()))?;
     let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, u64>(3)?)))
         .map_err(|e| e.to_string())?;
@@ -42,6 +77,9 @@ fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, Ses
         let Some(cwd) = workspace_path(&uris) else { continue };
         let path = app_root.join("conversations").join(format!("{native_id}.db"));
         if !path.is_file() { continue; }
+        let has_history =
+            transcript_path(app_root, &native_id).is_some() || (has_fts && fts_has_body(&db, &native_id));
+        if !has_history { continue; }
         found.push((cwd, SessionBinding {
             id: metadata::stable_id(id_prefix, &native_id),
             workspace_id: String::new(),
@@ -68,6 +106,237 @@ pub fn discover_in_roots(roots: &[PathBuf]) -> Result<Vec<(PathBuf, SessionBindi
     Ok(found)
 }
 
+fn unwrap_user_request(content: &str) -> &str {
+    content
+        .split_once("<USER_REQUEST>")
+        .and_then(|(_, rest)| rest.split_once("</USER_REQUEST>"))
+        .map(|(inner, _)| inner.trim())
+        .unwrap_or_else(|| content.trim())
+}
+
+fn extract_step_content(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Object(map) => map
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|item| item.as_str().or_else(|| item.get("text").and_then(Value::as_str)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+fn upsert_message(messages: &mut Vec<Message>, msg: Message) {
+    if let Some(existing) = messages.iter_mut().find(|m| m.id == msg.id) {
+        *existing = msg;
+    } else {
+        messages.push(msg);
+    }
+}
+
+fn parse_user_media(value: &Value) -> Vec<Value> {
+    value
+        .get("media")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let uri = item
+                        .get("uri")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())?;
+                    let exists = history::file_uri_to_path(uri).is_some_and(|p| p.is_file());
+                    let mut normalized = history::normalize_image_value(&json!({
+                        "type": "image",
+                        "mimeType": item.get("mimeType").or_else(|| item.get("mime_type")),
+                        "uri": uri,
+                        "unavailable": !exists,
+                    }))?;
+                    if !exists {
+                        if let Some(obj) = normalized.as_object_mut() {
+                            obj.insert("unavailable".into(), json!(true));
+                        }
+                    }
+                    Some(normalized)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn read_transcript(path: &Path, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("无法读取 Antigravity 对话记录：{e}"))?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > 128 * 1024 * 1024 {
+        return Err("Antigravity 会话超过 128 MiB，暂不支持直接全量读取".into());
+    }
+    let mut messages: Vec<Message> = Vec::new();
+    let mut pending_calls: VecDeque<String> = VecDeque::new();
+    for (line_idx, line) in BufReader::new(file).lines().enumerate() {
+        let line = line.map_err(|e| e.to_string())?;
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let step = value
+            .get("step_index")
+            .and_then(Value::as_u64)
+            .unwrap_or(line_idx as u64);
+        let created_at = history::parse_timestamp_ms(value.get("created_at"));
+        let step_type = value.get("type").and_then(Value::as_str);
+        match step_type {
+            Some("USER_INPUT") => {
+                pending_calls.clear();
+                let raw = value.get("content").and_then(Value::as_str).unwrap_or_default();
+                let text = unwrap_user_request(raw);
+                let images = parse_user_media(&value);
+                if text.is_empty() && images.is_empty() {
+                    continue;
+                }
+                let id = format!("antigravity:{native_id}:{step}:user");
+                upsert_message(
+                    &mut messages,
+                    Message {
+                        id: id.clone(),
+                        kind: "message".into(),
+                        role: "user".into(),
+                        text: text.into(),
+                        images,
+                        status: "completed".into(),
+                        created_at,
+                        raw_kind: "antigravity_transcript".into(),
+                        source_event_id: Some(id),
+                        ..Message::default()
+                    },
+                );
+            }
+            Some("GENERIC") | Some("ERROR_MESSAGE")
+                if step_type == Some("GENERIC")
+                    || value.get("source").and_then(Value::as_str) == Some("SYSTEM") =>
+            {
+                let content = extract_step_content(value.get("content").unwrap_or(&Value::Null));
+                let error = value.get("error").and_then(Value::as_str).unwrap_or_default();
+                let output = if !content.trim().is_empty() {
+                    content
+                } else {
+                    error.to_string()
+                };
+                let status_str = value.get("status").and_then(Value::as_str).unwrap_or_default();
+                let is_error = step_type == Some("ERROR_MESSAGE")
+                    || matches!(status_str, "ERROR" | "INVALID")
+                    || !error.is_empty();
+                let status = if is_error { "error" } else { "completed" }.to_string();
+                if let Some(call_id) = pending_calls.pop_front() {
+                    history::push_with_tool_merge(
+                        &mut messages,
+                        Message {
+                            id: format!("antigravity:{native_id}:{step}:result:{line_idx}"),
+                            kind: "toolResult".into(),
+                            role: "tool".into(),
+                            tool_call_id: call_id,
+                            text: output,
+                            is_error,
+                            status,
+                            created_at,
+                            raw_kind: "antigravity_transcript".into(),
+                            ..Message::default()
+                        },
+                    );
+                } else if is_error && !output.trim().is_empty() {
+                    let id = format!("antigravity:{native_id}:{step}:notice:{line_idx}");
+                    messages.push(Message {
+                        id: id.clone(),
+                        kind: "notice".into(),
+                        role: "system".into(),
+                        text: output,
+                        is_error: true,
+                        status: "error".into(),
+                        created_at,
+                        raw_kind: "antigravity_transcript".into(),
+                        source_event_id: Some(id),
+                        ..Message::default()
+                    });
+                }
+            }
+            _ if step_type == Some("PLANNER_RESPONSE")
+                || value.get("source").and_then(Value::as_str) == Some("MODEL") =>
+            {
+                pending_calls.clear();
+                let thinking = value
+                    .get("thinking")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default();
+                let text = value
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default();
+                if !thinking.is_empty() || !text.is_empty() {
+                    let id = format!("antigravity:{native_id}:{step}:assistant");
+                    upsert_message(
+                        &mut messages,
+                        Message {
+                            id: id.clone(),
+                            kind: "message".into(),
+                            role: "assistant".into(),
+                            text: text.into(),
+                            thinking: thinking.into(),
+                            status: "completed".into(),
+                            created_at,
+                            raw_kind: "antigravity_transcript".into(),
+                            source_event_id: Some(id),
+                            ..Message::default()
+                        },
+                    );
+                }
+                if let Some(calls) = value.get("tool_calls").and_then(Value::as_array) {
+                    for (idx, call) in calls.iter().enumerate() {
+                        let call_id = call
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("antigravity:{native_id}:{step}:call:{idx}"));
+                        let raw_name = call
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .or_else(|| call.pointer("/function/name").and_then(Value::as_str))
+                            .unwrap_or("tool");
+                        let args = call.get("args").cloned().unwrap_or(Value::Null);
+                        let tool_msg_id = format!("antigravity:{native_id}:{step}:tool:{idx}");
+                        let mut tool = Message {
+                            id: tool_msg_id.clone(),
+                            kind: "toolCall".into(),
+                            role: "tool".into(),
+                            tool_name: raw_name.into(),
+                            tool_call_id: call_id.clone(),
+                            arguments: args,
+                            status: "completed".into(),
+                            created_at,
+                            raw_kind: "antigravity_transcript".into(),
+                            source_event_id: Some(tool_msg_id),
+                            ..Message::default()
+                        };
+                        tool.clamp_arguments_size();
+                        pending_calls.push_back(call_id);
+                        upsert_message(&mut messages, tool);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let end = before.unwrap_or(messages.len()).min(messages.len());
+    let start = end.saturating_sub(200);
+    Ok((messages[start..end].to_vec(), start))
+}
+
 fn offsets(value: ValueRef<'_>) -> Result<Vec<(i64, usize)>, String> {
     let bytes = match value {
         ValueRef::Blob(bytes) => bytes,
@@ -80,7 +349,16 @@ fn offsets(value: ValueRef<'_>) -> Result<Vec<(i64, usize)>, String> {
 }
 
 fn read_from_root(app_root: &Path, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+    if let Some(path) = transcript_path(app_root, native_id) {
+        return read_transcript(&path, native_id, before);
+    }
+    if !index_path(app_root).is_file() {
+        return Ok((vec![], 0));
+    }
     let db = open_index(app_root)?;
+    if !table_exists(&db, "conversations_fts") {
+        return Ok((vec![], 0));
+    }
     read_index(&db, native_id, before)
 }
 
@@ -219,5 +497,122 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].text, "hello");
         assert_eq!(messages[1].text, "world");
+    }
+
+    #[test]
+    fn discovers_and_reads_transcript_without_conversations_fts_table() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let app_root = tmp.path().join("host/agent-providers/agy/p1/antigravity-cli");
+        let conv_dir = app_root.join("conversations");
+        let logs_dir = app_root.join("brain/conv-acp/.system_generated/logs");
+        std::fs::create_dir_all(&conv_dir).unwrap();
+        std::fs::create_dir_all(&logs_dir).unwrap();
+        std::fs::write(conv_dir.join("conv-acp.db"), b"").unwrap();
+        std::fs::write(conv_dir.join("conv-empty.db"), b"").unwrap();
+        std::fs::write(
+            logs_dir.join("transcript_full.jsonl"),
+            concat!(
+                r#"{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-30T06:25:45Z","content":"<USER_REQUEST>\n你好，帮我查下配置\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>"}"#,
+                "\n",
+                r#"{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-30T06:25:46Z","thinking":"先读文件","content":"我先看下文件","tool_calls":[{"id":"c1","name":"read_file","args":{"Path":"a.txt"}}]}"#,
+                "\n",
+                r#"{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2026-11-30T06:25:47Z","content":"ok=true"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+
+        let idx = Connection::open(app_root.join("conversation_summaries.db")).unwrap();
+        idx.execute_batch(
+            "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, last_modified_time TEXT);",
+        )
+        .unwrap();
+        let uri = serde_json::to_string(&vec![tauri::Url::from_directory_path(&repo).unwrap().to_string()]).unwrap();
+        idx.execute(
+            "INSERT INTO conversation_summaries VALUES (?1, ?2, ?3, ?4)",
+            params!["conv-acp", "ACP Session", uri, "2026-11-30T06:25:47Z"],
+        )
+        .unwrap();
+        idx.execute(
+            "INSERT INTO conversation_summaries VALUES (?1, ?2, ?3, ?4)",
+            params!["conv-empty", "Empty Session", uri, "2026-11-30T06:25:47Z"],
+        )
+        .unwrap();
+        drop(idx);
+
+        let found = discover_in_roots(&[app_root]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.native_session_id.as_deref(), Some("conv-acp"));
+
+        let session_path = found[0].1.native_session_path.as_deref().unwrap();
+        let (messages, offset) = read_for_session_path(Path::new(session_path), "conv-acp", None).unwrap();
+        assert_eq!(offset, 0);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0].role, "user");
+        assert_eq!(messages[0].text, "你好，帮我查下配置");
+        assert_eq!(messages[1].role, "assistant");
+        assert_eq!(messages[1].thinking, "先读文件");
+        assert_eq!(messages[1].text, "我先看下文件");
+        assert_eq!(messages[2].kind, "toolCall");
+        assert_eq!(messages[2].tool_name, "read_file");
+        assert_eq!(messages[2].text, "ok=true");
+
+        let empty_path = conv_dir.join("conv-empty.db");
+        let (empty_msgs, empty_off) = read_for_session_path(&empty_path, "conv-empty", None).unwrap();
+        assert_eq!(empty_off, 0);
+        assert!(empty_msgs.is_empty());
+    }
+
+    #[test]
+    fn restores_user_input_media_entries_with_existence_check() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app_root = tmp.path().join("host/agent-providers/agy/p1/antigravity-cli");
+        let conv_dir = app_root.join("conversations");
+        let logs_dir = app_root.join("brain/conv-img/.system_generated/logs");
+        let media_dir = app_root.join("brain/conv-img/.user_uploaded");
+        std::fs::create_dir_all(&conv_dir).unwrap();
+        std::fs::create_dir_all(&logs_dir).unwrap();
+        std::fs::create_dir_all(&media_dir).unwrap();
+        let db_path = conv_dir.join("conv-img.db");
+        std::fs::write(&db_path, b"").unwrap();
+        let ok_img = media_dir.join("shot.png");
+        std::fs::write(&ok_img, b"\x89PNG\r\n\x1a\n").unwrap();
+        let ok_uri = ok_img.to_string_lossy().replace('\\', "/");
+        let missing_uri = media_dir.join("missing.jpg").to_string_lossy().replace('\\', "/");
+        let line = serde_json::json!({
+            "step_index": 2,
+            "type": "USER_INPUT",
+            "created_at": "2026-11-30T09:50:07Z",
+            "content": "<USER_REQUEST>\n看下这张图\n</USER_REQUEST>",
+            "media": [
+                { "mime_type": "image/png", "uri": ok_uri },
+                { "mime_type": "image/jpeg", "uri": missing_uri }
+            ]
+        });
+        let image_only = serde_json::json!({
+            "step_index": 3,
+            "type": "USER_INPUT",
+            "created_at": "2026-11-30T09:51:07Z",
+            "content": "",
+            "media": [{ "mime_type": "image/png", "uri": ok_uri }]
+        });
+        std::fs::write(
+            logs_dir.join("transcript_full.jsonl"),
+            format!("{line}\n{image_only}\n"),
+        )
+        .unwrap();
+
+        let (msgs, _) = read_for_session_path(&db_path, "conv-img", None).unwrap();
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[0].text, "看下这张图");
+        assert_eq!(msgs[0].images.len(), 2);
+        assert_eq!(msgs[0].images[0]["mimeType"], json!("image/png"));
+        assert_eq!(msgs[0].images[0]["uri"], json!(ok_uri));
+        assert!(msgs[0].images[0].get("unavailable").is_none());
+        assert_eq!(msgs[0].images[1]["mimeType"], json!("image/jpeg"));
+        assert_eq!(msgs[0].images[1]["unavailable"], json!(true));
+        assert_eq!(msgs[1].images.len(), 1);
     }
 }

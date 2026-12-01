@@ -58,6 +58,7 @@ export class AgentHostClient {
         this.serverId = snapshot.serverId;
         this.frame({ type: "resync", snapshot });
         this.status("connected");
+        for (const listener of this.listeners) listener();
       })
       .catch(() => {
         if (this.socket === socket) socket.close();

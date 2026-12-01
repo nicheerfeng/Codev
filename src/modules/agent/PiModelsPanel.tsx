@@ -166,7 +166,7 @@ export function PiModelsPanel({
       .command("pi.models.save", { content, expected: expected.current });
     expected.current = content;
     setSaved(next);
-    setMessage("已保存，新启动的 Pi 会话读取更新后的配置");
+    setMessage("已保存，受影响的 Pi 会话将在下次发送前更新配置");
   };
 
   const save = async (modelKey?: string) => {

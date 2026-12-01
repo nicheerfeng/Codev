@@ -188,6 +188,7 @@ function RootSection({
   onRename,
   onCreateFile,
   onCreateFolder,
+  onAddFolder,
   onSearchInFolder,
   onOpenTerminal,
   onPaste,
@@ -212,6 +213,7 @@ function RootSection({
   onRename: (name: string) => void;
   onCreateFile: () => void;
   onCreateFolder: () => void;
+  onAddFolder: () => void;
   onSearchInFolder?: () => void;
   onOpenTerminal?: () => void;
   onPaste?: () => void;
@@ -343,6 +345,44 @@ function RootSection({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent className={COMPACT_CONTENT}>
+          {onSearchInFolder ? (
+            <ContextMenuItem
+              className={COMPACT_ITEM}
+              onSelect={onSearchInFolder}
+            >
+              在此文件夹中搜索
+            </ContextMenuItem>
+          ) : null}
+          {onOpenTerminal ? (
+            <ContextMenuItem className={COMPACT_ITEM} onSelect={onOpenTerminal}>
+              {t("New terminal")}
+            </ContextMenuItem>
+          ) : null}
+          <AgentProjectMenuItems cwd={root} />
+          <ContextMenuItem className={COMPACT_ITEM} onSelect={onAddFolder}>
+            {t("Add folder to workspace")}
+          </ContextMenuItem>
+          {onOpenGit ? (
+            <ContextMenuItem
+              className={COMPACT_ITEM}
+              onSelect={() => onOpenGit(root)}
+            >
+              Git 管理…
+            </ContextMenuItem>
+          ) : null}
+          <ContextMenuItem
+            className={COMPACT_ITEM}
+            onSelect={() =>
+              void revealItemInDir(root).catch((error) =>
+                toast.error("无法在文件管理器中显示", {
+                  description: String(error),
+                }),
+              )
+            }
+          >
+            {t("Reveal in Finder")}
+          </ContextMenuItem>
+          <ContextMenuSeparator className="my-0.5" />
           <ContextMenuItem
             className={COMPACT_ITEM}
             onSelect={() => {
@@ -361,7 +401,12 @@ function RootSection({
           >
             {t("New folder")}
           </ContextMenuItem>
-          <ContextMenuSeparator className="my-0.5" />
+          {onPaste ? (
+            <ContextMenuItem className={COMPACT_ITEM} onSelect={onPaste}>
+              <span>{t("Paste")}</span>
+              <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuItem
             className={COMPACT_ITEM}
             disabled={!canRename}
@@ -369,49 +414,9 @@ function RootSection({
           >
             {t("Rename")}
           </ContextMenuItem>
-          {onPaste ? (
-            <ContextMenuItem className={COMPACT_ITEM} onSelect={onPaste}>
-              <span>{t("Paste")}</span>
-              <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
-            </ContextMenuItem>
-          ) : null}
-          {onSearchInFolder ? (
-            <ContextMenuItem
-              className={COMPACT_ITEM}
-              onSelect={onSearchInFolder}
-            >
-              在此文件夹中搜索
-            </ContextMenuItem>
-          ) : null}
-          <AgentProjectMenuItems cwd={root} />
-          {onOpenGit ? (
-            <ContextMenuItem
-              className={COMPACT_ITEM}
-              onSelect={() => onOpenGit(root)}
-            >
-              Git 管理…
-            </ContextMenuItem>
-          ) : null}
-          {onOpenTerminal ? (
-            <ContextMenuItem className={COMPACT_ITEM} onSelect={onOpenTerminal}>
-              {t("New terminal")}
-            </ContextMenuItem>
-          ) : null}
           <ContextMenuSeparator className="my-0.5" />
           <ContextMenuItem className={COMPACT_ITEM} onSelect={onCopy}>
             {t("Copy Path")}
-          </ContextMenuItem>
-          <ContextMenuItem
-            className={COMPACT_ITEM}
-            onSelect={() =>
-              void revealItemInDir(root).catch((error) =>
-                toast.error("无法在文件管理器中显示", {
-                  description: String(error),
-                }),
-              )
-            }
-          >
-            {t("Reveal in Finder")}
           </ContextMenuItem>
           {onShowProperties ? (
             <ContextMenuItem
@@ -589,7 +594,6 @@ export const FileExplorer = memo(
           kind,
           sequence: system?.sequence ?? externalClipboard?.sequence ?? 0,
         });
-        toast.success(`已复制 ${uniquePaths.length} 项`);
       },
       [
         detectClipboardKind,
@@ -614,7 +618,6 @@ export const FileExplorer = memo(
           kind,
           sequence: system?.sequence ?? externalClipboard?.sequence ?? 0,
         });
-        toast.success(`已剪切 ${uniquePaths.length} 项`);
       },
       [
         detectClipboardKind,
@@ -780,19 +783,23 @@ export const FileExplorer = memo(
     }, [transfer.event]);
 
     /** 直接打开系统目录选择器并把所选目录加入工作区。 */
-    const requestAddFolder = useCallback(() => {
-      void open({
-        directory: true,
-        multiple: false,
-        title: t("Select folder"),
-      })
-        .then((result) => {
-          if (typeof result === "string") onAddRoot(result.replace(/\\/g, "/"));
+    const requestAddFolder = useCallback(
+      (defaultPath?: unknown) => {
+        void open({
+          directory: true,
+          multiple: false,
+          defaultPath: typeof defaultPath === "string" ? defaultPath : undefined,
+          title: t("Select folder"),
         })
-        .catch((cause) => {
-          console.error("[Codev] folder picker failed:", cause);
-        });
-    }, [onAddRoot, t]);
+          .then((result) => {
+            if (typeof result === "string") onAddRoot(result.replace(/\\/g, "/"));
+          })
+          .catch((cause) => {
+            console.error("[Codev] folder picker failed:", cause);
+          });
+      },
+      [onAddRoot, t],
+    );
 
     /** 更新整个侧栏共享的 Ctrl/⌘ 多选路径集合。 */
     const selectPath = useCallback((path: string, multi: boolean) => {
@@ -1269,6 +1276,7 @@ export const FileExplorer = memo(
                       onCreateFolder={() =>
                         treeRefs.current.get(root)?.createFolder()
                       }
+                      onAddFolder={() => requestAddFolder(root)}
                       onSearchInFolder={() => openSearchInFolder(root)}
                       onOpenTerminal={
                         treeProps.onRevealInTerminal

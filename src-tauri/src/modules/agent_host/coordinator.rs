@@ -10,7 +10,7 @@ use super::{
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -104,6 +104,9 @@ pub struct Runtime {
     pub last_activity_ms: AtomicU64,
     pub update_steps_calls: Mutex<HashSet<String>>,
     pub pending_config: Mutex<PendingRuntimeConfig>,
+    pub(super) pi_steering: Mutex<Vec<Value>>,
+    pub(super) pi_running: AtomicBool,
+    pub(super) pi_models_at_start: Option<super::pi_settings::ModelConfig>,
     pub agy_relay: Option<Arc<super::providers::LoopbackRelay>>,
 }
 
@@ -154,6 +157,57 @@ pub struct Host {
     pub vcs_background_enabled: std::sync::atomic::AtomicBool,
     pub forge: Arc<crate::modules::forge::ForgeService>,
 }
+fn normalize_path_key(path: &Path) -> String {
+    let raw = metadata::display_path(path);
+    let trimmed = raw.trim_end_matches('/');
+    if cfg!(windows) {
+        trimmed.to_ascii_lowercase()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn utc_date_folder() -> String {
+    let days = (now() / 86_400) as i64;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn new_session_binding(
+    id: String,
+    workspace_id: &str,
+    harness: &str,
+    title: &str,
+) -> SessionBinding {
+    SessionBinding {
+        id,
+        workspace_id: workspace_id.into(),
+        harness_id: harness.into(),
+        title: if title.trim().is_empty() {
+            "新会话".into()
+        } else {
+            title.chars().take(120).collect()
+        },
+        native_session_id: None,
+        native_session_path: None,
+        archived: false,
+        pinned: false,
+        read_only: false,
+        imported: false,
+        updated_at: now(),
+        preferences: SessionPreferences::default(),
+    }
+}
+
 pub(super) fn native_session_key(binding: &SessionBinding) -> String {
     format!("{}:{}", binding.harness_id, binding.native_session_id.as_deref().unwrap_or_default())
 }
@@ -239,7 +293,7 @@ impl Host {
         lock(&self.store)
             .preference("hostToolsPolicy")
             .and_then(|value| value.get(harness_id).cloned())
-            .and_then(|value| serde_json::from_value::<HostToolsPolicy>(value).ok())
+            .map(|value| HostToolsPolicy::from_value(&value))
             .unwrap_or_default()
     }
     pub fn harness_preferences(&self, harness_id: &str) -> SessionPreferences {
@@ -316,6 +370,10 @@ impl Host {
         });
         let host = self.clone();
         tokio::spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || host.gc_orphan_chat_dirs(Duration::from_secs(600))).await;
+        });
+        let host = self.clone();
+        tokio::spawn(async move {
             if let Err(error) = host.refresh_native_history().await {
                 log::warn!("原生会话刷新失败：{error}");
             }
@@ -358,6 +416,7 @@ impl Host {
                     lock(&host.state)
                         .workspaces
                         .values()
+                        .filter(|w| !w.is_chat())
                         .map(|w| w.cwd.clone())
                         .collect()
                 }
@@ -397,9 +456,19 @@ impl Host {
         let cwds: Vec<String> = lock(&self.state)
             .workspaces
             .values()
+            .filter(|w| !w.is_chat())
             .map(|w| w.cwd.clone())
             .collect();
         self.vcs_watcher.sync_roots(cwds);
+    }
+
+    pub fn is_chat_session(&self, id: &str) -> bool {
+        let state = lock(&self.state);
+        state
+            .sessions
+            .get(id)
+            .and_then(|v| state.workspaces.get(&v.binding.workspace_id))
+            .is_some_and(Workspace::is_chat)
     }
 
     pub async fn refresh_vcs_snapshot(&self, cwd: &str) {
@@ -669,14 +738,7 @@ impl Host {
                     view.truncated = true;
                 }
                 for image in &mut message.images {
-                    if image
-                        .get("data")
-                        .and_then(Value::as_str)
-                        .map(|s| s.len() > 256 * 1024)
-                        .unwrap_or(false)
-                    {
-                        *image = json!({"type":"image","mimeType":image.get("mimeType"),"unavailable":true});
-                    }
+                    *image = history::compact_live_image_for_view(image);
                 }
             }
             while bytes > 4 * 1024 * 1024 && view.messages.len() > 1 {
@@ -809,6 +871,7 @@ impl Host {
                 .unwrap_or_else(|| cwd.clone()),
             cwd,
             manual: true,
+            kind: "regular".into(),
         };
         lock(&self.store).save_workspace(&workspace)?;
         let mut state = lock(&self.state);
@@ -820,7 +883,12 @@ impl Host {
     }
     pub async fn refresh_native_history(self: &Arc<Self>) -> Result<(), String> {
         let _gate = self.native_refresh.lock().await;
-        let workspaces: Vec<Workspace> = lock(&self.state).workspaces.values().cloned().collect();
+        let workspaces: Vec<Workspace> = lock(&self.state)
+            .workspaces
+            .values()
+            .filter(|w| !w.is_chat())
+            .cloned()
+            .collect();
         if workspaces.is_empty() { return Ok(()); }
         let host = self.clone();
         let (discovered, errors) = tokio::task::spawn_blocking(move || {
@@ -853,7 +921,11 @@ impl Host {
         for (cwd, mut binding) in discovered {
             if hidden.contains(&native_session_key(&binding)) { continue; }
             let cwd = normalize(&metadata::display_path(&cwd));
-            let workspace = state.workspaces.values().filter_map(|workspace| {
+            let workspace = state
+                .workspaces
+                .values()
+                .filter(|workspace| !workspace.is_chat())
+                .filter_map(|workspace| {
                 let root = normalize(&workspace.cwd);
                 let matches = cwd == root || (binding.harness_id == "acp:antigravity"
                     && cwd.strip_prefix(&root).is_some_and(|rest| rest.starts_with('/')));
@@ -951,29 +1023,192 @@ impl Host {
             return Err("代理未注册".into());
         }
         let id = new_id();
-        let binding = SessionBinding {
-            id: id.clone(),
-            workspace_id: workspace_id.into(),
-            harness_id: harness.into(),
-            title: if title.trim().is_empty() {
-                "新会话".into()
-            } else {
-                title.chars().take(120).collect()
-            },
-            native_session_id: None,
-            native_session_path: None,
-            archived: false,
-            pinned: false,
-            read_only: false,
-            imported: false,
-            updated_at: now(),
-            preferences: SessionPreferences::default(),
+        self.insert_session(id.clone(), workspace_id, harness, title)?;
+        Ok(id)
+    }
+
+    pub fn chat_sessions_root(&self) -> PathBuf {
+        self.directory.join("chat-sessions")
+    }
+
+    /// Creates an isolated per-session chat sandbox workspace without eagerly creating its directory.
+    pub fn create_chat_session(&self, harness: &str, title: &str) -> Result<String, String> {
+        if !self.harnesses().iter().any(|h| h.id == harness) {
+            return Err("代理未注册".into());
+        }
+        let session_id = new_id();
+        let scratch = self
+            .chat_sessions_root()
+            .join(utc_date_folder())
+            .join(&session_id);
+        let cwd = metadata::display_path(&scratch);
+        let workspace_id = format!("chat:{session_id}");
+        let workspace = Workspace {
+            id: workspace_id.clone(),
+            cwd,
+            title: "聊天".into(),
+            manual: true,
+            kind: "chat".into(),
         };
+        {
+            let store = lock(&self.store);
+            store.save_workspace(&workspace)?;
+        }
+        if let Err(err) = self.insert_session_with_workspace(workspace, session_id.clone(), harness, title) {
+            let _ = lock(&self.store).remove_workspace(&workspace_id);
+            return Err(err);
+        }
+        Ok(session_id)
+    }
+
+    fn insert_session(
+        &self,
+        id: String,
+        workspace_id: &str,
+        harness: &str,
+        title: &str,
+    ) -> Result<(), String> {
+        let binding = new_session_binding(id.clone(), workspace_id, harness, title);
         lock(&self.store).save_session(&binding)?;
         let mut state = lock(&self.state);
-        state.sessions.insert(id.clone(), SessionView::new(binding));
+        state.sessions.insert(id, SessionView::new(binding));
         state.global_dirty = true;
-        Ok(id)
+        Ok(())
+    }
+
+    fn insert_session_with_workspace(
+        &self,
+        workspace: Workspace,
+        id: String,
+        harness: &str,
+        title: &str,
+    ) -> Result<(), String> {
+        let binding = new_session_binding(id.clone(), &workspace.id, harness, title);
+        lock(&self.store).save_session(&binding)?;
+        let mut state = lock(&self.state);
+        state.workspaces.insert(workspace.id.clone(), workspace);
+        state.sessions.insert(id, SessionView::new(binding));
+        state.global_dirty = true;
+        Ok(())
+    }
+
+    /// Removes a hidden `chat` workspace and its scratch directory once no live session references it.
+    pub fn retire_chat_workspace_if_unused(&self, workspace_id: &str) {
+        let retired_cwd = {
+            let mut state = lock(&self.state);
+            let is_chat = state
+                .workspaces
+                .get(workspace_id)
+                .is_some_and(Workspace::is_chat);
+            if !is_chat
+                || state
+                    .sessions
+                    .values()
+                    .any(|s| s.binding.workspace_id == workspace_id)
+            {
+                return;
+            }
+            let removed = state.workspaces.remove(workspace_id);
+            if removed.is_some() {
+                state.global_dirty = true;
+            }
+            removed.map(|w| w.cwd)
+        };
+        let _ = lock(&self.store).remove_workspace(workspace_id);
+        if let Some(cwd) = retired_cwd {
+            self.remove_chat_scratch_dir(Path::new(&cwd));
+        }
+    }
+
+    fn remove_chat_scratch_dir(&self, dir: &Path) {
+        let root = self.chat_sessions_root();
+        let norm_root = metadata::display_path(&root).to_ascii_lowercase();
+        let norm_dir = metadata::display_path(dir).to_ascii_lowercase();
+        if norm_dir == norm_root || !norm_dir.starts_with(&format!("{norm_root}/")) {
+            return;
+        }
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        if let Some(parent) = dir.parent() {
+            if parent != root && std::fs::read_dir(parent).is_ok_and(|mut it| it.next().is_none()) {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+
+    /// Prunes orphaned chat workspaces and stale unreferenced directories under `chat-sessions/`.
+    pub fn gc_orphan_chat_dirs(&self, max_age: Duration) {
+        let (orphan_ws, live_cwds): (Vec<(String, String)>, HashSet<String>) = {
+            let mut state = lock(&self.state);
+            let used_ids: HashSet<String> = state
+                .sessions
+                .values()
+                .map(|s| s.binding.workspace_id.clone())
+                .collect();
+            let orphan_ids: Vec<String> = state
+                .workspaces
+                .iter()
+                .filter(|(id, ws)| ws.is_chat() && !used_ids.contains(*id))
+                .map(|(id, _)| id.clone())
+                .collect();
+            let mut orphan_ws = Vec::new();
+            for id in orphan_ids {
+                if let Some(ws) = state.workspaces.remove(&id) {
+                    orphan_ws.push((id, ws.cwd));
+                    state.global_dirty = true;
+                }
+            }
+            let live_cwds = state
+                .workspaces
+                .values()
+                .filter(|ws| ws.is_chat())
+                .map(|ws| normalize_path_key(Path::new(&ws.cwd)))
+                .collect();
+            (orphan_ws, live_cwds)
+        };
+        if !orphan_ws.is_empty() {
+            let store = lock(&self.store);
+            for (id, _) in &orphan_ws {
+                let _ = store.remove_workspace(id);
+            }
+        }
+        for (_, cwd) in orphan_ws {
+            self.remove_chat_scratch_dir(Path::new(&cwd));
+        }
+
+        let root = self.chat_sessions_root();
+        let Ok(date_entries) = std::fs::read_dir(&root) else {
+            return;
+        };
+        let now_time = std::time::SystemTime::now();
+        for date_entry in date_entries.flatten() {
+            let date_path = date_entry.path();
+            if !date_path.is_dir() {
+                continue;
+            }
+            if let Ok(session_entries) = std::fs::read_dir(&date_path) {
+                for entry in session_entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() || live_cwds.contains(&normalize_path_key(&path)) {
+                        continue;
+                    }
+                    let stale = max_age.is_zero()
+                        || entry
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .ok()
+                            .and_then(|modified| now_time.duration_since(modified).ok())
+                            .is_some_and(|age| age >= max_age);
+                    if stale {
+                        let _ = std::fs::remove_dir_all(&path);
+                    }
+                }
+            }
+            if std::fs::read_dir(&date_path).is_ok_and(|mut it| it.next().is_none()) {
+                let _ = std::fs::remove_dir(&date_path);
+            }
+        }
     }
     pub async fn load_history(&self, id: &str, before: Option<usize>) -> Result<Value, String> {
         let mut view = self.view(id)?;
@@ -1058,7 +1293,9 @@ impl Host {
                 older.retain(|m| seen.insert(m.id.clone()));
                 v.messages = older;
             } else {
-                v.messages = messages;
+                if !messages.is_empty() || v.messages.is_empty() {
+                    v.messages = messages;
+                }
                 if let Some((tail_usage, tail_error)) = pi_tail {
                     let context_missing_or_zero = v.context.is_null()
                         || v.context.get("tokens").and_then(Value::as_u64) == Some(0);
@@ -1081,25 +1318,21 @@ impl Host {
         Ok(json!({"offset":offset}))
     }
     pub async fn ensure_runtime(self: &Arc<Self>, id: &str) -> Result<Arc<Runtime>, String> {
-        self.ensure_runtime_with_policy(id, false, false).await
-    }
-    pub async fn ensure_runtime_for_prompt(self: &Arc<Self>, id: &str) -> Result<Arc<Runtime>, String> {
-        self.ensure_runtime_with_policy(id, false, true).await
+        self.ensure_runtime_with_policy(id, false).await
     }
     pub(super) async fn ensure_fork_runtime(
         self: &Arc<Self>,
         id: &str,
     ) -> Result<Arc<Runtime>, String> {
-        self.ensure_runtime_with_policy(id, true, false).await
+        self.ensure_runtime_with_policy(id, true).await
     }
     async fn ensure_runtime_with_policy(
         self: &Arc<Self>,
         id: &str,
         allow_readonly: bool,
-        keep_busy: bool,
     ) -> Result<Arc<Runtime>, String> {
         let _providers = self.provider_gate.read().await;
-        self.start_runtime(id, allow_readonly, false, keep_busy).await
+        self.start_runtime(id, allow_readonly, false, None).await
     }
 
     // Provider mutations hold provider_gate write lock across stop, startup and rollback,
@@ -1109,8 +1342,12 @@ impl Host {
         id: &str,
         allow_readonly: bool,
         require_resume: bool,
-        keep_busy: bool,
+        expected_instance: Option<&str>,
     ) -> Result<Arc<Runtime>, String> {
+        // A caller joining a start must observe that start's failure, not silently retry it.
+        let expected = expected_instance.map(str::to_owned).or_else(|| {
+            self.view(id).ok().filter(|view| view.state == "starting").and_then(|view| view.instance_id)
+        });
         let gate = {
             let mut gates = self.opening.lock().await;
             gates
@@ -1119,10 +1356,13 @@ impl Host {
                 .clone()
         };
         let _opening = gate.lock().await;
+        let view = self.view(id)?;
+        if expected.is_some() && expected != view.instance_id {
+            return Err(view.error.unwrap_or_else(|| "会话运行实例已变化，消息未发送".into()));
+        }
         if let Some(runtime) = lock(&self.runtimes).get(id).cloned() {
             return Ok(runtime);
         }
-        let view = self.view(id)?;
         if view.binding.read_only && !allow_readonly {
             return Err("这份原生历史当前只读，请在对应命令行中继续，或新建会话".into());
         }
@@ -1131,11 +1371,15 @@ impl Host {
             .into_iter()
             .find(|h| h.id == view.binding.harness_id)
             .ok_or("代理配置不存在")?;
-        let cwd = lock(&self.state)
+        let (cwd, is_chat_ws) = lock(&self.state)
             .workspaces
             .get(&view.binding.workspace_id)
-            .map(|w| w.cwd.clone())
+            .map(|w| (w.cwd.clone(), w.is_chat()))
             .ok_or("工作区不存在")?;
+        if is_chat_ws {
+            std::fs::create_dir_all(&cwd)
+                .map_err(|e| format!("无法准备聊天隔离目录（{cwd}）：{e}"))?;
+        }
         let (binary, mut args) = registry::launch(&descriptor)?;
         let mut environment = Vec::new();
         let mut agy_temp_dir: Option<PathBuf> = None;
@@ -1210,6 +1454,7 @@ impl Host {
             v.error = None;
             v.commands.clear();
         });
+        let pi_models_at_start = (wire == Wire::Pi).then(super::pi_settings::model_config);
         let spawned = tokio::task::spawn_blocking(move || {
             Bridge::spawn_with_env(&binary, &args, &PathBuf::from(cwd), wire, &environment)
         })
@@ -1250,6 +1495,9 @@ impl Host {
             last_activity_ms: AtomicU64::new(now_ms()),
             update_steps_calls: Mutex::new(HashSet::new()),
             pending_config: Mutex::new(PendingRuntimeConfig::default()),
+            pi_steering: Mutex::new(Vec::new()),
+            pi_running: AtomicBool::new(false),
+            pi_models_at_start,
             agy_relay,
         });
         lock(&self.runtimes).insert(id.into(), runtime.clone());
@@ -1300,28 +1548,68 @@ impl Host {
                 }
             }
         });
-        let result = if wire == Wire::Pi {
-            self.initialize_pi(id, &runtime).await
-        } else {
-            self.initialize_acp(id, &runtime, require_resume).await
-        };
-        if let Err(e) = result {
-            self.runtime_failed(id, &runtime, &e);
-            return Err(e);
-        }
-        if let Err(e) = self.apply_pending_config(id, &runtime).await {
-            self.update(id, Some(&instance), |v| {
-                v.error = Some(e);
-            });
+        let budget = Duration::from_secs(if wire == Wire::Pi { 35 } else { 90 });
+        let result = tokio::time::timeout(budget, async {
+            if wire == Wire::Pi {
+                self.initialize_pi(id, &runtime).await
+            } else {
+                self.initialize_acp(id, &runtime, require_resume).await
+            }
+        })
+        .await
+        .unwrap_or_else(|_| Err(format!("{} 会话初始化超时", descriptor.display_name)));
+        if let Err(error) = result {
+            self.runtime_failed(id, &runtime, &error);
+            return Err(error);
         }
         self.update(id, Some(&instance), |v| {
             if v.state == "starting" {
-                v.state = if keep_busy { "working" } else { "idle" }.into();
+                v.state = "idle".into();
             }
         });
         self.persist(id)?;
+        if wire == Wire::Pi && !allow_readonly {
+            let host = self.clone();
+            let id = id.to_owned();
+            let runtime = runtime.clone();
+            tokio::spawn(async move { host.refresh_pi_metadata(&id, &runtime).await });
+        }
         Ok(runtime)
     }
+    pub(super) async fn refresh_pi_runtime_for_send(
+        self: &Arc<Self>,
+        id: &str,
+        runtime: Arc<Runtime>,
+    ) -> Result<Arc<Runtime>, String> {
+        let Some(loaded) = runtime.pi_models_at_start.as_ref() else { return Ok(runtime) };
+        let guard = tokio::time::timeout(Duration::from_secs(12), runtime.gate.lock())
+            .await.map_err(|_| "等待 Pi 会话配置超时，消息未发送")?;
+        let view = self.view(id)?;
+        if view.instance_id.as_deref() != Some(runtime.instance.as_str()) {
+            drop(guard);
+            return self.start_runtime(id, false, false, None).await;
+        }
+        if !view.busy() {
+            if let Some(model) = view.model {
+                let provider = text(&model, "provider");
+                let model_id = text(&model, "id");
+                let current = super::pi_settings::model_config();
+                if !provider.is_empty() && !model_id.is_empty()
+                    && super::pi_settings::model_fingerprint(loaded, &provider, &model_id)
+                        != super::pi_settings::model_fingerprint(&current, &provider, &model_id)
+                {
+                    let pending = lock(&runtime.pending_config).clone();
+                    self.stop_runtime_with_queue(id, true)?;
+                    let replacement = self.start_runtime(id, false, false, None).await?;
+                    *lock(&replacement.pending_config) = pending;
+                    return Ok(replacement);
+                }
+            }
+        }
+        drop(guard);
+        Ok(runtime)
+    }
+
     pub fn runtime_failed(&self, id: &str, runtime: &Arc<Runtime>, error: &str) {
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
@@ -1351,6 +1639,10 @@ impl Host {
         });
     }
     pub fn stop_runtime(&self, id: &str) -> Result<(), String> {
+        self.stop_runtime_with_queue(id, false)
+    }
+
+    pub(super) fn stop_runtime_with_queue(&self, id: &str, preserve_queue: bool) -> Result<(), String> {
         let runtime = lock(&self.runtimes).remove(id);
         if let Some(runtime) = runtime {
             runtime.closing.store(true, Ordering::Release);
@@ -1365,7 +1657,10 @@ impl Host {
             v.state = "stopped".into();
             v.instance_id = None;
             v.pending_requests.clear();
-            v.queue.clear();
+            if !preserve_queue {
+                v.queue.clear();
+                v.queue_paused = false;
+            }
             for m in &mut v.messages {
                 m.streaming = false;
             }

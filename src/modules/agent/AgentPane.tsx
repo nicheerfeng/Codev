@@ -17,7 +17,6 @@ import {
   GridViewIcon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ViewportCount, ViewportSlotActions } from "@/components/ViewportCount";
@@ -39,7 +38,7 @@ import {
   useAgentProjectRequest,
 } from "./agentProjectRequest";
 import { useNativeAgentDrop } from "./drop";
-import { isBusy, type SessionView } from "./types";
+import { isBusy, isChatWorkspace, type SessionView } from "./types";
 import "./agent.css";
 
 function Conversation({
@@ -63,17 +62,18 @@ function Conversation({
 }) {
   const view = useAgentStore((s) => s.views[id]);
   const summary = useAgentStore((s) => s.sessions[id]);
+  const selected = useAgentStore((s) => s.selected === id);
   const report = useAgentStore.getState().report;
   if (!view)
     return (
       <div className="agent-empty">
-        <p>{summary?.error ?? "正在读取会话…"}</p>
+        <p>{summary?.error ?? (selected ? "正在读取会话…" : "会话尚未加载")}</p>
         <Button
           size="sm"
           variant="outline"
           onClick={() => void useAgentStore.getState().select(id).catch(report)}
         >
-          重新读取
+          {selected ? "重新读取" : "加载会话"}
         </Button>
       </div>
     );
@@ -196,7 +196,7 @@ export function AgentPane({
       value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
     const root = key(rootsKey.split(String.fromCharCode(10))[0] ?? "");
     const match = state.workspaces.find(
-      (workspace) => key(workspace.cwd) === root,
+      (workspace) => !isChatWorkspace(workspace) && key(workspace.cwd) === root,
     );
     if (match) {
       initializedWorkspace.current = true;
@@ -292,9 +292,8 @@ export function AgentPane({
       title: "选择 Agent 工作目录",
     });
     if (typeof cwd === "string") {
-      const workspace = await state.addWorkspace(cwd);
+      await state.addWorkspace(cwd);
       onAddWorkspaceRoot?.(cwd);
-      toast.success(`已添加「${workspace.title}」到 Agent 工作区`);
     }
   };
   const create = async () => {
@@ -414,18 +413,24 @@ export function AgentPane({
           <HugeiconsIcon icon={Search01Icon} size={15} />
         </Button>
         <div className="agent-header-current">
-          <span
-            className="agent-header-title"
-            title={`${current?.title ?? currentSummary?.title ?? activeWorkspace?.title ?? "Agent 工作区"}${state.selected && activeWorkspace ? ` (${activeWorkspace.cwd})` : ""}`}
-          >
-            {current?.title ??
+          {(() => {
+            const activeChatMode = isChatWorkspace(activeWorkspace);
+            const scopeLabel = activeChatMode ? "聊天" : activeWorkspace?.title;
+            const titleName =
+              current?.title ??
               currentSummary?.title ??
-              activeWorkspace?.title ??
-              "Agent 工作区"}
-            {state.selected && activeWorkspace
-              ? ` (${activeWorkspace.title})`
-              : ""}
-          </span>
+              scopeLabel ??
+              "Agent 工作区";
+            const tooltip = activeChatMode
+              ? `${titleName} (聊天)`
+              : `${titleName}${state.selected && activeWorkspace ? ` (${activeWorkspace.cwd})` : ""}`;
+            return (
+              <span className="agent-header-title" title={tooltip}>
+                {titleName}
+                {state.selected && scopeLabel ? ` (${scopeLabel})` : ""}
+              </span>
+            );
+          })()}
         </div>
         {mobile && (
           <Button
@@ -571,7 +576,8 @@ export function AgentPane({
                   : state.slots.indexOf(id);
                 const summary = state.sessions[id];
                 const liveSummary = state.views[id] ?? summary;
-                const slotBusy = isBusy(liveSummary);
+                const slotBusy =
+                  isBusy(liveSummary) || (state.inflightPrompts[id] ?? 0) > 0;
                 const slotWaiting = !!state.views[id]?.pendingRequests?.length;
                 const slotTitleText =
                   liveSummary?.title ?? summary?.title ?? "";
@@ -593,7 +599,7 @@ export function AgentPane({
                         focusAgentSession(id);
                     }}
                   >
-                    {summary && state.slots.length > 1 && (
+                    {liveSummary && state.slots.length > 1 && (
                       <div
                         className={`agent-viewport-heading ${state.selected === id ? "is-active" : ""}`}
                       >
@@ -656,10 +662,13 @@ export function AgentPane({
                                 {slotTitleText}
                               </span>
                               {(() => {
-                                const wsTitle = state.workspaces.find(
+                                const ws = state.workspaces.find(
                                   (workspace) =>
-                                    workspace.id === summary.workspaceId,
-                                )?.title;
+                                    workspace.id === liveSummary.workspaceId,
+                                );
+                                const wsTitle = isChatWorkspace(ws)
+                                  ? "聊天"
+                                  : ws?.title;
                                 return wsTitle ? (
                                   <span className="agent-viewport-pill-ws">
                                     ({wsTitle})
@@ -821,6 +830,26 @@ export function AgentPane({
                               onClick={() => setSidebar(true)}
                             >
                               打开会话列表
+                            </Button>
+                          )}
+                          {mobile && (
+                            <Button
+                              variant={
+                                state.workspaceId ? "outline" : "default"
+                              }
+                              size="sm"
+                              disabled={
+                                creating || state.connection !== "connected"
+                              }
+                              onClick={() => {
+                                setCreating(true);
+                                void state
+                                  .createChatSession()
+                                  .catch(report)
+                                  .finally(() => setCreating(false));
+                              }}
+                            >
+                              新建聊天
                             </Button>
                           )}
                           {mobile && state.workspaceId && (

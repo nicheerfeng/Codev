@@ -290,7 +290,6 @@ export function ExplorerPropertiesDialog({
                 className="h-7 px-2.5 text-[11px]"
                 onClick={() => {
                   void copyToClipboard(info.path);
-                  toast.success("已复制路径");
                 }}
               >
                 复制路径

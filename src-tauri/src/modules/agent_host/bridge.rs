@@ -228,9 +228,18 @@ impl Bridge {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, String> {
+        self.request_with_send_hook(method, params, timeout, || {}).await
+    }
+
+    pub(super) async fn request_with_send_hook(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        on_sent: impl FnOnce() + Send,
+    ) -> Result<Value, String> {
         let id = new_id();
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).insert(id.clone(), tx);
         let value = match self.wire {
             Wire::Pi => {
                 let mut value = params;
@@ -241,10 +250,12 @@ impl Bridge {
             }
             Wire::Acp => json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
         };
+        lock(&self.pending).insert(id.clone(), tx);
         if let Err(e) = self.send(value) {
             lock(&self.pending).remove(&id);
             return Err(e);
         }
+        on_sent();
         let result = tokio::time::timeout(timeout, rx).await;
         lock(&self.pending).remove(&id);
         match result {
