@@ -66,7 +66,7 @@ pub enum HarnessAdapter {
 impl HarnessAdapter {
     pub fn for_harness_id(harness_id: &str) -> Self {
         match harness_id {
-            "pi" => Self::Pi,
+            "pi" | "pi-rust" => Self::Pi,
             "acp:codex" => Self::Codex,
             "acp:antigravity" => Self::Antigravity,
             _ => Self::GenericAcp,
@@ -129,6 +129,7 @@ impl Host {
     ) -> Result<(), String> {
         let view = self.view(id)?;
         let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
+        let managed = view.binding.harness_id == super::pi_rust_install::ID;
         let pi_gate = if adapter == HarnessAdapter::Pi {
             Some(runtime.gate.lock().await)
         } else {
@@ -168,7 +169,7 @@ impl Host {
             }
             self.update(id, Some(&runtime.instance), |v| {
                 v.state = SessionPhase::Stopping.as_str().into();
-                if adapter == HarnessAdapter::Pi {
+                if adapter == HarnessAdapter::Pi && !managed {
                     v.queue_paused = true;
                 } else {
                     v.queue.clear();
@@ -179,6 +180,7 @@ impl Host {
         };
 
         let result = match adapter {
+            HarnessAdapter::Pi if managed => runtime.bridge.request("abort", json!({}), Duration::from_secs(5)).await.map(|_| ()),
             HarnessAdapter::Pi => self.stop_pi_turn(id, &runtime).await,
             _ => {
                 let native = lock(&runtime.native_id).clone();
@@ -205,7 +207,7 @@ impl Host {
         }
 
         drop(pi_gate);
-        if adapter != HarnessAdapter::Pi {
+        if adapter != HarnessAdapter::Pi || managed {
             self.spawn_cancel_watchdog(id.to_string(), runtime, cancel_token, ACP_CANCEL_TIMEOUT);
         }
         Ok(())
@@ -302,7 +304,9 @@ impl Host {
                     return Err(e);
                 }
             };
-            if reply.get("disposition").and_then(Value::as_str) == Some("handled") {
+            let managed = self.view(id)?.binding.harness_id == super::pi_rust_install::ID;
+            let handled = if managed { reply["agentInvoked"] == false } else { reply["disposition"] == "handled" };
+            if handled {
                 let _ = runtime.bridge.drain_events().await;
                 let _gate = runtime.gate.lock().await;
                 if runtime.pi_running.swap(false, std::sync::atomic::Ordering::AcqRel)

@@ -7,7 +7,7 @@ pub fn run_command(
     args: &[String],
     timeout: std::time::Duration,
 ) -> Result<String, String> {
-    run_command_output(binary, args, timeout, 16 * 1024, false)
+    run_command_output(binary, args, timeout, 16 * 1024, false, None)
 }
 
 pub(super) fn run_command_with_limit(
@@ -16,7 +16,17 @@ pub(super) fn run_command_with_limit(
     timeout: std::time::Duration,
     max_bytes: u64,
 ) -> Result<String, String> {
-    run_command_output(binary, args, timeout, max_bytes, true)
+    run_command_output(binary, args, timeout, max_bytes, true, None)
+}
+
+pub(super) fn run_isolated_command(
+    binary: &Path,
+    args: &[String],
+    cwd: &Path,
+    env: &[(&str, Option<String>)],
+    timeout: std::time::Duration,
+) -> Result<String, String> {
+    run_command_output(binary, args, timeout, 4096, false, Some((cwd, env)))
 }
 
 fn run_command_output(
@@ -25,6 +35,7 @@ fn run_command_output(
     timeout: std::time::Duration,
     max_bytes: u64,
     stdout_only: bool,
+    isolated: Option<(&Path, &[(&str, Option<String>)])>,
 ) -> Result<String, String> {
     use std::io::{Read, Seek};
     let mut output = tempfile::tempfile().map_err(|e| e.to_string())?;
@@ -40,6 +51,14 @@ fn run_command_output(
     }
     .map_err(|e| e.to_string())?;
     let mut command = super::registry::command_for(binary, args);
+    if let Some((cwd, env)) = isolated {
+        command.env_clear().current_dir(cwd);
+        for (key, value) in env {
+            if let Some(value) = value {
+                command.env(key, value);
+            }
+        }
+    }
     command
         .stdin(std::process::Stdio::null())
         .stdout(stdout)
@@ -152,9 +171,12 @@ fn models_path() -> Result<PathBuf, String> {
 pub(super) type ModelConfig = Value;
 
 pub(super) fn model_config() -> ModelConfig {
-    models_path()
+    models_path().map_or(Value::Null, |path| read_model_config_file(&path))
+}
+
+pub(super) fn read_model_config_file(path: &Path) -> ModelConfig {
+    std::fs::read_to_string(path)
         .ok()
-        .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|content| serde_json::from_str(&content).ok())
         .unwrap_or(Value::Null)
 }

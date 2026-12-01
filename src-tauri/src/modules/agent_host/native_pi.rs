@@ -112,8 +112,24 @@ impl Host {
                 state["thinkingLevel"] = json!(level);
             }
         }
+        self.validate_managed_pi_state(id, &mut state)?;
+        let managed = self.view(id)?.binding.harness_id == super::pi_rust_install::ID;
+        let metadata = if managed {
+            let (models, levels) = tokio::join!(
+                runtime.bridge.request("get_available_models", json!({}), METADATA_TIMEOUT),
+                runtime.bridge.request("get_available_thinking_levels", json!({}), METADATA_TIMEOUT),
+            );
+            Some((models?, levels?))
+        } else { None };
         self.update(id, Some(&runtime.instance), |v| {
             apply_pi_state(v, &state);
+            if let Some((models, levels)) = metadata {
+                v.models = models["models"].as_array().into_iter().flatten().map(public_model).collect();
+                v.thinking_levels = levels["levels"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                v.capabilities.supports_model_selection = !v.models.is_empty();
+                v.capabilities.supports_thinking = v.thinking_levels.len() > 1;
+                return;
+            }
             let model = v.model.as_ref();
             if let Some(model) = model {
                 v.models = vec![model.clone()];
@@ -126,6 +142,15 @@ impl Host {
             v.capabilities.supports_extension_ui = true;
         });
         *lock(&runtime.native_id) = self.view(id)?.binding.native_session_id;
+        Ok(())
+    }
+
+    fn validate_managed_pi_state(&self, id: &str, state: &mut Value) -> Result<(), String> {
+        let view = self.view(id)?;
+        if view.binding.harness_id == super::pi_rust_install::ID {
+            let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
+            super::pi_rust::check_state(&self.directory, &view.binding, &cwd, state)?;
+        }
         Ok(())
     }
 
@@ -159,10 +184,11 @@ impl Host {
         runtime: &Arc<Runtime>,
         initial: bool,
     ) -> Result<(), String> {
-        let state = runtime
+        let mut state = runtime
             .bridge
             .request("get_state", json!({}), Duration::from_secs(10))
             .await?;
+        self.validate_managed_pi_state(id, &mut state)?;
         let (models, levels) = tokio::join!(
             runtime.bridge.request("get_available_models", json!({}), METADATA_TIMEOUT),
             runtime.bridge.request("get_available_thinking_levels", json!({}), METADATA_TIMEOUT),
@@ -312,6 +338,13 @@ impl Host {
             return;
         }
         let kind = text(&frame, "type");
+        let managed = self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID);
+        if managed && kind == "extension_ui_request" {
+            if let Some(request_id) = frame["id"].as_str() {
+                let _ = runtime.bridge.send(json!({"type":"extension_ui_response","id":request_id,"cancelled":true}));
+            }
+            return;
+        }
         let mut finished = false;
         self.update(id, Some(&runtime.instance), |v| {
             if matches!(
@@ -672,6 +705,10 @@ impl Host {
                     message.streaming = false;
                 }
             }
+            "prompt_result" if managed && frame["agentInvoked"] == false => {
+                finished = v.state == "working";
+                if finished { v.state = "idle".into(); }
+            }
             "agent_settled" => {
                 runtime.pi_running.store(false, std::sync::atomic::Ordering::Release);
                 finished = v.busy() && v.state != "starting";
@@ -718,7 +755,15 @@ impl Host {
             _ => {}
         }
         });
+        if managed && kind == "message_end" && frame["message"]["role"] == "assistant" {
+            let _ = self.recover_pi_rust_binding(id);
+        }
         if finished {
+            if managed {
+                if let Err(error) = self.recover_pi_rust_binding(id) {
+                    self.update(id, Some(&runtime.instance), |view| view.error = Some(error));
+                }
+            }
             self.turn_finished(id, runtime);
         }
     }

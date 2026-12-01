@@ -226,7 +226,18 @@ const connectingSessions = new Set<string>();
 
 function readSessionHistory(id: string) {
   void agentClient.request("session.history", {}, id).catch((error) => {
-    console.warn("读取会话历史失败", error);
+    const selected = useAgentStore.getState();
+    if (selected.views[id]?.harnessId === "pi-rust") {
+      const message = error instanceof Error ? error.message : String(error);
+      useAgentStore.setState((state) => {
+        const view = state.views[id];
+        return view?.harnessId === "pi-rust"
+          ? { views: { ...state.views, [id]: { ...view, error: message } } }
+          : {};
+      });
+    } else {
+      console.warn("读取会话历史失败", error);
+    }
   });
 }
 
@@ -248,6 +259,7 @@ function openSession(id: string, warmPi = false) {
       state.selected === id &&
       !view.readOnly &&
       !view.instanceId &&
+      view.harnessId !== "pi-rust" &&
       (view.harnessId !== "pi" || warmPi);
     const nativeReplay =
       view.harnessId === "acp:codex" &&

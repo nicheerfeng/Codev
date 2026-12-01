@@ -128,6 +128,9 @@ fn uses_default_codex_command(descriptor: &HarnessDescriptor) -> bool {
 /// Resolve the actual program for one descriptor. A managed Codex adapter avoids
 /// npx re-resolution on every session when using the default Codex command.
 pub fn launch(descriptor: &HarnessDescriptor) -> Result<(PathBuf, Vec<String>), String> {
+    if descriptor.id == super::pi_rust_install::ID {
+        return Err("Pi Rust 使用 Codev 托管程序".into());
+    }
     if descriptor.id == "acp:codex" && uses_default_codex_command(descriptor) {
         if let Some((node, entry)) = managed_codex() {
             return Ok((node, vec![entry.to_string_lossy().into_owned()]));
@@ -170,6 +173,9 @@ pub fn validate_descriptor(d: &HarnessDescriptor) -> Result<(), String> {
 }
 
 pub fn baseline_capabilities(id: &str, kind: &str) -> Capabilities {
+    if id == super::pi_rust_install::ID {
+        return super::pi_rust::capabilities();
+    }
     if kind == "nativePi" || id == "pi" {
         Capabilities {
             supports_resume: true,
@@ -206,6 +212,13 @@ pub fn baseline_capabilities(id: &str, kind: &str) -> Capabilities {
 pub fn defaults() -> Vec<HarnessDescriptor> {
     [
         ("pi", "Pi", "nativePi", "pi", vec![]),
+        (
+            super::pi_rust_install::ID,
+            "Pi Rust",
+            "nativePi",
+            "",
+            vec![],
+        ),
         (
             "acp:codex",
             "Codex",

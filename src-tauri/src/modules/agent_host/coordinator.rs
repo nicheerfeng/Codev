@@ -150,6 +150,9 @@ pub struct Host {
     native_history: Mutex<NativeHistory>,
     pub(super) native_refresh: tokio::sync::Mutex<()>,
     pub(super) usage_sync: tokio::sync::Mutex<()>,
+    pub(super) pi_rust_installing: tokio::sync::Mutex<()>,
+    pub(super) pi_rust_profile: tokio::sync::Mutex<()>,
+    pub(super) pi_rust_login: Arc<AtomicBool>,
     pub(super) provider_gate: tokio::sync::RwLock<()>,
     pub vcs: Arc<crate::modules::vcs::VcsService>,
     pub vcs_watcher: crate::modules::vcs::VcsWatcher,
@@ -223,7 +226,7 @@ impl Host {
             .sessions()?
             .into_iter()
             .filter(|binding| {
-                binding
+                binding.harness_id == super::pi_rust_install::ID || binding
                     .native_session_path
                     .as_ref()
                     .is_none_or(|path| !std::fs::metadata(path)
@@ -277,6 +280,9 @@ impl Host {
             native_history: Mutex::new(NativeHistory::default()),
             native_refresh: tokio::sync::Mutex::new(()),
             usage_sync: tokio::sync::Mutex::new(()),
+            pi_rust_installing: tokio::sync::Mutex::new(()),
+            pi_rust_profile: tokio::sync::Mutex::new(()),
+            pi_rust_login: Arc::new(AtomicBool::new(false)),
             provider_gate: tokio::sync::RwLock::new(()),
             vcs: Arc::new(crate::modules::vcs::VcsService::default()),
             vcs_watcher: crate::modules::vcs::VcsWatcher::default(),
@@ -712,6 +718,10 @@ impl Host {
                 m.arguments.to_string().len(),
             ));
             f(view);
+            if view.binding.harness_id == super::pi_rust_install::ID {
+                super::pi_rust::limit(&mut view.capabilities);
+                view.commands.clear();
+            }
             view.revision += 1;
             // Bound the live presentation. Native history remains intact and pageable.
             if view.messages.len() > 600 {
@@ -820,7 +830,7 @@ impl Host {
         if let Some(value) = lock(&self.store).preference("harnesses") {
             if let Ok(mut custom) = serde_json::from_value::<Vec<HarnessDescriptor>>(value) {
                 let before = custom.len();
-                custom.retain(|d| !RETIRED_HARNESSES.contains(&d.id.as_str()));
+                custom.retain(|d| d.id != super::pi_rust_install::ID && !RETIRED_HARNESSES.contains(&d.id.as_str()));
                 if custom.len() != before {
                     let _ = lock(&self.store).set_preference("harnesses", &json!(custom));
                 }
@@ -838,6 +848,9 @@ impl Host {
                     }
                 }
             }
+        }
+        if let Some(descriptor) = all.iter_mut().find(|d| d.id == super::pi_rust_install::ID) {
+            descriptor.installed = super::pi_rust_install::resolve(&self.directory).is_ok();
         }
         all
     }
@@ -991,7 +1004,7 @@ impl Host {
             .map(|session| session.binding.id.clone())
             .collect();
         let missing: Vec<String> = state.sessions.values().filter(|session| {
-            session.instance_id.is_none() && session.binding.native_session_path.as_ref().is_some_and(|path| {
+            session.binding.harness_id != super::pi_rust_install::ID && session.instance_id.is_none() && session.binding.native_session_path.as_ref().is_some_and(|path| {
                 std::fs::metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
             })
         }).map(|session| session.binding.id.clone()).collect();
@@ -1019,9 +1032,7 @@ impl Host {
         if !lock(&self.state).workspaces.contains_key(workspace_id) {
             return Err("请先选择工作区".into());
         }
-        if !self.harnesses().iter().any(|h| h.id == harness) {
-            return Err("代理未注册".into());
-        }
+        self.require_creatable_harness(harness)?;
         let id = new_id();
         self.insert_session(id.clone(), workspace_id, harness, title)?;
         Ok(id)
@@ -1031,11 +1042,18 @@ impl Host {
         self.directory.join("chat-sessions")
     }
 
-    /// Creates an isolated per-session chat sandbox workspace without eagerly creating its directory.
-    pub fn create_chat_session(&self, harness: &str, title: &str) -> Result<String, String> {
-        if !self.harnesses().iter().any(|h| h.id == harness) {
+    fn require_creatable_harness(&self, harness: &str) -> Result<(), String> {
+        if harness == super::pi_rust_install::ID {
+            super::pi_rust_install::resolve(&self.directory)?;
+        } else if !self.harnesses().iter().any(|h| h.id == harness) {
             return Err("代理未注册".into());
         }
+        Ok(())
+    }
+
+    /// Creates an isolated per-session chat sandbox workspace without eagerly creating its directory.
+    pub fn create_chat_session(&self, harness: &str, title: &str) -> Result<String, String> {
+        self.require_creatable_harness(harness)?;
         let session_id = new_id();
         let scratch = self
             .chat_sessions_root()
@@ -1212,6 +1230,20 @@ impl Host {
     }
     pub async fn load_history(&self, id: &str, before: Option<usize>) -> Result<Value, String> {
         let mut view = self.view(id)?;
+        let is_pi_rust = view.binding.harness_id == super::pi_rust_install::ID;
+        if is_pi_rust {
+            let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
+            if let Some(path) = super::pi_rust::recover(&self.directory, &view.binding, &cwd)? {
+                if view.binding.native_session_path.is_none() {
+                    view.binding.native_session_path = Some(metadata::display_path(&path));
+                    self.update(id, None, |target| {
+                        target.binding.native_session_id = Some(id.into());
+                        target.binding.native_session_path = view.binding.native_session_path.clone();
+                    });
+                    self.persist(id)?;
+                }
+            }
+        }
         if view.binding.native_session_path.is_none()
             && view.binding.harness_id == "acp:antigravity"
         {
@@ -1244,7 +1276,7 @@ impl Host {
         };
         let previous_instance = view.instance_id.clone();
         let previous_revision = view.revision;
-        let pi = view.binding.harness_id == "pi";
+        let pi = view.binding.harness_id == "pi" || is_pi_rust;
         let indexed_agy = antigravity_history::has_indexed_history(&view.binding);
         let native_id = view.binding.native_session_id.clone();
         let path = PathBuf::from(path);
@@ -1380,8 +1412,20 @@ impl Host {
             std::fs::create_dir_all(&cwd)
                 .map_err(|e| format!("无法准备聊天隔离目录（{cwd}）：{e}"))?;
         }
-        let (binary, mut args) = registry::launch(&descriptor)?;
-        let mut environment = Vec::new();
+        let is_pi_rust = descriptor.id == super::pi_rust_install::ID;
+        let _profile = if is_pi_rust { Some(self.pi_rust_profile.lock().await) } else { None };
+        let (binary, mut args, mut environment) = if is_pi_rust {
+            if self.pi_rust_login.load(Ordering::Acquire) {
+                return Err("请先关闭 Pi Rust 登录终端".into());
+            }
+            self.check_pi_rust_auth_concurrency(id)?;
+            let binary = super::pi_rust_install::resolve(&self.directory)?;
+            let (args, env) = super::pi_rust::launch_args(&self.directory, &view.binding, &cwd)?;
+            (binary, args, env)
+        } else {
+            let (binary, args) = registry::launch(&descriptor)?;
+            (binary, args, Vec::new())
+        };
         let mut agy_temp_dir: Option<PathBuf> = None;
         let mut agy_relay: Option<Arc<super::providers::LoopbackRelay>> = None;
         if descriptor.id == "acp:codex" && super::providers::codex_official_selected(self)? {
@@ -1422,7 +1466,7 @@ impl Host {
         } else {
             Wire::Acp
         };
-        if wire == Wire::Pi {
+        if wire == Wire::Pi && !is_pi_rust {
             args.extend(["--mode".into(), "rpc".into()]);
             let trust = lock(&self.store).preference("trustedPiExtensions")
                 .and_then(|value| value.get(&cwd).and_then(Value::as_bool));
@@ -1456,7 +1500,7 @@ impl Host {
         });
         let pi_models_at_start = (wire == Wire::Pi).then(super::pi_settings::model_config);
         let spawned = tokio::task::spawn_blocking(move || {
-            Bridge::spawn_with_env(&binary, &args, &PathBuf::from(cwd), wire, &environment)
+            Bridge::spawn_configured(&binary, &args, &PathBuf::from(cwd), wire, &environment, is_pi_rust)
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -1576,6 +1620,61 @@ impl Host {
         }
         Ok(runtime)
     }
+    pub(super) fn pi_rust_runtimes(&self) -> Vec<(String, Arc<Runtime>)> {
+        let state = lock(&self.state);
+        lock(&self.runtimes).iter().filter_map(|(id, runtime)| {
+            state.sessions.get(id)
+                .filter(|view| view.binding.harness_id == super::pi_rust_install::ID)
+                .map(|_| (id.clone(), runtime.clone()))
+        }).collect()
+    }
+
+    pub(super) fn pi_rust_has_runtime(&self) -> bool {
+        !self.pi_rust_runtimes().is_empty()
+    }
+
+    pub(super) fn check_pi_rust_auth_concurrency(&self, id: &str) -> Result<(), String> {
+        self.check_pi_rust_provider_concurrency(id, None)
+    }
+
+    pub(super) fn check_pi_rust_provider_concurrency(&self, id: &str, requested: Option<&str>) -> Result<(), String> {
+        let others = self.pi_rust_runtimes();
+        let auth = super::pi_rust::shared_auth();
+        if !others.iter().any(|(other, _)| other != id)
+            || !auth.as_object().is_some_and(|providers| providers.values().any(|credential| credential["type"] == "oauth"))
+        {
+            return Ok(());
+        }
+        let view = self.view(id)?;
+        let provider = requested.map(str::to_owned).or(view.binding.preferences.model_provider).or_else(|| self.harness_preferences(super::pi_rust_install::ID).model_provider);
+        if let Some(provider) = provider {
+            let models = super::pi_settings::model_config();
+            if auth[&provider]["type"] != "oauth"
+                && models["providers"][provider]["apiKey"].as_str().is_some_and(|key| !key.is_empty())
+            {
+                return Ok(());
+            }
+        }
+        Err("Pi Rust 订阅认证暂不支持并行，请先断开其他 Pi Rust 会话".into())
+    }
+
+    pub(super) fn recover_pi_rust_binding(&self, id: &str) -> Result<(), String> {
+        let view = self.view(id)?;
+        let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
+        if let Some(path) = super::pi_rust::recover(&self.directory, &view.binding, &cwd)? {
+            super::pi_rust::mark_saved(&self.directory, &view.binding)?;
+            self.update(id, view.instance_id.as_deref(), |target| {
+                target.binding.native_session_id = Some(id.into());
+                target.binding.native_session_path = Some(metadata::display_path(&path));
+            });
+            self.persist(id)?;
+        } else if view.messages.iter().any(|message| message.role == "assistant" && !message.is_error && !message.streaming) {
+            super::pi_rust::mark_saved(&self.directory, &view.binding)?;
+            return Err("Pi Rust 尚未生成存档，已保留会话绑定".into());
+        }
+        Ok(())
+    }
+
     pub(super) async fn refresh_pi_runtime_for_send(
         self: &Arc<Self>,
         id: &str,
@@ -1651,7 +1750,12 @@ impl Host {
             for (_, tx) in lock(&runtime.fs_approvals).drain() {
                 let _ = tx.send(false);
             }
-            runtime.bridge.close();
+            if self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID) {
+                runtime.bridge.close_gracefully();
+                let _ = self.recover_pi_rust_binding(id);
+            } else {
+                runtime.bridge.close();
+            }
         }
         self.update(id, None, |v| {
             v.state = "stopped".into();
@@ -1679,7 +1783,7 @@ impl Host {
         self.shutdown.notify_waiters();
     }
 }
-fn remote_harness(harness: &HarnessDescriptor) -> Value {
+pub(super) fn remote_harness(harness: &HarnessDescriptor) -> Value {
     json!({"id":harness.id,"displayName":harness.display_name,"kind":harness.kind,"installed":harness.installed,"capabilities":harness.capabilities})
 }
 

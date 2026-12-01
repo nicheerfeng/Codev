@@ -705,6 +705,7 @@ pub fn run() {
             app_db::app_db_ui_load_all,
             app_db::app_db_ui_set,
             agent_host::agent_host_bootstrap,
+            agent_host::pi_rust_open_login,
             agent_host::codev_install_stamp,
             voice::voice_config_list,
             voice::voice_config_read_secret,

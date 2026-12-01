@@ -15,6 +15,14 @@ export type PtySession = {
   close: () => Promise<void>;
 };
 
+export async function openPiRustLogin(
+  cols: number,
+  rows: number,
+  handlers: PtyHandlers,
+): Promise<PtySession> {
+  return openTerminal("pi_rust_open_login", cols, rows, handlers, {});
+}
+
 export async function openPty(
   cols: number,
   rows: number,
@@ -22,6 +30,21 @@ export async function openPty(
   cwd?: string,
   shell?: string,
   paneId?: number,
+): Promise<PtySession> {
+  return openTerminal("pty_open", cols, rows, handlers, {
+    cwd: cwd ?? null,
+    workspace: currentWorkspaceEnv(),
+    shell: shell ?? null,
+    paneId: paneId ?? null,
+  });
+}
+
+async function openTerminal(
+  command: "pty_open" | "pi_rust_open_login",
+  cols: number,
+  rows: number,
+  handlers: PtyHandlers,
+  options: Record<string, unknown>,
 ): Promise<PtySession> {
   // Raw bytes — no base64/JSON round-trip; messages arrive as ArrayBuffer.
   const onData = new Channel<ArrayBuffer>();
@@ -42,13 +65,10 @@ export async function openPty(
     releaseHandlers();
   };
 
-  const id = await invoke<number>("pty_open", {
+  const id = await invoke<number>(command, {
     cols,
     rows,
-    cwd: cwd ?? null,
-    workspace: currentWorkspaceEnv(),
-    shell: shell ?? null,
-    paneId: paneId ?? null,
+    ...options,
     onData,
     onExit,
   });

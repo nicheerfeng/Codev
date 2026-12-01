@@ -178,7 +178,50 @@ impl Host {
         let operation = command.operation.as_str();
         let payload = &command.payload;
         match operation {
-            "harness.list" => Ok(json!(self.harnesses())),
+            "harness.pi_rust.status" => {
+                principal.require_desktop()?;
+                Ok(super::pi_rust_install::status(&self.directory, self.pi_rust_installing.try_lock().is_err()))
+            }
+            "harness.pi_rust.install" => {
+                principal.require_desktop()?;
+                if !cfg!(debug_assertions) { return Err("Pi Rust 安装入口等待审核开放".into()); }
+                let _installing = self.pi_rust_installing.try_lock().map_err(|_| "Pi Rust 正在安装或卸载")?;
+                let _profile = self.pi_rust_profile.lock().await;
+                let directory = self.directory.clone();
+                let status = tokio::task::spawn_blocking(move || super::pi_rust_install::install(&directory)).await.map_err(|error| error.to_string())??;
+                lock(&self.state).global_dirty = true;
+                Ok(status)
+            }
+            "harness.pi_rust.uninstall" => {
+                principal.require_desktop()?;
+                let _installing = self.pi_rust_installing.try_lock().map_err(|_| "Pi Rust 正在安装或卸载")?;
+                let _profile = self.pi_rust_profile.lock().await;
+                if self.pi_rust_login.load(std::sync::atomic::Ordering::Acquire) {
+                    return Err("请先关闭 Pi Rust 登录终端".into());
+                }
+                let runtimes = self.pi_rust_runtimes();
+                let mut guards = Vec::with_capacity(runtimes.len());
+                for (_, runtime) in &runtimes {
+                    guards.push(runtime.gate.try_lock().map_err(|_| "Pi Rust 正在处理操作，请稍后卸载")?);
+                }
+                if runtimes.iter().any(|(id, _)| self.view(id).is_ok_and(|view| view.busy())) {
+                    return Err("请先停止正在运行的 Pi Rust 会话，再卸载".into());
+                }
+                let host = self.clone();
+                let ids: Vec<_> = runtimes.iter().map(|(id, _)| id.clone()).collect();
+                let result = tokio::task::spawn_blocking(move || {
+                    for id in ids { host.stop_runtime(&id)?; }
+                    super::pi_rust_install::uninstall(&host.directory)
+                }).await;
+                drop(guards);
+                lock(&self.state).global_dirty = true;
+                result.map_err(|error| error.to_string())?
+            }
+            "harness.list" => {
+                let harnesses = self.harnesses();
+                if principal.desktop { Ok(json!(harnesses)) }
+                else { Ok(json!(harnesses.iter().map(super::coordinator::remote_harness).collect::<Vec<_>>())) }
+            }
             "usage.sync" => {
                 principal.require_desktop()?;
                 let _guard = self.usage_sync.lock().await;
@@ -434,7 +477,11 @@ impl Host {
                 let list = self.harnesses();
                 let items = list
                     .iter()
-                    .map(registry::diagnose_harness)
+                    .map(|descriptor| if descriptor.id == super::pi_rust_install::ID {
+                        let status = super::pi_rust_install::status(&self.directory, self.pi_rust_installing.try_lock().is_err());
+                        json!({"id": descriptor.id, "displayName": descriptor.display_name, "installed": descriptor.installed,
+                            "verdict": if descriptor.installed { "ready" } else { "missing_binary" }, "message": status["error"]})
+                    } else { registry::diagnose_harness(descriptor) })
                     .collect::<Vec<_>>();
                 Ok(json!({ "items": items }))
             }
@@ -442,6 +489,7 @@ impl Host {
                 principal.require_desktop()?;
                 let descriptor: HarnessDescriptor =
                     serde_json::from_value(payload.clone()).map_err(|e| e.to_string())?;
+                if descriptor.id == super::pi_rust_install::ID { return Err("Pi Rust 使用固定的托管配置".into()); }
                 registry::validate_descriptor(&descriptor)?;
                 if descriptor.id == "pi" && descriptor.kind != "nativePi" {
                     return Err("Pi 必须使用原生协议".into());
@@ -452,6 +500,7 @@ impl Host {
                 } else {
                     list.push(descriptor);
                 }
+                list.retain(|d| d.id != super::pi_rust_install::ID);
                 lock(&self.store).set_preference("harnesses", &json!(list))?;
                 lock(&self.state).global_dirty = true;
                 Ok(json!({}))
@@ -463,7 +512,7 @@ impl Host {
                     return Err("内置代理不可删除；若修改过命令可使用“恢复默认”".into());
                 }
                 let mut list = self.harnesses();
-                list.retain(|d| d.id != id);
+                list.retain(|d| d.id != id && d.id != super::pi_rust_install::ID);
                 lock(&self.store).set_preference("harnesses", &json!(list))?;
                 lock(&self.state).global_dirty = true;
                 Ok(json!({}))
@@ -471,6 +520,7 @@ impl Host {
             "harness.reset" => {
                 principal.require_desktop()?;
                 let id = text(payload, "id");
+                if id == super::pi_rust_install::ID { return Err("Pi Rust 使用固定的托管配置".into()); }
                 let defaults = registry::defaults();
                 let def = defaults
                     .into_iter()
@@ -480,6 +530,7 @@ impl Host {
                 if let Some(existing) = list.iter_mut().find(|d| d.id == id) {
                     *existing = def;
                 }
+                list.retain(|d| d.id != super::pi_rust_install::ID);
                 lock(&self.store).set_preference("harnesses", &json!(list))?;
                 lock(&self.state).global_dirty = true;
                 Ok(json!({}))

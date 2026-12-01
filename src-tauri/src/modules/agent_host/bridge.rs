@@ -23,7 +23,7 @@ type Reply = oneshot::Sender<Result<Value, String>>;
 
 pub struct Bridge {
     pub wire: Wire,
-    outbound: std::sync::mpsc::SyncSender<Value>,
+    outbound: Mutex<Option<std::sync::mpsc::SyncSender<Value>>>,
     pending: Mutex<HashMap<String, Reply>>,
     events: mpsc::Sender<Value>,
     process: Mutex<Option<Child>>,
@@ -52,7 +52,15 @@ impl Bridge {
         wire: Wire,
         env: &[(&str, Option<String>)],
     ) -> Result<(Arc<Self>, mpsc::Receiver<Value>), String> {
+        Self::spawn_configured(path, args, cwd, wire, env, false)
+    }
+
+    pub(super) fn spawn_configured(
+        path: &Path, args: &[String], cwd: &Path, wire: Wire,
+        env: &[(&str, Option<String>)], isolated: bool,
+    ) -> Result<(Arc<Self>, mpsc::Receiver<Value>), String> {
         let mut command = registry::command_for(path, args);
+        if isolated { command.env_clear(); }
         command.current_dir(cwd);
         for (key, value) in env {
             if let Some(value) = value { command.env(key, value); } else { command.env_remove(key); }
@@ -75,7 +83,7 @@ impl Bridge {
         let (events, incoming) = mpsc::channel(2048);
         let bridge = Arc::new(Self {
             wire,
-            outbound: tx,
+            outbound: Mutex::new(Some(tx)),
             pending: Mutex::new(HashMap::new()),
             events: events.clone(),
             process: Mutex::new(Some(child)),
@@ -197,7 +205,7 @@ impl Bridge {
         if value.to_string().len() > MAX_FRAME_BYTES {
             return Err("请求超过 16 MiB".into());
         }
-        self.outbound
+        lock(&self.outbound).as_ref().ok_or("代理进程已关闭")?
             .try_send(value)
             .map_err(|e| format!("代理写入队列不可用：{e}"))
     }
@@ -270,7 +278,7 @@ impl Bridge {
         let (events, _incoming) = mpsc::channel(64);
         let bridge = Arc::new(Self {
             wire,
-            outbound: tx,
+            outbound: Mutex::new(Some(tx)),
             pending: Mutex::new(HashMap::new()),
             events,
             process: Mutex::new(None),
@@ -299,6 +307,16 @@ impl Bridge {
             .map(|s| s.map(|s| s.to_string()))
             .map_err(|e| e.to_string())
     }
+    pub(super) fn close_gracefully(&self) {
+        lock(&self.outbound).take();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if !matches!(self.poll_exit(), Ok(None)) { break; }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        self.close();
+    }
+
     pub fn close(&self) {
         if self.closed.swap(true, std::sync::atomic::Ordering::AcqRel) {
             return;

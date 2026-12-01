@@ -203,7 +203,8 @@ export class AgentHostClient {
         },
         operation === "session.compact" || operation === "usage.sync"
           ? 3600000
-          : operation === "pi.plugins.install"
+          : operation === "pi.plugins.install" ||
+              operation === "harness.pi_rust.install"
             ? 190000
             : 150000,
       );

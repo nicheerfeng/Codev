@@ -63,6 +63,7 @@ function Conversation({
   const view = useAgentStore((s) => s.views[id]);
   const summary = useAgentStore((s) => s.sessions[id]);
   const selected = useAgentStore((s) => s.selected === id);
+  const mobile = useAgentStore((s) => s.mobile);
   const report = useAgentStore.getState().report;
   if (!view)
     return (
@@ -87,7 +88,13 @@ function Conversation({
         searchOpen={searchOpen}
         onCloseSearch={onCloseSearch}
       />
-      <AgentComposer session={view} />
+      {mobile && view.harnessId === "pi-rust" ? (
+        <p className="agent-notice px-4">
+          Pi Rust 会话可在手机上查看，请在桌面继续对话。
+        </p>
+      ) : (
+        <AgentComposer session={view} />
+      )}
     </>
   );
 }
@@ -132,7 +139,7 @@ export function AgentPane({
       return 236;
     }
   });
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<"pi" | "pi-rust" | null>(null);
   const [usage, setUsage] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -392,12 +399,14 @@ export function AgentPane({
               value={state.harnessId}
               onChange={(e) => state.setHarness(e.target.value)}
             >
-              {state.harnesses.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.displayName}
-                  {!h.installed ? "（待配置）" : ""}
-                </option>
-              ))}
+              {state.harnesses
+                .filter((h) => h.id !== "pi-rust")
+                .map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.displayName}
+                    {!h.installed ? "（待配置）" : ""}
+                  </option>
+                ))}
             </select>
           </div>
         )}
@@ -501,7 +510,7 @@ export function AgentPane({
             size="icon-sm"
             title="代理命令、环境诊断、手机连接与语音设置"
             aria-label="代理与手机设置"
-            onClick={() => setSettings(true)}
+            onClick={() => setSettings("pi")}
           >
             <HugeiconsIcon icon={Settings01Icon} size={16} />
           </Button>
@@ -928,6 +937,7 @@ export function AgentPane({
               style={mobile ? undefined : { width: sidebarWidth }}
             >
               <AgentSidebar
+                onPiRustSettings={() => setSettings("pi-rust")}
                 onAdd={() => void addDirectory().catch(report)}
                 onSelect={mobile ? () => setSidebar(false) : undefined}
                 onViewportHover={state.slots.length > 1 ? setHover : undefined}
@@ -936,8 +946,12 @@ export function AgentPane({
           </>
         )}
       </div>
-      {!mobile && (
-        <AgentSettings open={settings} onClose={() => setSettings(false)} />
+      {!mobile && settings && (
+        <AgentSettings
+          open
+          initialPanel={settings}
+          onClose={() => setSettings(null)}
+        />
       )}
     </section>
   );

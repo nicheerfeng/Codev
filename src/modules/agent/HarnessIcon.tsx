@@ -1,5 +1,6 @@
 import { memo, useId } from "react";
 import type { Harness } from "./types";
+import piRustLogo from "./assets/pi-rust-logo.svg";
 
 type IconProps = {
   size?: number | string;
@@ -233,8 +234,22 @@ const GenericAcpIcon = memo(function GenericAcpIcon({ size = 14 }: IconProps) {
   );
 });
 
+function PiRustIcon({ size = 14 }: IconProps) {
+  return (
+    <img
+      src={piRustLogo}
+      alt=""
+      width={size}
+      height={size}
+      style={baseSvgStyle}
+    />
+  );
+}
+
 function resolveHarnessGlyph(harnessId: string, harness?: Harness) {
-  const hint = `${harnessId} ${harness?.displayName ?? ""} ${harness?.command ?? ""}`.toLowerCase();
+  if (harnessId === "pi-rust") return PiRustIcon;
+  const hint =
+    `${harnessId} ${harness?.displayName ?? ""} ${harness?.command ?? ""}`.toLowerCase();
   if (harnessId === "pi" || harness?.kind === "nativePi") {
     return PiColorIcon;
   }
@@ -262,7 +277,8 @@ export function HarnessIcon({
   className?: string;
 }) {
   const Glyph = resolveHarnessGlyph(harnessId, harness);
-  const label = harness?.displayName ?? harnessId;
+  const label =
+    harness?.displayName ?? (harnessId === "pi-rust" ? "Pi Rust" : harnessId);
   const title = readOnly ? `${label}（只读历史）` : label;
 
   return (

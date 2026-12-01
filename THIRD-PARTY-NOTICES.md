@@ -41,3 +41,9 @@ The upstream MIT license notice is reproduced below for attribution and preserva
 Codeg was consulted for agent registration, standalone-service separation, authenticated WebSocket clients and pinned adapter distribution metadata. The default Codex adapter package version was taken from that reviewed registry. Codeg's application, database and user interface were not copied wholesale into Codev.
 
 The running agent adapters are separate upstream programs and retain their respective licenses and authentication requirements. They are not included in Codev's source tree or installed during application startup.
+
+## Pi Rust
+
+- Release: [yannelli/pi-rust v0.12.40](https://github.com/yannelli/pi-rust/releases/tag/v0.12.40).
+- The orange [Pi Rust logo](https://github.com/yannelli/pi-rust/blob/v0.12.40/docs/assets/pi-rust-logo.svg) is included unchanged in `src/modules/agent/assets/pi-rust-logo.svg` under the [upstream MIT license](https://github.com/yannelli/pi-rust/blob/v0.12.40/LICENSE).
+- Codev downloads the pinned Windows executable on request. The managed version directory retains the release's license and third-party license files.

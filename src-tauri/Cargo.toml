@@ -79,6 +79,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
 rand = "0.8"
 subtle = "2"
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 proptest = "1"

@@ -251,6 +251,9 @@
 .agent-session-row{margin-left:15px;border-left:1px solid color-mix(in srgb,var(--border) 50%,transparent);border-radius:6px}
 .agent-session-select{min-height:34px;gap:8px;padding:7px 8px;font-size:12px;touch-action:none}
 .agent-project-heading.is-live{animation:agent-project-breathe 2.4s ease-in-out infinite}
+.agent-project-heading.is-live .agent-project-name{color:#477faf}
+.dark .agent-project-heading.is-live .agent-project-name{color:#a6cceb}
+.agent-project-activity{margin-inline:7px 5px}
 .agent-sidebar .agent-state-dot{width:8px;height:8px;background:color-mix(in srgb,var(--muted-foreground) 50%,transparent)}
 .agent-sidebar .agent-state-dot.is-working{background:#477faf;color:#477faf;box-shadow:none}
 .agent-sidebar .agent-state-dot.is-working::after{inset:-4px}

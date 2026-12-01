@@ -86,8 +86,27 @@ impl Host {
         command: Command,
     ) -> Result<Value, String> {
         let operation = command.operation.as_str();
+        let managed = super::pi_rust_install::ID;
+        if operation == "session.create" && text(&command.payload, "harnessId") == managed {
+            principal.require_desktop()?;
+        }
         if let Some(id) = &command.session_id {
-            if self.view(id)?.binding.read_only
+            let view = self.view(id)?;
+            if view.binding.harness_id == managed {
+                let reading = matches!(operation, "session.open" | "session.history" | "runtime.subscribe" | "session.file.read")
+                    && command.payload["connect"] != true;
+                if !reading { principal.require_desktop()?; }
+                if !reading && !matches!(operation,
+                    "session.connect" | "session.prompt" | "session.cancel" | "session.close" | "session.model" | "session.thinking" |
+                    "session.rename" | "session.archive" | "session.pin" | "session.error.clear" | "session.delete" | "session.discard_empty"
+                ) {
+                    return Err("Pi Rust 首版未开放此操作".into());
+                }
+                if operation == "session.prompt" && (view.busy() && view.state != "starting" || command.payload["steer"] == true || command.payload["images"].as_array().is_some_and(|images| !images.is_empty())) {
+                    return Err("Pi Rust 仅支持空闲时发送文字消息".into());
+                }
+            }
+            if view.binding.read_only
                 && matches!(
                     operation,
                     "session.prompt"
@@ -159,7 +178,7 @@ impl Host {
                         &text(payload, "title"),
                     )?
                 };
-                if payload
+                if text(payload, "harnessId") != super::pi_rust_install::ID && payload
                     .get("connect")
                     .and_then(Value::as_bool)
                     .unwrap_or(true)
@@ -179,7 +198,7 @@ impl Host {
                 if payload.get("connect").and_then(Value::as_bool) == Some(true) {
                     self.ensure_runtime(id).await?;
                 }
-                Ok(json!(self.view(id)?))
+                Ok(session_view_for(self.view(id)?, principal))
             }
             "session.history" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -191,7 +210,7 @@ impl Host {
                         .map(|n| n as usize),
                 )
                 .await?;
-                Ok(json!(self.view(id)?))
+                Ok(session_view_for(self.view(id)?, principal))
             }
             "session.connect" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -212,10 +231,13 @@ impl Host {
                     return Err("会话运行实例已变化，消息未发送".into());
                 }
                 let view = self.view(id)?;
+                if view.binding.harness_id == super::pi_rust_install::ID && view.model.is_none() {
+                    return Err("Pi Rust 没有可用模型，请检查 Pi 的共享模型和登录配置".into());
+                }
                 if !view.busy() {
                     self.apply_pending_config(id, &runtime).await?;
                 }
-                if runtime.bridge.wire == Wire::Pi && view.state == "working" && !view.queue_paused && payload["steer"] == true {
+                if runtime.bridge.wire == Wire::Pi && view.binding.harness_id != super::pi_rust_install::ID && view.state == "working" && !view.queue_paused && payload["steer"] == true {
                     let images = payload["images"].as_array().map(Vec::as_slice).unwrap_or(&[]);
                     validate_prompt_payload(&text(payload, "text"), images)?;
                     if !images.is_empty() && !view.capabilities.supports_images {
@@ -236,6 +258,10 @@ impl Host {
                     .get(id)
                     .cloned()
                     .ok_or("会话没有运行")?;
+                let managed = self.view(id)?.binding.harness_id == super::pi_rust_install::ID;
+                if managed && !matches!(self.view(id)?.state.as_str(), "working" | "compacting") {
+                    return Ok(json!({}));
+                }
                 self.adapter_cancel_turn(id, runtime).await?;
                 self.flush();
                 Ok(json!({}))
@@ -391,7 +417,15 @@ impl Host {
                 {
                     return Err("运行中不能关闭进程，请先停止，或明确选择强制断开".into());
                 }
-                self.stop_runtime(id)?;
+                let managed = self.view(id)?.binding.harness_id == super::pi_rust_install::ID;
+                if managed {
+                    let _profile = self.pi_rust_profile.lock().await;
+                    let host = self.clone();
+                    let id = id.to_owned();
+                    tokio::task::spawn_blocking(move || host.stop_runtime(&id)).await.map_err(|error| error.to_string())??;
+                } else {
+                    self.stop_runtime(id)?;
+                }
                 Ok(json!({}))
             }
             "session.rename" | "session.archive" | "session.pin" => {
@@ -473,6 +507,12 @@ impl Host {
             | "session.commands" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let runtime = self.ensure_runtime(id).await?;
+                let _profile = if operation == "session.model" && self.view(id)?.binding.harness_id == super::pi_rust_install::ID {
+                    Some(self.pi_rust_profile.lock().await)
+                } else { None };
+                if _profile.is_some() {
+                    self.check_pi_rust_provider_concurrency(id, Some(&text(payload, "provider")))?;
+                }
                 let _gate = runtime.gate.lock().await;
                 let view = self.view(id)?;
                 if view.busy() {
@@ -694,6 +734,9 @@ impl Host {
             }
             let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
             if view.busy() {
+                if view.binding.harness_id == super::pi_rust_install::ID {
+                    return Err("Pi Rust 会话正在运行，请等待完成或停止".into());
+                }
                 let mut item = payload;
                 if let Some(obj) = item.as_object_mut() {
                     obj.entry("id").or_insert_with(|| json!(new_id()));
@@ -1427,6 +1470,20 @@ fn validate_prompt_payload(text: &str, images: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
+fn session_view_for(view: SessionView, principal: &Principal) -> Value {
+    let managed = view.binding.harness_id == super::pi_rust_install::ID;
+    let mut result = json!(view);
+    if managed && !principal.desktop {
+        if let Some(value) = result.as_object_mut() {
+            value.remove("nativeSessionPath");
+            value.remove("nativeSessionId");
+            value.remove("preferences");
+            value.insert("readOnly".into(), Value::Bool(true));
+        }
+    }
+    result
+}
+
 fn is_read_only_operation(operation: &str) -> bool {
     matches!(
         operation,
@@ -1437,6 +1494,7 @@ fn is_read_only_operation(operation: &str) -> bool {
             | "workspace.skills"
             | "harness.list"
             | "harness.diagnose"
+            | "harness.pi_rust.status"
             | "harness.docs.read"
             | "pi.models.read"
             | "pi.assets.list"

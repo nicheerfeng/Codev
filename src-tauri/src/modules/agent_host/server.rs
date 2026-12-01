@@ -367,6 +367,10 @@ fn redact_event(event: &mut Event) {
             if let Some(view) = event.payload.get_mut("view").and_then(Value::as_object_mut) {
                 view.remove("nativeSessionId");
                 view.remove("nativeSessionPath");
+                if view.get("harnessId").and_then(Value::as_str) == Some(super::pi_rust_install::ID) {
+                    view.remove("preferences");
+                    view.insert("readOnly".into(), Value::Bool(true));
+                }
             }
         }
         "host.changed" => {

@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, ChildKiller, MasterPty, PtySize};
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use tauri::ipc::{Channel, Response};
 use tauri::{AppHandle, Manager};
 
@@ -109,6 +109,21 @@ pub fn spawn(
     on_data: Channel<Response>,
     on_exit: Channel<i32>,
 ) -> Result<(Arc<Session>, PtySize), String> {
+    let cmd = shell_init::build_command(cwd, workspace, shell)?;
+    spawn_fixed(id, app, cols, rows, cmd, on_data, on_exit, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spawn_fixed(
+    id: u32,
+    app: AppHandle,
+    cols: u16,
+    rows: u16,
+    cmd: CommandBuilder,
+    on_data: Channel<Response>,
+    on_exit: Channel<i32>,
+    on_finished: Option<Box<dyn FnOnce() + Send>>,
+) -> Result<(Arc<Session>, PtySize), String> {
     #[cfg(windows)]
     let _spawn_guard = CONPTY_LIFECYCLE_LOCK.lock().unwrap();
 
@@ -121,7 +136,6 @@ pub fn spawn(
     };
     let pair = pty_system.openpty(size).map_err(|e| e.to_string())?;
 
-    let cmd = shell_init::build_command(cwd, workspace, shell)?;
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
 
@@ -291,6 +305,9 @@ pub fn spawn(
             }
             done_e.store(true, Ordering::Release);
             cv.notify_all();
+            if let Some(callback) = on_finished {
+                callback();
+            }
             if let Err(e) = on_exit.send(code) {
                 log::debug!("pty exit send failed (channel closed): {e}");
             }

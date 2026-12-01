@@ -166,8 +166,10 @@ export function AgentSidebar({
   onAdd,
   onSelect,
   onViewportHover,
+  onPiRustSettings,
 }: {
   onAdd?: () => void;
+  onPiRustSettings?: () => void;
   onSelect?: () => void;
   onViewportHover?: (index: number | null) => void;
 }) {
@@ -175,6 +177,7 @@ export function AgentSidebar({
     workspaces,
     sessions,
     views,
+    inflightPrompts,
     selected,
     workspaceId,
     harnesses,
@@ -391,6 +394,22 @@ export function AgentSidebar({
       ),
     [sessions, search, sessionAnchors, workspaces],
   );
+
+  const activeProjectIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const session of Object.values(sessions)) {
+      const view = views[session.id];
+      if (
+        !session.archived &&
+        (isBusy(view ?? session) ||
+          (inflightPrompts[session.id] ?? 0) > 0 ||
+          (view?.pendingRequests.length ?? 0) > 0)
+      ) {
+        ids.add(session.workspaceId);
+      }
+    }
+    return ids;
+  }, [sessions, views, inflightPrompts]);
 
   const chatRows = useMemo(
     () => rows.filter((s) => chatWorkspaceIds.has(s.workspaceId)),
@@ -972,6 +991,8 @@ export function AgentSidebar({
                   const isOpen =
                     !!search ||
                     (expanded[workspace.id] ?? workspace.id === workspaceId);
+                  const showActivity =
+                    !isOpen && activeProjectIds.has(workspace.id);
                   const visible = isOpen
                     ? list.slice(
                         0,
@@ -986,7 +1007,7 @@ export function AgentSidebar({
                         <ContextMenuTrigger asChild>
                           <div
                             data-agent-workspace-id={workspace.id}
-                            className={`agent-project-heading ${workspace.id === workspaceId ? "is-selected" : ""} ${dropTarget?.kind === "workspace" && dropTarget.id === workspace.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
+                            className={`agent-project-heading ${workspace.id === workspaceId ? "is-selected" : ""} ${showActivity ? "is-live" : ""} ${dropTarget?.kind === "workspace" && dropTarget.id === workspace.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
                           >
                             <button
                               type="button"
@@ -1006,9 +1027,9 @@ export function AgentSidebar({
                             </button>
                             <button
                               type="button"
-                              className="min-w-0 flex-1 truncate text-left"
+                              className="agent-project-name min-w-0 flex-1 text-left"
                               aria-expanded={isOpen}
-                              title={`${workspace.cwd}\n点击展开或折叠；可按住拖拽排序`}
+                              title={`${workspace.cwd}${showActivity ? "\n项目运行中" : ""}\n点击展开或折叠；可按住拖拽排序`}
                               onPointerDown={(e) =>
                                 startPointerReorder(
                                   e,
@@ -1031,9 +1052,18 @@ export function AgentSidebar({
                               <HugeiconsIcon
                                 icon={Folder01Icon}
                                 size={14}
-                                className="inline-block mr-1.5"
+                                className="mr-1.5 shrink-0"
                               />
-                              {workspace.title}
+                              <span className="min-w-0 truncate">
+                                {workspace.title}
+                              </span>
+                              {showActivity && (
+                                <span
+                                  role="img"
+                                  aria-label="项目运行中"
+                                  className="agent-state-dot is-working agent-project-activity"
+                                />
+                              )}
                             </button>
                             {!mobile && (
                               <div className="agent-project-actions">
@@ -1041,7 +1071,11 @@ export function AgentSidebar({
                                   const harness = harnesses.find(
                                     (item) => item.id === id,
                                   );
-                                  if (!harness) return null;
+                                  if (
+                                    !harness ||
+                                    (id === "pi-rust" && !harness.installed)
+                                  )
+                                    return null;
                                   return (
                                     <button
                                       type="button"
@@ -1091,6 +1125,38 @@ export function AgentSidebar({
                         </ContextMenuTrigger>
                         {!mobile && (
                           <ContextMenuContent>
+                            {harnesses
+                              .filter((harness) => harness.id === "pi-rust")
+                              .map((harness) => (
+                                <ContextMenuItem
+                                  key={harness.id}
+                                  disabled={creating}
+                                  onSelect={() => {
+                                    if (!harness.installed) {
+                                      onPiRustSettings?.();
+                                      return;
+                                    }
+                                    setExpanded((prev) => ({
+                                      ...prev,
+                                      [workspace.id]: true,
+                                    }));
+                                    setCreating(true);
+                                    void useAgentStore
+                                      .getState()
+                                      .createSession(workspace.id, harness.id)
+                                      .catch(report)
+                                      .finally(() => setCreating(false));
+                                  }}
+                                >
+                                  <HarnessIcon
+                                    harnessId={harness.id}
+                                    harness={harness}
+                                  />
+                                  {harness.installed
+                                    ? "使用 Pi Rust 新建会话"
+                                    : "配置 Pi Rust"}
+                                </ContextMenuItem>
+                              ))}
                             <ContextMenuSub>
                               <ContextMenuSubTrigger>
                                 移到组
@@ -1224,9 +1290,16 @@ export function AgentSidebar({
                   <ContextMenuItem
                     key={harness.id}
                     disabled={creating}
-                    onSelect={() => startChatSession(harness.id)}
+                    onSelect={() => {
+                      if (harness.id === "pi-rust" && !harness.installed)
+                        onPiRustSettings?.();
+                      else startChatSession(harness.id);
+                    }}
                   >
-                    使用 {harness.displayName} 新建聊天
+                    <HarnessIcon harnessId={harness.id} harness={harness} />
+                    {harness.id === "pi-rust" && !harness.installed
+                      ? "配置 Pi Rust"
+                      : `使用 ${harness.displayName} 新建聊天`}
                   </ContextMenuItem>
                 ))}
               </ContextMenuContent>

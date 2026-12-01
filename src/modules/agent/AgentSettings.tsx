@@ -28,12 +28,14 @@ import { HarnessModelsPanel } from "./HarnessModelsPanel";
 import { agentNotifyEnabled, setAgentNotifyEnabled } from "./notify";
 import { PiAssetsPanel } from "./PiAssetsPanel";
 import { PiModelsPanel } from "./PiModelsPanel";
+import { PiRustSettingsPanel } from "./PiRustSettingsPanel";
 import {
   SettingCard,
   SettingRow,
   SettingSectionHeader,
 } from "./SettingPrimitives";
 import { useAgentStore } from "./store";
+import type { Harness } from "./types";
 
 type DocsInfo = {
   piAppendSystemPath: string;
@@ -51,6 +53,7 @@ type GeneralTab = "prefs" | "voice" | "remote";
 
 const HARNESS_PANELS = [
   { id: "pi", label: "Pi" },
+  { id: "pi-rust", label: "Pi Rust" },
   { id: "acp:codex", label: "Codex" },
   { id: "acp:antigravity", label: "Antigravity" },
 ] as const;
@@ -71,14 +74,16 @@ const GENERAL_TABS: ReadonlyArray<readonly [GeneralTab, string]> = [
 export function AgentSettings({
   open,
   onClose,
+  initialPanel = "pi",
 }: {
   open: boolean;
   onClose: () => void;
+  initialPanel?: "pi" | "pi-rust";
 }) {
   const harnesses = useAgentStore((s) => s.harnesses);
   const quickHarnesses = useAgentStore((s) => s.quickHarnesses);
   const setQuickHarnesses = useAgentStore((s) => s.setQuickHarnesses);
-  const [panel, setPanel] = useState("pi");
+  const [panel, setPanel] = useState<string>(initialPanel);
   const [piTab, setPiTab] = useState<HarnessTab>("general");
   const [generalTab, setGeneralTab] = useState<GeneralTab>("prefs");
   const [acpTabs, setAcpTabs] = useState<Record<string, HarnessTab>>({});
@@ -114,7 +119,7 @@ export function AgentSettings({
 
   const refresh = useCallback(async () => {
     try {
-      const [remote, devices, diag, pol] = await Promise.all([
+      const [remote, devices, diag, pol, harnesses] = await Promise.all([
         useAgentStore.getState().command<Remote>("host.remote.status"),
         useAgentStore.getState().command<Devices>("host.devices"),
         useAgentStore
@@ -123,7 +128,9 @@ export function AgentSettings({
         useAgentStore.getState().command<{
           policies?: PolicyMap;
         }>("host.policy.get"),
+        useAgentStore.getState().command<Harness[]>("harness.list"),
       ]);
+      useAgentStore.setState({ harnesses });
       setRemote(remote);
       setDevices(devices);
       setDiagnoses(
@@ -251,14 +258,24 @@ export function AgentSettings({
   };
 
   const isHarnessPanel =
-    panel === "pi" || panel === "acp:codex" || panel === "acp:antigravity";
+    panel === "pi" ||
+    panel === "pi-rust" ||
+    panel === "acp:codex" ||
+    panel === "acp:antigravity";
   const activeTab: HarnessTab =
     panel === "pi" ? piTab : (acpTabs[panel] ?? "general");
+  const showPiModels =
+    (panel === "pi" || panel === "pi-rust") && activeTab === "models";
 
   const headerInfo = (() => {
     switch (panel) {
       case "pi":
         return { title: "Pi", subtitle: "原生 RPC 与扩展生态配置" };
+      case "pi-rust":
+        return {
+          title: "Pi Rust",
+          subtitle: "Windows x64 运行器，复用 Pi 的模型与登录",
+        };
       case "acp:codex":
         return { title: "Codex", subtitle: "OpenAI Codex CLI (ACP)" };
       case "acp:antigravity":
@@ -367,7 +384,12 @@ export function AgentSettings({
                   role="tablist"
                   aria-label={`${headerInfo.title} 设置`}
                 >
-                  {HARNESS_TABS.map(([id, label]) => {
+                  {HARNESS_TABS.filter(
+                    ([id]) =>
+                      panel !== "pi-rust" ||
+                      id === "general" ||
+                      id === "models",
+                  ).map(([id, label]) => {
                     const selected = activeTab === id;
                     return (
                       <Button
@@ -383,9 +405,13 @@ export function AgentSettings({
                             : "text-muted-foreground",
                         )}
                         onClick={() => {
+                          if (
+                            id === "models" &&
+                            (panel === "pi" || panel === "pi-rust")
+                          )
+                            setModelsOpened(true);
                           if (panel === "pi") {
                             setPiTab(id);
-                            if (id === "models") setModelsOpened(true);
                           } else {
                             setAcpTabs((current) => ({
                               ...current,
@@ -503,7 +529,12 @@ export function AgentSettings({
                     />
                   )}
                 {open && modelsOpened && (
-                  <div hidden={panel !== "pi" || piTab !== "models"}>
+                  <div hidden={!showPiModels}>
+                    {showPiModels && panel === "pi-rust" && (
+                      <p className="mb-3 text-xs text-muted-foreground">
+                        此页与原版 Pi 共用模型配置。模型连通性测试使用原版 Pi。
+                      </p>
+                    )}
                     <PiModelsPanel onDirtyChange={setModelsDirty} />
                   </div>
                 )}
@@ -512,94 +543,106 @@ export function AgentSettings({
                     <PiAssetsPanel kind={piTab} />
                   )}
 
-                {HARNESS_PANELS.map(({ id, label }) => {
-                  const harness = harnesses.find((item) => item.id === id) ?? {
-                    id,
-                    displayName: label,
-                    kind:
-                      id === "pi" ? ("nativePi" as const) : ("acp" as const),
-                    installed: diagnoses[id]?.installed ?? false,
-                    supportsResume: true,
-                    supportsModels: true,
-                    supportsThinking: id !== "acp:antigravity",
-                  };
-                  const docConfig =
-                    harness.id === "pi"
-                      ? {
-                          id: "agent-pi-instructions",
-                          label: "Pi 全局追加指令",
-                          path: docsInfo?.piAppendSystemPath,
-                          value: piAppendDraft,
-                          savedValue: docsInfo?.piAppendSystem,
-                          disabled: !docsInfo,
-                          onChange: setPiAppendDraft,
-                          onSave: () =>
-                            void saveDocument("piAppendSystem", piAppendDraft),
-                        }
-                      : harness.id === "acp:codex"
+                {open && panel === "pi-rust" && activeTab === "general" && (
+                  <PiRustSettingsPanel />
+                )}
+                {HARNESS_PANELS.filter(({ id }) => id !== "pi-rust").map(
+                  ({ id, label }) => {
+                    const harness = harnesses.find(
+                      (item) => item.id === id,
+                    ) ?? {
+                      id,
+                      displayName: label,
+                      kind:
+                        id === "pi" ? ("nativePi" as const) : ("acp" as const),
+                      installed: diagnoses[id]?.installed ?? false,
+                      supportsResume: true,
+                      supportsModels: true,
+                      supportsThinking: id !== "acp:antigravity",
+                    };
+                    const docConfig =
+                      harness.id === "pi"
                         ? {
-                            id: "agent-codex-instructions",
-                            label: "Codex 全局指令",
-                            path: docsInfo?.codexAgentsPath,
-                            value: codexAgentsDraft,
-                            savedValue: docsInfo?.codexAgents,
+                            id: "agent-pi-instructions",
+                            label: "Pi 全局追加指令",
+                            path: docsInfo?.piAppendSystemPath,
+                            value: piAppendDraft,
+                            savedValue: docsInfo?.piAppendSystem,
                             disabled: !docsInfo,
-                            onChange: setCodexAgentsDraft,
+                            onChange: setPiAppendDraft,
                             onSave: () =>
                               void saveDocument(
-                                "codexAgents",
-                                codexAgentsDraft,
+                                "piAppendSystem",
+                                piAppendDraft,
                               ),
                           }
-                        : {
-                            id: "agent-antigravity-instructions",
-                            label: "Antigravity 全局指令",
-                            path: docsInfo?.antigravityAgentsPath,
-                            value: antigravityAgentsDraft,
-                            savedValue: docsInfo?.antigravityAgents,
-                            disabled: !docsInfo,
-                            onChange: setAntigravityAgentsDraft,
-                            onSave: () =>
-                              void saveDocument(
-                                "antigravityAgents",
-                                antigravityAgentsDraft,
-                              ),
-                          };
-                  const isVisible =
-                    panel === harness.id &&
-                    (harness.id === "pi"
-                      ? piTab === "general"
-                      : (acpTabs[harness.id] ?? "general") === "general");
-                  if (!isVisible) return null;
-                  return (
-                    <div key={harness.id}>
-                      <HarnessGeneralPanel
-                        harness={harness}
-                        diagnosis={diagnoses[harness.id]}
-                        policy={policies[harness.id]}
-                        piVersion={piVersion}
-                        quickCreateEnabled={quickHarnesses.includes(harness.id)}
-                        onToggleQuickCreate={(enabled) => {
-                          const next = enabled
-                            ? Array.from(
-                                new Set([...quickHarnesses, harness.id]),
-                              )
-                            : quickHarnesses.filter(
-                                (item) => item !== harness.id,
-                              );
-                          void setQuickHarnesses(next).catch(showError);
-                        }}
-                        docConfig={docConfig}
-                        onSavePolicy={async (harnessId, patch) => {
-                          await act("host.policy.set", {
-                            harnessId,
-                            ...patch,
-                          });
-                        }}
-                      />
-                    </div>
-                  );
-                })}
+                        : harness.id === "acp:codex"
+                          ? {
+                              id: "agent-codex-instructions",
+                              label: "Codex 全局指令",
+                              path: docsInfo?.codexAgentsPath,
+                              value: codexAgentsDraft,
+                              savedValue: docsInfo?.codexAgents,
+                              disabled: !docsInfo,
+                              onChange: setCodexAgentsDraft,
+                              onSave: () =>
+                                void saveDocument(
+                                  "codexAgents",
+                                  codexAgentsDraft,
+                                ),
+                            }
+                          : {
+                              id: "agent-antigravity-instructions",
+                              label: "Antigravity 全局指令",
+                              path: docsInfo?.antigravityAgentsPath,
+                              value: antigravityAgentsDraft,
+                              savedValue: docsInfo?.antigravityAgents,
+                              disabled: !docsInfo,
+                              onChange: setAntigravityAgentsDraft,
+                              onSave: () =>
+                                void saveDocument(
+                                  "antigravityAgents",
+                                  antigravityAgentsDraft,
+                                ),
+                            };
+                    const isVisible =
+                      panel === harness.id &&
+                      (harness.id === "pi"
+                        ? piTab === "general"
+                        : (acpTabs[harness.id] ?? "general") === "general");
+                    if (!isVisible) return null;
+                    return (
+                      <div key={harness.id}>
+                        <HarnessGeneralPanel
+                          harness={harness}
+                          diagnosis={diagnoses[harness.id]}
+                          policy={policies[harness.id]}
+                          piVersion={piVersion}
+                          quickCreateEnabled={quickHarnesses.includes(
+                            harness.id,
+                          )}
+                          onToggleQuickCreate={(enabled) => {
+                            const next = enabled
+                              ? Array.from(
+                                  new Set([...quickHarnesses, harness.id]),
+                                )
+                              : quickHarnesses.filter(
+                                  (item) => item !== harness.id,
+                                );
+                            void setQuickHarnesses(next).catch(showError);
+                          }}
+                          docConfig={docConfig}
+                          onSavePolicy={async (harnessId, patch) => {
+                            await act("host.policy.set", {
+                              harnessId,
+                              ...patch,
+                            });
+                          }}
+                        />
+                      </div>
+                    );
+                  },
+                )}
 
                 {panel === "general" && generalTab === "prefs" && (
                   <section className="space-y-4">

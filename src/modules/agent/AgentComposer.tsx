@@ -106,6 +106,8 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const chatMode = isChatWorkspace(workspace);
   const input = useRef<HTMLTextAreaElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
+  const [modelLoading, setModelLoading] = useState(false);
+  const piRust = session.harnessId === "pi-rust";
   const [filter, setFilter] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -253,7 +255,27 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const liveSteerAwaitingBackground =
     busy && awaitingBackground && session.harnessId === "acp:antigravity";
   const configDisabled =
-    !connected || !session.instanceId || starting || session.readOnly;
+    !connected ||
+    !session.instanceId ||
+    starting ||
+    session.readOnly ||
+    (piRust && busy);
+  const openModelPicker = (open: boolean) => {
+    if (!open || !piRust || session.instanceId) {
+      setModelOpen(open);
+      return;
+    }
+    setModelLoading(true);
+    setSendError(null);
+    void useAgentStore
+      .getState()
+      .command<SessionView>("session.connect", {}, session.id)
+      .then(() => setModelOpen(true))
+      .catch((error) =>
+        setSendError(error instanceof Error ? error.message : String(error)),
+      )
+      .finally(() => setModelLoading(false));
+  };
   const deferHint = busy ? "（运行中修改将在下回合生效）" : "";
   const update = (patch: Partial<typeof draft>) =>
     useAgentStore.getState().setDraft(session.id, patch);
@@ -394,6 +416,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
       useAgentStore.getState().inflightPrompts[session.id] ||
       !connected ||
       session.readOnly ||
+      (piRust && busy && !starting) ||
       !draftHasPayload(draft)
     )
       return;
@@ -954,13 +977,22 @@ export function AgentComposer({ session }: { session: SessionView }) {
           </div>
         )}
         <div className="agent-composer-controls">
-          {session.capabilities.supportsModelSelection && (
-            <Popover open={modelOpen} onOpenChange={setModelOpen}>
+          {(session.capabilities.supportsModelSelection ||
+            (piRust && !session.instanceId)) && (
+            <Popover open={modelOpen} onOpenChange={openModelPicker}>
               <PopoverTrigger asChild>
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={configDisabled}
+                  disabled={
+                    piRust
+                      ? !connected ||
+                        starting ||
+                        busy ||
+                        modelLoading ||
+                        session.readOnly
+                      : configDisabled
+                  }
                   className="agent-model-trigger"
                   title={
                     (session.model
@@ -968,7 +1000,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
                       : "选择当前代理的模型") + deferHint
                   }
                 >
-                  {session.model?.name || session.model?.id || "选择模型"}
+                  {modelLoading
+                    ? "正在连接…"
+                    : session.model?.name || session.model?.id || "选择模型"}
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-80 max-w-[90vw] p-2">
@@ -980,6 +1014,11 @@ export function AgentComposer({ session }: { session: SessionView }) {
                   onChange={(e) => setFilter(e.target.value)}
                   className="mb-2 h-8 text-xs!"
                 />
+                {piRust && !session.models.length && (
+                  <p className="p-2 text-xs text-muted-foreground">
+                    没有可用模型，请检查 Pi 的共享模型和登录配置。
+                  </p>
+                )}
                 <div className="reader-scrollbar max-h-64 overflow-y-auto">
                   {session.models
                     .filter((m) =>

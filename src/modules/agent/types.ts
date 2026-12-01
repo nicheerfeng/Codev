@@ -148,6 +148,14 @@ export type SessionView = SessionSummary & {
   historyAvailable: boolean;
   truncated: boolean;
 };
+export type PiRustStatus = {
+  state: "unsupported" | "notInstalled" | "installing" | "ready" | "broken";
+  version: string;
+  installEnabled: boolean;
+  uninstallEnabled?: boolean;
+  error?: string | null;
+};
+
 export type HostSnapshot = {
   protocolVersion: number;
   serverId: string;

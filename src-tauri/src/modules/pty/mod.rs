@@ -100,6 +100,22 @@ pub async fn pty_open(
     Ok(id)
 }
 
+pub(crate) async fn open_fixed_terminal(
+    app: tauri::AppHandle, state: &PtyState, cols: u16, rows: u16,
+    command: portable_pty::CommandBuilder, on_data: Channel<Response>, on_exit: Channel<i32>,
+    on_finished: Box<dyn FnOnce() + Send>,
+) -> Result<u32, String> {
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed);
+    let session = tauri::async_runtime::spawn_blocking(move || {
+        session::spawn_fixed(id, app, cols.max(2), rows.max(2), command, on_data, on_exit, Some(on_finished)).map(|(session, _)| session)
+    }).await.map_err(|error| error.to_string())??;
+    state.sessions.write().unwrap().insert(id, session.clone());
+    if session.exited.load(Ordering::Acquire) {
+        if let Some(session) = state.take(id) { thread::spawn(move || session::drop_session(session)); }
+    }
+    Ok(id)
+}
+
 // Input is the latency-critical path: raw body + id header skips JSON
 // serialization of every keystroke on both sides of the IPC boundary.
 #[tauri::command]
