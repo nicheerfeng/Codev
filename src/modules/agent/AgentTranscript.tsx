@@ -1559,7 +1559,7 @@ export function AgentTranscript({
                         !session.readOnly &&
                         !mobile &&
                         !!session.capabilities.supportsFork &&
-                        block.message.role === "user"
+                        block.message.role === "assistant"
                       }
                       canEdit={
                         !session.readOnly &&

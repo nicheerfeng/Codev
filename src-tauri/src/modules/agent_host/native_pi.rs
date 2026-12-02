@@ -861,7 +861,7 @@ impl Host {
                 {
                     let mut synced_title = false;
                     host.update(&id, Some(&runtime.instance), |v| {
-                        for (entry_id, role, entry_text) in entries {
+                        for (entry_id, role, entry_text) in entries.into_iter().rev() {
                             if let Some(current) = v.messages.iter_mut().rev().find(|m| {
                                 m.source_event_id.is_none() && m.role == role && m.text == entry_text
                             }) {

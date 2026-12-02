@@ -1571,5 +1571,61 @@ async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() 
     assert_eq!(super::pi_rust::shared_auth(data), serde_json::Value::Null);
 }
 
+#[test]
+fn write_pi_branch_until_preserves_selected_assistant_turn_and_excludes_later_turns() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.jsonl");
+    let dest = dir.path().join("branch.jsonl");
+    let lines = [
+        json!({"type":"session","version":3,"id":"orig-id","timestamp":"2026-12-02T00:00:00.000Z","cwd":"D:/repo"}),
+        json!({"type":"message","id":"u1","parentId":serde_json::Value::Null,"message":{"role":"user","content":[{"type":"text","text":"第一问"}]}}),
+        json!({"type":"label","id":"lbl1","parentId":"u1","targetId":"u1","label":"mark"}),
+        json!({"type":"message","id":"a1","parentId":"lbl1","message":{"role":"assistant","content":[{"type":"text","text":"第一答"}]}}),
+        json!({"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":[{"type":"text","text":"第二问"}]}}),
+        json!({"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","content":[{"type":"text","text":"第二答"}]}}),
+    ];
+    std::fs::write(
+        &source,
+        lines
+            .iter()
+            .map(serde_json::Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n",
+    )
+    .unwrap();
+
+    assert_eq!(super::history::pi_entry_is_user(&source, "u1"), Some(true));
+    assert_eq!(super::history::pi_entry_is_user(&source, "a1"), Some(false));
+    assert_eq!(super::history::pi_entry_is_user(&source, "missing"), None);
+
+    super::history::write_pi_branch_until(&source, &dest, "a1", "branch-1", Some("分支标题")).unwrap();
+    let written = std::fs::read_to_string(&dest).unwrap();
+    let parsed: Vec<serde_json::Value> = written
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .collect();
+    assert_eq!(parsed[0]["id"], "branch-1");
+    assert_eq!(
+        parsed[0]["parentSession"],
+        super::metadata::display_path(&source)
+    );
+    let ids: Vec<&str> = parsed[1..]
+        .iter()
+        .filter_map(|v| v["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"u1"));
+    assert!(ids.contains(&"a1"));
+    assert!(!ids.contains(&"lbl1"));
+    assert!(!ids.contains(&"u2"));
+    assert!(!ids.contains(&"a2"));
+    let a1 = parsed.iter().find(|v| v["id"] == "a1").unwrap();
+    assert_eq!(a1["parentId"], "u1");
+    let info = parsed.last().unwrap();
+    assert_eq!(info["type"], "session_info");
+    assert_eq!(info["name"], "分支标题");
+    assert_eq!(info["parentId"], "a1");
+}
+
 
 

@@ -1137,4 +1137,21 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect(transcriptSource).not.toContain("userTurns.slice(-12)");
     expect(transcriptSource).not.toContain("<TurnNavRail");
   });
+
+  it("places turn fork action on assistant replies rather than user inputs", () => {
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+    const msgIdx = transcriptSource.indexOf("message={block.message}");
+    const msgBlock = transcriptSource.slice(msgIdx, msgIdx + 700);
+    expect(msgBlock).toContain('block.message.role === "assistant"');
+    expect(msgBlock).toContain('block.message.role === "user"');
+    const canForkSection = msgBlock.slice(
+      msgBlock.indexOf("canFork={"),
+      msgBlock.indexOf("canEdit={"),
+    );
+    expect(canForkSection).toContain('block.message.role === "assistant"');
+    expect(canForkSection).not.toContain('block.message.role === "user"');
+  });
 });

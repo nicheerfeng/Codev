@@ -665,6 +665,86 @@ impl Host {
             let view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
             return Ok(json!(view));
         }
+        let source_path = source.binding.native_session_path.clone();
+        let branch_entry = entry_id.as_deref().filter(|eid| {
+            source_path
+                .as_deref()
+                .and_then(|path| super::history::pi_entry_is_user(std::path::Path::new(path), eid))
+                != Some(true)
+        }).map(str::to_string);
+        if let Some(eid) = branch_entry {
+            let source_file = source_path
+                .map(std::path::PathBuf::from)
+                .ok_or("会话尚未写入可分叉的原生消息")?;
+            let parent = source_file.parent().ok_or("会话目录不存在")?.to_path_buf();
+            let native_id = new_id();
+            let stamp = super::history::utc_timestamp_iso().replace(':', "-");
+            let dest = parent.join(format!("{stamp}_{native_id}.jsonl"));
+            let write_src = source_file.clone();
+            let write_dest = dest.clone();
+            let write_eid = eid.clone();
+            let write_native = native_id.clone();
+            let write_title = title.clone();
+            if let Err(error) = tokio::task::spawn_blocking(move || {
+                super::history::write_pi_branch_until(
+                    &write_src,
+                    &write_dest,
+                    &write_eid,
+                    &write_native,
+                    Some(&write_title),
+                )
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|res| res)
+            {
+                let _ = trash::delete(&dest);
+                return Err(error);
+            }
+            let next = self.create(&source.binding.workspace_id, "pi", &title)?;
+            let cleanup_branch_fork = |next_id: &str| {
+                let _ = self.stop_runtime(next_id);
+                let mut st = lock(&self.state);
+                st.sessions.remove(next_id);
+                st.published_messages.remove(next_id);
+                st.dirty.remove(next_id);
+                st.global_dirty = true;
+                let _ = lock(&self.store).remove_session(next_id);
+                let _ = trash::delete(&dest);
+            };
+            self.update(&next, None, |v| {
+                v.binding.native_session_id = Some(native_id);
+                v.binding.native_session_path = Some(super::metadata::display_path(&dest));
+                v.binding.preferences = source.binding.preferences.clone();
+                v.binding.read_only = false;
+                v.binding.title_is_placeholder = false;
+            });
+            if let Err(error) = self.persist(&next) {
+                cleanup_branch_fork(&next);
+                return Err(error);
+            }
+            let runtime = match self.ensure_runtime(&next).await {
+                Ok(rt) => rt,
+                Err(error) => {
+                    cleanup_branch_fork(&next);
+                    return Err(error);
+                }
+            };
+            let _gate = runtime.gate.lock().await;
+            let prepared = async {
+                self.refresh_pi(&next, &runtime, true).await?;
+                self.update(&next, Some(&runtime.instance), |v| {
+                    v.binding.read_only = false;
+                    v.binding.title = title;
+                    v.binding.title_is_placeholder = false;
+                });
+                self.persist(&next)?;
+                Ok(json!(self.view(&next)?))
+            }.await;
+            drop(_gate);
+            if prepared.is_err() { cleanup_branch_fork(&next); }
+            return prepared;
+        }
         let next = self.create(&source.binding.workspace_id, "pi", &title)?;
         self.update(&next, None, |v| {
             v.binding.native_session_path = source.binding.native_session_path.clone();
@@ -728,9 +808,15 @@ impl Host {
         if self.view(id)?.busy() {
             return Err("请在空闲的 Pi 会话中分叉".into());
         }
-        let prepare = (data.clone(), source.clone(), next.clone(), cwd.clone());
-        let workspace = tokio::task::spawn_blocking(move || {
-            super::pi_rust::ForkWorkspace::prepare(&prepare.0, &prepare.1, &prepare.2, &prepare.3)
+        let prepare = (data.clone(), source.clone(), next.clone(), cwd.clone(), entry_id);
+        let (workspace, rpc_entry_id) = tokio::task::spawn_blocking(move || {
+            super::pi_rust::ForkWorkspace::prepare(
+                &prepare.0,
+                &prepare.1,
+                &prepare.2,
+                &prepare.3,
+                prepare.4.as_deref(),
+            )
         }).await.map_err(|error| error.to_string())??;
         drop(source_gate);
         let _profile = self.pi_rust_profile.lock().await;
@@ -740,7 +826,7 @@ impl Host {
         let (bridge, mut frames) = workspace.launch(&data, &cwd)?;
         let drain = tokio::spawn(async move { while frames.recv().await.is_some() {} });
         let fork = async {
-            request_pi_fork(&bridge, entry_id).await?;
+            request_pi_fork(&bridge, rpc_entry_id).await?;
             bridge.request("set_session_name", json!({"name": title}), QUERY_TIMEOUT).await?;
             let state = bridge.request("get_state", json!({}), QUERY_TIMEOUT).await?;
             let path = workspace.branch_path(&state)?;

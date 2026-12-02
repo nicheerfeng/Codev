@@ -736,6 +736,151 @@ pub fn pi_tail_session_name(path: &Path) -> Option<String> {
         .next()
 }
 
+pub fn utc_timestamp_iso() -> String {
+    let ms = now_ms();
+    let secs = (ms / 1000) as i64;
+    let millis = ms % 1000;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let hh = rem / 3600;
+    let mm = (rem % 3600) / 60;
+    let ss = rem % 60;
+    // Howard Hinnant days-from-civil inverse algorithm.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.{millis:03}Z")
+}
+
+/// Returns whether `entry_id` in a Pi JSONL file is a `user` message (`None` if not found).
+pub fn pi_entry_is_user(path: &Path, entry_id: &str) -> Option<bool> {
+    let file = std::fs::File::open(path).ok()?;
+    for line in BufReader::new(file).lines().skip(1) {
+        let Ok(line) = line else { return None };
+        let Ok(entry) = serde_json::from_str::<Value>(&line) else { continue };
+        if entry.get("id").and_then(Value::as_str) == Some(entry_id) {
+            return Some(
+                text(&entry, "type") == "message"
+                    && entry
+                        .get("message")
+                        .and_then(|m| m.get("role"))
+                        .and_then(Value::as_str)
+                        == Some("user"),
+            );
+        }
+    }
+    None
+}
+
+/// Write a branched Pi v3 JSONL session containing the ancestor path up to and including `entry_id`.
+pub fn write_pi_branch_until(
+    source: &Path,
+    dest: &Path,
+    entry_id: &str,
+    branch_session_id: &str,
+    title: Option<&str>,
+) -> Result<(), String> {
+    let metadata = std::fs::metadata(source).map_err(|error| error.to_string())?;
+    if metadata.len() > 128 * 1024 * 1024 {
+        return Err("会话文件过大，请缩减后再分叉".into());
+    }
+    let content = std::fs::read_to_string(source).map_err(|error| error.to_string())?;
+    let mut lines = content.lines().filter(|line| !line.trim().is_empty());
+    let header_line = lines.next().ok_or("会话文件为空")?;
+    let mut header: Value = serde_json::from_str(header_line).map_err(|error| error.to_string())?;
+    if text(&header, "type") != "session" {
+        return Err("会话头无效".into());
+    }
+    let timestamp = utc_timestamp_iso();
+    header["id"] = json!(branch_session_id);
+    header["timestamp"] = json!(timestamp);
+    header["parentSession"] = json!(super::metadata::display_path(source));
+
+    let mut entries = Vec::new();
+    let mut index = HashMap::new();
+    for line in lines {
+        let entry: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
+        if let Some(id) = entry.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            index.insert(id.to_string(), entries.len());
+        }
+        entries.push(entry);
+    }
+
+    let mut chain = Vec::new();
+    let mut cursor = Some(entry_id.to_string());
+    let mut seen = HashSet::new();
+    while let Some(current_id) = cursor {
+        if !seen.insert(current_id.clone()) {
+            return Err("会话分支引用存在环".into());
+        }
+        let idx = index
+            .get(&current_id)
+            .copied()
+            .ok_or("找不到分叉位置，请等本轮写入后再试")?;
+        let entry = entries[idx].clone();
+        cursor = entry
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|s| !s.is_empty());
+        chain.push(entry);
+    }
+    chain.reverse();
+
+    let mut path: Vec<Value> = chain
+        .into_iter()
+        .filter(|entry| text(entry, "type") != "label")
+        .collect();
+    if path.is_empty() {
+        return Err("找不到分叉位置，请等本轮写入后再试".into());
+    }
+
+    let kept: HashSet<String> = path
+        .iter()
+        .filter_map(|entry| entry.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let mut parent = Value::Null;
+    for entry in &mut path {
+        entry["parentId"] = parent.clone();
+        if text(entry, "type") == "compaction" {
+            if let Some(first_kept) = entry.get("firstKeptEntryId").and_then(Value::as_str) {
+                if !kept.contains(first_kept) {
+                    if let Some(own_id) = entry.get("id").and_then(Value::as_str).map(str::to_string) {
+                        entry["firstKeptEntryId"] = json!(own_id);
+                    }
+                }
+            }
+        }
+        parent = entry.get("id").cloned().unwrap_or(Value::Null);
+    }
+
+    if let Some(name) = title.map(str::trim).filter(|s| !s.is_empty()) {
+        let info_id: String = new_id().chars().take(8).collect();
+        path.push(json!({
+            "type": "session_info",
+            "id": info_id,
+            "parentId": parent,
+            "timestamp": timestamp,
+            "name": name,
+        }));
+    }
+
+    let mut output = header.to_string();
+    output.push('\n');
+    for entry in path {
+        output.push_str(&entry.to_string());
+        output.push('\n');
+    }
+    std::fs::write(dest, output).map_err(|error| error.to_string())
+}
+
 fn tail_records_window(path: &Path, window: u64) -> Vec<Value> {
     let Ok(mut file) = std::fs::File::open(path) else {
         return vec![];

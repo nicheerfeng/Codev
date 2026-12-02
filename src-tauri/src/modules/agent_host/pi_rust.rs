@@ -131,7 +131,8 @@ impl ForkWorkspace {
         source: &SessionBinding,
         id: &str,
         cwd: &str,
-    ) -> Result<Self, String> {
+        entry_id: Option<&str>,
+    ) -> Result<(Self, Option<String>), String> {
         let source = recover(data, source, cwd)?.ok_or("Pi Rust 原生存档尚未写入")?;
         let directory = session_dir(data, id, true)?;
         let scratch = directory.join(format!("fork-{}", new_id()));
@@ -148,8 +149,23 @@ impl ForkWorkspace {
         if bytes > 128 * 1024 * 1024 {
             return Err("Pi Rust 存档超过 128 MiB".into());
         }
-        fs::copy(&workspace.source, workspace.seed()).map_err(|error| error.to_string())?;
-        Ok(workspace)
+        let rpc_entry_id = match entry_id {
+            Some(eid) if super::history::pi_entry_is_user(&workspace.source, eid) != Some(true) => {
+                super::history::write_pi_branch_until(
+                    &workspace.source,
+                    &workspace.seed(),
+                    eid,
+                    id,
+                    None,
+                )?;
+                None
+            }
+            other => {
+                fs::copy(&workspace.source, workspace.seed()).map_err(|error| error.to_string())?;
+                other.map(str::to_string)
+            }
+        };
+        Ok((workspace, rpc_entry_id))
     }
 
     fn seed(&self) -> PathBuf {
