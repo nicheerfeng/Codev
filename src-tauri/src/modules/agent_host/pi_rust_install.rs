@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::time::Duration;
 
 pub(super) const ID: &str = "pi-rust";
@@ -13,7 +14,9 @@ const DOWNLOAD: &str = "https://github.com/yannelli/pi-rust/releases/download/v0
 const SHA256: &str = "a5b03fab88abc91f059fe932b73729d68767cecc7f25a244841a2c8d4cd9f369";
 const ARCHIVE_BYTES: u64 = 33_114_303;
 const BINARY_BYTES: u64 = 89_424_384;
-pub(super) const FLAGS: &[&str] = &[
+static INSTALL_STAGE: AtomicU8 = AtomicU8::new(0);
+static INSTALL_RECEIVED_BYTES: AtomicU64 = AtomicU64::new(0);
+pub(super) const ISOLATED_FLAGS: &[&str] = &[
     "--no-extensions",
     "--no-mcp",
     "--no-skills",
@@ -26,8 +29,43 @@ pub(super) fn root(data: &Path) -> PathBuf {
     data.join("agent-runtimes").join(ID)
 }
 
-pub(super) fn shared_profile() -> Result<PathBuf, String> {
-    super::history::pi_home().ok_or_else(|| "找不到原版 Pi 配置目录".into())
+pub(super) fn profile_dir(data: &Path) -> PathBuf {
+    root(data).join("agent")
+}
+
+/// Prepare Pi Rust's isolated `PI_CODING_AGENT_DIR` without sharing `~/.pi/agent`
+/// extensions, packages, locks, or OAuth credentials, and one-way sync `models.json`.
+pub(super) fn ensure_profile(data: &Path) -> Result<PathBuf, String> {
+    let profile = profile_dir(data);
+    fs::create_dir_all(&profile).map_err(|error| format!("无法创建 Pi Rust 独立配置目录：{error}"))?;
+    let settings = profile.join("settings.json");
+    if !settings.exists() {
+        write_json(&settings, &json!({ "packages": [] }))?;
+    }
+    sync_models(data)?;
+    Ok(profile)
+}
+
+/// One-way mirror `~/.pi/agent/models.json` into Pi Rust's isolated profile.
+pub(super) fn sync_models(data: &Path) -> Result<(), String> {
+    let source = super::history::pi_home().map(|home| home.join("models.json"));
+    sync_models_from(data, source.as_deref())
+}
+
+pub(super) fn sync_models_from(data: &Path, source: Option<&Path>) -> Result<(), String> {
+    let profile = profile_dir(data);
+    fs::create_dir_all(&profile).map_err(|error| format!("无法创建 Pi Rust 独立配置目录：{error}"))?;
+    let target = profile.join("models.json");
+    let desired = match source {
+        Some(path) if path.is_file() => {
+            fs::read(path).map_err(|error| format!("读取原版 Pi 模型配置失败：{error}"))?
+        }
+        _ => b"{\"providers\":{}}\n".to_vec(),
+    };
+    if fs::read(&target).ok().as_deref() == Some(desired.as_slice()) {
+        return Ok(());
+    }
+    write_bytes_atomic(&target, &desired)
 }
 
 fn version_dir(data: &Path) -> PathBuf {
@@ -81,6 +119,10 @@ pub(super) fn resolve(data: &Path) -> Result<PathBuf, String> {
     Ok(binary)
 }
 
+pub(super) fn installation_enabled() -> bool {
+    cfg!(all(target_os = "windows", target_arch = "x86_64"))
+}
+
 pub(super) fn status(data: &Path, installing: bool) -> Value {
     let resolved = resolve(data);
     let removable = [base_record(data), version_dir(data)]
@@ -97,7 +139,24 @@ pub(super) fn status(data: &Path, installing: bool) -> Value {
     } else {
         "notInstalled"
     };
-    json!({"state":state,"version":VERSION,"installEnabled":cfg!(debug_assertions),"uninstallEnabled":removable,"error":resolved.err().filter(|_| matches!(state, "broken"|"unsupported"))})
+    let progress = installing.then(|| {
+        let stage = match INSTALL_STAGE.load(Ordering::Acquire) {
+            1 => "connecting",
+            2 => "downloading",
+            3 => "verifying",
+            4 => "extracting",
+            5 => "probing",
+            6 => "publishing",
+            7 => "cleaning",
+            _ => "starting",
+        };
+        json!({
+            "stage": stage,
+            "receivedBytes": INSTALL_RECEIVED_BYTES.load(Ordering::Acquire),
+            "totalBytes": ARCHIVE_BYTES,
+        })
+    });
+    json!({"state":state,"version":VERSION,"installEnabled":installation_enabled(),"uninstallEnabled":removable,"progress":progress,"error":resolved.err().filter(|_| matches!(state, "broken"|"unsupported"))})
 }
 
 fn base_record(data: &Path) -> PathBuf {
@@ -146,36 +205,54 @@ pub(super) fn install(data: &Path) -> Result<Value, String> {
     if resolve(data).is_ok() {
         return Ok(status(data, false));
     }
+    INSTALL_STAGE.store(1, Ordering::Release);
+    INSTALL_RECEIVED_BYTES.store(0, Ordering::Release);
     let stage = root(data).join("staging").join(new_id());
-    fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
-    let result = install_from_stage(data, &stage);
+    let result = (|| {
+        fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+        install_from_stage(data, &stage)
+    })();
+    INSTALL_STAGE.store(7, Ordering::Release);
     if let Err(error) = trash::delete(&stage) {
         log::warn!("Pi Rust 暂存目录未能移入回收站：{error}");
     }
+    INSTALL_STAGE.store(0, Ordering::Release);
+    INSTALL_RECEIVED_BYTES.store(0, Ordering::Release);
     result?;
     Ok(status(data, false))
 }
 
 fn install_from_stage(data: &Path, stage: &Path) -> Result<(), String> {
     use sha2::{Digest, Sha256};
-    let mut download = ureq::AgentBuilder::new()
+    let response = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(100))
         .build()
         .get(DOWNLOAD)
         .call()
-        .map_err(|_| "无法下载锁定的 Pi Rust 发布包")?
-        .into_reader()
-        .take(ARCHIVE_BYTES + 1);
+        .map_err(|_| "无法下载锁定的 Pi Rust 发布包")?;
+    INSTALL_STAGE.store(2, Ordering::Release);
+    let mut download = response.into_reader().take(ARCHIVE_BYTES + 1);
     let mut bytes = Vec::with_capacity(ARCHIVE_BYTES as usize);
-    download
-        .read_to_end(&mut bytes)
-        .map_err(|_| "下载 Pi Rust 发布包中断")?;
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        let count = download
+            .read(&mut chunk)
+            .map_err(|_| "下载 Pi Rust 发布包中断")?;
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..count]);
+        INSTALL_RECEIVED_BYTES.store(bytes.len() as u64, Ordering::Release);
+    }
+    INSTALL_STAGE.store(3, Ordering::Release);
     if bytes.len() as u64 != ARCHIVE_BYTES || format!("{:x}", Sha256::digest(&bytes)) != SHA256 {
         return Err("Pi Rust 发布包摘要不匹配".into());
     }
+    INSTALL_STAGE.store(4, Ordering::Release);
     let staged_version = stage.join("verified");
     fs::create_dir(&staged_version).map_err(|e| e.to_string())?;
     extract(bytes, &staged_version)?;
+    INSTALL_STAGE.store(5, Ordering::Release);
     let probe = super::pi_settings::run_isolated_command(
         &staged_version.join("pi.exe"),
         &["--version".into()],
@@ -187,6 +264,7 @@ fn install_from_stage(data: &Path, stage: &Path) -> Result<(), String> {
         return Err("Pi Rust 发布包版本探测不匹配".into());
     }
     let destination = version_dir(data);
+    INSTALL_STAGE.store(6, Ordering::Release);
     fs::create_dir_all(destination.parent().ok_or("Pi Rust 版本目录无效")?)
         .map_err(|e| e.to_string())?;
     if cfg!(windows) && destination.exists() {
@@ -196,7 +274,8 @@ fn install_from_stage(data: &Path, stage: &Path) -> Result<(), String> {
     write_json(
         &root(data).join("install.json"),
         &json!({"version": VERSION, "target": TARGET}),
-    )
+    )?;
+    ensure_profile(data).map(|_| ())
 }
 
 fn extract(bytes: Vec<u8>, destination: &Path) -> Result<(), String> {
@@ -295,7 +374,7 @@ pub(super) fn environment(
     env
 }
 
-fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let parent = path.parent().ok_or("Pi Rust 配置目录无效")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -306,14 +385,19 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
             .create_new(true)
             .open(&staged)
             .map_err(|e| e.to_string())?;
-        serde_json::to_writer_pretty(&mut file, value).map_err(|e| e.to_string())?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
         file.flush().map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
         fs::rename(&staged, path).map_err(|e| e.to_string())
     })();
     if result.is_err() && staged.exists() {
-        let _ = trash::delete(&staged);
+        let _ = fs::remove_file(&staged);
     }
     result
+}
+
+fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+    write_bytes_atomic(path, &bytes)
 }

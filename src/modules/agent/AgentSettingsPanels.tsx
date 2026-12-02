@@ -107,6 +107,69 @@ export function verdictMeta(diagnosis?: Diagnosis) {
   }
 }
 
+export type HarnessDocumentConfig = {
+  id: string;
+  label: string;
+  path?: string;
+  value: string;
+  savedValue?: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+  onSave: () => void;
+};
+
+export function HarnessDocumentEditor({
+  config,
+}: {
+  config: HarnessDocumentConfig;
+}) {
+  const dirty = !config.disabled && config.value !== (config.savedValue ?? "");
+  return (
+    <SettingCard>
+      <SettingRow
+        htmlFor={config.id}
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            <span>{config.label}</span>
+            {dirty && (
+              <span
+                className="size-1.5 rounded-full bg-amber-500"
+                title="未保存"
+                aria-label="未保存"
+              />
+            )}
+          </span>
+        }
+        description={
+          config.path ? (
+            <span className="font-mono text-[10px]">{config.path}</span>
+          ) : undefined
+        }
+        control={
+          <Button
+            size="sm"
+            variant={dirty ? "default" : "outline"}
+            disabled={!dirty}
+            onClick={config.onSave}
+          >
+            保存
+          </Button>
+        }
+      >
+        <Textarea
+          id={config.id}
+          rows={8}
+          disabled={config.disabled}
+          value={config.value}
+          placeholder="在此输入该代理的全局附加系统指令（Markdown）…"
+          className="min-h-44 bg-background/80 font-mono text-xs leading-relaxed"
+          onChange={(event) => config.onChange(event.target.value)}
+        />
+      </SettingRow>
+    </SettingCard>
+  );
+}
+
 export function HarnessGeneralPanel({
   harness,
   diagnosis,
@@ -123,22 +186,9 @@ export function HarnessGeneralPanel({
   piVersion?: string;
   quickCreateEnabled: boolean;
   onToggleQuickCreate: (enabled: boolean) => void;
-  docConfig?: {
-    id: string;
-    label: string;
-    path?: string;
-    value: string;
-    savedValue?: string;
-    disabled: boolean;
-    onChange: (value: string) => void;
-    onSave: () => void;
-  };
+  docConfig?: HarnessDocumentConfig;
   onSavePolicy: (harnessId: string, patch: PolicyEntry) => Promise<void>;
 }) {
-  const docDirty =
-    !!docConfig &&
-    !docConfig.disabled &&
-    docConfig.value !== (docConfig.savedValue ?? "");
   const readMode = typeof policy?.read === "string" ? policy.read : "allow";
   const permissionMode = policy?.permission ?? "ask";
   const allowOutside =
@@ -289,50 +339,7 @@ export function HarnessGeneralPanel({
         </SettingNote>
       ) : null}
 
-      {docConfig && (
-        <SettingCard>
-          <SettingRow
-            htmlFor={docConfig.id}
-            title={
-              <span className="inline-flex items-center gap-1.5">
-                <span>{docConfig.label}</span>
-                {docDirty && (
-                  <span
-                    className="size-1.5 rounded-full bg-amber-500"
-                    title="未保存"
-                    aria-label="未保存"
-                  />
-                )}
-              </span>
-            }
-            description={
-              docConfig.path ? (
-                <span className="font-mono text-[10px]">{docConfig.path}</span>
-              ) : undefined
-            }
-            control={
-              <Button
-                size="sm"
-                variant={docDirty ? "default" : "outline"}
-                disabled={docConfig.disabled || !docDirty}
-                onClick={docConfig.onSave}
-              >
-                保存
-              </Button>
-            }
-          >
-            <Textarea
-              id={docConfig.id}
-              rows={8}
-              disabled={docConfig.disabled}
-              value={docConfig.value}
-              placeholder="在此输入该代理的全局附加系统指令（Markdown）…"
-              className="min-h-44 bg-background/80 font-mono text-xs leading-relaxed"
-              onChange={(event) => docConfig.onChange(event.target.value)}
-            />
-          </SettingRow>
-        </SettingCard>
-      )}
+      {docConfig && <HarnessDocumentEditor config={docConfig} />}
     </div>
   );
 }

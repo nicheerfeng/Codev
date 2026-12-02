@@ -77,6 +77,7 @@ export const HOST_OPS = {
   sessionDiscardEmpty: "session.discard_empty",
   sessionFileRead: "session.file.read",
   sessionModel: "session.model",
+  sessionModelsRefresh: "session.models.refresh",
   sessionThinking: "session.thinking",
   sessionConfig: "session.config",
   sessionCompact: "session.compact",

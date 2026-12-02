@@ -39,14 +39,19 @@ fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std
         pending_config: Mutex::new(PendingRuntimeConfig::default()),
         pi_steering: Mutex::new(Vec::new()),
         pi_running: AtomicBool::new(false),
-        pi_models_at_start: None,
+        pi_models_at_start: (wire == Wire::Pi).then(|| json!({ "providers": {} })),
         agy_relay: None,
     });
     lock(&host.runtimes).insert(sid.into(), runtime.clone());
     host.update(sid, None, |v| {
         v.instance_id = Some("inst-1".into());
         v.state = "idle".into();
-        v.model = Some(json!({ "id": "m1", "contextWindow": 1000 }));
+        let model = json!({ "id": "m1", "contextWindow": 1000 });
+        v.model = Some(model.clone());
+        if wire == Wire::Pi {
+            v.active_model = Some(model.clone());
+            v.runtime_models = vec![model];
+        }
     });
     (runtime, rx)
 }
@@ -1483,6 +1488,87 @@ async fn compact_live_images_codex_input_image_and_session_image_read_work() {
     let resolved_codex = history::read_native_history_image(&codex_file, "native-history:0:1").unwrap();
     assert_eq!(resolved_codex["mimeType"], json!("image/png"));
     assert_eq!(resolved_codex["data"], json!(big_b64));
+}
+
+#[tokio::test]
+async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() {
+    let dir = TempDir::new().unwrap();
+    let data = dir.path();
+    let profile = super::pi_rust_install::ensure_profile(data).unwrap();
+    assert_eq!(profile, super::pi_rust_install::profile_dir(data));
+    let settings: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(profile.join("settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(settings, json!({ "packages": [] }));
+
+    let src_models = data.join("pi-source-models.json");
+    let custom = r#"{"providers":{"demo":{"apiKey":"sk-1","models":[{"id":"m1"}]}}}"#;
+    std::fs::write(&src_models, custom).unwrap();
+    super::pi_rust_install::sync_models_from(data, Some(&src_models)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(profile.join("models.json")).unwrap(),
+        custom
+    );
+    super::pi_rust_install::sync_models_from(data, None).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(profile.join("models.json")).unwrap(),
+        "{\"providers\":{}}\n"
+    );
+
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let sid = uuid::Uuid::new_v4().to_string();
+    let binding = SessionBinding {
+        id: sid.clone(),
+        workspace_id: "w1".into(),
+        harness_id: super::pi_rust_install::ID.into(),
+        title: "Rust".into(),
+        title_is_placeholder: false,
+        updated_at: 1,
+        archived: false,
+        pinned: false,
+        read_only: false,
+        imported: false,
+        native_session_id: Some(sid.clone()),
+        native_session_path: None,
+        preferences: SessionPreferences::default(),
+    };
+    let cwd = super::metadata::display_path(&ws_dir);
+    let expected_profile = super::metadata::display_path(&profile);
+
+    let (untrusted_args, untrusted_env) =
+        super::pi_rust::launch_args(data, &binding, &cwd, false).unwrap();
+    for flag in super::pi_rust_install::ISOLATED_FLAGS {
+        assert!(
+            untrusted_args.iter().any(|arg| arg == flag),
+            "missing isolated flag {flag}"
+        );
+    }
+    assert_eq!(
+        untrusted_env
+            .iter()
+            .find(|(k, _)| *k == "PI_CODING_AGENT_DIR")
+            .and_then(|(_, v)| v.as_deref()),
+        Some(expected_profile.as_str())
+    );
+
+    let (trusted_args, trusted_env) =
+        super::pi_rust::launch_args(data, &binding, &cwd, true).unwrap();
+    assert!(trusted_args.iter().any(|arg| arg == "--approve"));
+    assert!(!trusted_args.iter().any(|arg| arg == "--no-extensions"));
+    assert_eq!(
+        trusted_env
+            .iter()
+            .find(|(k, _)| *k == "PI_CODING_AGENT_DIR")
+            .and_then(|(_, v)| v.as_deref()),
+        Some(expected_profile.as_str())
+    );
+
+    assert_eq!(
+        super::pi_rust_install::installation_enabled(),
+        cfg!(all(target_os = "windows", target_arch = "x86_64"))
+    );
+    assert_eq!(super::pi_rust::shared_auth(data), serde_json::Value::Null);
 }
 
 

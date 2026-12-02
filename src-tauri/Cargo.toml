@@ -30,6 +30,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # Release builds enable this feature so Tauri embeds dist instead of using devUrl.
 custom-protocol = ["tauri/custom-protocol"]
 opaque-window = []
+# Enables the Pi Rust installer for a local packaged review build.
+pi-rust-install-review = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -118,6 +120,8 @@ windows-sys = { version = "0.61", features = [
 
 [profile.dev]
 incremental = true
+# Keep line information for readable backtraces without the full type graph in DWARF/PDB.
+debug = "line-tables-only"
 
 [profile.release]
 codegen-units = 1

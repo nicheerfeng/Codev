@@ -1,30 +1,63 @@
 use super::{
     pi_rust_install as install,
-    protocol::{Capabilities, SessionBinding},
+    protocol::{new_id, Capabilities, SessionBinding},
 };
 use serde_json::Value;
 use std::{
     fs,
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
 };
+
+pub(super) const EXTENSION_TRUST_KEY: &str = "trustedPiRustExtensions";
+const DEFAULT_APPEND_SYSTEM: &str = "你是伊娃，超级人工智能";
+
+pub(super) fn append_system_path(data: &Path) -> PathBuf {
+    install::root(data).join("APPEND_SYSTEM.md")
+}
+
+pub(super) fn read_append_system(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("读取 Pi Rust 追加指令失败：{error}")),
+    }
+}
+
+pub(super) fn effective_append_system(path: &Path) -> Result<String, String> {
+    Ok(read_append_system(path)?.unwrap_or_else(|| DEFAULT_APPEND_SYSTEM.into()))
+}
+
+fn ensure_append_system(data: &Path) -> Result<PathBuf, String> {
+    let path = append_system_path(data);
+    if read_append_system(&path)?.is_none() {
+        let parent = path.parent().ok_or("无法定位 Pi Rust 配置目录")?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)
+            .map_err(|error| format!("初始化 Pi Rust 追加指令失败：{error}"))?;
+        file.write_all(DEFAULT_APPEND_SYSTEM.as_bytes())
+            .map_err(|error| format!("初始化 Pi Rust 追加指令失败：{error}"))?;
+        if let Err(error) = file.persist_noclobber(&path) {
+            if error.error.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(format!("初始化 Pi Rust 追加指令失败：{}", error.error));
+            }
+        }
+    }
+    Ok(path)
+}
 
 pub(super) fn capabilities() -> Capabilities {
     Capabilities {
         supports_resume: true,
+        supports_fork: true,
+        supports_queue: true,
+        supports_compaction: true,
         supports_model_selection: true,
         supports_thinking: true,
         supports_file_mentions: true,
+        supports_skills: true,
+        supports_extension_ui: true,
         ..Capabilities::default()
     }
-}
-
-pub(super) fn limit(capabilities: &mut Capabilities) {
-    let models = capabilities.supports_model_selection;
-    let thinking = capabilities.supports_thinking;
-    *capabilities = self::capabilities();
-    capabilities.supports_model_selection = models;
-    capabilities.supports_thinking = thinking;
 }
 
 fn session_dir(data: &Path, id: &str, create: bool) -> Result<PathBuf, String> {
@@ -59,12 +92,9 @@ fn validate_file(directory: &Path, path: &Path, id: &str, cwd: &str) -> Result<(
     {
         return Err("Pi Rust 存档路径越界".into());
     }
-    let mut header = String::new();
-    BufReader::new(fs::File::open(path).map_err(|_| "无法读取 Pi Rust 存档")?)
-        .take(64 * 1024)
-        .read_line(&mut header)
-        .map_err(|_| "无法读取 Pi Rust 存档头")?;
-    let header: Value = serde_json::from_str(&header).map_err(|_| "Pi Rust 存档头损坏")?;
+    let header = read_header(&mut BufReader::new(
+        fs::File::open(path).map_err(|_| "无法读取 Pi Rust 存档")?,
+    ))?;
     let actual_cwd = header["cwd"]
         .as_str()
         .and_then(|cwd| Path::new(cwd).canonicalize().ok());
@@ -76,6 +106,158 @@ fn validate_file(directory: &Path, path: &Path, id: &str, cwd: &str) -> Result<(
         return Err("Pi Rust 存档标识或工作目录与会话绑定不匹配".into());
     }
     Ok(())
+}
+
+fn read_header(reader: &mut impl BufRead) -> Result<Value, String> {
+    let mut header = String::new();
+    reader
+        .take(64 * 1024)
+        .read_line(&mut header)
+        .map_err(|_| "无法读取 Pi Rust 存档头")?;
+    serde_json::from_str(&header).map_err(|_| "Pi Rust 存档头损坏".into())
+}
+
+/// Run upstream branching against a copy, then publish only the resulting branch.
+pub(super) struct ForkWorkspace {
+    directory: PathBuf,
+    scratch: PathBuf,
+    source: PathBuf,
+    id: String,
+}
+
+impl ForkWorkspace {
+    pub(super) fn prepare(
+        data: &Path,
+        source: &SessionBinding,
+        id: &str,
+        cwd: &str,
+    ) -> Result<Self, String> {
+        let source = recover(data, source, cwd)?.ok_or("Pi Rust 原生存档尚未写入")?;
+        let directory = session_dir(data, id, true)?;
+        let scratch = directory.join(format!("fork-{}", new_id()));
+        fs::create_dir(&scratch).map_err(|error| error.to_string())?;
+        let workspace = Self {
+            directory,
+            scratch,
+            source,
+            id: id.into(),
+        };
+        let bytes = fs::metadata(&workspace.source)
+            .map_err(|error| error.to_string())?
+            .len();
+        if bytes > 128 * 1024 * 1024 {
+            return Err("Pi Rust 存档超过 128 MiB".into());
+        }
+        fs::copy(&workspace.source, workspace.seed()).map_err(|error| error.to_string())?;
+        Ok(workspace)
+    }
+
+    fn seed(&self) -> PathBuf {
+        self.scratch.join("source.jsonl")
+    }
+
+    pub(super) fn launch(
+        &self,
+        data: &Path,
+        cwd: &str,
+    ) -> Result<
+        (
+            std::sync::Arc<super::bridge::Bridge>,
+            tokio::sync::mpsc::Receiver<Value>,
+        ),
+        String,
+    > {
+        use super::{
+            bridge::{Bridge, Wire},
+            metadata::display_path,
+        };
+        let binary = install::resolve(data)?;
+        let profile = install::ensure_profile(data)?;
+        let mut args: Vec<String> = install::ISOLATED_FLAGS
+            .iter()
+            .map(|flag| (*flag).into())
+            .collect();
+        args.extend([
+            "--mode".into(),
+            "rpc".into(),
+            "--session-dir".into(),
+            display_path(&self.scratch),
+            "--session".into(),
+            display_path(&self.seed()),
+        ]);
+        let env = install::environment(&profile, Some(&self.scratch));
+        Bridge::spawn_configured(&binary, &args, Path::new(cwd), Wire::Pi, &env, true)
+    }
+
+    pub(super) fn branch_path(&self, state: &Value) -> Result<PathBuf, String> {
+        let path = state["sessionFile"]
+            .as_str()
+            .map(PathBuf::from)
+            .ok_or("Pi Rust 未返回分叉存档路径")?;
+        let native_id = state["sessionId"]
+            .as_str()
+            .ok_or("Pi Rust 未返回分叉标识")?;
+        if uuid::Uuid::parse_str(native_id).is_err()
+            || path.parent().and_then(|parent| parent.canonicalize().ok())
+                != self.scratch.canonicalize().ok()
+            || !path.file_name().is_some_and(|name| {
+                name.to_string_lossy()
+                    .ends_with(&format!("_{native_id}.jsonl"))
+            })
+        {
+            return Err("Pi Rust 返回的分叉存档路径无效".into());
+        }
+        Ok(path)
+    }
+
+    pub(super) fn publish(
+        &self,
+        path: &Path,
+        native_id: &str,
+        unwritten_entries: Option<&[Value]>,
+        cwd: &str,
+    ) -> Result<PathBuf, String> {
+        let mut native = if unwritten_entries.is_none() {
+            validate_file(&self.scratch, path, native_id, cwd)?;
+            Some(BufReader::new(
+                fs::File::open(path).map_err(|error| error.to_string())?,
+            ))
+        } else {
+            None
+        };
+        let mut header = match native.as_mut() {
+            Some(reader) => read_header(reader)?,
+            None => read_header(&mut BufReader::new(
+                fs::File::open(self.seed()).map_err(|error| error.to_string())?,
+            ))?,
+        };
+        header["id"] = Value::String(self.id.clone());
+        header["parentSession"] = Value::String(super::metadata::display_path(&self.source));
+        let staged = self.scratch.join("publish.jsonl");
+        let mut output = fs::File::create(&staged).map_err(|error| error.to_string())?;
+        writeln!(output, "{header}").map_err(|error| error.to_string())?;
+        if let Some(reader) = native.as_mut() {
+            std::io::copy(reader, &mut output).map_err(|error| error.to_string())?;
+        } else if let Some(entries) = unwritten_entries {
+            for entry in entries {
+                writeln!(output, "{entry}").map_err(|error| error.to_string())?;
+            }
+        }
+        output.sync_all().map_err(|error| error.to_string())?;
+        drop(output);
+        validate_file(&self.scratch, &staged, &self.id, cwd)?;
+        let destination = self.directory.join(format!("fork_{}.jsonl", self.id));
+        fs::rename(staged, &destination).map_err(|error| error.to_string())?;
+        Ok(destination)
+    }
+}
+
+impl Drop for ForkWorkspace {
+    fn drop(&mut self) {
+        if let Err(error) = trash::delete(&self.scratch) {
+            log::warn!("无法将 Pi Rust 分叉临时目录移入回收站：{error}");
+        }
+    }
 }
 
 pub(super) fn recover(
@@ -131,15 +313,27 @@ pub(super) fn launch_args(
     data: &Path,
     binding: &SessionBinding,
     cwd: &str,
+    trusted: bool,
 ) -> Result<(Vec<String>, Vec<(&'static str, Option<String>)>), String> {
     let directory = session_dir(data, &binding.id, true)?;
-    let profile = install::shared_profile()?;
-    let mut args: Vec<String> = install::FLAGS.iter().map(|flag| (*flag).into()).collect();
+    let profile = install::ensure_profile(data)?;
+    let append_system = ensure_append_system(data)?;
+    let mut args = vec![if trusted { "--approve" } else { "--no-approve" }.into()];
+    if !trusted {
+        args.extend(
+            install::ISOLATED_FLAGS
+                .iter()
+                .filter(|flag| **flag != "--no-approve")
+                .map(|flag| (*flag).into()),
+        );
+    }
     args.extend([
         "--mode".into(),
         "rpc".into(),
         "--session-dir".into(),
         super::metadata::display_path(&directory),
+        "--append-system-prompt".into(),
+        super::metadata::display_path(&append_system),
     ]);
     if let Some(path) = recover(data, binding, cwd)? {
         args.extend(["--session".into(), super::metadata::display_path(&path)]);
@@ -189,9 +383,6 @@ pub(super) fn check_state(
     Ok(())
 }
 
-pub(super) fn shared_auth() -> Value {
-    install::shared_profile().map_or(Value::Null, |profile| {
-        super::pi_settings::read_model_config_file(&profile.join("auth.json"))
-    })
+pub(super) fn shared_auth(data: &Path) -> Value {
+    super::pi_settings::read_model_config_file(&install::profile_dir(data).join("auth.json"))
 }
-

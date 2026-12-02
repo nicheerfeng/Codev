@@ -82,6 +82,7 @@ import { useAgentStore } from "./store";
 import {
   isBusy,
   isChatWorkspace,
+  isPiHarness,
   statusLabel,
   type AgentImage,
   type AgentMessage,
@@ -487,7 +488,7 @@ const Message = memo(function Message({
       {!user && imageList}
       {!message.streaming && (resolved.text || clock) && (
         <div className="agent-message-actions">
-          {clock && <span className="agent-msg-time">{clock}</span>}
+          {clock && !user && <span className="agent-msg-time">{clock}</span>}
           {resolved.text && (
             <Button
               type="button"
@@ -544,7 +545,7 @@ const Message = memo(function Message({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                title="编辑上一条并从该位置分叉"
+                title="撤回上一条消息并放入输入框重新编辑"
                 aria-label="编辑上一条消息"
                 onClick={() => onEditToComposer(resolved.text)}
               >
@@ -1091,34 +1092,15 @@ export function AgentTranscript({
       editingLast.current
     )
       return;
-    const root = scroll.current?.closest(".agent-viewport") ?? document;
-    if (session.harnessId !== "pi") {
-      store.setDraft(session.id, { text });
-      root
-        .querySelector<HTMLTextAreaElement>(".agent-composer textarea")
-        ?.focus();
-      return;
-    }
+    const idx = current.messages.findIndex((m) => m.id === lastUserMessageId);
+    const lastMessage = idx >= 0 ? current.messages[idx] : undefined;
+    const attachments = splitUserAttachmentText(lastMessage?.text ?? text);
+    const rawImages = lastMessage?.images ?? [];
     editingLast.current = true;
     setEditingLast(true);
     try {
-      const result = await store.command<{
-        view: SessionView;
-        text: string;
-        images: AgentImage[];
-      }>(
-        "session.fork",
-        { editLast: true, messageId: lastUserMessageId },
-        session.id,
-      );
-      const view = result.view;
-      const attachments = splitUserAttachmentText(result.text);
-      useAgentStore.setState((state) => ({
-        views: { ...state.views, [view.id]: view },
-        sessions: { ...state.sessions, [view.id]: view },
-      }));
       const images = await Promise.all(
-        result.images.map(async (image) => {
+        rawImages.map(async (image) => {
           if (image.data) return image;
           if (!image.uri) return null;
           const original = await fetchSessionImagePayload(
@@ -1128,23 +1110,40 @@ export function AgentTranscript({
           return original ? { ...image, ...original } : null;
         }),
       );
-      store.setDraft(view.id, {
+      if (idx >= 0) {
+        useAgentStore.setState((state) => {
+          const target = state.views[session.id];
+          if (!target) return state;
+          return {
+            views: {
+              ...state.views,
+              [session.id]: {
+                ...target,
+                messages: target.messages.slice(0, idx),
+              },
+            },
+          };
+        });
+      }
+      store.setDraft(session.id, {
         text: attachments.body,
         files: attachments.attachments,
         images: images.filter((image): image is AgentImage => !!image),
       });
-      if (images.some((image) => !image))
+      if (images.some((image) => !image)) {
         toast.warning("部分原图无法读取，已保留其他草稿内容");
-      const index = useAgentStore.getState().slots.indexOf(session.id);
-      if (index < 0) return;
-      await store.select(view.id, index);
-      requestAnimationFrame(() =>
-        root
-          .querySelector<HTMLTextAreaElement>(".agent-composer textarea")
-          ?.focus(),
-      );
-    } catch (error) {
-      store.report(error);
+      }
+      const root = scroll.current?.closest(".agent-viewport") ?? document;
+      requestAnimationFrame(() => {
+        const input = root.querySelector<HTMLTextAreaElement>(
+          ".agent-composer textarea",
+        );
+        if (input) {
+          input.focus();
+          const len = attachments.body.length;
+          input.setSelectionRange(len, len);
+        }
+      });
     } finally {
       editingLast.current = false;
       setEditingLast(false);
@@ -1200,12 +1199,88 @@ export function AgentTranscript({
         .map((m, idx) => ({
           id: m.id,
           index: idx + 1,
-          label:
-            m.text.replace(/\s+/g, " ").trim().slice(0, 40) ||
-            `提问 ${idx + 1}`,
+          label: m.text.replace(/\s+/g, " ").trim() || `提问 ${idx + 1}`,
         })),
     [session.messages],
   );
+  const userTurnsRef = useRef(userTurns);
+  userTurnsRef.current = userTurns;
+  const navRef = useRef<HTMLElement>(null);
+  const [activeTurnId, setActiveTurnId] = useState<string | undefined>(undefined);
+  const turnSyncRaf = useRef<number | null>(null);
+  const syncActiveTurnNow = (node: HTMLElement) => {
+    const turns = userTurnsRef.current;
+    if (!turns.length) {
+      setActiveTurnId(undefined);
+      return;
+    }
+    if (following.current) {
+      const lastId = turns[turns.length - 1].id;
+      setActiveTurnId((prev) => (prev === lastId ? prev : lastId));
+      return;
+    }
+    const anchorY =
+      node.getBoundingClientRect().top +
+      Math.min(180, Math.max(48, node.clientHeight * 0.35));
+    let active = turns[0].id;
+    for (const turn of turns) {
+      const el = node.querySelector<HTMLElement>(
+        `[data-agent-message-id="${CSS.escape(turn.id)}"]`,
+      );
+      if (!el) continue;
+      if (el.getBoundingClientRect().top <= anchorY) {
+        active = turn.id;
+      } else {
+        break;
+      }
+    }
+    setActiveTurnId((prev) => (prev === active ? prev : active));
+  };
+  const scheduleSyncActiveTurn = (node: HTMLElement) => {
+    if (turnSyncRaf.current !== null) return;
+    turnSyncRaf.current = requestAnimationFrame(() => {
+      turnSyncRaf.current = null;
+      syncActiveTurnNow(node);
+    });
+  };
+  useEffect(() => {
+    if (scroll.current) syncActiveTurnNow(scroll.current);
+  }, [userTurns, away]);
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || !activeTurnId) return;
+    const btn = nav.querySelector<HTMLElement>(
+      `[data-turn-nav-id="${CSS.escape(activeTurnId)}"]`,
+    );
+    if (!btn) return;
+    const targetTop = btn.offsetTop - nav.clientHeight / 2 + btn.clientHeight / 2;
+    nav.scrollTop = Math.max(0, targetTop);
+  }, [activeTurnId, userTurns.length]);
+  useEffect(
+    () => () => {
+      if (turnSyncRaf.current !== null) {
+        cancelAnimationFrame(turnSyncRaf.current);
+      }
+    },
+    [],
+  );
+  const jumpToTurn = (turnId: string) => {
+    const node = scroll.current;
+    if (!node) return;
+    userUntil.current = performance.now() + 1000;
+    setActiveTurnId(turnId);
+    const isLast =
+      userTurnsRef.current[userTurnsRef.current.length - 1]?.id === turnId;
+    if (!isLast && following.current) {
+      following.current = false;
+      setAway(true);
+    }
+    node
+      .querySelector<HTMLElement>(
+        `[data-agent-message-id="${CSS.escape(turnId)}"]`,
+      )
+      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   const mobile = useAgentStore((s) => s.mobile);
   const sessionWorkspace = useAgentStore((s) =>
     s.workspaces.find((w) => w.id === session.workspaceId),
@@ -1384,6 +1459,7 @@ export function AgentTranscript({
             node.scrollHeight - node.clientHeight - node.scrollTop < 48;
           const userScrolling = performance.now() < userUntil.current;
           if (userScrolling) userUntil.current = performance.now() + 200;
+          scheduleSyncActiveTurn(node);
           if (userScrolling && node.scrollTop < prevTop - 1) {
             detachFollowing(node);
             return;
@@ -1446,7 +1522,7 @@ export function AgentTranscript({
               )}
               {!session.historyAvailable &&
                 session.imported &&
-                session.harnessId !== "pi" &&
+                !isPiHarness(session.harnessId) &&
                 !session.readOnly && (
                   <p className="agent-notice">
                     历史展示由代理的会话恢复结果提供。
@@ -1489,8 +1565,6 @@ export function AgentTranscript({
                         !session.readOnly &&
                         !running &&
                         !isEditingLast &&
-                        (session.harnessId !== "pi" ||
-                          (!mobile && !!session.nativeSessionPath)) &&
                         block.message.role === "user" &&
                         block.message.id === lastUserMessageId
                       }
@@ -1551,37 +1625,40 @@ export function AgentTranscript({
         </ContextMenu>
       </section>
       {userTurns.length >= 4 && (
-        <nav className="agent-conv-nav" aria-label="对话回合快速跳转">
-          {userTurns.slice(-12).map((turn) => (
-            <Tooltip key={turn.id}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`跳转到第 ${turn.index} 轮`}
-                  onClick={() => {
-                    userUntil.current = performance.now() + 1000;
-                    scroll.current
-                      ?.querySelector<HTMLElement>(
-                        `[data-agent-message-id="${CSS.escape(turn.id)}"]`,
-                      )
-                      ?.scrollIntoView({ block: "start", behavior: "smooth" });
-                  }}
+        <nav
+          ref={navRef}
+          className="agent-conv-nav"
+          aria-label="对话回合快速跳转"
+        >
+          {userTurns.map((turn) => {
+            const active = turn.id === activeTurnId;
+            return (
+              <Tooltip key={turn.id}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-turn-nav-id={turn.id}
+                    className={active ? "is-active" : undefined}
+                    aria-label={`跳转到第 ${turn.index} 轮`}
+                    aria-current={active ? "location" : undefined}
+                    onClick={() => jumpToTurn(turn.id)}
+                  >
+                    {turn.index}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent
+                  side="right"
+                  sideOffset={8}
+                  className="pointer-events-none max-w-72 whitespace-pre-wrap break-words text-[11px] leading-relaxed"
                 >
-                  {turn.index}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent
-                side="right"
-                sideOffset={8}
-                className="pointer-events-none max-w-72 whitespace-pre-wrap break-words text-[11px] leading-relaxed"
-              >
-                <span className="mr-1.5 font-mono text-muted-foreground">
-                  #{turn.index}
-                </span>
-                {turn.label}
-              </TooltipContent>
-            </Tooltip>
-          ))}
+                  <span className="mr-1.5 font-mono text-muted-foreground">
+                    #{turn.index}
+                  </span>
+                  {turn.label}
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
         </nav>
       )}
       {away && (

@@ -723,6 +723,19 @@ pub fn pi_tail_summary(path: &Path) -> (Vec<(String, String, String)>, Option<Va
     (entries, latest_usage)
 }
 
+/// Latest non-empty `session_info` display name near the tail of a Pi JSONL session.
+pub fn pi_tail_session_name(path: &Path) -> Option<String> {
+    tail_records_window(path, 32768)
+        .into_iter()
+        .rev()
+        .filter(|record| text(record, "type") == "session_info")
+        .filter_map(|record| {
+            let name = text(&record, "name").trim().to_string();
+            (!name.is_empty()).then_some(name)
+        })
+        .next()
+}
+
 fn tail_records_window(path: &Path, window: u64) -> Vec<Value> {
     let Ok(mut file) = std::fs::File::open(path) else {
         return vec![];

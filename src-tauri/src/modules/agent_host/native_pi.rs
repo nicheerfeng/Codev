@@ -24,7 +24,7 @@ pub(super) fn build_context_value(usage: &Value, model: &Option<Value>) -> Value
     })
 }
 
-fn public_model(model: &Value) -> Value {
+pub(super) fn public_model(model: &Value) -> Value {
     let mut output = serde_json::Map::new();
     for key in [
         "id",
@@ -43,13 +43,21 @@ fn public_model(model: &Value) -> Value {
     Value::Object(output)
 }
 
+pub(super) fn model_for_context(view: &SessionView) -> &Option<Value> {
+    if view.active_model.is_some() { &view.active_model } else { &view.model }
+}
+
 fn apply_pi_state(view: &mut SessionView, state: &Value) {
-    view.model = state.get("model").filter(|model| model.is_object()).map(public_model);
+    view.active_model = state.get("model").filter(|model| model.is_object()).map(public_model);
+    let legacy_identity = view.model.as_ref().zip(view.active_model.as_ref())
+        .is_some_and(|(selected, active)| text(selected, "provider").is_empty()
+            && text(selected, "id") == text(active, "id"));
+    if !view.model_pending || legacy_identity { view.model = view.active_model.clone(); }
     view.thinking_level = text(state, "thinkingLevel");
-    view.capabilities.supports_images = view.model.as_ref()
+    view.capabilities.supports_images = view.active_model.as_ref()
         .and_then(|model| model["input"].as_array())
         .is_some_and(|input| input.iter().any(|value| value == "image"));
-    view.capabilities.supports_context_usage = view.model.as_ref()
+    view.capabilities.supports_context_usage = view.active_model.as_ref()
         .and_then(|model| model["contextWindow"].as_u64()).is_some_and(|window| window > 0);
     if state["isCompacting"] == true {
         view.state = "compacting".into();
@@ -62,8 +70,13 @@ fn apply_pi_state(view: &mut SessionView, state: &Value) {
     if let Some(id) = state["sessionId"].as_str() {
         view.binding.native_session_id = Some(id.into());
     }
-    if let Some(title) = state["sessionName"].as_str().filter(|title| !title.trim().is_empty()) {
-        view.binding.title = title.into();
+    if let Some(title) = state["sessionName"]
+        .as_str()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+    {
+        view.binding.title = title.chars().take(160).collect();
+        view.binding.title_is_placeholder = false;
     }
 }
 
@@ -113,27 +126,22 @@ impl Host {
             }
         }
         self.validate_managed_pi_state(id, &mut state)?;
-        let managed = self.view(id)?.binding.harness_id == super::pi_rust_install::ID;
-        let metadata = if managed {
-            let (models, levels) = tokio::join!(
-                runtime.bridge.request("get_available_models", json!({}), METADATA_TIMEOUT),
-                runtime.bridge.request("get_available_thinking_levels", json!({}), METADATA_TIMEOUT),
-            );
-            Some((models?, levels?))
-        } else { None };
+        // Model configuration is part of initialization for both Pi runtimes, not
+        // background metadata that may arrive only after the first prompt.
+        let (models, levels) = tokio::join!(
+            runtime.bridge.request("get_available_models", json!({}), QUERY_TIMEOUT),
+            runtime.bridge.request("get_available_thinking_levels", json!({}), QUERY_TIMEOUT),
+        );
+        let models = models.map_err(|error| format!("无法加载 Pi 模型列表：{error}"))?;
+        let levels = levels.map_err(|error| format!("无法加载 Pi 思考等级：{error}"))?;
+        let models = models["models"].as_array().ok_or("Pi 模型列表响应格式无效")?;
+        let levels = levels["levels"].as_array().ok_or("Pi 思考等级响应格式无效")?;
         self.update(id, Some(&runtime.instance), |v| {
             apply_pi_state(v, &state);
-            if let Some((models, levels)) = metadata {
-                v.models = models["models"].as_array().into_iter().flatten().map(public_model).collect();
-                v.thinking_levels = levels["levels"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-                v.capabilities.supports_model_selection = !v.models.is_empty();
-                v.capabilities.supports_thinking = v.thinking_levels.len() > 1;
-                return;
-            }
-            let model = v.model.as_ref();
-            if let Some(model) = model {
-                v.models = vec![model.clone()];
-            }
+            v.runtime_models = super::pi_models::loaded_models(models, runtime.pi_models_at_start.as_ref());
+            v.thinking_levels = levels.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+            v.capabilities.supports_model_selection = true;
+            v.capabilities.supports_thinking = v.thinking_levels.len() > 1;
             v.capabilities.supports_resume = true;
             v.capabilities.supports_fork = true;
             v.capabilities.supports_file_mentions = true;
@@ -141,6 +149,7 @@ impl Host {
             v.capabilities.supports_compaction = true;
             v.capabilities.supports_extension_ui = true;
         });
+        self.refresh_pi_model_choices(id);
         *lock(&runtime.native_id) = self.view(id)?.binding.native_session_id;
         Ok(())
     }
@@ -164,8 +173,8 @@ impl Host {
         self.update(id, Some(&runtime.instance), |v| {
             if v.model == before.model && v.thinking_level == before.thinking_level {
                 if let Some(models) = models.ok().and_then(|v| v["models"].as_array().cloned()) {
-                    v.models = models.iter().map(public_model).collect();
-                    v.capabilities.supports_model_selection = !v.models.is_empty();
+                    v.runtime_models = super::pi_models::loaded_models(&models, runtime.pi_models_at_start.as_ref());
+                    v.capabilities.supports_model_selection = true;
                 }
                 if let Some(levels) = levels.ok().and_then(|v| v["levels"].as_array().cloned()) {
                     v.thinking_levels = levels.iter().filter_map(Value::as_str).map(str::to_owned).collect();
@@ -177,6 +186,7 @@ impl Host {
                 v.commands = commands;
             }
         });
+        self.refresh_pi_model_choices(id);
     }
     pub async fn refresh_pi(
         &self,
@@ -234,7 +244,7 @@ impl Host {
         };
         self.update(id, Some(&runtime.instance), |v| {
             if let Some(models) = models.ok().and_then(|data| data["models"].as_array().cloned()) {
-                v.models = models.iter().map(public_model).collect();
+                v.runtime_models = super::pi_models::loaded_models(&models, runtime.pi_models_at_start.as_ref());
             }
             apply_pi_state(v, &state);
             if let Some(levels) = levels.ok().and_then(|data| data["levels"].as_array().cloned()) {
@@ -246,7 +256,7 @@ impl Host {
                 supports_thinking: v.thinking_levels.len() > 1,
                 supports_permission: false,
                 supports_images: v
-                    .model
+                    .active_model
                     .as_ref()
                     .and_then(|m| m.get("input"))
                     .and_then(Value::as_array)
@@ -264,7 +274,7 @@ impl Host {
                     .unwrap_or(!v.commands.is_empty()),
                 supports_extension_ui: true,
                 supports_context_usage: v
-                    .model
+                    .active_model
                     .as_ref()
                     .and_then(|m| m.get("contextWindow"))
                     .and_then(Value::as_u64)
@@ -282,7 +292,7 @@ impl Host {
                 || v.context.get("tokens").and_then(Value::as_u64) == Some(0);
             if context_missing_or_zero {
                 if let Some(usage) = tail_usage {
-                    v.context = build_context_value(&usage, &v.model);
+                    v.context = build_context_value(&usage, model_for_context(v));
                 }
             }
             if initial && v.error.is_none() {
@@ -321,6 +331,7 @@ impl Host {
             let pending = lock(&runtime.pending_config).clone();
             pending.overlay_on_view(v);
         });
+        self.refresh_pi_model_choices(id);
         if let Some(native) = self.view(id)?.binding.native_session_id {
             *lock(&runtime.native_id) = Some(native);
         }
@@ -339,13 +350,8 @@ impl Host {
         }
         let kind = text(&frame, "type");
         let managed = self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID);
-        if managed && kind == "extension_ui_request" {
-            if let Some(request_id) = frame["id"].as_str() {
-                let _ = runtime.bridge.send(json!({"type":"extension_ui_response","id":request_id,"cancelled":true}));
-            }
-            return;
-        }
         let mut finished = false;
+        let mut title_changed = false;
         self.update(id, Some(&runtime.instance), |v| {
             if matches!(
                 kind.as_str(),
@@ -453,7 +459,7 @@ impl Host {
                         .or_else(|| delta.get("usage"))
                         .filter(|u| history::is_valid_pi_usage(None, u))
                     {
-                        v.context = build_context_value(usage, &v.model);
+                        v.context = build_context_value(usage, model_for_context(v));
                     }
                 } else {
                     let m = frame.get("message").unwrap_or(&Value::Null);
@@ -535,7 +541,7 @@ impl Host {
                         .get("usage")
                         .filter(|u| history::is_valid_pi_usage(Some(m), u))
                     {
-                        v.context = build_context_value(usage, &v.model);
+                        v.context = build_context_value(usage, model_for_context(v));
                     }
                 } else if role == "user" {
                     let parts = history::message_parts(m, &new_id());
@@ -705,6 +711,36 @@ impl Host {
                     message.streaming = false;
                 }
             }
+            "session_info_changed" => {
+                if let Some(title) = frame
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty())
+                {
+                    let title: String = title.chars().take(160).collect();
+                    if v.binding.title != title || v.binding.title_is_placeholder {
+                        v.binding.title = title;
+                        v.binding.title_is_placeholder = false;
+                        title_changed = true;
+                    }
+                }
+            }
+            "command_output" => {
+                let output = text(&frame, "text");
+                if !output.is_empty() {
+                    v.messages.push(Message {
+                        id: new_id(),
+                        kind: "message".into(),
+                        role: "assistant".into(),
+                        text: output,
+                        status: "completed".into(),
+                        created_at: now_ms(),
+                        raw_kind: kind.clone(),
+                        ..Message::default()
+                    });
+                }
+            }
             "prompt_result" if managed && frame["agentInvoked"] == false => {
                 finished = v.state == "working";
                 if finished { v.state = "idle".into(); }
@@ -755,6 +791,9 @@ impl Host {
             _ => {}
         }
         });
+        if title_changed {
+            let _ = self.persist(id);
+        }
         if managed && kind == "message_end" && frame["message"]["role"] == "assistant" {
             let _ = self.recover_pi_rust_binding(id);
         }
@@ -779,14 +818,15 @@ impl Host {
         };
         tokio::spawn(async move {
             let queue_runtime = if runtime.bridge.wire == Wire::Pi && host.view(&id).is_ok_and(|v| {
-                !v.busy() && !v.queue_paused && !v.queue.is_empty() && v.error.is_none()
+                !v.busy() && v.error.is_none()
+                    && ((!v.queue_paused && !v.queue.is_empty()) || !lock(&runtime.pending_config).is_empty())
                     && v.instance_id.as_deref() == Some(runtime.instance.as_str())
             }) {
                 let _providers = host.provider_gate.read().await;
                 match host.refresh_pi_runtime_for_send(&id, runtime.clone()).await {
                     Ok(replacement) => Some(replacement),
                     Err(error) => {
-                        host.update(&id, None, |view| view.error = Some(error));
+                        host.update(&id, None, |view| { view.error = Some(error); view.queue_paused = true; });
                         None
                     }
                 }
@@ -797,7 +837,7 @@ impl Host {
                     view.instance_id.as_deref() == Some(queue_runtime.instance.as_str()) && !view.busy()
                 }) {
                     if let Err(error) = host.apply_pending_config(&id, &queue_runtime).await {
-                        host.update(&id, Some(&queue_runtime.instance), |view| view.error = Some(error));
+                        host.update(&id, Some(&queue_runtime.instance), |view| { view.error = Some(error); view.queue_paused = true; });
                     } else {
                         let next = lock(&host.state).sessions.get_mut(&id)
                             .filter(|view| !view.busy() && !view.queue_paused && !view.queue.is_empty() && view.error.is_none())
@@ -810,9 +850,16 @@ impl Host {
                 }
             }
             if let Some(path) = pi_history_path {
-                if let Ok((entries, _)) = tokio::task::spawn_blocking(move || {
-                    history::pi_tail_summary(std::path::Path::new(&path))
-                }).await {
+                if let Ok(((entries, _), session_name)) = tokio::task::spawn_blocking(move || {
+                    let path = std::path::Path::new(&path);
+                    (
+                        history::pi_tail_summary(path),
+                        history::pi_tail_session_name(path),
+                    )
+                })
+                .await
+                {
+                    let mut synced_title = false;
                     host.update(&id, Some(&runtime.instance), |v| {
                         for (entry_id, role, entry_text) in entries {
                             if let Some(current) = v.messages.iter_mut().rev().find(|m| {
@@ -821,7 +868,21 @@ impl Host {
                                 current.source_event_id = Some(entry_id);
                             }
                         }
+                        if v.binding.title_is_placeholder || v.binding.title == "新会话" {
+                            if let Some(name) = session_name
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|name| !name.is_empty())
+                            {
+                                v.binding.title = name.chars().take(160).collect();
+                                v.binding.title_is_placeholder = false;
+                                synced_title = true;
+                            }
+                        }
                     });
+                    if synced_title {
+                        let _ = host.persist(&id);
+                    }
                 }
             }
             if host.vcs_background_enabled() {

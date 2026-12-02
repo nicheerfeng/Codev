@@ -56,6 +56,7 @@ import { HarnessIcon } from "./HarnessIcon";
 import {
   isBusy,
   isChatWorkspace,
+  isPiHarness,
   statusLabel,
   type SessionSummary,
   type SessionView,
@@ -737,8 +738,9 @@ export function AgentSidebar({
           >
             重命名
           </ContextMenuItem>
-          {(views[session.id]?.capabilities.supportsFork ??
-            session.harnessId === "pi") &&
+          {!mobile &&
+            (views[session.id]?.capabilities.supportsFork ??
+              isPiHarness(session.harnessId)) &&
             !session.readOnly && (
               <ContextMenuItem
                 disabled={isBusy(liveSession)}
@@ -802,7 +804,7 @@ export function AgentSidebar({
           >
             导出 Markdown
           </ContextMenuItem>
-          {!mobile && session.harnessId === "pi" && (
+          {!mobile && isPiHarness(session.harnessId) && (
             <ContextMenuItem
               onSelect={() =>
                 void (async () => {

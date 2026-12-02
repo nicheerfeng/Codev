@@ -120,6 +120,7 @@ pub(super) fn export_session(
     mut args: Vec<String>,
     source: &str,
     output: &str,
+    isolated: Option<(&Path, &[(&str, Option<String>)])>,
 ) -> Result<Value, String> {
     let source = Path::new(source);
     let output = Path::new(output);
@@ -139,7 +140,8 @@ pub(super) fn export_session(
         .map_err(|error| error.to_string())?;
     let input_path = display_path(source);
     let temp_path = display_path(temp.path());
-    if cfg!(windows)
+    if isolated.is_none()
+        && cfg!(windows)
         && [input_path.as_str(), temp_path.as_str()]
             .iter()
             .any(|path| path.contains(['%', '!', '"', '\n', '\r']))
@@ -147,7 +149,11 @@ pub(super) fn export_session(
         return Err("Pi 网页导出路径含有命令启动器不支持的字符".into());
     }
     args.extend(["--export".into(), input_path, temp_path]);
-    run_command(binary, &args, std::time::Duration::from_secs(60))?;
+    let timeout = std::time::Duration::from_secs(60);
+    match isolated {
+        Some((cwd, env)) => run_isolated_command(binary, &args, cwd, env, timeout)?,
+        None => run_command(binary, &args, timeout)?,
+    };
     if temp
         .as_file()
         .metadata()
@@ -200,6 +206,16 @@ pub(super) fn model_fingerprint(config: &ModelConfig, provider: &str, model: &st
             settings = Value::Null;
         }
     }
+    // Labels and pricing affect the chooser, not the process's request resources.
+    for value in [&mut settings, &mut selected, &mut overrides] {
+        if let Some(fields) = value.as_object_mut() {
+            fields.remove("name");
+            fields.remove("cost");
+            if fields.is_empty() {
+                *value = Value::Null;
+            }
+        }
+    }
     super::auth::hash(&json!([settings, selected, overrides]).to_string())
 }
 
@@ -220,13 +236,7 @@ pub fn save_models(payload: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .ok_or("缺少模型配置")?;
     let config: Value = serde_json::from_str(content).map_err(|e| format!("JSON 格式错误：{e}"))?;
-    let object = config.as_object().ok_or("模型配置根节点必须是对象")?;
-    if object
-        .get("providers")
-        .is_some_and(|providers| !providers.is_object())
-    {
-        return Err("providers 必须是对象".into());
-    }
+    super::pi_models::configured_models(&config)?;
     let current = match std::fs::read_to_string(&path) {
         Ok(content) => Some(content),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,

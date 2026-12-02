@@ -1105,4 +1105,36 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     const paneSource = readFileSync(resolve(__dirname, "AgentPane.tsx"), "utf8");
     expect(paneSource).toContain("state.inflightPrompts[id]");
   });
+
+  it("recalls last user message in-place without calling session.fork", () => {
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+    const editFnStart = transcriptSource.indexOf(
+      "const handleEditToComposer =",
+    );
+    const editFnEnd = transcriptSource.indexOf(
+      "const query = filter.trim()",
+      editFnStart,
+    );
+    const editFnBlock = transcriptSource.slice(editFnStart, editFnEnd);
+    expect(editFnBlock).toContain("store.setDraft(session.id");
+    expect(editFnBlock).not.toContain("session.fork");
+    expect(editFnBlock).not.toContain("editLast");
+    expect(transcriptSource).not.toContain("编辑上一条并从该位置分叉");
+  });
+
+  it("renders all loaded turn numbers in a compact scroll-following rail without auto-loading JSONL", () => {
+    const cssSource = readFileSync(resolve(__dirname, "agent.css"), "utf8");
+    expect(cssSource).toContain("grid-template:auto minmax(0,1fr) / 26px minmax(0,1fr)");
+    expect(cssSource).toContain("font-size:8.5px");
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+    expect(transcriptSource).toContain("userTurns.map");
+    expect(transcriptSource).not.toContain("userTurns.slice(-12)");
+    expect(transcriptSource).not.toContain("<TurnNavRail");
+  });
 });

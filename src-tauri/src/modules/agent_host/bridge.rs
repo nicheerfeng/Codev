@@ -187,11 +187,11 @@ impl Bridge {
         lock(&self.secrets).iter().fold(text.to_string(), |value, secret| value.replace(secret, "[已隐藏]"))
     }
     pub fn diagnostic_tail(&self) -> String {
-        lock(&self.diagnostics)
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
+        let tail = lock(&self.diagnostics);
+        let (errors, other): (Vec<_>, Vec<_>) = tail.iter().map(String::as_str).partition(|line| {
+            line.starts_with("Error:") || line.contains("Failed to load extension")
+        });
+        errors.into_iter().chain(other).collect::<Vec<_>>().join("\n")
     }
     fn fail_pending(&self, message: &str) {
         for (_, reply) in lock(&self.pending).drain() {

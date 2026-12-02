@@ -116,6 +116,8 @@ pub struct SessionBinding {
     pub workspace_id: String,
     pub harness_id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub title_is_placeholder: bool,
     #[serde(default)]
     pub native_session_id: Option<String>,
     #[serde(default)]
@@ -234,7 +236,19 @@ pub struct SessionView {
     pub capabilities: Capabilities,
     pub messages: Vec<Message>,
     pub models: Vec<Value>,
+    #[serde(skip)]
+    pub runtime_models: Vec<Value>,
     pub model: Option<Value>,
+    #[serde(default)]
+    pub active_model: Option<Value>,
+    #[serde(default)]
+    pub model_pending: bool,
+    #[serde(default)]
+    pub model_catalog_version: u64,
+    #[serde(default)]
+    pub model_catalog_error: Option<String>,
+    #[serde(default)]
+    pub model_selection_error: Option<String>,
     pub thinking_levels: Vec<String>,
     pub thinking_level: String,
     pub config_options: Vec<Value>,
@@ -255,17 +269,54 @@ pub struct SessionView {
 }
 impl SessionView {
     pub fn new(binding: SessionBinding) -> Self {
+        let native_pi = matches!(binding.harness_id.as_str(), "pi" | "pi-rust");
+        // Saved settings are a preview; the runtime still validates them before sending.
+        let model = binding
+            .preferences
+            .model_id
+            .as_deref()
+            .filter(|id| native_pi && !id.is_empty())
+            .map(|id| {
+                serde_json::json!({
+                    "id": id,
+                    "provider": binding.preferences.model_provider.as_deref().unwrap_or_default(),
+                })
+            });
+        let thinking_level = if native_pi {
+            binding
+                .preferences
+                .thinking_level
+                .clone()
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let capabilities = if binding.harness_id == "pi-rust" {
+            super::pi_rust::capabilities()
+        } else {
+            Capabilities {
+                supports_fork: binding.harness_id == "pi",
+                supports_model_selection: binding.harness_id == "pi",
+                ..Capabilities::default()
+            }
+        };
         Self {
             binding,
             instance_id: None,
             revision: 0,
             state: "stopped".into(),
-            capabilities: Capabilities::default(),
+            capabilities,
             messages: vec![],
             models: vec![],
-            model: None,
+            runtime_models: vec![],
+            model,
+            active_model: None,
+            model_pending: false,
+            model_catalog_version: 0,
+            model_catalog_error: None,
+            model_selection_error: None,
             thinking_levels: vec![],
-            thinking_level: String::new(),
+            thinking_level,
             config_options: vec![],
             commands: vec![],
             pending_requests: vec![],
@@ -289,7 +340,13 @@ impl SessionView {
             capabilities: self.capabilities.clone(),
             messages: Vec::new(),
             models: self.models.clone(),
+            runtime_models: self.runtime_models.clone(),
             model: self.model.clone(),
+            active_model: self.active_model.clone(),
+            model_pending: self.model_pending,
+            model_catalog_version: self.model_catalog_version,
+            model_catalog_error: self.model_catalog_error.clone(),
+            model_selection_error: self.model_selection_error.clone(),
             thinking_levels: self.thinking_levels.clone(),
             thinking_level: self.thinking_level.clone(),
             config_options: self.config_options.clone(),

@@ -34,6 +34,7 @@ import {
   canAcceptViewportSlot,
   MAX_AGENT_VIEWPORTS,
   notifyAgent,
+  resolveAgentImageSupport,
   useAgentStore,
   type Draft,
 } from "./store";
@@ -45,6 +46,7 @@ import {
   choices,
   isBusy,
   isChatWorkspace,
+  isPiHarness,
   type AgentImage,
   type SessionView,
 } from "./types";
@@ -108,6 +110,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const [modelOpen, setModelOpen] = useState(false);
   const [modelLoading, setModelLoading] = useState(false);
   const piRust = session.harnessId === "pi-rust";
+  const nativePi = isPiHarness(session.harnessId);
   const [filter, setFilter] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -118,6 +121,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [trigger, setTrigger] = useState<InvocationTrigger | null>(null);
+  const invocationOpen = trigger !== null;
   const [menuIndex, setMenuIndex] = useState(0);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const historyIndex = useRef(-1);
@@ -254,23 +258,57 @@ export function AgentComposer({ session }: { session: SessionView }) {
   }, [awaitingBackgroundTools]);
   const liveSteerAwaitingBackground =
     busy && awaitingBackground && session.harnessId === "acp:antigravity";
-  const configDisabled =
-    !connected ||
-    !session.instanceId ||
-    starting ||
-    session.readOnly ||
-    (piRust && busy);
-  const openModelPicker = (open: boolean) => {
-    if (!open || !piRust || session.instanceId) {
-      setModelOpen(open);
+  useEffect(() => {
+    if (
+      !piRust ||
+      !invocationOpen ||
+      !connected ||
+      session.readOnly ||
+      session.instanceId
+    )
       return;
-    }
+    const store = useAgentStore.getState();
+    void store.command("session.connect", {}, session.id).catch(store.report);
+  }, [
+    piRust,
+    invocationOpen,
+    connected,
+    session.id,
+    session.readOnly,
+    session.instanceId,
+  ]);
+
+  const configDisabled =
+    !connected || !session.instanceId || starting || session.readOnly;
+  const modelPending =
+    nativePi && !session.readOnly && (!session.instanceId || starting);
+  const modelConfigurationError =
+    session.modelCatalogError || session.modelSelectionError;
+  const modelUnavailable =
+    nativePi &&
+    (modelPending ||
+      !session.model ||
+      (!busy && Boolean(modelConfigurationError)));
+  const modelName = session.model?.name || session.model?.id;
+  const activeModelName = session.activeModel?.name || session.activeModel?.id;
+  let modelLabel = modelName || "选择模型";
+  if (nativePi && session.modelPending && modelName)
+    modelLabel = busy ? `下一回合：${modelName}` : `${modelName} · 待应用`;
+  if (modelConfigurationError)
+    modelLabel = `${modelName || "选择模型"} · 配置失效`;
+  if (modelPending)
+    modelLabel = session.error
+      ? `${modelName || "模型连接失败"} · 重试`
+      : `${modelName || "模型"} · 加载中…`;
+  if (modelLoading) modelLabel = `${modelName || "模型目录"} · 刷新中…`;
+  const openModelPicker = (open: boolean) => {
+    setModelOpen(open);
+    if (!open || !nativePi) return;
     setModelLoading(true);
     setSendError(null);
     void useAgentStore
       .getState()
-      .command<SessionView>("session.connect", {}, session.id)
-      .then(() => setModelOpen(true))
+      .command<SessionView>("session.models.refresh", {}, session.id)
       .catch((error) =>
         setSendError(error instanceof Error ? error.message : String(error)),
       )
@@ -304,8 +342,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
       label: name.startsWith("$") ? name : `/${name}`,
       description: command.description || command.input?.hint,
       group: skill ? "技能" : "命令",
-      source:
-        session.harnessId === "pi"
+      source: piRust
+        ? "Pi Rust"
+        : session.harnessId === "pi"
           ? "Pi"
           : session.harnessId === "acp:codex"
             ? "Codex"
@@ -328,7 +367,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
       }
     }
   }
-  if (session.harnessId === "pi") {
+  if (nativePi) {
     if (session.capabilities.supportsCompaction)
       entries.push({
         token: "/compact",
@@ -338,7 +377,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         source: "Codev",
         local: "compact",
       });
-    if (session.capabilities.supportsFork)
+    if (!mobile && session.capabilities.supportsFork)
       entries.push({
         token: "/fork",
         label: "/fork",
@@ -416,7 +455,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
       useAgentStore.getState().inflightPrompts[session.id] ||
       !connected ||
       session.readOnly ||
-      (piRust && busy && !starting) ||
+      modelUnavailable ||
       !draftHasPayload(draft)
     )
       return;
@@ -437,9 +476,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
     const localSupported =
       localMatch?.[1] === "compact"
         ? session.capabilities.supportsCompaction
-        : session.capabilities.supportsFork;
+        : !mobile && session.capabilities.supportsFork;
     const local =
-      session.harnessId === "pi" &&
+      nativePi &&
       localSupported &&
       localMatch &&
       (draft.localCommand === localMatch[1] ||
@@ -524,7 +563,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         {
           text: finalText,
           images: original.images,
-          queue: busy && (!steerNow || session.harnessId === "pi"),
+          queue: busy && (!steerNow || nativePi),
           steer: steerNow,
         },
         session.id,
@@ -541,8 +580,15 @@ export function AgentComposer({ session }: { session: SessionView }) {
     }
   };
   const notice = sendError ?? session.error;
-  const sendLabel =
-    busy && !starting && !liveSteerAwaitingBackground ? "加入发送队列" : "发送";
+  const sendLabel = modelUnavailable
+    ? modelPending
+      ? session.error
+        ? "请先重试模型连接"
+        : "正在加载模型…"
+      : "请先选择可用模型"
+    : busy && !starting && !liveSteerAwaitingBackground
+      ? "加入发送队列"
+      : "发送";
   return (
     <footer className="agent-composer-wrap">
       {notice && (
@@ -551,7 +597,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
           role="status"
           className="relative mx-auto mb-2 w-full max-w-[768px] px-7 text-center text-xs leading-5 text-muted-foreground"
         >
-          <div className="reader-scrollbar max-h-20 overflow-y-auto [overflow-wrap:anywhere]">
+          <div className="reader-scrollbar max-h-20 overflow-y-auto whitespace-pre-line [overflow-wrap:anywhere]">
             {notice}
           </div>
           <Button
@@ -568,6 +614,14 @@ export function AgentComposer({ session }: { session: SessionView }) {
           >
             <HugeiconsIcon icon={Cancel01Icon} size={12} />
           </Button>
+        </div>
+      )}
+      {!notice && modelConfigurationError && (
+        <div
+          role="status"
+          className="mx-auto mb-2 max-w-[768px] px-4 text-center text-xs text-destructive"
+        >
+          {modelConfigurationError}
         </div>
       )}
       {waitingToSend && (
@@ -924,14 +978,21 @@ export function AgentComposer({ session }: { session: SessionView }) {
             if (txt.length > 8000) {
               setPasteNotice(`已粘贴长文本（${txt.length} 字符）`);
             }
-            if (!session.capabilities.supportsImages) return;
             const images = Array.from(e.clipboardData.files).filter((f) =>
               f.type.startsWith("image/"),
             );
-            if (images.length) {
-              e.preventDefault();
-              void addImages(images);
-            }
+            if (
+              !images.length ||
+              (!session.capabilities.supportsImages && !piRust)
+            )
+              return;
+            e.preventDefault();
+            void resolveAgentImageSupport(session.id)
+              .then((supported) => {
+                if (supported) return addImages(images);
+                notifyAgent("当前模型不支持图片", "info");
+              })
+              .catch(report);
           }}
         />
         {trigger && (
@@ -977,18 +1038,16 @@ export function AgentComposer({ session }: { session: SessionView }) {
           </div>
         )}
         <div className="agent-composer-controls">
-          {(session.capabilities.supportsModelSelection ||
-            (piRust && !session.instanceId)) && (
+          {(nativePi || session.capabilities.supportsModelSelection) && (
             <Popover open={modelOpen} onOpenChange={openModelPicker}>
               <PopoverTrigger asChild>
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={
-                    piRust
+                    nativePi
                       ? !connected ||
                         starting ||
-                        busy ||
                         modelLoading ||
                         session.readOnly
                       : configDisabled
@@ -1000,12 +1059,42 @@ export function AgentComposer({ session }: { session: SessionView }) {
                       : "选择当前代理的模型") + deferHint
                   }
                 >
-                  {modelLoading
-                    ? "正在连接…"
-                    : session.model?.name || session.model?.id || "选择模型"}
+                  {modelLabel}
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-80 max-w-[90vw] p-2">
+                {nativePi && (
+                  <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {busy && activeModelName
+                        ? `本轮使用：${activeModelName}`
+                        : "最新模型目录"}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={modelLoading}
+                      onClick={() => openModelPicker(true)}
+                    >
+                      {modelLoading ? "刷新中…" : "刷新列表"}
+                    </Button>
+                  </div>
+                )}
+                {modelConfigurationError && (
+                  <p role="status" className="mb-2 text-xs text-destructive">
+                    {modelConfigurationError}
+                  </p>
+                )}
+                {nativePi && !session.instanceId && session.error && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mb-2"
+                    onClick={() => void action("session.connect")}
+                  >
+                    重新连接当前会话
+                  </Button>
+                )}
                 <Input
                   autoFocus
                   placeholder="搜索当前代理模型"
@@ -1014,7 +1103,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                   onChange={(e) => setFilter(e.target.value)}
                   className="mb-2 h-8 text-xs!"
                 />
-                {piRust && !session.models.length && (
+                {nativePi && !session.models.length && (
                   <p className="p-2 text-xs text-muted-foreground">
                     没有可用模型，请检查 Pi 的共享模型和登录配置。
                   </p>
@@ -1031,6 +1120,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
                         key={`${model.provider}:${model.id}`}
                         className="agent-model-option"
                         type="button"
+                        disabled={
+                          modelLoading || Boolean(session.modelCatalogError)
+                        }
                         aria-current={
                           model.id === session.model?.id &&
                           model.provider === session.model?.provider
@@ -1047,6 +1139,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                         <small>
                           {model.provider ? `${model.provider} / ` : ""}
                           {model.id}
+                          {model.requiresReload ? " · 使用前加载新配置" : ""}
                         </small>
                       </button>
                     ))}
@@ -1054,7 +1147,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
               </PopoverContent>
             </Popover>
           )}
-          {session.capabilities.supportsThinking && (
+          {(session.capabilities.supportsThinking ||
+            modelPending ||
+            (nativePi && session.modelPending)) && (
             <Select
               disabled={configDisabled}
               value={session.thinkingLevel || undefined}
@@ -1068,7 +1163,13 @@ export function AgentComposer({ session }: { session: SessionView }) {
                 aria-label="思考等级"
                 title={`思考等级${deferHint}`}
               >
-                <SelectValue placeholder="思考等级" />
+                <SelectValue
+                  placeholder={modelPending ? "思考等级加载中…" : "思考等级"}
+                >
+                  {modelPending && session.thinkingLevel
+                    ? session.thinkingLevel
+                    : undefined}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent position="popper" align="start">
                 {session.thinkingLevels.map((level) => (
@@ -1199,6 +1300,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                 waitingToSend ||
                 !connected ||
                 session.readOnly ||
+                modelUnavailable ||
                 !draftHasPayload(draft)
               }
               onClick={() => void send(false)}

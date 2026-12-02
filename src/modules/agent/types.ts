@@ -21,6 +21,10 @@ export type Harness = {
   installed: boolean;
   capabilities: Capabilities;
 };
+export function isPiHarness(id: string): boolean {
+  return id === "pi" || id === "pi-rust";
+}
+
 export type Workspace = {
   id: string;
   cwd: string;
@@ -39,6 +43,7 @@ export type Model = {
   name?: string;
   contextWindow?: number;
   configId?: string;
+  requiresReload?: boolean;
 };
 export type AgentImage = {
   type: "image";
@@ -115,6 +120,11 @@ export type SessionView = SessionSummary & {
   messages: AgentMessage[];
   models: Model[];
   model: Model | null;
+  activeModel?: Model | null;
+  modelPending?: boolean;
+  modelCatalogVersion?: number;
+  modelCatalogError?: string | null;
+  modelSelectionError?: string | null;
   thinkingLevels: string[];
   thinkingLevel: string;
   configOptions: ConfigOption[];
@@ -152,6 +162,19 @@ export type PiRustStatus = {
   state: "unsupported" | "notInstalled" | "installing" | "ready" | "broken";
   version: string;
   installEnabled: boolean;
+  progress?: {
+    stage:
+      | "starting"
+      | "connecting"
+      | "downloading"
+      | "verifying"
+      | "extracting"
+      | "probing"
+      | "publishing"
+      | "cleaning";
+    receivedBytes: number;
+    totalBytes: number;
+  } | null;
   uninstallEnabled?: boolean;
   error?: string | null;
 };

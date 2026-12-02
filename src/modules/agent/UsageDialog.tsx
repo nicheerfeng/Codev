@@ -81,11 +81,13 @@ type Sync = {
 };
 const sourceNames: Record<string, string> = {
   pi: "Pi",
+  "pi-rust": "Pi Rust",
   codex: "Codex",
   agy: "Antigravity",
 };
 const harnessIds: Record<string, string> = {
   pi: "pi",
+  "pi-rust": "pi-rust",
   codex: "acp:codex",
   agy: "acp:antigravity",
 };

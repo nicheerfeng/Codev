@@ -1,5 +1,5 @@
-import { invoke, Channel } from "@tauri-apps/api/core";
 import { currentWorkspaceEnv } from "@/modules/workspace";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 const textEncoder = new TextEncoder();
 
@@ -14,14 +14,6 @@ export type PtySession = {
   resize: (cols: number, rows: number) => Promise<void>;
   close: () => Promise<void>;
 };
-
-export async function openPiRustLogin(
-  cols: number,
-  rows: number,
-  handlers: PtyHandlers,
-): Promise<PtySession> {
-  return openTerminal("pi_rust_open_login", cols, rows, handlers, {});
-}
 
 export async function openPty(
   cols: number,

@@ -1,26 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Settings01Icon } from "@hugeicons/core-free-icons";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { VoiceSettingsPanel } from "@/modules/voice/VoiceSettingsPanel";
+import { Settings01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
-  HarnessGeneralPanel,
-  RemoteSettingsPanel,
-  verdictMeta,
-  type Diagnosis,
   type PairedDevices as Devices,
+  type Diagnosis,
+  HarnessDocumentEditor,
+  HarnessGeneralPanel,
   type PairingInfo as Pairing,
   type PolicyMap,
   type RemoteStatus as Remote,
+  RemoteSettingsPanel,
+  verdictMeta,
 } from "./AgentSettingsPanels";
 import { HarnessAssetsPanel } from "./HarnessAssetsPanel";
 import { HarnessIcon } from "./HarnessIcon";
@@ -40,6 +41,9 @@ import type { Harness } from "./types";
 type DocsInfo = {
   piAppendSystemPath: string;
   piAppendSystem: string;
+  piRustAppendSystemPath: string;
+  piRustAppendSystem: string | null;
+  piRustAppendSystemError: string | null;
   piModelsPath: string;
   piModelsProviders: string[];
   codexAgentsPath: string;
@@ -101,6 +105,7 @@ export function AgentSettings({
   const [policies, setPolicies] = useState<PolicyMap>({});
   const [docsInfo, setDocsInfo] = useState<DocsInfo | null>(null);
   const [piAppendDraft, setPiAppendDraft] = useState("");
+  const [piRustAppendDraft, setPiRustAppendDraft] = useState("");
   const [codexAgentsDraft, setCodexAgentsDraft] = useState("");
   const [antigravityAgentsDraft, setAntigravityAgentsDraft] = useState("");
   const [notifyOn, setNotifyOn] = useState(agentNotifyEnabled);
@@ -150,6 +155,7 @@ export function AgentSettings({
         .command<DocsInfo>("harness.docs.read");
       setDocsInfo(docs);
       setPiAppendDraft(docs.piAppendSystem);
+      setPiRustAppendDraft(docs.piRustAppendSystem ?? "");
       setCodexAgentsDraft(docs.codexAgents);
       setAntigravityAgentsDraft(docs.antigravityAgents);
     } catch (e) {
@@ -227,6 +233,7 @@ export function AgentSettings({
     const docsDirty =
       docsInfo &&
       (piAppendDraft !== docsInfo.piAppendSystem ||
+        piRustAppendDraft !== (docsInfo.piRustAppendSystem ?? "") ||
         codexAgentsDraft !== docsInfo.codexAgents ||
         antigravityAgentsDraft !== docsInfo.antigravityAgents);
     if (
@@ -241,10 +248,14 @@ export function AgentSettings({
   };
 
   const saveDocument = async (
-    target: "piAppendSystem" | "codexAgents" | "antigravityAgents",
+    target:
+      | "piAppendSystem"
+      | "piRustAppendSystem"
+      | "codexAgents"
+      | "antigravityAgents",
     content: string,
   ) => {
-    if (!docsInfo) return;
+    if (!docsInfo || docsInfo[target] == null) return;
     if (
       await act("harness.docs.save", {
         target,
@@ -264,8 +275,7 @@ export function AgentSettings({
     panel === "acp:antigravity";
   const activeTab: HarnessTab =
     panel === "pi" ? piTab : (acpTabs[panel] ?? "general");
-  const showPiModels =
-    (panel === "pi" || panel === "pi-rust") && activeTab === "models";
+  const showPiModels = panel === "pi" && activeTab === "models";
 
   const headerInfo = (() => {
     switch (panel) {
@@ -274,7 +284,7 @@ export function AgentSettings({
       case "pi-rust":
         return {
           title: "Pi Rust",
-          subtitle: "Windows x64 运行器，复用 Pi 的模型与登录",
+          subtitle: "Windows x64 运行器，独立配置目录并单向同步 Pi 模型（登录已禁用）",
         };
       case "acp:codex":
         return { title: "Codex", subtitle: "OpenAI Codex CLI (ACP)" };
@@ -378,18 +388,13 @@ export function AgentSettings({
 
           <div className="agent-settings-main">
             <header className="agent-settings-header">
-              {isHarnessPanel && (
+              {isHarnessPanel && panel !== "pi-rust" && (
                 <div
                   className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border/75 bg-muted/40 p-0.5"
                   role="tablist"
                   aria-label={`${headerInfo.title} 设置`}
                 >
-                  {HARNESS_TABS.filter(
-                    ([id]) =>
-                      panel !== "pi-rust" ||
-                      id === "general" ||
-                      id === "models",
-                  ).map(([id, label]) => {
+                  {HARNESS_TABS.map(([id, label]) => {
                     const selected = activeTab === id;
                     return (
                       <Button
@@ -405,10 +410,7 @@ export function AgentSettings({
                             : "text-muted-foreground",
                         )}
                         onClick={() => {
-                          if (
-                            id === "models" &&
-                            (panel === "pi" || panel === "pi-rust")
-                          )
+                          if (id === "models" && panel === "pi")
                             setModelsOpened(true);
                           if (panel === "pi") {
                             setPiTab(id);
@@ -530,11 +532,6 @@ export function AgentSettings({
                   )}
                 {open && modelsOpened && (
                   <div hidden={!showPiModels}>
-                    {showPiModels && panel === "pi-rust" && (
-                      <p className="mb-3 text-xs text-muted-foreground">
-                        此页与原版 Pi 共用模型配置。模型连通性测试使用原版 Pi。
-                      </p>
-                    )}
                     <PiModelsPanel onDirtyChange={setModelsDirty} />
                   </div>
                 )}
@@ -543,8 +540,31 @@ export function AgentSettings({
                     <PiAssetsPanel kind={piTab} />
                   )}
 
-                {open && panel === "pi-rust" && activeTab === "general" && (
-                  <PiRustSettingsPanel />
+                {open && panel === "pi-rust" && (
+                  <>
+                    <PiRustSettingsPanel />
+                    <HarnessDocumentEditor
+                      config={{
+                        id: "agent-pi-rust-instructions",
+                        label: "Pi Rust 全局追加指令",
+                        path: docsInfo?.piRustAppendSystemPath,
+                        value: piRustAppendDraft,
+                        savedValue: docsInfo?.piRustAppendSystem ?? undefined,
+                        disabled: docsInfo?.piRustAppendSystem == null,
+                        onChange: setPiRustAppendDraft,
+                        onSave: () =>
+                          void saveDocument(
+                            "piRustAppendSystem",
+                            piRustAppendDraft,
+                          ),
+                      }}
+                    />
+                    {docsInfo?.piRustAppendSystemError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {docsInfo.piRustAppendSystemError}
+                      </p>
+                    )}
+                  </>
                 )}
                 {HARNESS_PANELS.filter(({ id }) => id !== "pi-rust").map(
                   ({ id, label }) => {

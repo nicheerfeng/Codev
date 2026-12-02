@@ -1936,8 +1936,14 @@ impl Host {
                         pending_overlay.overlay_on_view(v);
                     }
                     "session_info_update" => {
-                        if let Some(title) = update.get("title").and_then(Value::as_str) {
+                        if let Some(title) = update
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
                             v.binding.title = title.chars().take(160).collect();
+                            v.binding.title_is_placeholder = false;
                         }
                     }
                     "available_commands_update" => {
@@ -2371,6 +2377,7 @@ mod tests {
             workspace_id: "w1".into(),
             harness_id: "acp:antigravity".into(),
             title: "新会话".into(),
+            title_is_placeholder: true,
             native_session_id: None,
             native_session_path: None,
             archived: false,
@@ -2408,6 +2415,7 @@ mod tests {
             workspace_id: "w1".into(),
             harness_id: "acp:antigravity".into(),
             title: "新会话".into(),
+            title_is_placeholder: true,
             native_session_id: None,
             native_session_path: None,
             archived: false,
@@ -2522,6 +2530,7 @@ mod tests {
                 workspace_id: "w1".into(),
                 harness_id: harness_id.into(),
                 title: "test".into(),
+                title_is_placeholder: false,
                 native_session_id: None,
                 native_session_path: None,
                 archived: false,

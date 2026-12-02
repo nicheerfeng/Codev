@@ -400,7 +400,7 @@ export function AgentPane({
               onChange={(e) => state.setHarness(e.target.value)}
             >
               {state.harnesses
-                .filter((h) => h.id !== "pi-rust")
+                .filter((h) => h.id !== "pi-rust" || h.installed)
                 .map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.displayName}

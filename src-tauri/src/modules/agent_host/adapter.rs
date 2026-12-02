@@ -169,7 +169,7 @@ impl Host {
             }
             self.update(id, Some(&runtime.instance), |v| {
                 v.state = SessionPhase::Stopping.as_str().into();
-                if adapter == HarnessAdapter::Pi && !managed {
+                if adapter == HarnessAdapter::Pi {
                     v.queue_paused = true;
                 } else {
                     v.queue.clear();
@@ -180,7 +180,6 @@ impl Host {
         };
 
         let result = match adapter {
-            HarnessAdapter::Pi if managed => runtime.bridge.request("abort", json!({}), Duration::from_secs(5)).await.map(|_| ()),
             HarnessAdapter::Pi => self.stop_pi_turn(id, &runtime).await,
             _ => {
                 let native = lock(&runtime.native_id).clone();
@@ -309,6 +308,12 @@ impl Host {
             if handled {
                 let _ = runtime.bridge.drain_events().await;
                 let _gate = runtime.gate.lock().await;
+                if managed {
+                    self.refresh_pi(id, runtime, false).await?;
+                    if matches!(message.split_whitespace().next(), Some("/reload" | "/extensions")) {
+                        self.refresh_pi_metadata(id, runtime).await;
+                    }
+                }
                 if runtime.pi_running.swap(false, std::sync::atomic::Ordering::AcqRel)
                     && self.view(id)?.state == SessionPhase::Working.as_str()
                 {

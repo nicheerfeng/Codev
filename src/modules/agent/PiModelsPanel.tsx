@@ -161,12 +161,19 @@ export function PiModelsPanel({
 
   const write = async (next: ModelDashboard) => {
     const content = joinModelConfig(next);
-    await useAgentStore
+    const result = await useAgentStore
       .getState()
-      .command("pi.models.save", { content, expected: expected.current });
+      .command<{ catalogError?: string | null }>("pi.models.save", {
+        content,
+        expected: expected.current,
+      });
     expected.current = content;
     setSaved(next);
-    setMessage("已保存，受影响的 Pi 会话将在下次发送前更新配置");
+    setMessage(
+      result.catalogError
+        ? `已保存，但模型目录刷新失败：${result.catalogError}`
+        : "已保存，Pi 和 Pi Rust 的模型列表已更新；正在生成的回合不受影响，新请求前会加载所选模型的最新配置",
+    );
   };
 
   const save = async (modelKey?: string) => {
@@ -399,7 +406,8 @@ export function PiModelsPanel({
               <HugeiconsIcon icon={PlusSignIcon} size={14} /> 新增模型
             </Button>
           </div>
-          <div className="agent-model-grid">
+          <div className="reader-scrollbar min-w-0 overflow-x-auto pb-1">
+            <div className="agent-model-grid">
             <section
               key={provider.key}
               className="agent-model-public-card"
@@ -570,6 +578,7 @@ export function PiModelsPanel({
                 />
               );
             })}
+            </div>
           </div>
         </>
       )}

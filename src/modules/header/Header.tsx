@@ -208,7 +208,7 @@ export function Header({
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
             onClick={onToggleSidebar}
-            title={t("Toggle sidebar")}
+            title="多根工作区"
             aria-label={t("Toggle sidebar")}
             variant="ghost"
             size="icon-sm"

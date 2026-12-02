@@ -144,7 +144,7 @@ fn process(conn: &mut Connection, path: &Path, source: &str) -> Result<usize, St
         let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
         if source == "codex" && kind == "session_meta" {
             state["session"] = v.pointer("/payload/id").cloned().unwrap_or(Value::Null);
-        } else if source == "pi" && kind == "session" {
+        } else if matches!(source, "pi" | "pi-rust") && kind == "session" {
             state["session"] = v.get("id").cloned().unwrap_or(Value::Null);
         }
         if source == "codex" && kind == "turn_context" {
@@ -234,8 +234,9 @@ fn process(conn: &mut Connection, path: &Path, source: &str) -> Result<usize, St
             }
         }
         let (input, output, cache, write, model, provider, id) = match source {
-            "pi" if kind == "message"
-                && v.pointer("/message/role").and_then(Value::as_str) == Some("assistant") =>
+            "pi" | "pi-rust"
+                if kind == "message"
+                    && v.pointer("/message/role").and_then(Value::as_str) == Some("assistant") =>
             {
                 let Some(usage) = v.pointer("/message/usage") else {
                     continue;
@@ -256,8 +257,26 @@ fn process(conn: &mut Connection, path: &Path, source: &str) -> Result<usize, St
                     number(usage, "cacheRead"),
                     number(usage, "cacheWrite"),
                     label(msg.get("model"), "未知"),
-                    label(msg.get("provider"), "Pi 会话日志"),
-                    format!("pi:{session}:{}", label(v.get("id"), &line_pos.to_string())),
+                    label(
+                        msg.get("provider"),
+                        if source == "pi-rust" {
+                            "Pi Rust 会话日志"
+                        } else {
+                            "Pi 会话日志"
+                        },
+                    ),
+                    if source == "pi-rust" && v["id"].is_string() {
+                        // A native fork keeps the original message and entry ID. Count that request once.
+                        format!(
+                            "pi-rust:{}",
+                            super::auth::hash(&json!([v["id"], msg]).to_string())
+                        )
+                    } else {
+                        format!(
+                            "{source}:{session}:{}",
+                            label(v.get("id"), &line_pos.to_string())
+                        )
+                    },
                 )
             }
             "codex"
@@ -415,9 +434,36 @@ pub fn sync(directory: &Path) -> Result<Value, String> {
     for root in super::providers::agy_roots_in(directory) {
         sources.push(("agy", root.join("brain"), 6, true));
     }
+    let store = metadata::MetadataStore::open(directory)?;
+    let workspaces = store
+        .workspaces()?
+        .into_iter()
+        .map(|workspace| (workspace.id, workspace.cwd))
+        .collect::<std::collections::HashMap<_, _>>();
+    let sessions = store.sessions()?;
+    drop(store);
     let mut errors = Vec::new();
     let mut count = 0;
     let mut scanned = 0;
+    for session in sessions
+        .into_iter()
+        .filter(|session| session.harness_id == super::pi_rust_install::ID)
+    {
+        let Some(cwd) = workspaces.get(&session.workspace_id) else {
+            continue;
+        };
+        match super::pi_rust::recover(directory, &session, cwd) {
+            Ok(Some(path)) => {
+                scanned += 1;
+                match process(&mut conn, &path, super::pi_rust_install::ID) {
+                    Ok(records) => count += records,
+                    Err(error) => errors.push(format!("{}: {error}", path.display())),
+                }
+            }
+            Ok(None) => {}
+            Err(error) => errors.push(format!("{}: {error}", session.title)),
+        }
+    }
     for (source, root, depth, agy) in sources {
         let mut found = Vec::new();
         files(&root, depth, agy, &mut found, &mut errors);

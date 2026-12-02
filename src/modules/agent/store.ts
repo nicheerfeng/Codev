@@ -241,7 +241,7 @@ function readSessionHistory(id: string) {
   });
 }
 
-function openSession(id: string, warmPi = false) {
+function openSession(id: string) {
   const serverId = useAgentStore.getState().serverId;
   const key = `${serverId}:${id}`;
   const pending = openingSessions.get(key);
@@ -259,8 +259,7 @@ function openSession(id: string, warmPi = false) {
       state.selected === id &&
       !view.readOnly &&
       !view.instanceId &&
-      view.harnessId !== "pi-rust" &&
-      (view.harnessId !== "pi" || warmPi);
+      (view.harnessId !== "pi-rust" || !state.mobile);
     const nativeReplay =
       view.harnessId === "acp:codex" &&
       !view.readOnly &&
@@ -270,6 +269,10 @@ function openSession(id: string, warmPi = false) {
       connectingSessions.add(key);
       void agentClient
         .request<SessionView>("session.connect", {}, id)
+        .then((connectedView) => {
+          if (useAgentStore.getState().serverId === serverId)
+            storeView(connectedView);
+        })
         .catch((error) => {
           const current = useAgentStore.getState();
           if (
@@ -294,6 +297,25 @@ function openSession(id: string, warmPi = false) {
   })().finally(() => openingSessions.delete(key));
   openingSessions.set(key, opened);
   return opened;
+}
+
+export async function resolveAgentImageSupport(id: string): Promise<boolean> {
+  const state = useAgentStore.getState();
+  const view = state.views[id];
+  if (
+    view?.harnessId === "pi-rust" &&
+    !view.readOnly &&
+    !state.mobile &&
+    (!view.instanceId || view.state === "starting")
+  ) {
+    const connected = await state.command<SessionView>(
+      "session.connect",
+      {},
+      id,
+    );
+    return connected.capabilities.supportsImages;
+  }
+  return view?.capabilities.supportsImages ?? false;
 }
 
 export function focusAgentSession(id: string, open = true) {
@@ -675,10 +697,7 @@ function establish(options: ConnectionOptions, mobile: boolean) {
   let initialReady = true;
   stopReady = agentClient.onReady(() => {
     const state = useAgentStore.getState();
-    if (state.selected)
-      void openSession(state.selected, initialReady && !mobile).catch(
-        state.report,
-      );
+    if (state.selected) void openSession(state.selected).catch(state.report);
     for (const id of new Set(state.slots)) {
       if (!id || id === state.selected || !state.sessions[id]?.instanceId)
         continue;
@@ -1017,9 +1036,12 @@ export const useAgentStore = create<State>((set, get) => ({
       set({ temporarySessions });
     }
     if (
-      ["session.connect", "session.history", "session.open"].includes(
-        operation,
-      ) &&
+      [
+        "session.connect",
+        "session.history",
+        "session.open",
+        "session.models.refresh",
+      ].includes(operation) &&
       id
     ) {
       const view = result as SessionView;

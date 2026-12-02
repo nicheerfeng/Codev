@@ -154,6 +154,7 @@ pub struct Host {
     pub(super) pi_rust_profile: tokio::sync::Mutex<()>,
     pub(super) pi_rust_login: Arc<AtomicBool>,
     pub(super) provider_gate: tokio::sync::RwLock<()>,
+    pub(super) pi_model_catalog: Mutex<super::pi_models::ModelCatalog>,
     pub vcs: Arc<crate::modules::vcs::VcsService>,
     pub vcs_watcher: crate::modules::vcs::VcsWatcher,
     vcs_refresh_inflight: Mutex<HashMap<String, bool>>,
@@ -185,21 +186,35 @@ fn utc_date_folder() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-fn new_session_binding(
+pub(super) fn truncate_prompt_title(raw: &str) -> String {
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let head: String = chars.by_ref().take(8).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+pub(super) fn new_session_binding(
     id: String,
     workspace_id: &str,
     harness: &str,
     title: &str,
 ) -> SessionBinding {
+    let trimmed = title.trim();
+    let is_placeholder = trimmed.is_empty() || trimmed == "新会话";
     SessionBinding {
         id,
         workspace_id: workspace_id.into(),
         harness_id: harness.into(),
-        title: if title.trim().is_empty() {
+        title: if trimmed.is_empty() {
             "新会话".into()
         } else {
             title.chars().take(120).collect()
         },
+        title_is_placeholder: is_placeholder,
         native_session_id: None,
         native_session_path: None,
         archived: false,
@@ -284,6 +299,7 @@ impl Host {
             pi_rust_profile: tokio::sync::Mutex::new(()),
             pi_rust_login: Arc::new(AtomicBool::new(false)),
             provider_gate: tokio::sync::RwLock::new(()),
+            pi_model_catalog: Mutex::new(super::pi_models::ModelCatalog::default()),
             vcs: Arc::new(crate::modules::vcs::VcsService::default()),
             vcs_watcher: crate::modules::vcs::VcsWatcher::default(),
             vcs_refresh_inflight: Mutex::new(HashMap::new()),
@@ -718,10 +734,6 @@ impl Host {
                 m.arguments.to_string().len(),
             ));
             f(view);
-            if view.binding.harness_id == super::pi_rust_install::ID {
-                super::pi_rust::limit(&mut view.capabilities);
-                view.commands.clear();
-            }
             view.revision += 1;
             // Bound the live presentation. Native history remains intact and pageable.
             if view.messages.len() > 600 {
@@ -959,14 +971,25 @@ impl Host {
                 }
                 if existing.instance_id.is_none() {
                     let is_saved = saved_ids.contains(&existing.binding.id);
-                    if !is_saved && existing.binding.title != binding.title {
+                    let can_update_title = !is_saved
+                        || ((existing.binding.title_is_placeholder || existing.binding.title == "新会话")
+                            && !binding.title_is_placeholder
+                            && binding.title != "新会话");
+                    if can_update_title
+                        && (existing.binding.title != binding.title
+                            || existing.binding.title_is_placeholder != binding.title_is_placeholder)
+                    {
                         existing.binding.title = binding.title;
+                        existing.binding.title_is_placeholder = binding.title_is_placeholder;
                         changed = true;
+                        if is_saved {
+                            updated_saved.push(existing.binding.clone());
+                        }
                     }
                     if binding.updated_at > 0 && existing.binding.updated_at != binding.updated_at {
                         existing.binding.updated_at = binding.updated_at;
                         changed = true;
-                        if is_saved {
+                        if is_saved && !updated_saved.iter().any(|b| b.id == existing.binding.id) {
                             updated_saved.push(existing.binding.clone());
                         }
                     }
@@ -975,7 +998,18 @@ impl Host {
             }
             if let Some(saved) = saved_by_native.get(&native_session_key(&binding)) {
                 binding.id = saved.id.clone();
-                binding.title = saved.title.clone();
+                let keep_native_title = (saved.title_is_placeholder || saved.title == "新会话")
+                    && !binding.title_is_placeholder
+                    && binding.title != "新会话";
+                if keep_native_title {
+                    let mut updated = (*saved).clone();
+                    updated.title = binding.title.clone();
+                    updated.title_is_placeholder = false;
+                    updated_saved.push(updated);
+                } else {
+                    binding.title = saved.title.clone();
+                    binding.title_is_placeholder = saved.title_is_placeholder;
+                }
                 binding.pinned = saved.pinned;
                 binding.archived = saved.archived;
                 binding.read_only = if binding.harness_id == "acp:codex" && saved.imported {
@@ -1086,7 +1120,10 @@ impl Host {
         harness: &str,
         title: &str,
     ) -> Result<(), String> {
-        let binding = new_session_binding(id.clone(), workspace_id, harness, title);
+        let mut binding = new_session_binding(id.clone(), workspace_id, harness, title);
+        if matches!(harness, "pi" | "pi-rust") {
+            binding.preferences = self.harness_preferences(harness);
+        }
         lock(&self.store).save_session(&binding)?;
         let mut state = lock(&self.state);
         state.sessions.insert(id, SessionView::new(binding));
@@ -1101,7 +1138,10 @@ impl Host {
         harness: &str,
         title: &str,
     ) -> Result<(), String> {
-        let binding = new_session_binding(id.clone(), &workspace.id, harness, title);
+        let mut binding = new_session_binding(id.clone(), &workspace.id, harness, title);
+        if matches!(harness, "pi" | "pi-rust") {
+            binding.preferences = self.harness_preferences(harness);
+        }
         lock(&self.store).save_session(&binding)?;
         let mut state = lock(&self.state);
         state.workspaces.insert(workspace.id.clone(), workspace);
@@ -1413,6 +1453,17 @@ impl Host {
                 .map_err(|e| format!("无法准备聊天隔离目录（{cwd}）：{e}"))?;
         }
         let is_pi_rust = descriptor.id == super::pi_rust_install::ID;
+        let trust = if descriptor.kind == "nativePi" {
+            let key = if is_pi_rust {
+                super::pi_rust::EXTENSION_TRUST_KEY
+            } else {
+                "trustedPiExtensions"
+            };
+            lock(&self.store).preference(key)
+                .and_then(|value| value.get(&cwd).and_then(Value::as_bool))
+        } else {
+            None
+        };
         let _profile = if is_pi_rust { Some(self.pi_rust_profile.lock().await) } else { None };
         let (binary, mut args, mut environment) = if is_pi_rust {
             if self.pi_rust_login.load(Ordering::Acquire) {
@@ -1420,7 +1471,7 @@ impl Host {
             }
             self.check_pi_rust_auth_concurrency(id)?;
             let binary = super::pi_rust_install::resolve(&self.directory)?;
-            let (args, env) = super::pi_rust::launch_args(&self.directory, &view.binding, &cwd)?;
+            let (args, env) = super::pi_rust::launch_args(&self.directory, &view.binding, &cwd, trust == Some(true))?;
             (binary, args, env)
         } else {
             let (binary, args) = registry::launch(&descriptor)?;
@@ -1468,8 +1519,6 @@ impl Host {
         };
         if wire == Wire::Pi && !is_pi_rust {
             args.extend(["--mode".into(), "rpc".into()]);
-            let trust = lock(&self.store).preference("trustedPiExtensions")
-                .and_then(|value| value.get(&cwd).and_then(Value::as_bool));
             if let Some(trusted) = trust {
                 args.push(if trusted { "--approve" } else { "--no-approve" }.into());
             }
@@ -1477,6 +1526,9 @@ impl Host {
                 args.extend(["--session".into(), path.clone()]);
             }
         }
+        let pi_models_at_start = if wire == Wire::Pi {
+            Some(self.refresh_pi_model_catalog()?.config)
+        } else { None };
         let instance = new_id();
         if descriptor.id == "acp:antigravity" {
             let short_key: String = instance.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
@@ -1497,8 +1549,11 @@ impl Host {
             v.state = "starting".into();
             v.error = None;
             v.commands.clear();
+            if wire == Wire::Pi {
+                v.runtime_models.clear();
+                v.active_model = None;
+            }
         });
-        let pi_models_at_start = (wire == Wire::Pi).then(super::pi_settings::model_config);
         let spawned = tokio::task::spawn_blocking(move || {
             Bridge::spawn_configured(&binary, &args, &PathBuf::from(cwd), wire, &environment, is_pi_rust)
         })
@@ -1603,6 +1658,16 @@ impl Host {
         .await
         .unwrap_or_else(|_| Err(format!("{} 会话初始化超时", descriptor.display_name)));
         if let Err(error) = result {
+            let view = self.view(id)?;
+            if view.instance_id.as_deref() != Some(instance.as_str()) {
+                return Err(view.error.unwrap_or(error));
+            }
+            let diagnostic = runtime.bridge.diagnostic_tail();
+            let error = if diagnostic.is_empty() {
+                error
+            } else {
+                format!("{error}\n{diagnostic}")
+            };
             self.runtime_failed(id, &runtime, &error);
             return Err(error);
         }
@@ -1611,6 +1676,7 @@ impl Host {
                 v.state = "idle".into();
             }
         });
+        if wire == Wire::Pi { self.refresh_pi_model_choices(id); }
         self.persist(id)?;
         if wire == Wire::Pi && !allow_readonly {
             let host = self.clone();
@@ -1629,17 +1695,13 @@ impl Host {
         }).collect()
     }
 
-    pub(super) fn pi_rust_has_runtime(&self) -> bool {
-        !self.pi_rust_runtimes().is_empty()
-    }
-
     pub(super) fn check_pi_rust_auth_concurrency(&self, id: &str) -> Result<(), String> {
         self.check_pi_rust_provider_concurrency(id, None)
     }
 
     pub(super) fn check_pi_rust_provider_concurrency(&self, id: &str, requested: Option<&str>) -> Result<(), String> {
         let others = self.pi_rust_runtimes();
-        let auth = super::pi_rust::shared_auth();
+        let auth = super::pi_rust::shared_auth(&self.directory);
         if !others.iter().any(|(other, _)| other != id)
             || !auth.as_object().is_some_and(|providers| providers.values().any(|credential| credential["type"] == "oauth"))
         {
@@ -1668,7 +1730,12 @@ impl Host {
                 target.binding.native_session_path = Some(metadata::display_path(&path));
             });
             self.persist(id)?;
-        } else if view.messages.iter().any(|message| message.role == "assistant" && !message.is_error && !message.streaming) {
+        } else if view.messages.iter().any(|message| {
+            message.role == "assistant"
+                && message.raw_kind != "command_output"
+                && !message.is_error
+                && !message.streaming
+        }) {
             super::pi_rust::mark_saved(&self.directory, &view.binding)?;
             return Err("Pi Rust 尚未生成存档，已保留会话绑定".into());
         }
@@ -1680,33 +1747,7 @@ impl Host {
         id: &str,
         runtime: Arc<Runtime>,
     ) -> Result<Arc<Runtime>, String> {
-        let Some(loaded) = runtime.pi_models_at_start.as_ref() else { return Ok(runtime) };
-        let guard = tokio::time::timeout(Duration::from_secs(12), runtime.gate.lock())
-            .await.map_err(|_| "等待 Pi 会话配置超时，消息未发送")?;
-        let view = self.view(id)?;
-        if view.instance_id.as_deref() != Some(runtime.instance.as_str()) {
-            drop(guard);
-            return self.start_runtime(id, false, false, None).await;
-        }
-        if !view.busy() {
-            if let Some(model) = view.model {
-                let provider = text(&model, "provider");
-                let model_id = text(&model, "id");
-                let current = super::pi_settings::model_config();
-                if !provider.is_empty() && !model_id.is_empty()
-                    && super::pi_settings::model_fingerprint(loaded, &provider, &model_id)
-                        != super::pi_settings::model_fingerprint(&current, &provider, &model_id)
-                {
-                    let pending = lock(&runtime.pending_config).clone();
-                    self.stop_runtime_with_queue(id, true)?;
-                    let replacement = self.start_runtime(id, false, false, None).await?;
-                    *lock(&replacement.pending_config) = pending;
-                    return Ok(replacement);
-                }
-            }
-        }
-        drop(guard);
-        Ok(runtime)
+        self.prepare_pi_model_runtime(id, runtime).await
     }
 
     pub fn runtime_failed(&self, id: &str, runtime: &Arc<Runtime>, error: &str) {

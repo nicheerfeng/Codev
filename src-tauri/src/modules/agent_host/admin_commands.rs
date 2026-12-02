@@ -184,7 +184,9 @@ impl Host {
             }
             "harness.pi_rust.install" => {
                 principal.require_desktop()?;
-                if !cfg!(debug_assertions) { return Err("Pi Rust 安装入口等待审核开放".into()); }
+                if !super::pi_rust_install::installation_enabled() {
+                    return Err("当前构建未开放 Pi Rust 安装入口".into());
+                }
                 let _installing = self.pi_rust_installing.try_lock().map_err(|_| "Pi Rust 正在安装或卸载")?;
                 let _profile = self.pi_rust_profile.lock().await;
                 let directory = self.directory.clone();
@@ -264,7 +266,10 @@ impl Host {
             }
             "pi.models.save" => {
                 principal.require_desktop()?;
-                super::pi_settings::save_models(payload)
+                let mut result = super::pi_settings::save_models(payload)?;
+                // Saving refreshes chooser metadata, never an active generation.
+                result["catalogError"] = json!(self.refresh_pi_model_catalog().err());
+                Ok(result)
             }
             "pi.models.test" => {
                 principal.require_desktop()?;
@@ -539,6 +544,8 @@ impl Host {
                 principal.require_desktop()?;
                 let pi_home = super::history::pi_home();
                 let pi_append_path = pi_home.as_ref().map(|p| p.join("APPEND_SYSTEM.md"));
+                let pi_rust_append_path = super::pi_rust::append_system_path(&self.directory);
+                let pi_rust_append = super::pi_rust::effective_append_system(&pi_rust_append_path);
                 let pi_models_path = pi_home.as_ref().map(|p| p.join("models.json"));
                 let codex_agents_path = dirs::home_dir().map(|h| h.join(".codex/AGENTS.md"));
                 let antigravity_agents_path = dirs::home_dir().map(|h| h.join(".gemini/AGENTS.md"));
@@ -567,6 +574,9 @@ impl Host {
                 Ok(json!({
                     "piAppendSystemPath": pi_append_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
                     "piAppendSystem": read_opt(pi_append_path.as_ref())?,
+                    "piRustAppendSystemPath": super::metadata::display_path(&pi_rust_append_path),
+                    "piRustAppendSystem": pi_rust_append.as_ref().ok(),
+                    "piRustAppendSystemError": pi_rust_append.as_ref().err(),
                     "piModelsPath": pi_models_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
                     "piModelsProviders": pi_models_providers,
                     "codexAgentsPath": codex_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
@@ -586,6 +596,7 @@ impl Host {
                     "piAppendSystem" => super::history::pi_home()
                         .map(|p| p.join("APPEND_SYSTEM.md"))
                         .ok_or("找不到 Pi 配置目录")?,
+                    "piRustAppendSystem" => super::pi_rust::append_system_path(&self.directory),
                     "codexAgents" => dirs::home_dir()
                         .map(|h| h.join(".codex/AGENTS.md"))
                         .ok_or("找不到 Codex 主目录")?,
@@ -595,10 +606,14 @@ impl Host {
                     _ => return Err("不支持的配置文件目标".into()),
                 };
                 if let Some(expected) = payload.get("expected").and_then(Value::as_str) {
-                    let current = match std::fs::read_to_string(&path) {
-                        Ok(content) => content,
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-                        Err(error) => return Err(format!("读取配置失败：{error}")),
+                    let current = if target == "piRustAppendSystem" {
+                        super::pi_rust::effective_append_system(&path)?
+                    } else {
+                        match std::fs::read_to_string(&path) {
+                            Ok(content) => content,
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                            Err(error) => return Err(format!("读取配置失败：{error}")),
+                        }
                     };
                     if current != expected {
                         return Err("配置文件已被其他程序修改，请重新打开设置后再保存".into());
@@ -695,13 +710,18 @@ impl Host {
                         serde_json::to_value(&policy).map_err(|e| e.to_string())?,
                     );
                 }
-                let trusted = lock(&self.store)
-                    .preference("trustedPiExtensions")
-                    .unwrap_or_else(|| json!({}));
+                let (trusted, trusted_rust) = {
+                    let store = lock(&self.store);
+                    (
+                        store.preference("trustedPiExtensions").unwrap_or_else(|| json!({})),
+                        store.preference(super::pi_rust::EXTENSION_TRUST_KEY).unwrap_or_else(|| json!({})),
+                    )
+                };
                 let git_ui_enabled = self.vcs_background_enabled();
                 Ok(json!({
                     "policies": Value::Object(normalized),
                     "trustedPiExtensions": trusted,
+                    "trustedPiRustExtensions": trusted_rust,
                     "gitUiEnabled": git_ui_enabled,
                 }))
             }
@@ -743,9 +763,14 @@ impl Host {
                     store.set_preference("hostToolsPolicy", &Value::Object(all))?;
                 }
                 if let Some(cwd) = payload.get("trustWorkspaceCwd").and_then(Value::as_str) {
+                    let trust_key = match payload["trustHarnessId"].as_str() {
+                        Some(super::pi_rust_install::ID) => super::pi_rust::EXTENSION_TRUST_KEY,
+                        None | Some("pi") => "trustedPiExtensions",
+                        Some(_) => return Err("未知的 Pi 运行器".into()),
+                    };
                     let store = lock(&self.store);
                     let mut all = store
-                        .preference("trustedPiExtensions")
+                        .preference(trust_key)
                         .and_then(|v| v.as_object().cloned())
                         .unwrap_or_default();
                     if let Some(trusted) = payload.get("trusted").and_then(Value::as_bool) {
@@ -753,7 +778,7 @@ impl Host {
                     } else {
                         all.remove(cwd);
                     }
-                    store.set_preference("trustedPiExtensions", &Value::Object(all))?;
+                    store.set_preference(trust_key, &Value::Object(all))?;
                 }
                 if let Some(enabled) = payload.get("gitUiEnabled").and_then(Value::as_bool) {
                     self.set_vcs_background_enabled(enabled)?;

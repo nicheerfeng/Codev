@@ -221,9 +221,13 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
     let updated_at = if last_interaction_at > 0 { last_interaction_at } else {
         modified.and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
     };
+    let is_placeholder = title.is_empty();
+    let fallback_title = super::coordinator::truncate_prompt_title(&first_user);
     Some((cwd, SessionBinding {
         id: metadata::stable_id(harness, &id), workspace_id: String::new(),
-        harness_id: harness.into(), title: if title.is_empty() { first_user } else { title },
+        harness_id: harness.into(),
+        title: if is_placeholder { fallback_title } else { title },
+        title_is_placeholder: is_placeholder,
         native_session_id: Some(id), native_session_path: Some(path),
         archived: false, pinned: false, read_only: false, imported: true, updated_at,
         preferences: SessionPreferences::default(),

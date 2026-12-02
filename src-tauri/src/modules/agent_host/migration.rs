@@ -47,6 +47,7 @@ impl Host {
                     } else {
                         title.chars().take(160).collect()
                     },
+                    title_is_placeholder: title.is_empty(),
                     native_session_id: Some(native),
                     native_session_path: None,
                     archived: false,

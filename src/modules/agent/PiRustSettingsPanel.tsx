@@ -1,5 +1,3 @@
-import { useEffect, useRef, useState } from "react";
-import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,7 +6,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { openPiRustLogin } from "@/modules/terminal/lib/pty-bridge";
+import { useT } from "@/lib/i18n";
+import { useEffect, useState } from "react";
 import {
   SettingCard,
   SettingNote,
@@ -26,97 +25,22 @@ const statusLabels: Record<PiRustStatus["state"], string> = {
   broken: "Pi Rust installation is damaged",
 };
 
-function LoginTerminal({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
-  const area = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!open || !area.current) return;
-    const node = area.current;
-    let disposed = false;
-    let cleanup = () => {};
-    setError("");
-    void (async () => {
-      const [{ Terminal }, { FitAddon }] = await Promise.all([
-        import("@xterm/xterm"),
-        import("@xterm/addon-fit"),
-      ]);
-      if (disposed) return;
-      const terminal = new Terminal({ fontSize: 13, scrollback: 1000 });
-      const fit = new FitAddon();
-      terminal.loadAddon(fit);
-      terminal.open(node);
-      fit.fit();
-      terminal.focus();
-      const observer = new ResizeObserver(() => fit.fit());
-      observer.observe(node);
-      cleanup = () => {
-        observer.disconnect();
-        terminal.dispose();
-      };
-      const session = await openPiRustLogin(terminal.cols, terminal.rows, {
-        onData: (bytes) => {
-          if (!disposed) terminal.write(bytes);
-        },
-        onExit: () => {
-          if (!disposed) terminal.write("\r\n[Pi Rust 登录终端已退出]\r\n");
-        },
-      });
-      if (disposed) {
-        await session.close();
-        return;
-      }
-      const input = terminal.onData((value) => {
-        void session.write(value).catch(() => {});
-      });
-      const resize = terminal.onResize(({ cols, rows }) => {
-        void session.resize(cols, rows).catch(() => {});
-      });
-      const disposeTerminal = cleanup;
-      cleanup = () => {
-        input.dispose();
-        resize.dispose();
-        void session.close().catch(() => {});
-        disposeTerminal();
-      };
-    })().catch((reason) => {
-      if (!disposed)
-        setError(reason instanceof Error ? reason.message : String(reason));
-    });
-    return () => {
-      disposed = true;
-      cleanup();
-    };
-  }, [open]);
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
-    >
-      <DialogContent className="sm:max-w-3xl">
-        <DialogTitle>Pi 登录</DialogTitle>
-        <DialogDescription>
-          输入 <code>/login</code>。登录凭据由 Pi 和 Pi Rust 共用。
-        </DialogDescription>
-        {!!error && (
-          <SettingNote tone="destructive" role="alert">
-            {error}
-          </SettingNote>
-        )}
-        <div
-          ref={area}
-          className="h-[min(55vh,440px)] min-h-56 min-w-0 overflow-hidden rounded-md bg-black p-2"
-        />
-      </DialogContent>
-    </Dialog>
-  );
+const installStageLabels: Record<
+  NonNullable<PiRustStatus["progress"]>["stage"],
+  string
+> = {
+  starting: "准备安装…",
+  connecting: "正在连接下载源…",
+  downloading: "正在下载安装包…",
+  verifying: "正在校验安装包…",
+  extracting: "正在解压文件…",
+  probing: "正在启动 Pi Rust 临时版本检查进程…",
+  publishing: "正在安装 Pi Rust…",
+  cleaning: "正在清理安装暂存文件…",
+};
+
+function formatBytes(value: number): string {
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
 export function PiRustSettingsPanel() {
@@ -128,9 +52,16 @@ export function PiRustSettingsPanel() {
     ),
   );
   const quick = useAgentStore((s) => s.quickHarnesses);
+  const project = useAgentStore((s) =>
+    s.workspaces.find(
+      (workspace) =>
+        workspace.id === s.workspaceId && workspace.kind !== "chat",
+    ),
+  );
+  const [trustedProjects, setTrustedProjects] =
+    useState<Record<string, boolean>>();
   const [status, setStatus] = useState<PiRustStatus>();
   const [busy, setBusy] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
   const [uninstallConfirm, setUninstallConfirm] = useState(false);
   const [error, setError] = useState("");
 
@@ -139,6 +70,40 @@ export function PiRustSettingsPanel() {
     void command<PiRustStatus>("harness.pi_rust.status")
       .then((result) => {
         if (active) setStatus(result);
+      })
+      .catch((reason) => {
+        if (active) setError(String(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [command]);
+
+  useEffect(() => {
+    if (status?.state !== "installing") return;
+    let active = true;
+    const refreshProgress = () => {
+      void command<PiRustStatus>("harness.pi_rust.status")
+        .then((result) => {
+          if (active && result.state === "installing") setStatus(result);
+        })
+        .catch(() => {});
+    };
+    refreshProgress();
+    const timer = window.setInterval(refreshProgress, 650);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [command, status?.state]);
+
+  useEffect(() => {
+    let active = true;
+    void command<{ trustedPiRustExtensions: Record<string, boolean> }>(
+      "host.policy.get",
+    )
+      .then(({ trustedPiRustExtensions }) => {
+        if (active) setTrustedProjects(trustedPiRustExtensions ?? {});
       })
       .catch((reason) => {
         if (active) setError(String(reason));
@@ -176,15 +141,21 @@ export function PiRustSettingsPanel() {
     });
 
   const ready = status?.state === "ready";
-  const unavailable = busy || loginOpen || status?.state === "installing";
+  const unavailable = busy || status?.state === "installing";
   const needsInstall =
     status?.state === "notInstalled" || status?.state === "broken";
   const label = t(
-    status
-      ? statusLabels[status.state]
-      : installed
-        ? statusLabels.ready
-        : "Loading Pi Rust installation status…",
+    status?.state === "installing" && status.progress
+      ? `${installStageLabels[status.progress.stage]}${
+          status.progress.stage === "downloading"
+            ? ` ${formatBytes(status.progress.receivedBytes)} / ${formatBytes(status.progress.totalBytes)}`
+            : ""
+        }`
+      : status
+        ? statusLabels[status.state]
+        : installed
+          ? statusLabels.ready
+          : "Loading Pi Rust installation status…",
   );
 
   return (
@@ -202,7 +173,15 @@ export function PiRustSettingsPanel() {
                   variant="outline"
                   disabled={unavailable}
                   onClick={() => {
-                    setStatus({ ...status, state: "installing" });
+                    setStatus({
+                      ...status,
+                      state: "installing",
+                      progress: {
+                        stage: "starting",
+                        receivedBytes: 0,
+                        totalBytes: 0,
+                      },
+                    });
                     void changeInstallation("harness.pi_rust.install");
                   }}
                 >
@@ -225,23 +204,6 @@ export function PiRustSettingsPanel() {
                   </Button>
                 )}
             </>
-          }
-        />
-        <SettingRow
-          title="Pi 共享配置"
-          description="模型、默认设置与登录凭据由 Pi 和 Pi Rust 共用。服务商和模型在「模型」页管理。"
-          control={
-            ready &&
-            status.installEnabled && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={unavailable}
-                onClick={() => setLoginOpen(true)}
-              >
-                {t("Open Pi Rust sign-in terminal")}
-              </Button>
-            )
           }
         />
         {ready && (
@@ -267,6 +229,35 @@ export function PiRustSettingsPanel() {
           />
         )}
       </SettingCard>
+      {ready && project && (
+        <SettingCard>
+          <SettingRow
+            title="为 Pi Rust 启用当前项目的扩展与内置工具"
+            description={`${project.title} · 使用独立配置目录（不继承原版 Pi 全局扩展），仅在确认项目扩展安全后开启，下次启动 Pi Rust 会话时生效。`}
+            htmlFor="pi-rust-trust-project"
+            control={
+              <Switch
+                id="pi-rust-trust-project"
+                checked={trustedProjects?.[project.cwd] === true}
+                disabled={unavailable || trustedProjects === undefined}
+                onCheckedChange={(trusted) =>
+                  void run(async () => {
+                    await command("host.policy.set", {
+                      trustWorkspaceCwd: project.cwd,
+                      trustHarnessId: "pi-rust",
+                      trusted,
+                    });
+                    setTrustedProjects((previous) => ({
+                      ...previous,
+                      [project.cwd]: trusted,
+                    }));
+                  })
+                }
+              />
+            }
+          />
+        </SettingCard>
+      )}
       {(error || status?.error) && (
         <SettingNote tone="destructive" role="alert">
           {error || status?.error}
@@ -279,7 +270,7 @@ export function PiRustSettingsPanel() {
         <DialogContent>
           <DialogTitle>卸载 Pi Rust</DialogTitle>
           <DialogDescription>
-            程序移入回收站，Pi 共享配置和会话记录保留。
+            程序移入回收站，独立模型同步配置与会话记录保留，不影响原版 Pi。
           </DialogDescription>
           <div className="flex justify-end gap-2">
             <Button
@@ -302,7 +293,6 @@ export function PiRustSettingsPanel() {
           </div>
         </DialogContent>
       </Dialog>
-      <LoginTerminal open={loginOpen} onClose={() => setLoginOpen(false)} />
     </section>
   );
 }

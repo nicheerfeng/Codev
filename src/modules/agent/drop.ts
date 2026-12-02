@@ -1,11 +1,7 @@
-import {
-  addPathAttachments,
-  isImagePath,
-  readPathImage,
-} from "./attachments";
+import { addPathAttachments, isImagePath, readPathImage } from "./attachments";
 import type { ExplorerPathDropTarget } from "@/modules/explorer/lib/useExplorerDnd";
 import { useEffect } from "react";
-import { notifyAgent, useAgentStore } from "./store";
+import { notifyAgent, resolveAgentImageSupport, useAgentStore } from "./store";
 
 async function detectKind(path: string): Promise<"file" | "dir"> {
   try {
@@ -26,9 +22,14 @@ async function detectKind(path: string): Promise<"file" | "dir"> {
 async function insertDroppedPaths(node: HTMLElement, paths: string[]) {
   const id = node.dataset.agentComposer;
   if (!id || !paths.length) return;
+  const supportsImages =
+    paths.some((path) => isImagePath(path.trim())) &&
+    (await resolveAgentImageSupport(id).catch((error) => {
+      notifyAgent(`${String(error)}，已改用文件路径关联`, "info");
+      return false;
+    }));
   const state = useAgentStore.getState();
   const current = state.drafts[id] ?? { text: "", images: [], files: [] };
-  const supportsImages = !!state.views[id]?.capabilities.supportsImages;
   const nextImages = [...current.images];
   const fileEntries: Array<{ path: string; kind: "file" | "dir" }> = [];
 

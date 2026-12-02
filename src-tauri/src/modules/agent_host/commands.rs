@@ -4,7 +4,7 @@
 
 use super::{
     adapter::{HarnessAdapter, SessionPhase, QUERY_TIMEOUT},
-    bridge::{lock, Wire},
+    bridge::{lock, Bridge, Wire},
     coordinator::{CachedRequest, Host, Runtime},
     protocol::*,
 };
@@ -92,19 +92,11 @@ impl Host {
         }
         if let Some(id) = &command.session_id {
             let view = self.view(id)?;
-            if view.binding.harness_id == managed {
-                let reading = matches!(operation, "session.open" | "session.history" | "runtime.subscribe" | "session.file.read")
-                    && command.payload["connect"] != true;
-                if !reading { principal.require_desktop()?; }
-                if !reading && !matches!(operation,
-                    "session.connect" | "session.prompt" | "session.cancel" | "session.close" | "session.model" | "session.thinking" |
-                    "session.rename" | "session.archive" | "session.pin" | "session.error.clear" | "session.delete" | "session.discard_empty"
-                ) {
-                    return Err("Pi Rust 首版未开放此操作".into());
-                }
-                if operation == "session.prompt" && (view.busy() && view.state != "starting" || command.payload["steer"] == true || command.payload["images"].as_array().is_some_and(|images| !images.is_empty())) {
-                    return Err("Pi Rust 仅支持空闲时发送文字消息".into());
-                }
+            if view.binding.harness_id == managed
+                && !(matches!(operation, "session.open" | "session.history" | "runtime.subscribe" | "session.file.read" | "session.image.read")
+                    && command.payload["connect"] != true)
+            {
+                principal.require_desktop()?;
             }
             if view.binding.read_only
                 && matches!(
@@ -212,6 +204,15 @@ impl Host {
                 .await?;
                 Ok(session_view_for(self.view(id)?, principal))
             }
+            "session.models.refresh" => {
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                if !matches!(self.view(id)?.binding.harness_id.as_str(), "pi" | "pi-rust") {
+                    return Err("此操作仅适用于 Pi 模型目录".into());
+                }
+                let _ = self.refresh_pi_model_catalog();
+                self.refresh_pi_model_choices(id);
+                Ok(session_view_for(self.view(id)?, principal))
+            }
             "session.connect" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 self.ensure_runtime(id).await?;
@@ -231,13 +232,13 @@ impl Host {
                     return Err("会话运行实例已变化，消息未发送".into());
                 }
                 let view = self.view(id)?;
-                if view.binding.harness_id == super::pi_rust_install::ID && view.model.is_none() {
-                    return Err("Pi Rust 没有可用模型，请检查 Pi 的共享模型和登录配置".into());
+                if runtime.bridge.wire == Wire::Pi && view.model.is_none() {
+                    return Err("Pi 没有可用模型，请检查共享模型和登录配置，消息未发送".into());
                 }
                 if !view.busy() {
                     self.apply_pending_config(id, &runtime).await?;
                 }
-                if runtime.bridge.wire == Wire::Pi && view.binding.harness_id != super::pi_rust_install::ID && view.state == "working" && !view.queue_paused && payload["steer"] == true {
+                if runtime.bridge.wire == Wire::Pi && view.state == "working" && !view.queue_paused && payload["steer"] == true {
                     let images = payload["images"].as_array().map(Vec::as_slice).unwrap_or(&[]);
                     validate_prompt_payload(&text(payload, "text"), images)?;
                     if !images.is_empty() && !view.capabilities.supports_images {
@@ -451,7 +452,10 @@ impl Host {
                                 .await?;
                         }
                     }
-                    self.update(id, None, |v| v.binding.title = title);
+                    self.update(id, None, |v| {
+                        v.binding.title = title;
+                        v.binding.title_is_placeholder = false;
+                    });
                 } else if operation == "session.pin" {
                     self.update(id, None, |v| {
                         v.binding.pinned = payload
@@ -506,6 +510,9 @@ impl Host {
             "session.model" | "session.thinking" | "session.config" | "session.compact"
             | "session.commands" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                if operation == "session.model" && matches!(self.view(id)?.binding.harness_id.as_str(), "pi" | "pi-rust") {
+                    return self.select_pi_model(id, payload).await;
+                }
                 let runtime = self.ensure_runtime(id).await?;
                 let _profile = if operation == "session.model" && self.view(id)?.binding.harness_id == super::pi_rust_install::ID {
                     Some(self.pi_rust_profile.lock().await)
@@ -560,14 +567,27 @@ impl Host {
                 principal.require_desktop()?;
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let view = self.view(id)?;
+                let output = text(payload, "outputPath");
+                if view.binding.harness_id == super::pi_rust_install::ID {
+                    let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
+                    let data = self.directory.clone();
+                    return tokio::task::spawn_blocking(move || {
+                        let source = super::pi_rust::recover(&data, &view.binding, &cwd)?
+                            .ok_or("该会话还没有原生历史可以导出")?;
+                        let binary = super::pi_rust_install::resolve(&data)?;
+                        let args = super::pi_rust_install::ISOLATED_FLAGS.iter().map(|flag| (*flag).into()).collect();
+                        let profile = super::pi_rust_install::ensure_profile(&data)?;
+                        let env = super::pi_rust_install::environment(&profile, None);
+                        super::pi_settings::export_session(&binary, args, &super::metadata::display_path(&source), &output, Some((std::path::Path::new(&cwd), &env)))
+                    }).await.map_err(|error| error.to_string())?;
+                }
                 if view.binding.harness_id != "pi" {
                     return Err("仅 Pi 会话支持原生网页导出".into());
                 }
                 let source = view.binding.native_session_path.ok_or("该会话还没有原生历史可以导出")?;
-                let output = text(payload, "outputPath");
                 let descriptor = self.harnesses().into_iter().find(|item| item.id == "pi").ok_or("Pi 未配置")?;
                 let (binary, args) = super::registry::launch(&descriptor)?;
-                tokio::task::spawn_blocking(move || super::pi_settings::export_session(&binary, args, &source, &output))
+                tokio::task::spawn_blocking(move || super::pi_settings::export_session(&binary, args, &source, &output, None))
                     .await.map_err(|error| error.to_string())?
             }
             "session.fork" => {
@@ -628,29 +648,23 @@ impl Host {
         if !adapter.supports_native_fork() || source.busy() {
             return Err("请在空闲的 Pi 会话中分叉".into());
         }
-        if source.binding.native_session_path.is_none()
-            || !source
-                .messages
-                .iter()
-                .any(|m| m.role == "user" || m.role == "assistant")
+        let managed = source.binding.harness_id == super::pi_rust_install::ID;
+        if !managed && (source.binding.native_session_path.is_none()
+            || !source.messages.iter().any(|m| m.role == "user" || m.role == "assistant"))
         {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
-        let editing = payload["editLast"].as_bool().unwrap_or(false);
-        let original = if editing {
-            let last = source.messages.iter().rev().find(|message| message.role == "user").ok_or("找不到最后一条用户消息")?;
-            if Some(last.id.as_str()) != payload["messageId"].as_str() {
-                return Err("最后一条消息已变化，请重新选择".into());
-            }
-            Some(last)
-        } else { None };
         let entry_id = payload
             .get("entryId")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let title = format!("{} · {}", source.binding.title, if editing { "重编辑" } else { "分叉" });
+        let title = format!("{} · 分叉", source.binding.title);
+        if managed {
+            let view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
+            return Ok(json!(view));
+        }
         let next = self.create(&source.binding.workspace_id, "pi", &title)?;
         self.update(&next, None, |v| {
             v.binding.native_session_path = source.binding.native_session_path.clone();
@@ -676,23 +690,7 @@ impl Host {
         };
         let _gate = runtime.gate.lock().await;
         let prepared = async {
-            let mut chosen = entry_id;
-            if let Some(original) = original {
-                let messages = runtime.bridge.request("get_fork_messages", json!({}), Duration::from_secs(8)).await?;
-                let last = messages["messages"].as_array().and_then(|items| items.last()).ok_or("Pi 未返回可编辑的用户消息")?;
-                let native_id = last["entryId"].as_str().ok_or("Pi 未返回原生消息标识")?;
-                let matches = original.source_event_id.as_deref().map_or_else(
-                    || last["text"].as_str().is_some_and(|value| value.trim() == original.text.trim()),
-                    |expected| native_id == expected,
-                );
-                if !matches { return Err("原生会话的最后一条消息已变化，请重新读取会话".into()); }
-                chosen = Some(native_id.into());
-            }
-            let (method, params) = if let Some(entry) = chosen {
-                ("fork", json!({"entryId": entry}))
-            } else { ("clone", json!({})) };
-            let result = runtime.bridge.request(method, params, Duration::from_secs(25)).await?;
-            if result["cancelled"] == true { return Err("Pi 已取消分叉".into()); }
+            request_pi_fork(&runtime.bridge, entry_id).await?;
             self.refresh_pi(&next, &runtime, true).await?;
             let new_path = self.view(&next)?.binding.native_session_path;
             if new_path.is_none() || new_path == source.binding.native_session_path {
@@ -702,16 +700,94 @@ impl Host {
             self.update(&next, Some(&runtime.instance), |v| {
                 v.binding.read_only = false;
                 v.binding.title = title;
+                v.binding.title_is_placeholder = false;
             });
             self.persist(&next)?;
-            let view = self.view(&next)?;
-            Ok(if let Some(original) = original {
-                json!({"view": view, "text": result["text"].as_str().unwrap_or(&original.text), "images": original.images})
-            } else { json!(view) })
+            Ok(json!(self.view(&next)?))
         }.await;
         drop(_gate);
         if prepared.is_err() { cleanup_failed_fork(&next); }
         prepared
+    }
+
+    async fn fork_pi_rust(
+        self: &Arc<Self>,
+        id: &str,
+        source: &SessionBinding,
+        title: &str,
+        entry_id: Option<String>,
+    ) -> Result<SessionView, String> {
+        let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
+        let next = new_id();
+        let data = self.directory.clone();
+        let runtime = { lock(&self.runtimes).get(id).cloned() };
+        let source_gate = match runtime.as_ref() {
+            Some(runtime) => Some(runtime.gate.lock().await),
+            None => None,
+        };
+        if self.view(id)?.busy() {
+            return Err("请在空闲的 Pi 会话中分叉".into());
+        }
+        let prepare = (data.clone(), source.clone(), next.clone(), cwd.clone());
+        let workspace = tokio::task::spawn_blocking(move || {
+            super::pi_rust::ForkWorkspace::prepare(&prepare.0, &prepare.1, &prepare.2, &prepare.3)
+        }).await.map_err(|error| error.to_string())??;
+        drop(source_gate);
+        let _profile = self.pi_rust_profile.lock().await;
+        if self.pi_rust_login.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("请先关闭 Pi Rust 登录终端".into());
+        }
+        let (bridge, mut frames) = workspace.launch(&data, &cwd)?;
+        let drain = tokio::spawn(async move { while frames.recv().await.is_some() {} });
+        let fork = async {
+            request_pi_fork(&bridge, entry_id).await?;
+            bridge.request("set_session_name", json!({"name": title}), QUERY_TIMEOUT).await?;
+            let state = bridge.request("get_state", json!({}), QUERY_TIMEOUT).await?;
+            let path = workspace.branch_path(&state)?;
+            let entries = if path.exists() {
+                None
+            } else {
+                let response = bridge.request("get_entries", json!({}), QUERY_TIMEOUT).await?;
+                Some(response["entries"].as_array().cloned().ok_or("Pi Rust 未返回分叉条目")?)
+            };
+            Ok::<_, String>((state, path, entries))
+        }.await;
+        tokio::task::spawn_blocking(move || bridge.close_gracefully())
+            .await.map_err(|error| error.to_string())?;
+        drain.abort();
+        drop(_profile);
+        let (state, path, entries) = fork?;
+        let native_id = text(&state, "sessionId");
+        let path = tokio::task::spawn_blocking(move || {
+            workspace.publish(&path, &native_id, entries.as_deref(), &cwd)
+        }).await.map_err(|error| error.to_string())??;
+        let (messages, offset) = match tokio::task::spawn_blocking({
+            let path = path.clone();
+            move || super::history::read_pi(&path, None)
+        }).await {
+            Ok(Ok(history)) => history,
+            error => {
+                let _ = trash::delete(&path);
+                return Err(format!("无法读取新分叉：{error:?}"));
+            }
+        };
+        let mut binding = super::coordinator::new_session_binding(next.clone(), &source.workspace_id, &source.harness_id, title);
+        binding.native_session_id = Some(next.clone());
+        binding.native_session_path = Some(super::metadata::display_path(&path));
+        binding.preferences = source.preferences.clone();
+        if let Err(error) = lock(&self.store).save_session(&binding) {
+            let _ = trash::delete(&path);
+            return Err(error);
+        }
+        let mut view = SessionView::new(binding);
+        view.messages = messages;
+        view.history_loaded = true;
+        view.history_available = true;
+        view.history_offset = offset;
+        let mut state = lock(&self.state);
+        state.sessions.insert(next, view.clone());
+        state.global_dirty = true;
+        Ok(view)
     }
 
     pub fn accept_prompt(self: &Arc<Self>, id: &str, payload: Value) -> Result<(), String> {
@@ -734,9 +810,6 @@ impl Host {
             }
             let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
             if view.busy() {
-                if view.binding.harness_id == super::pi_rust_install::ID {
-                    return Err("Pi Rust 会话正在运行，请等待完成或停止".into());
-                }
                 let mut item = payload;
                 if let Some(obj) = item.as_object_mut() {
                     obj.entry("id").or_insert_with(|| json!(new_id()));
@@ -1244,6 +1317,7 @@ impl Host {
         if result.is_err() {
             *lock(&runtime.pending_config) = pending;
         }
+        if runtime.bridge.wire == Wire::Pi { self.refresh_pi_model_choices(id); }
         result
     }
 
@@ -1272,7 +1346,11 @@ impl Host {
                 m.streaming = false;
             }
             if v.binding.title == "新会话" {
-                v.binding.title = message.chars().take(60).collect();
+                let truncated = super::coordinator::truncate_prompt_title(&message);
+                if !truncated.is_empty() {
+                    v.binding.title = truncated;
+                    v.binding.title_is_placeholder = true;
+                }
             }
             v.messages.push(Message {
                 id: new_id(),
@@ -1470,6 +1548,20 @@ fn validate_prompt_payload(text: &str, images: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
+async fn request_pi_fork(
+    bridge: &Bridge,
+    entry_id: Option<String>,
+) -> Result<Value, String> {
+    let result = match entry_id {
+        Some(entry_id) => bridge.request("fork", json!({"entryId": entry_id}), Duration::from_secs(25)).await?,
+        None => bridge.request("clone", json!({}), Duration::from_secs(25)).await?,
+    };
+    if result["cancelled"] == true {
+        return Err("Pi 已取消分叉".into());
+    }
+    Ok(result)
+}
+
 fn session_view_for(view: SessionView, principal: &Principal) -> Value {
     let managed = view.binding.harness_id == super::pi_rust_install::ID;
     let mut result = json!(view);
@@ -1506,6 +1598,7 @@ fn is_read_only_operation(operation: &str) -> bool {
             | "session.open"
             | "runtime.subscribe"
             | "session.history"
+            | "session.models.refresh"
             | "session.file.read"
             | "session.image.read"
             | "host.remote.status"
