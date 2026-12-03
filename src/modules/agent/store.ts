@@ -80,6 +80,110 @@ type State = {
   report: (error: unknown, level?: AgentNoticeLevel) => void;
 };
 export const MAX_AGENT_VIEWPORTS = 6;
+export const MAX_WARM_BG_VIEWS = 2;
+
+const warmViewOrder: string[] = [];
+
+function touchWarmView(id: string) {
+  const index = warmViewOrder.indexOf(id);
+  if (index >= 0) warmViewOrder.splice(index, 1);
+  warmViewOrder.push(id);
+}
+
+function syncOpened(
+  slots: Array<string | null>,
+  selected: string | null,
+): string[] {
+  const result: string[] = [];
+  for (const id of slots) {
+    if (id && !result.includes(id)) result.push(id);
+  }
+  if (selected && !result.includes(selected)) result.push(selected);
+  return result;
+}
+
+export function toSessionSummary(
+  value: SessionSummary | SessionView,
+): SessionSummary {
+  return {
+    id: value.id,
+    workspaceId: value.workspaceId,
+    harnessId: value.harnessId,
+    title: value.title,
+    updatedAt: value.updatedAt,
+    archived: value.archived,
+    pinned: value.pinned,
+    readOnly: value.readOnly,
+    imported: value.imported,
+    instanceId: value.instanceId,
+    ...(value.revision !== undefined ? { revision: value.revision } : {}),
+    state: value.state,
+    ...(value.error !== undefined ? { error: value.error } : {}),
+    ...(value.preview !== undefined ? { preview: value.preview } : {}),
+  };
+}
+
+function isProtectedView(
+  id: string,
+  view: SessionView,
+  slots: Array<string | null>,
+  selected: string | null,
+  inflightPrompts: Record<string, number>,
+): boolean {
+  return (
+    selected === id ||
+    slots.includes(id) ||
+    isBusy(view) ||
+    (view.pendingRequests?.length ?? 0) > 0 ||
+    (inflightPrompts[id] ?? 0) > 0
+  );
+}
+
+function pruneViewsMap(
+  views: Record<string, SessionView>,
+  slots: Array<string | null>,
+  selected: string | null,
+  inflightPrompts: Record<string, number>,
+  previousViews?: Record<string, SessionView>,
+): { views: Record<string, SessionView>; evictedIds: string[] } {
+  const nextViews: Record<string, SessionView> = {};
+  const bgIdleIds: string[] = [];
+  for (const [id, view] of Object.entries(views)) {
+    if (isProtectedView(id, view, slots, selected, inflightPrompts)) {
+      nextViews[id] = view;
+    } else {
+      bgIdleIds.push(id);
+    }
+  }
+  if (bgIdleIds.length > MAX_WARM_BG_VIEWS) {
+    const orderMap = new Map(warmViewOrder.map((id, index) => [id, index]));
+    bgIdleIds.sort(
+      (a, b) => (orderMap.get(a) ?? -1) - (orderMap.get(b) ?? -1),
+    );
+    const keepStart = bgIdleIds.length - MAX_WARM_BG_VIEWS;
+    for (let i = keepStart; i < bgIdleIds.length; i += 1) {
+      const id = bgIdleIds[i];
+      nextViews[id] = views[id];
+    }
+  } else {
+    for (const id of bgIdleIds) {
+      nextViews[id] = views[id];
+    }
+  }
+  const source = previousViews ?? views;
+  const evictedIds = Object.keys(source).filter((id) => !(id in nextViews));
+  for (const id of evictedIds) {
+    const index = warmViewOrder.indexOf(id);
+    if (index >= 0) warmViewOrder.splice(index, 1);
+  }
+  return { views: nextViews, evictedIds };
+}
+
+function notifyEvictedViews(evictedIds: string[]) {
+  if (evictedIds.length > 0) {
+    emitHostEvent("views.evicted", { sessionIds: evictedIds });
+  }
+}
 
 export type AgentNoticeLevel = "info" | "warning" | "error";
 
@@ -213,13 +317,27 @@ export function mergeView(
   };
 }
 function storeView(incoming: SessionView) {
+  touchWarmView(incoming.id);
+  let evictedIds: string[] = [];
   useAgentStore.setState((state) => {
     const view = mergeView(state.views[incoming.id], incoming);
+    const pruned = pruneViewsMap(
+      { ...state.views, [view.id]: view },
+      state.slots,
+      state.selected,
+      state.inflightPrompts,
+      state.views,
+    );
+    evictedIds = pruned.evictedIds;
     return {
-      views: { ...state.views, [view.id]: view },
-      sessions: { ...state.sessions, [view.id]: view },
+      views: pruned.views,
+      sessions: {
+        ...state.sessions,
+        [view.id]: toSessionSummary(view),
+      },
     };
   });
+  notifyEvictedViews(evictedIds);
 }
 const openingSessions = new Map<string, Promise<void>>();
 const connectingSessions = new Set<string>();
@@ -320,19 +438,34 @@ export async function resolveAgentImageSupport(id: string): Promise<boolean> {
 
 export function focusAgentSession(id: string, open = true) {
   const state = useAgentStore.getState();
+  touchWarmView(id);
   markTaskRead(`agent:${id}`);
   saveLocal("codev.agent.selected", id);
   const sessionWsId = state.sessions[id]?.workspaceId;
   const sessionWs = state.workspaces.find((w) => w.id === sessionWsId);
-  useAgentStore.setState({
-    selected: id,
-    activeViewport: Math.max(0, state.slots.indexOf(id)),
-    workspaceId:
-      sessionWs && !isChatWorkspace(sessionWs)
-        ? sessionWs.id
-        : state.workspaceId,
-    unread: state.unread.filter((v) => v !== id),
+  let evictedIds: string[] = [];
+  useAgentStore.setState((s) => {
+    const pruned = pruneViewsMap(
+      s.views,
+      s.slots,
+      id,
+      s.inflightPrompts,
+      s.views,
+    );
+    evictedIds = pruned.evictedIds;
+    return {
+      selected: id,
+      activeViewport: Math.max(0, s.slots.indexOf(id)),
+      opened: syncOpened(s.slots, id),
+      views: pruned.views,
+      workspaceId:
+        sessionWs && !isChatWorkspace(sessionWs)
+          ? sessionWs.id
+          : s.workspaceId,
+      unread: s.unread.filter((v) => v !== id),
+    };
   });
+  notifyEvictedViews(evictedIds);
   const view = state.views[id];
   if (open && (state.selected !== id || !view)) {
     void openSession(id).catch(state.report);
@@ -344,10 +477,14 @@ export function consumeFrameForTest(frame: Frame) {
 function restore(snapshot: HostSnapshot) {
   const previous = useAgentStore.getState();
   const sessions = Object.fromEntries(
-    snapshot.sessions.map((session) => [session.id, session]),
+    snapshot.sessions.map((session) => [
+      session.id,
+      toSessionSummary(session),
+    ]),
   );
   const sameHost = previous.serverId === snapshot.serverId;
-  const views = Object.fromEntries(
+  if (!sameHost) warmViewOrder.length = 0;
+  const survivingViews = Object.fromEntries(
     Object.entries(previous.views).filter(
       ([id, view]) => sameHost && sessions[id]?.instanceId === view.instanceId,
     ),
@@ -390,12 +527,17 @@ function restore(snapshot: HostSnapshot) {
     : preferred && nextSlots.includes(preferred)
       ? preferred
       : (nextSlots.find(Boolean) ?? null);
-  const nextOpened = [
-    ...new Set([
-      ...previous.opened.filter((id) => !!sessions[id]),
-      ...nextSlots.filter((id): id is string => !!id),
-    ]),
-  ];
+  const nextOpened = syncOpened(nextSlots, selected);
+  for (const id of nextOpened) {
+    if (survivingViews[id]) touchWarmView(id);
+  }
+  const { views, evictedIds } = pruneViewsMap(
+    survivingViews,
+    nextSlots,
+    selected,
+    previous.inflightPrompts,
+    previous.views,
+  );
   const regularWorkspaces = snapshot.workspaces.filter(
     (w) => !isChatWorkspace(w),
   );
@@ -423,6 +565,7 @@ function restore(snapshot: HostSnapshot) {
       : Math.max(0, nextSlots.indexOf(selected)),
     opened: nextOpened,
   });
+  notifyEvictedViews(evictedIds);
   if (snapshot.vcsSnapshots?.length || snapshot.forgeInboxes?.length) {
     emitHostEvent("host.snapshot", {
       vcsSnapshots: snapshot.vcsSnapshots,
@@ -464,13 +607,23 @@ export async function withInflightPrompt<T>(
   try {
     return await run();
   } finally {
+    let evictedIds: string[] = [];
     useAgentStore.setState((s) => {
       const nextCount = (s.inflightPrompts[sessionId] ?? 1) - 1;
       const next = { ...s.inflightPrompts };
       if (nextCount > 0) next[sessionId] = nextCount;
       else delete next[sessionId];
-      return { inflightPrompts: next };
+      const pruned = pruneViewsMap(
+        s.views,
+        s.slots,
+        s.selected,
+        next,
+        s.views,
+      );
+      evictedIds = pruned.evictedIds;
+      return { inflightPrompts: next, views: pruned.views };
     });
+    notifyEvictedViews(evictedIds);
   }
 }
 
@@ -501,17 +654,27 @@ function consume(frame: Frame) {
     }
     return;
   }
+  if (event.kind === "host.devices.changed") {
+    const devices = event.payload as import("./AgentSettingsPanels").PairedDevices;
+    if (Array.isArray(devices?.devices) && Array.isArray(devices?.pending)) {
+      emitHostEvent("host.devices.changed", devices);
+    }
+    return;
+  }
   if (event.kind === "host.changed") {
     const value = event.payload as Pick<
       HostSnapshot,
       "workspaces" | "sessions" | "harnesses"
     >;
+    let evictedIds: string[] = [];
     useAgentStore.setState((s) => {
       const nextSessions = Object.fromEntries(
         value.sessions.map((v) => {
           const prevSummary = s.sessions[v.id];
           const prevView = s.views[v.id];
-          const merged = prevSummary ? { ...prevSummary, ...v } : v;
+          const merged = toSessionSummary(
+            prevSummary ? { ...prevSummary, ...v } : v,
+          );
           if (
             prevView &&
             prevView.instanceId === v.instanceId &&
@@ -529,7 +692,7 @@ function consume(frame: Frame) {
           return [v.id, merged];
         }),
       );
-      const nextViews = Object.fromEntries(
+      const survivingViews = Object.fromEntries(
         Object.entries(s.views)
           .filter(([id]) => !!nextSessions[id])
           .map(([id, prevView]) => [
@@ -540,14 +703,24 @@ function consume(frame: Frame) {
       const nextSlots = s.slots.map((id) =>
         id && nextSessions[id] ? id : null,
       );
+      const nextSelected =
+        s.selected && nextSessions[s.selected] ? s.selected : null;
+      const pruned = pruneViewsMap(
+        survivingViews,
+        nextSlots,
+        nextSelected,
+        s.inflightPrompts,
+        s.views,
+      );
+      evictedIds = pruned.evictedIds;
       return {
         workspaces: value.workspaces,
         harnesses: value.harnesses,
         sessions: nextSessions,
-        views: nextViews,
+        views: pruned.views,
         slots: nextSlots,
-        opened: s.opened.filter((id) => !!nextSessions[id]),
-        selected: s.selected && nextSessions[s.selected] ? s.selected : null,
+        opened: syncOpened(nextSlots, nextSelected),
+        selected: nextSelected,
         workspaceId:
           s.workspaceId &&
           value.workspaces.some(
@@ -557,6 +730,7 @@ function consume(frame: Frame) {
             : (value.workspaces.find((w) => !isChatWorkspace(w))?.id ?? null),
       };
     });
+    notifyEvictedViews(evictedIds);
     return;
   }
   if (event.kind !== "session.patch" && event.kind !== "session.summary")
@@ -660,14 +834,26 @@ function consume(frame: Frame) {
         .catch((e) => console.warn("Agent 语音输出不可用", e));
     }
   }
+  let evictedIds: string[] = [];
   useAgentStore.setState((s) => {
     const prevSummary = s.sessions[view.id];
     const prevView = s.views[view.id];
-    const nextSummary = prevSummary ? { ...prevSummary, ...view } : view;
+    const nextSummary = toSessionSummary(
+      prevSummary ? { ...prevSummary, ...view } : view,
+    );
     if (event.kind === "session.patch") {
+      touchWarmView(view.id);
+      const pruned = pruneViewsMap(
+        { ...s.views, [view.id]: view },
+        s.slots,
+        s.selected,
+        s.inflightPrompts,
+        s.views,
+      );
+      evictedIds = pruned.evictedIds;
       return {
         sessions: { ...s.sessions, [view.id]: nextSummary },
-        views: { ...s.views, [view.id]: view },
+        views: pruned.views,
       };
     }
     const syncedView = syncSummaryIntoView(prevView, nextSummary);
@@ -676,6 +862,18 @@ function consume(frame: Frame) {
       syncedView === prevView &&
       prevView.instanceId === nextSummary.instanceId &&
       (prevView.revision ?? 0) > (nextSummary.revision ?? 0);
+    const candidateViews = syncedView
+      ? { ...s.views, [view.id]: syncedView }
+      : s.views;
+    if (syncedView) touchWarmView(view.id);
+    const pruned = pruneViewsMap(
+      candidateViews,
+      s.slots,
+      s.selected,
+      s.inflightPrompts,
+      s.views,
+    );
+    evictedIds = pruned.evictedIds;
     return {
       sessions: {
         ...s.sessions,
@@ -687,9 +885,10 @@ function consume(frame: Frame) {
             }
           : nextSummary,
       },
-      ...(syncedView ? { views: { ...s.views, [view.id]: syncedView } } : {}),
+      views: pruned.views,
     };
   });
+  notifyEvictedViews(evictedIds);
 }
 function establish(options: ConnectionOptions, mobile: boolean) {
   useAgentStore.setState({ mobile, error: "" });
@@ -839,11 +1038,25 @@ export const useAgentStore = create<State>((set, get) => ({
     if (previous >= 0 && previous !== index)
       [slots[index], slots[previous]] = [slots[previous], slots[index]];
     else slots[index] = id;
-    set({
-      slots,
-      activeViewport: index,
-      opened: [...new Set([...state.opened, id])],
+    touchWarmView(id);
+    let evictedIds: string[] = [];
+    set((s) => {
+      const pruned = pruneViewsMap(
+        s.views,
+        slots,
+        id,
+        s.inflightPrompts,
+        s.views,
+      );
+      evictedIds = pruned.evictedIds;
+      return {
+        slots,
+        activeViewport: index,
+        opened: syncOpened(slots, id),
+        views: pruned.views,
+      };
     });
+    notifyEvictedViews(evictedIds);
     if (state.selected !== id) discardEmptySession(state.selected, slots);
     saveLocal("codev.agent.slots", JSON.stringify(slots));
     focusAgentSession(id, false);
@@ -974,6 +1187,7 @@ export const useAgentStore = create<State>((set, get) => ({
     const previous = get();
     for (const id of previous.slots) discardEmptySession(id, nextSlots);
     saveLocal("codev.agent.slots", JSON.stringify(nextSlots));
+    let evictedIds: string[] = [];
     set((s) => {
       const nextSelected =
         s.selected && nextSlots.includes(s.selected)
@@ -987,17 +1201,25 @@ export const useAgentStore = create<State>((set, get) => ({
           : nextSlots.indexOf(null);
       if (nextSelected) saveLocal(STORAGE_KEYS.agentSelected, nextSelected);
       else removeKey(STORAGE_KEYS.agentSelected);
+      const pruned = pruneViewsMap(
+        s.views,
+        nextSlots,
+        nextSelected,
+        s.inflightPrompts,
+        s.views,
+      );
+      evictedIds = pruned.evictedIds;
       return {
         slots: nextSlots,
-        opened: s.opened.filter(
-          (id) => nextSlots.includes(id) || id === s.selected,
-        ),
+        opened: syncOpened(nextSlots, nextSelected),
+        views: pruned.views,
         selected: nextSelected,
         activeViewport: nextSelected
           ? nextSlots.indexOf(nextSelected)
           : Math.max(0, emptyIndex),
       };
     });
+    notifyEvictedViews(evictedIds);
   },
   focusViewport: (index) => {
     const state = get();

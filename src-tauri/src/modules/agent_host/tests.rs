@@ -1627,5 +1627,63 @@ fn write_pi_branch_until_preserves_selected_assistant_turn_and_excludes_later_tu
     assert_eq!(info["parentId"], "a1");
 }
 
+#[test]
+fn pairing_lifecycle_emits_host_devices_changed_and_tracks_challenge() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+    let mut events = host.events.subscribe();
+
+    lock(&host.auth).challenge = Some(super::auth::PairingChallenge {
+        nonce: "nonce-123".into(),
+        code: "654321".into(),
+        expires: super::protocol::now() + 300,
+        attempts: 0,
+    });
+    assert_eq!(host.device_snapshot().unwrap()["hasActiveChallenge"], true);
+
+    let claim_secret = "a".repeat(32);
+    let requested = host
+        .request_device(
+            "100.64.0.1",
+            json!({
+                "nonce": "nonce-123",
+                "code": "654321",
+                "claimSecret": claim_secret,
+                "deviceName": "我的手机",
+            }),
+        )
+        .unwrap();
+    let request_id = requested["requestId"].as_str().unwrap().to_string();
+
+    let ev1 = events.try_recv().unwrap();
+    assert_eq!(ev1.kind, "host.devices.changed");
+    assert_eq!(ev1.payload["hasActiveChallenge"], false);
+    assert_eq!(ev1.payload["pending"].as_array().unwrap().len(), 1);
+    assert_eq!(ev1.payload["pending"][0]["name"], "我的手机");
+
+    host.decide_device(&request_id, true).unwrap();
+    let ev2 = events.try_recv().unwrap();
+    assert_eq!(ev2.kind, "host.devices.changed");
+    assert_eq!(ev2.payload["pending"].as_array().unwrap().len(), 0);
+
+    let claimed = host
+        .claim_device(
+            "100.64.0.1",
+            json!({
+                "requestId": request_id,
+                "claimSecret": claim_secret,
+            }),
+        )
+        .unwrap();
+    assert_eq!(claimed["status"], "approved");
+
+    let ev3 = events.try_recv().unwrap();
+    assert_eq!(ev3.kind, "host.devices.changed");
+    let devices = ev3.payload["devices"].as_array().unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0]["name"], "我的手机");
+    assert_eq!(devices[0]["revoked"], false);
+}
+
 
 

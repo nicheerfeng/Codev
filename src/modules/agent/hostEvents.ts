@@ -4,6 +4,7 @@
  */
 
 import type { ForgeInboxSnapshot, VcsSnapshot } from "@/modules/vcs/types";
+import type { PairedDevices } from "./AgentSettingsPanels";
 
 type HostEventMap = {
   "host.snapshot": {
@@ -12,6 +13,8 @@ type HostEventMap = {
   };
   "vcs.changed": { snapshot: VcsSnapshot };
   "forge.updated": { inbox: ForgeInboxSnapshot };
+  "host.devices.changed": PairedDevices;
+  "views.evicted": { sessionIds: string[] };
 };
 
 type Listener<K extends keyof HostEventMap> = (
@@ -24,6 +27,8 @@ const listeners: {
   "host.snapshot": new Set(),
   "vcs.changed": new Set(),
   "forge.updated": new Set(),
+  "host.devices.changed": new Set(),
+  "views.evicted": new Set(),
 };
 
 export function onHostEvent<K extends keyof HostEventMap>(

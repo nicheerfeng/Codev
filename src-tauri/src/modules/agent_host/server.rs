@@ -383,6 +383,9 @@ fn redact_event(event: &mut Event) {
                 }
             }
         }
+        "host.devices.changed" => {
+            event.payload = json!({});
+        }
         _ => {}
     }
 }

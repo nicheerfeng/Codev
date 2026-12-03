@@ -12,6 +12,7 @@ import { Settings01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { onHostEvent } from "./hostEvents";
 import {
   type PairedDevices as Devices,
   type Diagnosis,
@@ -122,6 +123,27 @@ export function AgentSettings({
     [report],
   );
 
+  const applyDevices = useCallback((nextDevices: Devices) => {
+    setDevices(nextDevices);
+    if (nextDevices.hasActiveChallenge === false) {
+      setPair(null);
+    }
+  }, []);
+
+  const refreshRemote = useCallback(async () => {
+    try {
+      const [nextRemote, nextDevices] = await Promise.all([
+        useAgentStore.getState().command<Remote>("host.remote.status"),
+        useAgentStore.getState().command<Devices>("host.devices"),
+      ]);
+      setRemote(nextRemote);
+      applyDevices(nextDevices);
+    } catch (e) {
+      setSettingsError(String(e));
+      report(e);
+    }
+  }, [applyDevices, report]);
+
   const refresh = useCallback(async () => {
     try {
       const [remote, devices, diag, pol, harnesses] = await Promise.all([
@@ -137,7 +159,7 @@ export function AgentSettings({
       ]);
       useAgentStore.setState({ harnesses });
       setRemote(remote);
-      setDevices(devices);
+      applyDevices(devices);
       setDiagnoses(
         Object.fromEntries((diag?.items ?? []).map((item) => [item.id, item])),
       );
@@ -146,7 +168,7 @@ export function AgentSettings({
       setSettingsError(String(e));
       report(e);
     }
-  }, [report]);
+  }, [applyDevices, report]);
 
   const loadDocs = useCallback(async () => {
     try {
@@ -190,13 +212,23 @@ export function AgentSettings({
     };
   }, [open, refresh, loadDocs]);
 
+  const inRemoteTab = open && panel === "general" && generalTab === "remote";
+
   useEffect(() => {
-    if (!open || panel !== "remote") return;
+    if (!open) return;
+    return onHostEvent("host.devices.changed", (nextDevices) => {
+      applyDevices(nextDevices);
+    });
+  }, [open, applyDevices]);
+
+  useEffect(() => {
+    if (!inRemoteTab) return;
+    void refreshRemote();
     const timer = setInterval(() => {
-      void refresh();
+      void refreshRemote();
     }, 2500);
     return () => clearInterval(timer);
-  }, [open, panel, refresh]);
+  }, [inRemoteTab, refreshRemote]);
 
   useEffect(() => {
     if (!pair || !address) {
@@ -219,7 +251,14 @@ export function AgentSettings({
   const act = async (operation: string, payload: unknown = {}) => {
     try {
       await useAgentStore.getState().command(operation, payload);
-      await refresh();
+      if (
+        operation.startsWith("host.remote.") ||
+        operation.startsWith("host.device.")
+      ) {
+        await refreshRemote();
+      } else {
+        await refresh();
+      }
       setSettingsError("");
       return true;
     } catch (e) {
@@ -726,7 +765,7 @@ export function AgentSettings({
                         })
                         .catch(showError)
                     }
-                    onRefreshStatus={() => void refresh()}
+                    onRefreshStatus={() => void refreshRemote()}
                     onReset={() => {
                       if (
                         !window.confirm(

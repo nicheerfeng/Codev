@@ -19,12 +19,15 @@ import {
 } from "@/modules/agent/sidebarOrder";
 import { AgentHostClient } from "./client";
 import { resolveContextPercent } from "./ContextViz";
+import { onHostEvent } from "./hostEvents";
 import { splitInlineThinking } from "./inlineThinking";
 import { parsePlanEntries } from "./PlanAndRequest";
 import {
+  MAX_WARM_BG_VIEWS,
   consumeFrameForTest,
   mergeView,
   shareMessage,
+  toSessionSummary,
   useAgentStore,
   withInflightPrompt,
 } from "./store";
@@ -1153,5 +1156,190 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     );
     expect(canForkSection).toContain('block.message.role === "assistant"');
     expect(canForkSection).not.toContain('block.message.role === "user"');
+  });
+
+  it("syncs remote pairing/device state via host.devices.changed and general/remote tab check", () => {
+    const received: Array<{
+      devices: Array<{ id: string; name: string }>;
+      pending: Array<{ id: string; name: string }>;
+      hasActiveChallenge?: boolean;
+    }> = [];
+    const off = onHostEvent("host.devices.changed", (payload) => {
+      received.push(payload);
+    });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 9,
+        kind: "host.devices.changed",
+        payload: {
+          devices: [
+            { id: "dev-1", name: "我的手机", pairedAt: 1000, revoked: false },
+          ],
+          pending: [],
+          remoteWriteDevices: [],
+          hasActiveChallenge: false,
+        },
+      },
+    });
+    off();
+    expect(received[0]?.devices[0]?.name).toBe("我的手机");
+    expect(received[0]?.hasActiveChallenge).toBe(false);
+
+    const settingsSource = readFileSync(
+      resolve(__dirname, "AgentSettings.tsx"),
+      "utf8",
+    );
+    expect(settingsSource).toContain(
+      'const inRemoteTab = open && panel === "general" && generalTab === "remote"',
+    );
+    expect(settingsSource).toContain('onHostEvent("host.devices.changed"');
+    expect(settingsSource).not.toContain('panel !== "remote"');
+  });
+
+  it("evicts excess inactive idle views while keeping active, slot, busy, and waiting sessions", () => {
+    const mkView = (
+      id: string,
+      overrides: Partial<SessionView> = {},
+    ): SessionView => ({
+      ...makeView({ id }),
+      messages: [makeMessage({ id: `${id}-msg`, text: "payload" })],
+      ...overrides,
+    });
+    const baseSessions = [
+      "s-slot",
+      "s-busy",
+      "s-wait",
+      "s-bg-1",
+      "s-bg-2",
+      "s-bg-3",
+      "s-bg-4",
+    ];
+    consumeFrameForTest({
+      type: "snapshot",
+      snapshot: {
+        protocolVersion: 1,
+        serverId: "evict-srv",
+        sequence: 1,
+        workspaces: [{ id: "ws1", cwd: "/repo", title: "Repo" }],
+        harnesses: [],
+        sessions: baseSessions.map((id) => toSessionSummary(mkView(id))),
+      },
+    });
+    useAgentStore.setState({
+      slots: ["s-slot"],
+      selected: "s-slot",
+      opened: ["s-slot", "s-bg-1", "s-bg-2", "s-bg-3"],
+      views: {},
+    });
+
+    const evicted: string[] = [];
+    const off = onHostEvent("views.evicted", ({ sessionIds }) => {
+      evicted.push(...sessionIds);
+    });
+
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 2,
+        kind: "session.patch",
+        sessionId: "s-slot",
+        payload: {
+          view: mkView("s-slot"),
+          messageUpserts: [makeMessage({ id: "slot-msg", text: "slot" })],
+          messageOrder: ["slot-msg"],
+        },
+      },
+    });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 3,
+        kind: "session.patch",
+        sessionId: "s-busy",
+        payload: {
+          view: mkView("s-busy", { state: "working" }),
+          messageUpserts: [makeMessage({ id: "busy-msg", text: "busy" })],
+          messageOrder: ["busy-msg"],
+        },
+      },
+    });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 4,
+        kind: "session.patch",
+        sessionId: "s-wait",
+        payload: {
+          view: mkView("s-wait", {
+            state: "waiting",
+            pendingRequests: [
+              {
+                id: "req-1",
+                kind: "approval",
+                title: "Approve",
+                message: "Proceed?",
+                options: ["allow"],
+                defaultValue: "allow",
+              },
+            ],
+          }),
+          messageUpserts: [makeMessage({ id: "wait-msg", text: "wait" })],
+          messageOrder: ["wait-msg"],
+        },
+      },
+    });
+
+    for (const bgId of ["s-bg-1", "s-bg-2", "s-bg-3", "s-bg-4"]) {
+      consumeFrameForTest({
+        type: "event",
+        event: {
+          protocolVersion: 1,
+          sequence: 5,
+          kind: "session.patch",
+          sessionId: bgId,
+          payload: {
+            view: mkView(bgId, { state: "idle" }),
+            messageUpserts: [makeMessage({ id: `${bgId}-m`, text: bgId })],
+            messageOrder: [`${bgId}-m`],
+          },
+        },
+      });
+    }
+
+    useAgentStore.getState().setSlots(["s-slot"]);
+    off();
+
+    const state = useAgentStore.getState();
+    expect(MAX_WARM_BG_VIEWS).toBe(2);
+    expect(state.views["s-slot"]).toBeDefined();
+    expect(state.views["s-busy"]).toBeDefined();
+    expect(state.views["s-wait"]).toBeDefined();
+    expect(state.views["s-bg-3"]).toBeDefined();
+    expect(state.views["s-bg-4"]).toBeDefined();
+    expect(state.views["s-bg-1"]).toBeUndefined();
+    expect(state.views["s-bg-2"]).toBeUndefined();
+    expect(evicted).toContain("s-bg-1");
+    expect(evicted).toContain("s-bg-2");
+    expect(state.opened).toEqual(["s-slot"]);
+    expect("messages" in state.sessions["s-bg-1"]).toBe(false);
+    expect("messages" in state.sessions["s-slot"]).toBe(false);
+  });
+
+  it("virtualizes transcript message blocks and cleans caches on view eviction", () => {
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+    expect(transcriptSource).toContain('from "@tanstack/react-virtual"');
+    expect(transcriptSource).toContain("useVirtualizer(");
+    expect(transcriptSource).toContain("virtualRows.map(");
+    expect(transcriptSource).toContain("virtualizer.measureElement");
+    expect(transcriptSource).toContain("MAX_SCROLL_MEMORY = 40");
+    expect(transcriptSource).toContain('onHostEvent("views.evicted"');
   });
 });

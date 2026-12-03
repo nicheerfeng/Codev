@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Streamdown } from "streamdown";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -78,6 +79,7 @@ import {
   type TurnProcessBlock,
   type TurnStep,
 } from "./turnTimeline";
+import { onHostEvent } from "./hostEvents";
 import { useAgentStore } from "./store";
 import {
   isBusy,
@@ -105,10 +107,40 @@ type ScrollMemoryEntry = {
   following: boolean;
 };
 
+const MAX_SCROLL_MEMORY = 40;
 const scrollMemory = new Map<string, ScrollMemoryEntry>();
 const MAX_CACHED_IMAGE_THUMBS = 120;
 const sessionThumbCache = new Map<string, string>();
 const sessionThumbInflight = new Map<string, Promise<string | null>>();
+
+function rememberScrollEntry(
+  sessionId: string,
+  entry: ScrollMemoryEntry,
+): void {
+  if (scrollMemory.has(sessionId)) scrollMemory.delete(sessionId);
+  else if (scrollMemory.size >= MAX_SCROLL_MEMORY) {
+    const oldest = scrollMemory.keys().next().value;
+    if (oldest) scrollMemory.delete(oldest);
+  }
+  scrollMemory.set(sessionId, entry);
+}
+
+export function evictTranscriptSessionCaches(sessionIds: string[]): void {
+  for (const sessionId of sessionIds) {
+    scrollMemory.delete(sessionId);
+    const prefix = `${sessionId}:`;
+    for (const key of sessionThumbCache.keys()) {
+      if (key.startsWith(prefix)) sessionThumbCache.delete(key);
+    }
+    for (const key of sessionThumbInflight.keys()) {
+      if (key.startsWith(prefix)) sessionThumbInflight.delete(key);
+    }
+  }
+}
+
+onHostEvent("views.evicted", ({ sessionIds }) => {
+  evictTranscriptSessionCaches(sessionIds);
+});
 
 function rememberThumbCache(key: string, src: string): void {
   if (sessionThumbCache.size >= MAX_CACHED_IMAGE_THUMBS) {
@@ -953,7 +985,7 @@ export function AgentTranscript({
     const anchor = Array.from(
       node.querySelectorAll<HTMLElement>("[data-agent-message-id]"),
     ).find((item) => item.getBoundingClientRect().bottom > top);
-    scrollMemory.set(session.id, {
+    rememberScrollEntry(session.id, {
       id: anchor?.dataset.agentMessageId ?? "",
       offset: anchor ? anchor.getBoundingClientRect().top - top : 0,
       following: following.current,
@@ -962,6 +994,82 @@ export function AgentTranscript({
   const running = isBusy(session);
   const turnRunning =
     session.state === "working" || session.state === "stopping";
+  const mobile = useAgentStore((s) => s.mobile);
+  const sessionWorkspace = useAgentStore((s) =>
+    s.workspaces.find((w) => w.id === session.workspaceId),
+  );
+  const chatMode = isChatWorkspace(sessionWorkspace);
+  const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled) && !chatMode;
+  const cwd = sessionWorkspace?.cwd ?? "";
+  const turnGit = chatMode
+    ? null
+    : ((session.statuses?.turnGit as VcsTurnDiffSummary | undefined) ?? null);
+  const blocks = useMemo(
+    () => buildTranscriptBlocks(session.messages, turnRunning, cwd, turnGit),
+    [session.messages, turnRunning, cwd, turnGit],
+  );
+  const blockIndexByMessageId = useMemo(() => {
+    const map = new Map<string, number>();
+    blocks.forEach((block, index) => {
+      if (block.kind === "message") {
+        map.set(block.message.id, index);
+      } else {
+        for (const step of block.steps) {
+          if (step.kind === "explore") {
+            for (const msg of step.messages) map.set(msg.id, index);
+          } else if ("message" in step) {
+            map.set(step.message.id, index);
+          } else {
+            map.set(step.id, index);
+          }
+        }
+      }
+    });
+    return map;
+  }, [blocks]);
+  const hasTurnChanges = useMemo(
+    () => blocks.some((b) => b.kind === "process" && b.fileChanges.length > 0),
+    [blocks],
+  );
+  const fallbackTurnChanges = useMemo(
+    () => (hasTurnChanges ? [] : collectTurnFileChanges(session.messages, cwd)),
+    [hasTurnChanges, session.messages, cwd],
+  );
+  const virtualListRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: blocks.length,
+    getScrollElement: () => scroll.current,
+    estimateSize: (index) => {
+      const block = blocks[index];
+      if (!block) return 96;
+      if (block.kind === "process") {
+        return 44 + Math.min(block.steps.length, 4) * 24;
+      }
+      const lineCount = Math.min(
+        36,
+        Math.max(1, Math.ceil(block.message.text.length / 56)),
+      );
+      return block.message.role === "user"
+        ? Math.max(64, 44 + lineCount * 22)
+        : Math.max(
+            88,
+            48 + lineCount * 24 + (block.message.images.length ? 160 : 0),
+          );
+    },
+    overscan: 6,
+    getItemKey: (index) => {
+      const block = blocks[index];
+      return block?.kind === "process"
+        ? block.id
+        : (block?.message.id ?? index);
+    },
+  });
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _delta,
+    instance,
+  ) => !following.current && item.start < (instance.scrollOffset ?? 0);
+  const virtualRows = virtualizer.getVirtualItems();
   useLayoutEffect(() => {
     if (!turnRunning) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -1009,7 +1117,7 @@ export function AgentTranscript({
     userUntil.current = 0;
     following.current = true;
     setAway(false);
-    scrollMemory.set(session.id, { id: "", offset: 0, following: true });
+    rememberScrollEntry(session.id, { id: "", offset: 0, following: true });
     const pin = () => {
       const node = scroll.current;
       if (node) {
@@ -1028,20 +1136,33 @@ export function AgentTranscript({
     const node = scroll.current;
     if (!node) return;
     const first = session.messages[0]?.id ?? "";
+    let restoreFrame: number | undefined;
     if (!restored.current && session.messages.length) {
       restored.current = true;
-      const anchor = saved.current?.id
-        ? node.querySelector<HTMLElement>(
-            `[data-agent-message-id="${CSS.escape(saved.current.id)}"]`,
-          )
-        : null;
-      if (anchor && saved.current && !saved.current.following) {
+      const savedEntry = saved.current;
+      if (savedEntry?.id && !savedEntry.following) {
         following.current = false;
-        node.scrollTop +=
-          anchor.getBoundingClientRect().top -
-          node.getBoundingClientRect().top -
-          saved.current.offset;
         setAway(true);
+        const blockIdx = blockIndexByMessageId.get(savedEntry.id);
+        if (blockIdx !== undefined) {
+          virtualizer.scrollToIndex(blockIdx, { align: "start" });
+        }
+        const savedId = savedEntry.id;
+        const savedOffset = savedEntry.offset;
+        const refine = () => {
+          const anchor = node.querySelector<HTMLElement>(
+            `[data-agent-message-id="${CSS.escape(savedId)}"]`,
+          );
+          if (anchor) {
+            node.scrollTop +=
+              anchor.getBoundingClientRect().top -
+              node.getBoundingClientRect().top -
+              savedOffset;
+            lastScrollTop.current = node.scrollTop;
+          }
+        };
+        refine();
+        restoreFrame = requestAnimationFrame(refine);
       } else if (following.current) {
         node.scrollTop = node.scrollHeight;
       }
@@ -1058,12 +1179,15 @@ export function AgentTranscript({
     }
     lastScrollTop.current = node.scrollTop;
     previous.current = { first, height: node.scrollHeight };
+    return () => {
+      if (restoreFrame !== undefined) cancelAnimationFrame(restoreFrame);
+    };
   }, [session.messages, session.pendingRequests, session.state]);
   const bottom = () => {
     userUntil.current = 0;
     following.current = true;
     setAway(false);
-    scrollMemory.set(session.id, { id: "", offset: 0, following: true });
+    rememberScrollEntry(session.id, { id: "", offset: 0, following: true });
     scroll.current?.scrollTo({
       top: scroll.current.scrollHeight,
       behavior: "smooth",
@@ -1171,10 +1295,17 @@ export function AgentTranscript({
     if (!matches.length) return;
     const next = (index + matches.length) % matches.length;
     setHit(next);
-    const el = scroll.current?.querySelector<HTMLElement>(
-      `[data-agent-message-id="${CSS.escape(matches[next].id)}"]`,
-    );
-    if (el) {
+    const targetId = matches[next].id;
+    userUntil.current = performance.now() + 1000;
+    const blockIdx = blockIndexByMessageId.get(targetId);
+    if (blockIdx !== undefined) {
+      virtualizer.scrollToIndex(blockIdx, { align: "center" });
+    }
+    const focusMatchElement = () => {
+      const el = scroll.current?.querySelector<HTMLElement>(
+        `[data-agent-message-id="${CSS.escape(targetId)}"]`,
+      );
+      if (!el) return false;
       let parent = el.parentElement;
       while (parent && parent !== scroll.current) {
         if (parent instanceof HTMLDetailsElement && !parent.open) {
@@ -1184,6 +1315,12 @@ export function AgentTranscript({
       }
       userUntil.current = performance.now() + 1000;
       el.scrollIntoView({ block: "center", behavior: "smooth" });
+      return true;
+    };
+    if (!focusMatchElement()) {
+      requestAnimationFrame(() => {
+        focusMatchElement();
+      });
     }
   };
   useEffect(() => {
@@ -1219,16 +1356,35 @@ export function AgentTranscript({
       setActiveTurnId((prev) => (prev === lastId ? prev : lastId));
       return;
     }
-    const anchorY =
-      node.getBoundingClientRect().top +
-      Math.min(180, Math.max(48, node.clientHeight * 0.35));
+    const anchorOffset = Math.min(
+      180,
+      Math.max(48, node.clientHeight * 0.35),
+    );
+    const anchorScreenY = node.getBoundingClientRect().top + anchorOffset;
+    const listOffsetInScroll = virtualListRef.current
+      ? virtualListRef.current.getBoundingClientRect().top -
+        node.getBoundingClientRect().top +
+        node.scrollTop
+      : 0;
+    const anchorVirtualY = node.scrollTop + anchorOffset - listOffsetInScroll;
     let active = turns[0].id;
     for (const turn of turns) {
       const el = node.querySelector<HTMLElement>(
         `[data-agent-message-id="${CSS.escape(turn.id)}"]`,
       );
-      if (!el) continue;
-      if (el.getBoundingClientRect().top <= anchorY) {
+      if (el) {
+        if (el.getBoundingClientRect().top <= anchorScreenY) {
+          active = turn.id;
+        } else {
+          break;
+        }
+        continue;
+      }
+      const blockIdx = blockIndexByMessageId.get(turn.id);
+      if (blockIdx === undefined) continue;
+      const offset = virtualizer.measurementsCache[blockIdx]?.start;
+      if (offset === undefined) continue;
+      if (offset <= anchorVirtualY) {
         active = turn.id;
       } else {
         break;
@@ -1275,34 +1431,25 @@ export function AgentTranscript({
       following.current = false;
       setAway(true);
     }
-    node
-      .querySelector<HTMLElement>(
-        `[data-agent-message-id="${CSS.escape(turnId)}"]`,
-      )
-      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const blockIdx = blockIndexByMessageId.get(turnId);
+    if (blockIdx !== undefined) {
+      virtualizer.scrollToIndex(blockIdx, { align: "start" });
+    }
+    const el = node.querySelector<HTMLElement>(
+      `[data-agent-message-id="${CSS.escape(turnId)}"]`,
+    );
+    if (el) {
+      el.scrollIntoView({ block: "start", behavior: "smooth" });
+    } else {
+      requestAnimationFrame(() => {
+        scroll.current
+          ?.querySelector<HTMLElement>(
+            `[data-agent-message-id="${CSS.escape(turnId)}"]`,
+          )
+          ?.scrollIntoView({ block: "start", behavior: "auto" });
+      });
+    }
   };
-  const mobile = useAgentStore((s) => s.mobile);
-  const sessionWorkspace = useAgentStore((s) =>
-    s.workspaces.find((w) => w.id === session.workspaceId),
-  );
-  const chatMode = isChatWorkspace(sessionWorkspace);
-  const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled) && !chatMode;
-  const cwd = sessionWorkspace?.cwd ?? "";
-  const turnGit = chatMode
-    ? null
-    : ((session.statuses?.turnGit as VcsTurnDiffSummary | undefined) ?? null);
-  const blocks = useMemo(
-    () => buildTranscriptBlocks(session.messages, turnRunning, cwd, turnGit),
-    [session.messages, turnRunning, cwd, turnGit],
-  );
-  const hasTurnChanges = useMemo(
-    () => blocks.some((b) => b.kind === "process" && b.fileChanges.length > 0),
-    [blocks],
-  );
-  const fallbackTurnChanges = useMemo(
-    () => (hasTurnChanges ? [] : collectTurnFileChanges(session.messages, cwd)),
-    [hasTurnChanges, session.messages, cwd],
-  );
   return (
     <div className="agent-transcript-wrap">
       <PlanProgressStrip messages={session.messages} />
@@ -1528,53 +1675,81 @@ export function AgentTranscript({
                     历史展示由代理的会话恢复结果提供。
                   </p>
                 )}
-              {blocks.map((block) =>
-                block.kind === "process" ? (
-                  <TurnProcessView
-                    key={block.id}
-                    block={block}
-                    sessionId={session.id}
-                    now={now}
-                    cwd={cwd}
-                    mobile={mobile}
-                    searchQuery={query}
-                    onOpenFile={openPath}
-                    onOpenDiff={onOpenDiff}
-                  />
-                ) : (
-                  <div
-                    key={block.message.id}
-                    data-agent-message-id={block.message.id}
-                    className={
-                      query && block.message.text.toLowerCase().includes(query)
-                        ? "agent-search-hit"
-                        : undefined
-                    }
-                  >
-                    <Message
-                      message={block.message}
-                      sessionId={session.id}
-                      hideThinking={block.hideThinking}
-                      canFork={
-                        !session.readOnly &&
-                        !mobile &&
-                        !!session.capabilities.supportsFork &&
-                        block.message.role === "assistant"
-                      }
-                      canEdit={
-                        !session.readOnly &&
-                        !running &&
-                        !isEditingLast &&
-                        block.message.role === "user" &&
-                        block.message.id === lastUserMessageId
-                      }
-                      voicePlaybackEnabled={voicePlaybackEnabled}
-                      onFork={onFork}
-                      onEditToComposer={handleEditToComposer}
-                      onOpenDiff={onOpenDiff}
-                    />
-                  </div>
-                ),
+              {blocks.length > 0 && (
+                <div
+                  ref={virtualListRef}
+                  style={{
+                    height: `${virtualizer.getTotalSize()}px`,
+                    width: "100%",
+                    position: "relative",
+                  }}
+                >
+                  {virtualRows.map((vRow) => {
+                    const block = blocks[vRow.index];
+                    if (!block) return null;
+                    return (
+                      <div
+                        key={vRow.key}
+                        data-index={vRow.index}
+                        data-agent-virtual-row=""
+                        ref={virtualizer.measureElement}
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          width: "100%",
+                          transform: `translateY(${vRow.start}px)`,
+                        }}
+                      >
+                        {block.kind === "process" ? (
+                          <TurnProcessView
+                            block={block}
+                            sessionId={session.id}
+                            now={now}
+                            cwd={cwd}
+                            mobile={mobile}
+                            searchQuery={query}
+                            onOpenFile={openPath}
+                            onOpenDiff={onOpenDiff}
+                          />
+                        ) : (
+                          <div
+                            data-agent-message-id={block.message.id}
+                            className={
+                              query &&
+                              block.message.text.toLowerCase().includes(query)
+                                ? "agent-search-hit"
+                                : undefined
+                            }
+                          >
+                            <Message
+                              message={block.message}
+                              sessionId={session.id}
+                              hideThinking={block.hideThinking}
+                              canFork={
+                                !session.readOnly &&
+                                !mobile &&
+                                !!session.capabilities.supportsFork &&
+                                block.message.role === "assistant"
+                              }
+                              canEdit={
+                                !session.readOnly &&
+                                !running &&
+                                !isEditingLast &&
+                                block.message.role === "user" &&
+                                block.message.id === lastUserMessageId
+                              }
+                              voicePlaybackEnabled={voicePlaybackEnabled}
+                              onFork={onFork}
+                              onEditToComposer={handleEditToComposer}
+                              onOpenDiff={onOpenDiff}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
               <TurnFileChangesBar
                 changes={fallbackTurnChanges}

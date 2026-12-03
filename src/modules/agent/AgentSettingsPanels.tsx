@@ -70,6 +70,7 @@ export type PairedDevices = {
   }>;
   remoteWriteDevices?: string[];
   pending: Array<{ id: string; name: string; expiresAt: number }>;
+  hasActiveChallenge?: boolean;
 };
 
 export function verdictMeta(diagnosis?: Diagnosis) {

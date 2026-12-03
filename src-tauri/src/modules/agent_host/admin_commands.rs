@@ -805,20 +805,23 @@ impl Host {
             "host.remote.reset" => {
                 principal.require_desktop()?;
                 self.disable_remote();
-                let store = lock(&self.store);
-                let devices = store.devices()?;
-                for device in devices {
-                    let revoked = device
-                        .get("revoked")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    if !revoked {
-                        if let Some(id) = device.get("id").and_then(Value::as_str) {
-                            let _ = store.revoke_device(id);
+                {
+                    let store = lock(&self.store);
+                    let devices = store.devices()?;
+                    for device in devices {
+                        let revoked = device
+                            .get("revoked")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if !revoked {
+                            if let Some(id) = device.get("id").and_then(Value::as_str) {
+                                let _ = store.revoke_device(id);
+                            }
                         }
                     }
+                    let _ = store.set_preference("remoteWriteDevices", &json!([]));
                 }
-                let _ = store.set_preference("remoteWriteDevices", &json!([]));
+                self.emit_devices_changed();
                 Ok(self.remote_status())
             }
             "host.pair.start" => {
@@ -827,17 +830,7 @@ impl Host {
             }
             "host.devices" => {
                 principal.require_desktop()?;
-                let devices = lock(&self.store).devices()?;
-                let pending = lock(&self.auth).pending_list();
-                let remote_write_devices = lock(&self.store)
-                    .preference("remoteWriteDevices")
-                    .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
-                    .unwrap_or_default();
-                Ok(json!({
-                    "devices": devices,
-                    "pending": pending,
-                    "remoteWriteDevices": remote_write_devices,
-                }))
+                self.device_snapshot()
             }
             "host.device.write" => {
                 principal.require_desktop()?;
@@ -848,6 +841,7 @@ impl Host {
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
                 )?;
+                self.emit_devices_changed();
                 Ok(json!({ "remoteWriteDevices": list }))
             }
             "host.device.approve" | "host.device.deny" => {
@@ -857,6 +851,7 @@ impl Host {
             "host.device.revoke" => {
                 principal.require_desktop()?;
                 lock(&self.store).revoke_device(&text(payload, "id"))?;
+                self.emit_devices_changed();
                 Ok(json!({}))
             }
             op => Err(format!("不支持的主机管理操作：{op}")),
