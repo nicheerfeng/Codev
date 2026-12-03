@@ -1685,5 +1685,107 @@ fn pairing_lifecycle_emits_host_devices_changed_and_tracks_challenge() {
     assert_eq!(devices[0]["revoked"], false);
 }
 
+#[test]
+fn tail_window_readers_handle_large_entries_branched_pi_pagination_and_codex_fork_meta() {
+    let dir = tempfile::tempdir().unwrap();
+    let pi_file = dir.path().join("large-pi.jsonl");
+
+    // 1) > 32 KB single assistant tail entry must still backfill source_event_id.
+    let big_thinking = "思".repeat(12_000); // 36,000+ UTF-8 bytes
+    let big_entries = [
+        json!({"type":"session","id":"pi-big","cwd":dir.path()}),
+        json!({"type":"message","id":"u-1","parentId":null,"message":{"role":"user","content":"问题"}}),
+        json!({
+            "type":"message",
+            "id":"a-big",
+            "parentId":"u-1",
+            "message":{
+                "role":"assistant",
+                "content":[{"type":"thinking","thinking":big_thinking},{"type":"text","text":"最终结论"}],
+                "usage":{"input":100,"output":50,"totalTokens":150}
+            }
+        }),
+    ];
+    std::fs::write(
+        &pi_file,
+        big_entries
+            .iter()
+            .map(serde_json::Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    let (tail_entries, tail_usage) = super::history::pi_tail_summary(&pi_file);
+    assert!(
+        tail_entries.iter().any(|(id, role, text)| id == "a-big" && role == "assistant" && text == "最终结论"),
+        "entries exceeding 32KB window must still be parsed cleanly"
+    );
+    assert!(tail_usage.is_some());
+
+    // 2) > 2 MB Pi JSONL with abandoned side branch + anchor_entry_id backward pagination.
+    let paged_file = dir.path().join("paged-pi.jsonl");
+    let mut lines = vec![json!({"type":"session","id":"pi-paged","cwd":dir.path()}).to_string()];
+    let filler = "x".repeat(10_500);
+    let mut parent: Option<String> = None;
+    for i in 0..240usize {
+        let id = format!("m-{i}");
+        let role = if i % 2 == 0 { "user" } else { "assistant" };
+        lines.push(
+            json!({
+                "type":"message",
+                "id":id,
+                "parentId":parent,
+                "message":{"role":role,"content":[{"type":"text","text":format!("msg-{i}-{filler}")}]}
+            })
+            .to_string(),
+        );
+        parent = Some(format!("m-{i}"));
+        if i == 100 {
+            lines.push(
+                json!({
+                    "type":"message",
+                    "id":"abandoned-branch",
+                    "parentId":"m-99",
+                    "message":{"role":"assistant","content":[{"type":"text","text":"废弃分支消息"}]}
+                })
+                .to_string(),
+            );
+        }
+    }
+    std::fs::write(&paged_file, lines.join("\n")).unwrap();
+    assert!(std::fs::metadata(&paged_file).unwrap().len() > 2 * 1024 * 1024);
+
+    let (page1, off1) = super::history::read_pi_page(&paged_file, None, None).unwrap();
+    assert_eq!(page1.len(), 200);
+    assert!(off1 > 0);
+    assert!(page1[0].text.starts_with("msg-40-"));
+    assert!(page1.last().unwrap().text.starts_with("msg-239-"));
+    assert!(!page1.iter().any(|m| m.text.contains("废弃分支消息")));
+
+    let anchor = page1[0].source_event_id.as_deref().unwrap();
+    let (page2, off2) = super::history::read_pi_page(&paged_file, Some(off1), Some(anchor)).unwrap();
+    assert_eq!(page2.len(), 40);
+    assert_eq!(off2, 0);
+    assert!(page2[0].text.starts_with("msg-0-"));
+    assert!(page2.last().unwrap().text.starts_with("msg-39-"));
+
+    // 3) Codex fork metadata computes deterministic sha256 fingerprint + occurrence.
+    let codex_msgs = vec![
+        Message { id: "c1".into(), kind: "message".into(), role: "assistant".into(), text: "相同回复".into(), source_event_id: Some("codex:1".into()), ..Message::default() },
+        Message { id: "c2".into(), kind: "message".into(), role: "user".into(), text: "继续".into(), source_event_id: Some("codex:2".into()), ..Message::default() },
+        Message { id: "c3".into(), kind: "message".into(), role: "assistant".into(), text: "相同回复".into(), source_event_id: Some("codex:3".into()), ..Message::default() },
+    ];
+    let (meta, target_idx) = super::acp::build_codex_fork_meta(&codex_msgs, "codex:3").unwrap();
+    assert_eq!(target_idx, 2);
+    let fork = &meta["jetbrains"]["air"]["fork"];
+    assert_eq!(fork["version"], 1);
+    assert_eq!(fork["messageId"], "c3");
+    assert_eq!(fork["messageOccurrence"], 2);
+    assert_eq!(
+        fork["messageFingerprint"],
+        format!("sha256:{}", super::auth::hash("相同回复"))
+    );
+}
+
 
 

@@ -170,6 +170,12 @@ impl Host {
                         &text(payload, "title"),
                     )?
                 };
+                if matches!(text(payload, "harnessId").as_str(), "pi" | "pi-rust") {
+                    if lock(&self.pi_model_catalog).revision.is_empty() {
+                        let _ = self.refresh_pi_model_catalog();
+                    }
+                    self.refresh_pi_model_choices(&id);
+                }
                 if text(payload, "harnessId") != super::pi_rust_install::ID && payload
                     .get("connect")
                     .and_then(Value::as_bool)
@@ -182,6 +188,13 @@ impl Host {
             "session.open" | "runtime.subscribe" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let view = self.view(id)?;
+                if matches!(view.binding.harness_id.as_str(), "pi" | "pi-rust") && view.models.is_empty() {
+                    if lock(&self.pi_model_catalog).revision.is_empty() {
+                        let _ = self.refresh_pi_model_catalog();
+                    }
+                    self.refresh_pi_model_choices(id);
+                }
+                let view = self.view(id)?;
                 if payload.get("loadHistory").and_then(Value::as_bool) != Some(false)
                     && !view.history_loaded && view.instance_id.is_none()
                 {
@@ -190,7 +203,9 @@ impl Host {
                 if payload.get("connect").and_then(Value::as_bool) == Some(true) {
                     self.ensure_runtime(id).await?;
                 }
-                Ok(session_view_for(self.view(id)?, principal))
+                let result = session_view_for(self.view(id)?, principal);
+                self.sync_published_messages(id);
+                Ok(result)
             }
             "session.history" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -201,8 +216,7 @@ impl Host {
                         .and_then(Value::as_u64)
                         .map(|n| n as usize),
                 )
-                .await?;
-                Ok(session_view_for(self.view(id)?, principal))
+                .await
             }
             "session.models.refresh" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -512,6 +526,22 @@ impl Host {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 if operation == "session.model" && matches!(self.view(id)?.binding.harness_id.as_str(), "pi" | "pi-rust") {
                     return self.select_pi_model(id, payload).await;
+                }
+                if operation == "session.thinking" {
+                    let current = self.view(id)?;
+                    if matches!(current.binding.harness_id.as_str(), "pi" | "pi-rust") && current.instance_id.is_none() {
+                        let level = text(payload, "level");
+                        if level.is_empty() || (!current.thinking_levels.is_empty() && !current.thinking_levels.contains(&level)) {
+                            return Err("无效的思考等级".into());
+                        }
+                        self.record_session_preference(id, true, |prefs| {
+                            prefs.thinking_level = Some(level.clone());
+                        })?;
+                        self.update(id, None, |view| {
+                            view.thinking_level = level.clone();
+                        });
+                        return Ok(json!({ "thinkingLevel": level }));
+                    }
                 }
                 let runtime = self.ensure_runtime(id).await?;
                 let _profile = if operation == "session.model" && self.view(id)?.binding.harness_id == super::pi_rust_install::ID {

@@ -713,6 +713,19 @@ impl Host {
             .cloned()
             .ok_or_else(|| "会话不存在".into())
     }
+    pub(super) fn sync_published_messages(&self, id: &str) {
+        let mut state = lock(&self.state);
+        let Some(messages) = state.sessions.get(id).map(|s| s.messages.clone()) else {
+            return;
+        };
+        let published = state.published_messages.entry(id.to_string()).or_default();
+        published.clear();
+        for m in messages {
+            published.insert(m.id.clone(), m);
+        }
+        state.dirty.remove(id);
+        state.dirty_messages.remove(id);
+    }
     pub fn update(&self, id: &str, instance: Option<&str>, f: impl FnOnce(&mut SessionView)) {
         let mut state = lock(&self.state);
         let dirty_ids = if let Some(view) = state.sessions.get_mut(id) {
@@ -1322,10 +1335,15 @@ impl Host {
         let pi = view.binding.harness_id == "pi" || is_pi_rust;
         let indexed_agy = antigravity_history::has_indexed_history(&view.binding);
         let native_id = view.binding.native_session_id.clone();
+        let anchor_entry_id = before.and_then(|_| {
+            view.messages
+                .first()
+                .map(|m| m.source_event_id.clone().unwrap_or_else(|| m.id.clone()))
+        });
         let path = PathBuf::from(path);
         let ((messages, offset), pi_tail) = tokio::task::spawn_blocking(move || -> Result<_, String> {
             if pi {
-                let res = history::read_pi(&path, before)?;
+                let res = history::read_pi_page(&path, before, anchor_entry_id.as_deref())?;
                 let tail = if before.is_none() {
                     let (_, usage) = history::pi_tail_summary(&path);
                     let err = history::pi_tail_error(&path);

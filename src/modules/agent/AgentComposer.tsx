@@ -260,7 +260,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
     busy && awaitingBackground && session.harnessId === "acp:antigravity";
   useEffect(() => {
     if (
-      !piRust ||
+      (!piRust && session.harnessId !== "pi" && session.harnessId !== "acp:codex") ||
       !invocationOpen ||
       !connected ||
       session.readOnly ||
@@ -271,6 +271,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
     void store.command("session.connect", {}, session.id).catch(store.report);
   }, [
     piRust,
+    session.harnessId,
     invocationOpen,
     connected,
     session.id,
@@ -279,16 +280,13 @@ export function AgentComposer({ session }: { session: SessionView }) {
   ]);
 
   const configDisabled =
-    !connected || !session.instanceId || starting || session.readOnly;
-  const modelPending =
-    nativePi && !session.readOnly && (!session.instanceId || starting);
+    !connected || starting || session.readOnly || (!nativePi && !session.instanceId);
+  const modelPending = nativePi && !session.readOnly && starting;
   const modelConfigurationError =
     session.modelCatalogError || session.modelSelectionError;
   const modelUnavailable =
     nativePi &&
-    (modelPending ||
-      !session.model ||
-      (!busy && Boolean(modelConfigurationError)));
+    (modelPending || (!busy && Boolean(modelConfigurationError)));
   const modelName = session.model?.name || session.model?.id;
   const activeModelName = session.activeModel?.name || session.activeModel?.id;
   let modelLabel = modelName || "选择模型";

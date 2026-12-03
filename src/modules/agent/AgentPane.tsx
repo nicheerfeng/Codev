@@ -6,6 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   PlusSignIcon,
@@ -119,7 +120,34 @@ export function AgentPane({
   onAddWorkspaceRoot?: (cwd: string) => void;
   mobile?: boolean;
 }) {
-  const state = useAgentStore();
+  const state = useAgentStore(
+    useShallow((s) => ({
+      connection: s.connection,
+      error: s.error,
+      workspaces: s.workspaces,
+      sessions: s.sessions,
+      views: s.views,
+      harnesses: s.harnesses,
+      selected: s.selected,
+      workspaceId: s.workspaceId,
+      harnessId: s.harnessId,
+      slots: s.slots,
+      activeViewport: s.activeViewport,
+      opened: s.opened,
+      inflightPrompts: s.inflightPrompts,
+      initDesktop: s.initDesktop,
+      select: s.select,
+      createSession: s.createSession,
+      createChatSession: s.createChatSession,
+      addWorkspace: s.addWorkspace,
+      setWorkspace: s.setWorkspace,
+      setHarness: s.setHarness,
+      setSlots: s.setSlots,
+      focusViewport: s.focusViewport,
+      command: s.command,
+      report: s.report,
+    })),
+  );
   const [sidebar, setSidebar] = useState(!mobile || !state.selected);
   useEffect(() => {
     if (mobile && !state.selected && state.connection === "connected") {

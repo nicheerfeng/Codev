@@ -571,10 +571,183 @@ pub fn push_with_tool_merge(messages: &mut Vec<Message>, part: Message) {
 
 /// Follow the active parent chain instead of concatenating different Pi branches.
 pub fn read_pi(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+    read_pi_page(path, before, None)
+}
+
+pub(super) fn read_pi_page(
+    path: &Path,
+    before: Option<usize>,
+    anchor_entry_id: Option<&str>,
+) -> Result<(Vec<Message>, usize), String> {
+    const PAGE_SIZE: usize = 200;
+    const TAIL_WINDOWS: [u64; 3] = [2 * 1024 * 1024, 8 * 1024 * 1024, 32 * 1024 * 1024];
+
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    if file.metadata().map_err(|e| e.to_string())?.len() > 128 * 1024 * 1024 {
+    let file_len = file.metadata().map_err(|e| e.to_string())?.len();
+    if file_len > 128 * 1024 * 1024 {
         return Err("会话超过 128 MiB，请先使用 Pi 导出或缩减历史".into());
     }
+    if file_len <= TAIL_WINDOWS[0] || (before.is_some() && anchor_entry_id.is_none()) {
+        return read_pi_full(file, before, anchor_entry_id);
+    }
+    drop(file);
+
+    for window in TAIL_WINDOWS {
+        if window >= file_len {
+            break;
+        }
+        if let Some(result) = read_pi_tail_window(path, file_len, window, anchor_entry_id, PAGE_SIZE)? {
+            return Ok(result);
+        }
+    }
+
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    read_pi_full(file, before, anchor_entry_id)
+}
+
+fn count_newlines_before(path: &Path, byte_end: u64) -> usize {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return 0;
+    };
+    let mut remaining = byte_end;
+    let mut count = 0usize;
+    let mut buf = [0u8; 64 * 1024];
+    while remaining > 0 {
+        let to_read = (remaining as usize).min(buf.len());
+        let Ok(n) = file.read(&mut buf[..to_read]) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        count += buf[..n].iter().filter(|&&b| b == b'\n').count();
+        remaining -= n as u64;
+    }
+    count
+}
+
+fn build_pi_chain_messages(
+    chain: &[(String, usize, Value)],
+    line_offset: usize,
+) -> Vec<Message> {
+    let mut messages: Vec<Message> = vec![];
+    for (id, line_idx, entry) in chain {
+        let entry_ts = parse_timestamp_ms(entry.get("timestamp"));
+        if let Some(value) = entry.get("message") {
+            for mut part in message_parts_with_line(value, id, Some(line_offset + *line_idx)) {
+                if part.created_at == 0 {
+                    part.created_at = entry_ts;
+                }
+                push_with_tool_merge(&mut messages, part);
+            }
+        } else if text(entry, "type") == "compaction" {
+            messages.push(Message {
+                id: id.clone(),
+                kind: "notice".into(),
+                role: "system".into(),
+                text: "此处已由 Pi 压缩上下文".into(),
+                status: "completed".into(),
+                created_at: entry_ts,
+                ..Message::default()
+            });
+        }
+    }
+    messages
+}
+
+fn read_pi_tail_window(
+    path: &Path,
+    file_len: u64,
+    window: u64,
+    anchor_entry_id: Option<&str>,
+    page_size: usize,
+) -> Result<Option<(Vec<Message>, usize)>, String> {
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let seek_start = file_len.saturating_sub(window);
+    if seek_start == 0 {
+        return Ok(None);
+    }
+    file.seek(SeekFrom::Start(seek_start))
+        .map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    file.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    drop(file);
+
+    let Some(nl_pos) = buf.iter().position(|&b| b == b'\n') else {
+        return Ok(None);
+    };
+    let slice_start = seek_start + nl_pos as u64 + 1;
+    let slice = &buf[nl_pos + 1..];
+
+    let mut records: HashMap<String, (Option<String>, usize, Value)> = HashMap::new();
+    let mut leaf = None;
+    for (local_idx, raw_line) in slice.split(|&b| b == b'\n').enumerate() {
+        let trimmed = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(trimmed) else {
+            continue;
+        };
+        let id = text(&value, "id");
+        if id.is_empty() || value.get("type").and_then(Value::as_str) == Some("session") {
+            continue;
+        }
+        let parent = value
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        leaf = Some(id.clone());
+        records.insert(id, (parent, local_idx, value));
+    }
+
+    let mut cursor = leaf;
+    let mut seen = HashSet::new();
+    let mut seen_anchor = anchor_entry_id.is_none();
+    let mut chain = vec![];
+    let mut hit_cutoff = false;
+    while let Some(id) = cursor {
+        if !seen.insert(id.clone()) {
+            break;
+        }
+        let Some((parent, local_idx, value)) = records.get(&id) else {
+            hit_cutoff = true;
+            break;
+        };
+        if !seen_anchor {
+            if anchor_entry_id == Some(id.as_str()) {
+                seen_anchor = true;
+            }
+            cursor = parent.clone();
+            continue;
+        }
+        chain.push((id, *local_idx, value.clone()));
+        cursor = parent.clone();
+    }
+    if !seen_anchor {
+        return Ok(None);
+    }
+
+    chain.reverse();
+    let mut messages = build_pi_chain_messages(&chain, 0);
+    if hit_cutoff && messages.len() < page_size {
+        return Ok(None);
+    }
+    let start = messages.len().saturating_sub(page_size);
+    if messages[start..].iter().any(|m| !m.images.is_empty()) {
+        let line_offset = count_newlines_before(path, slice_start);
+        messages = build_pi_chain_messages(&chain, line_offset);
+    }
+    let page = messages[start..].to_vec();
+    let offset = if hit_cutoff { start.max(1) } else { start };
+    Ok(Some((page, offset)))
+}
+
+fn read_pi_full(
+    file: std::fs::File,
+    before: Option<usize>,
+    anchor_entry_id: Option<&str>,
+) -> Result<(Vec<Message>, usize), String> {
     let mut records: HashMap<String, (Option<String>, usize, Value)> = HashMap::new();
     let mut leaf = None;
     for (line_idx, line) in BufReader::new(file).lines().enumerate() {
@@ -595,6 +768,7 @@ pub fn read_pi(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usiz
     }
     let mut chain = vec![];
     let mut seen = HashSet::new();
+    let mut seen_anchor = anchor_entry_id.is_none();
     while let Some(id) = leaf {
         if !seen.insert(id.clone()) {
             break;
@@ -602,33 +776,23 @@ pub fn read_pi(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usiz
         let Some((parent, line_idx, value)) = records.get(&id) else {
             break;
         };
+        if !seen_anchor {
+            if anchor_entry_id == Some(id.as_str()) {
+                seen_anchor = true;
+            }
+            leaf = parent.clone();
+            continue;
+        }
         chain.push((id, *line_idx, value.clone()));
         leaf = parent.clone();
     }
     chain.reverse();
-    let mut messages: Vec<Message> = vec![];
-    for (id, line_idx, entry) in chain {
-        let entry_ts = parse_timestamp_ms(entry.get("timestamp"));
-        if let Some(value) = entry.get("message") {
-            for mut part in message_parts_with_line(value, &id, Some(line_idx)) {
-                if part.created_at == 0 {
-                    part.created_at = entry_ts;
-                }
-                push_with_tool_merge(&mut messages, part);
-            }
-        } else if text(&entry, "type") == "compaction" {
-            messages.push(Message {
-                id,
-                kind: "notice".into(),
-                role: "system".into(),
-                text: "此处已由 Pi 压缩上下文".into(),
-                status: "completed".into(),
-                created_at: entry_ts,
-                ..Message::default()
-            });
-        }
-    }
-    let end = before.unwrap_or(messages.len()).min(messages.len());
+    let messages = build_pi_chain_messages(&chain, 0);
+    let end = if anchor_entry_id.is_some() {
+        messages.len()
+    } else {
+        before.unwrap_or(messages.len()).min(messages.len())
+    };
     let start = end.saturating_sub(200);
     Ok((messages[start..end].to_vec(), start))
 }
@@ -890,7 +1054,7 @@ pub fn write_pi_branch_until(
     std::fs::write(dest, output).map_err(|error| error.to_string())
 }
 
-fn tail_records_window(path: &Path, window: u64) -> Vec<Value> {
+pub(super) fn tail_records_window(path: &Path, window: u64) -> Vec<Value> {
     let Ok(mut file) = std::fs::File::open(path) else {
         return vec![];
     };
@@ -925,7 +1089,7 @@ fn tail_records_window(path: &Path, window: u64) -> Vec<Value> {
         .collect()
 }
 
-fn tail_records_progressive(
+pub(super) fn tail_records_progressive(
     path: &Path,
     ready: impl Fn(&[Value]) -> bool,
 ) -> Vec<Value> {

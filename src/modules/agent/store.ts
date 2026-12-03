@@ -340,7 +340,6 @@ function storeView(incoming: SessionView) {
   notifyEvictedViews(evictedIds);
 }
 const openingSessions = new Map<string, Promise<void>>();
-const connectingSessions = new Set<string>();
 
 function readSessionHistory(id: string) {
   void agentClient.request("session.history", {}, id).catch((error) => {
@@ -372,46 +371,7 @@ function openSession(id: string) {
     );
     if (useAgentStore.getState().serverId !== serverId) return;
     storeView(view);
-    const state = useAgentStore.getState();
-    const shouldConnect =
-      state.selected === id &&
-      !view.readOnly &&
-      !view.instanceId &&
-      (view.harnessId !== "pi-rust" || !state.mobile);
-    const nativeReplay =
-      view.harnessId === "acp:codex" &&
-      !view.readOnly &&
-      (shouldConnect || view.state === "starting");
-    if (!view.historyLoaded && !nativeReplay) readSessionHistory(id);
-    if (shouldConnect && !connectingSessions.has(key)) {
-      connectingSessions.add(key);
-      void agentClient
-        .request<SessionView>("session.connect", {}, id)
-        .then((connectedView) => {
-          if (useAgentStore.getState().serverId === serverId)
-            storeView(connectedView);
-        })
-        .catch((error) => {
-          const current = useAgentStore.getState();
-          if (
-            current.serverId !== serverId ||
-            !current.views[id] ||
-            current.views[id]?.state === "idle"
-          )
-            return;
-          const message =
-            error instanceof Error ? error.message : String(error);
-          useAgentStore.setState({
-            views: {
-              ...current.views,
-              [id]: { ...current.views[id], error: message },
-            },
-          });
-          if (nativeReplay && !current.views[id]?.historyLoaded)
-            readSessionHistory(id);
-        })
-        .finally(() => connectingSessions.delete(key));
-    }
+    if (!view.historyLoaded) readSessionHistory(id);
   })().finally(() => openingSessions.delete(key));
   openingSessions.set(key, opened);
   return opened;

@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { STORAGE_KEYS, readJson, writeJson } from "@/lib/clientStorage";
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -185,7 +186,20 @@ export function AgentSidebar({
     unread,
     mobile,
     quickHarnesses,
-  } = useAgentStore();
+  } = useAgentStore(
+    useShallow((s) => ({
+      workspaces: s.workspaces,
+      sessions: s.sessions,
+      views: s.views,
+      inflightPrompts: s.inflightPrompts,
+      selected: s.selected,
+      workspaceId: s.workspaceId,
+      harnesses: s.harnesses,
+      unread: s.unread,
+      mobile: s.mobile,
+      quickHarnesses: s.quickHarnesses,
+    })),
+  );
   const [search, setSearch] = useState("");
   const [archive, setArchive] = useState(false);
   const [limits, setLimits] = useState<Record<string, number>>({});

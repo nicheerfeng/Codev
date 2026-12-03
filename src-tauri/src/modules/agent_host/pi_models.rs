@@ -122,6 +122,10 @@ impl Host {
         let runtime = lock(&self.runtimes).get(id).cloned();
         let started = runtime.as_ref().and_then(|runtime| runtime.pi_models_at_start.as_ref());
         let pending = runtime.as_ref().map(|runtime| lock(&runtime.pending_config).clone());
+        let harness_prefs = self
+            .view(id)
+            .ok()
+            .map(|view| self.harness_preferences(&view.binding.harness_id));
         self.update(id, None, |view| {
             if !matches!(view.binding.harness_id.as_str(), "pi" | "pi-rust")
                 || view.model_catalog_version > catalog.version { return; }
@@ -158,6 +162,36 @@ impl Host {
             }
             view.models = choices;
             if let Some(pending) = &pending { pending.overlay_on_view(view); }
+            if view.model.is_none() && runtime.is_none() {
+                let preferred = harness_prefs.as_ref().and_then(|prefs| {
+                    let model_id = prefs.model_id.as_deref().filter(|s| !s.is_empty())?;
+                    view.models.iter().find(|entry| {
+                        text(entry, "id") == model_id
+                            && prefs
+                                .model_provider
+                                .as_deref()
+                                .filter(|s| !s.is_empty())
+                                .is_none_or(|p| text(entry, "provider") == p)
+                    })
+                });
+                view.model = preferred.or_else(|| view.models.first()).cloned();
+            }
+            if runtime.is_none() && view.thinking_levels.is_empty() {
+                view.thinking_levels = ["off", "minimal", "low", "medium", "high", "xhigh"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect();
+                if view.thinking_level.is_empty() {
+                    if let Some(level) = harness_prefs
+                        .as_ref()
+                        .and_then(|p| p.thinking_level.as_deref())
+                        .filter(|l| view.thinking_levels.iter().any(|v| v == l))
+                    {
+                        view.thinking_level = level.to_string();
+                    }
+                }
+                view.capabilities.supports_thinking = true;
+            }
             if let Some(selected) = &view.model {
                 if let Some(current) = view.models.iter().find(|entry| same_model(entry, selected)) {
                     view.model = Some(current.clone());
@@ -166,10 +200,11 @@ impl Host {
                     view.model_selection_error = Some("所选模型已不在当前配置中，请重新选择；当前回合不受影响".into());
                 }
             }
-            let different = view.model.as_ref().is_some_and(|selected| {
-                view.active_model.as_ref().is_none_or(|active| !same_model(active, selected))
-                    || selected["requiresReload"] == true
-            });
+            let different = runtime.is_some()
+                && view.model.as_ref().is_some_and(|selected| {
+                    view.active_model.as_ref().is_none_or(|active| !same_model(active, selected))
+                        || selected["requiresReload"] == true
+                });
             view.model_pending = different || pending.as_ref().is_some_and(|pending| !pending.is_empty());
             view.capabilities.supports_model_selection = true;
         });
@@ -185,15 +220,19 @@ impl Host {
         let selected = self.view(id)?.models.into_iter().find(|entry| same_model(entry, &wanted))
             .ok_or("模型已不在最新配置目录中，请刷新后重新选择")?;
         if self.view(id)?.instance_id.is_none() {
+            if self.view(id)?.binding.harness_id == super::pi_rust_install::ID {
+                self.check_pi_rust_provider_concurrency(id, Some(&text(&selected, "provider")))?;
+            }
             self.record_session_preference(id, true, |prefs| {
                 prefs.model_provider = Some(text(&selected, "provider"));
                 prefs.model_id = Some(text(&selected, "id"));
             })?;
             self.update(id, None, |view| {
                 view.model = Some(selected.clone());
-                view.model_pending = true;
+                view.model_pending = false;
                 view.model_selection_error = None;
             });
+            return Ok(json!({ "deferred": false, "model": selected }));
         }
         let runtime = self.start_runtime(id, false, false, None).await?;
         let profile = if self.view(id)?.binding.harness_id == super::pi_rust_install::ID {

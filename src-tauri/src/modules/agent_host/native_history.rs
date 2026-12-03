@@ -105,6 +105,24 @@ mod tests {
         let (_, binding) = parse_summary(&codex, false, None).unwrap();
         assert_eq!(binding.title, "真实问题");
         assert!(!binding.read_only);
+
+        // > 64 KB file should sample head (id/cwd/first_user) and tail (session_info/updated_at).
+        let big = dir.path().join("big.jsonl");
+        let filler = "a".repeat(20_000);
+        let mut lines = vec![
+            json!({"type":"session","id":"pi-big-summary","cwd":cwd}).to_string(),
+            json!({"type":"message","message":{"role":"user","content":"首个问题","timestamp":1_700_000_000_000_u64}}).to_string(),
+        ];
+        for i in 0..5 {
+            lines.push(json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":format!("{i}-{filler}")}],"timestamp":1_700_000_010_000_u64}}).to_string());
+        }
+        lines.push(json!({"type":"session_info","name":"尾部更新标题"}).to_string());
+        lines.push(json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"收尾"}],"timestamp":1_700_000_999_000_u64}}).to_string());
+        std::fs::write(&big, lines.join("\n")).unwrap();
+        assert!(std::fs::metadata(&big).unwrap().len() > 64 * 1024);
+        let (_, big_binding) = parse_summary(&big, true, None).unwrap();
+        assert_eq!(big_binding.title, "尾部更新标题");
+        assert_eq!(big_binding.updated_at, 1_700_000_999);
     }
 
     #[test]
@@ -174,15 +192,21 @@ fn user_text(value: &Value) -> Option<String> {
 }
 
 fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<(PathBuf, SessionBinding)> {
+    const FULL_READ_THRESHOLD: u64 = 64 * 1024;
     let file = std::fs::File::open(path).ok()?;
+    let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut id = String::new();
     let mut cwd = String::new();
     let mut title = String::new();
     let mut first_user = None;
     let mut last_interaction_at = 0;
+
+    let scan_full = file_len <= FULL_READ_THRESHOLD;
     for line in BufReader::new(file).lines() {
         let Ok(line) = line else { return None };
-        let Ok(entry) = serde_json::from_str::<Value>(&line) else { continue };
+        let Ok(entry) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
         let kind = text(&entry, "type");
         if pi && kind == "session" {
             id = text(&entry, "id");
@@ -191,17 +215,25 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
             let meta = entry.get("payload")?;
             id = text(meta, "id");
             cwd = text(meta, "cwd");
-        } else if pi && kind == "session_info" {
+        } else if pi && kind == "session_info" && scan_full {
             let name = text(&entry, "name");
-            if !name.trim().is_empty() { title = name; }
+            if !name.trim().is_empty() {
+                title = name;
+            }
         }
-        let message = if pi && kind == "message" { entry.get("message") }
-            else if !pi && kind == "response_item" { entry.get("payload") }
-            else { None };
+        let message = if pi && kind == "message" {
+            entry.get("message")
+        } else if !pi && kind == "response_item" {
+            entry.get("payload")
+        } else {
+            None
+        };
         if let Some(message) = message {
             let role = text(message, "role");
-            if matches!(role.as_str(), "user" | "assistant" | "toolResult") {
-                let timestamp = history::parse_timestamp_ms(message.get("timestamp").or_else(|| entry.get("timestamp")));
+            if scan_full && matches!(role.as_str(), "user" | "assistant" | "toolResult") {
+                let timestamp = history::parse_timestamp_ms(
+                    message.get("timestamp").or_else(|| entry.get("timestamp")),
+                );
                 if timestamp > 0 {
                     last_interaction_at = last_interaction_at.max(timestamp / 1000);
                 }
@@ -212,9 +244,63 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
                 }
             }
         }
+        if !scan_full && !id.is_empty() && !cwd.is_empty() && first_user.is_some() {
+            break;
+        }
     }
+
     let first_user = first_user?;
-    if id.is_empty() || cwd.is_empty() { return None; }
+    if id.is_empty() || cwd.is_empty() {
+        return None;
+    }
+
+    if !scan_full {
+        let tail_records = history::tail_records_progressive(path, |recs| {
+            let mut has_interaction = false;
+            for record in recs {
+                let kind = text(record, "type");
+                let msg = if pi && kind == "message" {
+                    record.get("message")
+                } else if !pi && kind == "response_item" {
+                    record.get("payload")
+                } else {
+                    None
+                };
+                if let Some(m) = msg {
+                    if matches!(text(m, "role").as_str(), "user" | "assistant" | "toolResult") {
+                        has_interaction = true;
+                    }
+                }
+            }
+            has_interaction
+        });
+        for record in &tail_records {
+            let kind = text(record, "type");
+            if pi && kind == "session_info" {
+                let name = text(record, "name");
+                if !name.trim().is_empty() {
+                    title = name;
+                }
+            }
+            let message = if pi && kind == "message" {
+                record.get("message")
+            } else if !pi && kind == "response_item" {
+                record.get("payload")
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                if matches!(text(message, "role").as_str(), "user" | "assistant" | "toolResult") {
+                    let timestamp = history::parse_timestamp_ms(
+                        message.get("timestamp").or_else(|| record.get("timestamp")),
+                    );
+                    if timestamp > 0 {
+                        last_interaction_at = last_interaction_at.max(timestamp / 1000);
+                    }
+                }
+            }
+        }
+    }
     let cwd = std::fs::canonicalize(cwd).ok()?;
     let path = metadata::display_path(&std::fs::canonicalize(path).ok()?);
     let harness = if pi { "pi" } else { "acp:codex" };
