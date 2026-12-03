@@ -816,16 +816,34 @@ pub async fn agy_launch(
     ))
 }
 
-pub async fn apply_codex(runtime: &Arc<Runtime>, provider: Option<&Provider>) -> Result<(), String> {
+pub async fn apply_codex_bridge(
+    bridge: &Arc<super::bridge::Bridge>,
+    provider: Option<&Provider>,
+) -> Result<(), String> {
     match provider {
         Some(provider) => {
             let key = secrets::get(&provider.id)?.ok_or("供应商密钥不存在")?;
-            runtime.bridge.protect_secret(&key);
-            runtime.bridge.request("providers/set", json!({"providerId":"openai","providerName":provider.name,"apiType":"openai","baseUrl":provider.base_url,"headers":{"Authorization":format!("Bearer {key}")}}), Duration::from_secs(120)).await.map_err(|error| error.replace(&key, "[已隐藏]"))?;
+            bridge.protect_secret(&key);
+            bridge
+                .request(
+                    "providers/set",
+                    json!({"providerId":"openai","providerName":provider.name,"apiType":"openai","baseUrl":provider.base_url,"headers":{"Authorization":format!("Bearer {key}")}}),
+                    Duration::from_secs(120),
+                )
+                .await
+                .map_err(|error| error.replace(&key, "[已隐藏]"))?;
         }
-        None => { runtime.bridge.request("providers/disable", json!({"providerId":"openai"}), Duration::from_secs(120)).await?; }
+        None => {
+            bridge
+                .request("providers/disable", json!({"providerId":"openai"}), Duration::from_secs(120))
+                .await?;
+        }
     }
     Ok(())
+}
+
+pub async fn apply_codex(runtime: &Arc<Runtime>, provider: Option<&Provider>) -> Result<(), String> {
+    apply_codex_bridge(&runtime.bridge, provider).await
 }
 
 pub async fn prepare_reconnect(host: &Host, harness: &str, provider_id: &str) -> Result<Vec<String>, String> {

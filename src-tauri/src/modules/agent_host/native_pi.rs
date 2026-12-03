@@ -863,7 +863,18 @@ impl Host {
                     host.update(&id, Some(&runtime.instance), |v| {
                         for (entry_id, role, entry_text) in entries.into_iter().rev() {
                             if let Some(current) = v.messages.iter_mut().rev().find(|m| {
-                                m.source_event_id.is_none() && m.role == role && m.text == entry_text
+                                m.source_event_id.is_none()
+                                    && m.kind == "message"
+                                    && m.role == role
+                                    && (m.text == entry_text
+                                        || (v.truncated
+                                            && entry_text.len() > 256 * 1024
+                                            && !m.text.is_empty()
+                                            && entry_text.starts_with(
+                                                m.text
+                                                    .strip_suffix("\n[实时展示已截断，完整内容保留在原生历史中]")
+                                                    .unwrap_or(m.text.as_str()),
+                                            )))
                             }) {
                                 current.source_event_id = Some(entry_id);
                             }

@@ -732,6 +732,7 @@ impl Host {
                 m.diff.is_some(),
                 m.images.len(),
                 m.arguments.to_string().len(),
+                m.source_event_id.clone(),
             ));
             f(view);
             view.revision += 1;
@@ -788,6 +789,7 @@ impl Host {
                             m.diff.is_some(),
                             m.images.len(),
                             m.arguments.to_string().len(),
+                            m.source_event_id.as_deref(),
                         ) != (
                             prev.0.as_str(),
                             prev.1,
@@ -800,6 +802,7 @@ impl Host {
                             prev.8,
                             prev.9,
                             prev.10,
+                            prev.11.as_deref(),
                         )
                     })
                 });

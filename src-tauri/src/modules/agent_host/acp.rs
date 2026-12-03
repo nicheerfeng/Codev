@@ -1,12 +1,13 @@
 //! ACP lifecycle and message normalization. No model-provider injection into Pi.
 use super::{
-    bridge::lock,
+    bridge::{lock, Bridge, Wire},
     coordinator::{Host, Runtime},
     history,
     metadata,
     protocol::*,
 };
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -1140,6 +1141,9 @@ impl Host {
         let supports_resume_cap = capabilities
             .pointer("/sessionCapabilities/resume")
             .is_some_and(|v| !v.is_null());
+        let supports_fork_cap = capabilities
+            .pointer("/sessionCapabilities/fork")
+            .is_some_and(|v| !v.is_null());
         let resume = supports_load || supports_resume_cap;
         let view = self.view(id)?;
         let imported_codex = harness == "acp:codex" && view.binding.imported;
@@ -1151,6 +1155,7 @@ impl Host {
         self.update(id, Some(&runtime.instance), |v| {
             v.capabilities = Capabilities {
                 supports_resume: resume,
+                supports_fork: harness == "acp:codex" && supports_fork_cap,
                 supports_thinking: harness == "acp:codex",
                 supports_images: capabilities
                     .pointer("/promptCapabilities/image")
@@ -1741,14 +1746,18 @@ impl Host {
                             .filter(|m| m.kind == "message" && m.role == role && m.streaming)
                             .map(|m| m.id.clone());
                         if same.is_none() {
+                            let msg_id = new_id();
                             v.messages.push(Message {
-                                id: new_id(),
+                                id: msg_id.clone(),
                                 kind: "message".into(),
                                 role: role.into(),
                                 streaming: true,
                                 status: "streaming".into(),
                                 created_at: event_ts,
                                 raw_kind: kind.clone(),
+                                source_event_id: (v.binding.harness_id == "acp:codex"
+                                    && role == "assistant")
+                                    .then_some(msg_id),
                                 ..Message::default()
                             });
                         }
@@ -2314,6 +2323,241 @@ impl Host {
             )
         }
     }
+
+    pub(super) async fn fork_codex(
+        self: &Arc<Self>,
+        id: &str,
+        source: &SessionBinding,
+        title: &str,
+        entry_id: Option<String>,
+    ) -> Result<SessionView, String> {
+        let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
+        let runtime = { lock(&self.runtimes).get(id).cloned() };
+        let source_gate = match runtime.as_ref() {
+            Some(runtime) => Some(runtime.gate.lock().await),
+            None => None,
+        };
+        let snapshot = self.view(id)?;
+        if snapshot.busy() {
+            return Err("请在空闲的 Codex 会话中分叉".into());
+        }
+        let source_native_id = snapshot
+            .binding
+            .native_session_id
+            .clone()
+            .filter(|s| !s.is_empty())
+            .ok_or("会话尚未写入可分叉的原生对话")?;
+        let (fork_meta, fallback_messages) = if let Some(ref eid) = entry_id {
+            let (meta, target_idx) = build_codex_fork_meta(&snapshot.messages, eid)?;
+            (Some(meta), snapshot.messages[..=target_idx].to_vec())
+        } else {
+            (None, snapshot.messages.clone())
+        };
+        drop(source_gate);
+
+        let descriptor = self
+            .harnesses()
+            .into_iter()
+            .find(|h| h.id == source.harness_id)
+            .ok_or("Codex 代理配置不存在")?;
+        let (binary, args) = super::registry::launch(&descriptor)?;
+        let policy = self.host_tools_policy(&source.harness_id);
+        let spawn_cwd = PathBuf::from(&cwd);
+        let (bridge, mut frames) = tokio::task::spawn_blocking(move || {
+            Bridge::spawn_configured(&binary, &args, &spawn_cwd, Wire::Acp, &[], false)
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        let drain = tokio::spawn(async move { while frames.recv().await.is_some() {} });
+
+        let fork_result = async {
+            let initialize = bridge
+                .request(
+                    "initialize",
+                    json!({
+                        "protocolVersion": 1,
+                        "clientInfo": { "name": "Codev", "version": env!("CARGO_PKG_VERSION") },
+                        "clientCapabilities": {
+                            "fs": {
+                                "readTextFile": policy.read != "deny",
+                                "writeTextFile": policy.write != "deny"
+                            },
+                            "terminal": false
+                        }
+                    }),
+                    TIMEOUT,
+                )
+                .await
+                .map_err(|error| {
+                    with_auth_hint(
+                        &source.harness_id,
+                        format_acp_error(&error, &bridge.diagnostic_tail()),
+                    )
+                })?;
+            if initialize.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
+                return Err("代理返回了不兼容的协议版本".into());
+            }
+            if !initialize
+                .pointer("/agentCapabilities/sessionCapabilities/fork")
+                .is_some_and(|v| !v.is_null())
+            {
+                return Err("当前 Codex 适配器不支持原生分叉".into());
+            }
+            if let Some(provider) = super::providers::selected(self, &source.harness_id)? {
+                super::providers::apply_codex_bridge(&bridge, Some(&provider)).await?;
+            }
+            let mut params = json!({
+                "sessionId": source_native_id,
+                "cwd": cwd,
+                "mcpServers": [],
+            });
+            if let Some(meta) = fork_meta {
+                params["_meta"] = meta;
+            }
+            let response = bridge
+                .request("session/fork", params, TIMEOUT)
+                .await
+                .map_err(|error| {
+                    with_auth_hint(
+                        &source.harness_id,
+                        format_acp_error(&error, &bridge.diagnostic_tail()),
+                    )
+                })?;
+            let new_native_id = response
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .ok_or("Codex 没有返回新的分叉会话标识")?;
+            Ok::<_, String>(new_native_id)
+        }
+        .await;
+
+        let _ = tokio::task::spawn_blocking(move || bridge.close_gracefully()).await;
+        drain.abort();
+        let new_native_id = fork_result?;
+
+        let rollout_path = tokio::task::spawn_blocking({
+            let native = new_native_id.clone();
+            move || find_codex_rollout_path(&native)
+        })
+        .await
+        .ok()
+        .flatten();
+        let (messages, offset) = match rollout_path.as_ref() {
+            Some(path) => {
+                let p = path.clone();
+                tokio::task::spawn_blocking(move || history::read_codex(&p, None))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .filter(|(msgs, _)| !msgs.is_empty())
+                    .unwrap_or((fallback_messages, 0))
+            }
+            None => (fallback_messages, 0),
+        };
+
+        let next = new_id();
+        let mut binding = super::coordinator::new_session_binding(
+            next.clone(),
+            &source.workspace_id,
+            &source.harness_id,
+            title,
+        );
+        binding.native_session_id = Some(new_native_id);
+        binding.native_session_path = rollout_path.as_deref().map(metadata::display_path);
+        binding.preferences = source.preferences.clone();
+        lock(&self.store).save_session(&binding)?;
+
+        let mut view = SessionView::new(binding);
+        view.messages = messages;
+        view.history_loaded = true;
+        view.history_available = true;
+        view.history_offset = offset;
+        view.capabilities = super::registry::baseline_capabilities(&source.harness_id, "acp");
+        let mut state = lock(&self.state);
+        state.sessions.insert(next, view.clone());
+        state.global_dirty = true;
+        Ok(view)
+    }
+}
+
+fn codex_sessions_root() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")))
+        .map(|home| home.join("sessions"))
+}
+
+fn find_codex_rollout_path(native_id: &str) -> Option<PathBuf> {
+    fn scan(dir: &Path, depth: usize, suffix: &str, exact: &str) -> Option<PathBuf> {
+        if depth == 0 {
+            return None;
+        }
+        let entries = std::fs::read_dir(dir).ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if let Some(found) = scan(&path, depth - 1, suffix, exact) {
+                    return Some(found);
+                }
+            } else if kind.is_file() {
+                if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+                    if name.ends_with(suffix) || name == exact {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+        None
+    }
+    let root = codex_sessions_root()?;
+    let suffix = format!("-{native_id}.jsonl");
+    let exact = format!("{native_id}.jsonl");
+    scan(&root, 6, &suffix, &exact)
+}
+
+pub(super) fn build_codex_fork_meta(
+    messages: &[Message],
+    entry_id: &str,
+) -> Result<(Value, usize), String> {
+    let target_idx = messages
+        .iter()
+        .position(|m| {
+            m.kind == "message"
+                && m.role == "assistant"
+                && (m.source_event_id.as_deref() == Some(entry_id) || m.id == entry_id)
+        })
+        .ok_or("未找到要分叉的 Codex 回复节点")?;
+    let target = &messages[target_idx];
+    if target.text.trim().is_empty() {
+        return Err("该消息缺少可定位的助手正文内容，请改用整会话分叉".into());
+    }
+    let occurrence = messages[..=target_idx]
+        .iter()
+        .filter(|m| m.kind == "message" && m.role == "assistant" && m.text == target.text)
+        .count()
+        .max(1);
+    let fingerprint = format!("sha256:{}", super::auth::hash(&target.text));
+    Ok((
+        json!({
+            "jetbrains": {
+                "air": {
+                    "fork": {
+                        "version": 1,
+                        "messageId": target.id,
+                        "messageFingerprint": fingerprint,
+                        "messageOccurrence": occurrence,
+                    }
+                }
+            }
+        }),
+        target_idx,
+    ))
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 use super::protocol::*;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 pub fn pi_home() -> Option<PathBuf> {
@@ -656,7 +656,9 @@ pub(crate) fn is_valid_pi_usage(message: Option<&Value>, usage: &Value) -> bool 
 }
 
 pub(crate) fn pi_tail_error(path: &Path) -> Option<String> {
-    let records = tail_records_window(path, 32768);
+    let records = tail_records_progressive(path, |recs| {
+        recs.iter().any(|r| r.get("message").is_some())
+    });
     let mut last_error: Option<String> = None;
     for record in &records {
         if let Some(message) = record.get("message") {
@@ -682,7 +684,26 @@ pub(crate) fn pi_tail_error(path: &Path) -> Option<String> {
 
 /// Fast tail scan of a Pi JSONL session for `source_event_id` backfills and latest valid usage.
 pub fn pi_tail_summary(path: &Path) -> (Vec<(String, String, String)>, Option<Value>) {
-    let records = tail_records_window(path, 32768);
+    let records = tail_records_progressive(path, |recs| {
+        let mut msg_count = 0usize;
+        let mut has_usage = false;
+        for record in recs {
+            if let Some(message) = record.get("message") {
+                let role = text(message, "role");
+                if role == "user" || role == "assistant" {
+                    msg_count += 1;
+                }
+                if role == "assistant"
+                    && message
+                        .get("usage")
+                        .is_some_and(|u| is_valid_pi_usage(Some(message), u))
+                {
+                    has_usage = true;
+                }
+            }
+        }
+        msg_count >= 4 && has_usage
+    });
     let mut entries = vec![];
     let mut latest_usage = None;
     for record in &records {
@@ -706,34 +727,22 @@ pub fn pi_tail_summary(path: &Path) -> (Vec<(String, String, String)>, Option<Va
             }
         }
     }
-    if latest_usage.is_none() {
-        for record in tail_records_window(path, 512 * 1024) {
-            if let Some(message) = record.get("message") {
-                if text(message, "role") == "assistant" {
-                    if let Some(usage) = message
-                        .get("usage")
-                        .filter(|u| is_valid_pi_usage(Some(message), u))
-                    {
-                        latest_usage = Some(usage.clone());
-                    }
-                }
-            }
-        }
-    }
     (entries, latest_usage)
 }
 
 /// Latest non-empty `session_info` display name near the tail of a Pi JSONL session.
 pub fn pi_tail_session_name(path: &Path) -> Option<String> {
-    tail_records_window(path, 32768)
-        .into_iter()
-        .rev()
-        .filter(|record| text(record, "type") == "session_info")
-        .filter_map(|record| {
-            let name = text(&record, "name").trim().to_string();
-            (!name.is_empty()).then_some(name)
-        })
-        .next()
+    tail_records_progressive(path, |recs| {
+        recs.iter().any(|r| text(r, "type") == "session_info") || recs.len() >= 8
+    })
+    .into_iter()
+    .rev()
+    .filter(|record| text(record, "type") == "session_info")
+    .filter_map(|record| {
+        let name = text(&record, "name").trim().to_string();
+        (!name.is_empty()).then_some(name)
+    })
+    .next()
 }
 
 pub fn utc_timestamp_iso() -> String {
@@ -886,12 +895,52 @@ fn tail_records_window(path: &Path, window: u64) -> Vec<Value> {
         return vec![];
     };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let _ = file.seek(SeekFrom::Start(len.saturating_sub(window)));
-    BufReader::new(file)
-        .lines()
-        .filter_map(Result::ok)
-        .filter_map(|s| serde_json::from_str(&s).ok())
+    let start = len.saturating_sub(window);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return vec![];
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return vec![];
+    }
+    let slice = if start > 0 {
+        // Seeking mid-file can land inside a partial JSON line or multi-byte UTF-8 sequence;
+        // advance past the first newline so every remaining line is complete.
+        match buf.iter().position(|&b| b == b'\n') {
+            Some(pos) => &buf[pos + 1..],
+            None => return vec![],
+        }
+    } else {
+        &buf[..]
+    };
+    slice
+        .split(|&b| b == b'\n')
+        .filter_map(|line| {
+            let trimmed = line.strip_suffix(b"\r").unwrap_or(line);
+            if trimmed.is_empty() {
+                return None;
+            }
+            serde_json::from_slice::<Value>(trimmed).ok()
+        })
         .collect()
+}
+
+fn tail_records_progressive(
+    path: &Path,
+    ready: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let file_len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if file_len == 0 {
+        return vec![];
+    }
+    const WINDOWS: [u64; 4] = [64 * 1024, 512 * 1024, 4 * 1024 * 1024, 32 * 1024 * 1024];
+    for window in WINDOWS {
+        let records = tail_records_window(path, window);
+        if window >= file_len || ready(&records) {
+            return records;
+        }
+    }
+    tail_records_window(path, file_len)
 }
 pub fn read_codex(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;

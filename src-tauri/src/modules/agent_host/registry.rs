@@ -194,7 +194,7 @@ pub fn baseline_capabilities(id: &str, kind: &str) -> Capabilities {
     } else {
         Capabilities {
             supports_resume: true,
-            supports_fork: false,
+            supports_fork: id == "acp:codex",
             supports_thinking: id == "acp:codex",
             supports_permission: true,
             supports_images: true,

@@ -646,13 +646,7 @@ impl Host {
         let source = self.view(id)?;
         let adapter = HarnessAdapter::for_harness_id(&source.binding.harness_id);
         if !adapter.supports_native_fork() || source.busy() {
-            return Err("请在空闲的 Pi 会话中分叉".into());
-        }
-        let managed = source.binding.harness_id == super::pi_rust_install::ID;
-        if !managed && (source.binding.native_session_path.is_none()
-            || !source.messages.iter().any(|m| m.role == "user" || m.role == "assistant"))
-        {
-            return Err("会话尚未写入可分叉的原生消息".into());
+            return Err("请在空闲的支持分叉的会话中分叉".into());
         }
         let entry_id = payload
             .get("entryId")
@@ -661,6 +655,16 @@ impl Host {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
         let title = format!("{} · 分叉", source.binding.title);
+        if adapter == HarnessAdapter::Codex {
+            let view = self.fork_codex(id, &source.binding, &title, entry_id).await?;
+            return Ok(json!(view));
+        }
+        let managed = source.binding.harness_id == super::pi_rust_install::ID;
+        if !managed && (source.binding.native_session_path.is_none()
+            || !source.messages.iter().any(|m| m.role == "user" || m.role == "assistant"))
+        {
+            return Err("会话尚未写入可分叉的原生消息".into());
+        }
         if managed {
             let view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
             return Ok(json!(view));

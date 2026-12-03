@@ -295,7 +295,7 @@ impl SessionView {
             super::pi_rust::capabilities()
         } else {
             Capabilities {
-                supports_fork: binding.harness_id == "pi",
+                supports_fork: binding.harness_id == "pi" || binding.harness_id == "acp:codex",
                 supports_model_selection: binding.harness_id == "pi",
                 ..Capabilities::default()
             }
