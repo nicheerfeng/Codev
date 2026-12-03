@@ -8,12 +8,12 @@
 > 把注意力留给业务内容，不留给软件本身。
 
 <p align="center">
-  <img src="docs/readme-main.png" alt="Codev 多项目文件树、双阅读器与 Pi / Codex 无限并发工作台" />
+  <img src="docs/readme-main.png" alt="Codev 多项目工作区、Pi Rust 双视口并发与统一 Agent 侧栏" />
 </p>
 
 Codev 是一个本地优先的桌面工作台，用于同时处理多个项目中的代码、文档、日志、结构化数据与终端任务。它保留文件工作流真正需要的能力，主动移除扩展宿主、LSP、诊断、自动格式化、账号体系和常驻索引，把资源与视觉空间还给文件管理、阅读、编辑和命令行。
 
-同一套界面里还有一层 **插件系统**。默认关闭，配置单独存放，打开后出现在 Dock（支持一键左右镜像切换）。支持 JSON 格式化、文本对照、Git 收件箱与统一 **Agent 工作区**，将本机已有的 **Pi**、**Codex**、**Antigravity** 等 Agent CLI 接入当前文件工作流，并支持通过 Tailscale 加密直连手机端远程控制。
+同一套界面里还有一层 **插件系统**。默认关闭，配置单独存放，打开后出现在 Dock（支持一键左右镜像切换）。支持 JSON 格式化、文本对照、Git 收件箱与统一 **Agent 工作区**，将本机已有的 **Pi**、**Pi Rust**、**Codex**、**Antigravity** 等代理接入当前文件工作流，并支持通过 Tailscale 加密直连手机端远程控制。
 
 它适合需要在多个业务目录间切换的人：项目设计、数据分析、研发协作、尽调材料、日志排查、交付文档和脚本维护。每次打开、定位、对照、复制路径、迁移文件和运行终端，都应当可见、直接、少打扰。插件系统需要时再开。
 
@@ -57,10 +57,18 @@ Codev 的中间区域只服务于内容。文本、代码、Markdown、JSON/JSON
 
 | 能力 | 作用 |
 | --- | --- |
-| 统一 Agent 工作区 | 原生整合 **Pi**、**Codex (ACP)** 与 **Antigravity (ACP)**；最多六视口并发与标题拖换；支持统一消息队列、终轮撤回重编辑、会话分叉、冷启动历史输入上翻、Pi 扩展状态条、技能 `$name` 与按需语音输入/朗读 |
+| 统一 Agent 工作区 | 原生整合 **Pi**、**Pi Rust**、**Codex (ACP)** 与 **Antigravity (ACP)**；最多六视口并发与标题拖换；支持统一消息队列、终轮撤回重编辑、Pi/Codex 会话分叉、惰性按需连接、冷启动历史输入上翻、Pi 扩展状态条、技能 `$name` 与按需语音输入/朗读 |
 | Git 收件箱 | 统一查看与筛选 GitHub 通知、Issue 与 Pull Request，支持一键打开或接入 Agent 处理 |
 | JSON 格式化 | 把 JSON/JSONL 放到独立页里整理、检索、对照 |
 | 文本对照 | 两段文本并排，标出差异 |
+
+#### Pi Rust 托管运行时与独立配置
+
+在 **Agent 设置 → Pi Rust** 中可一键托管安装与更新 **Pi Rust** 原生运行时：独立配置目录与模型缓存（不与原版 Pi 产生并发冲突，同时支持将原生 Pi 模型单向同步到 Pi Rust），支持单独控制项目扩展/内置工具开关与全局追加系统指令（`APPEND_SYSTEM.md`），并与 Pi 共享标准对话能力（包含消息分叉、尾部按块分页读取与惰性按需启动）。
+
+<p align="center">
+  <img src="docs/readme-pi-rust.png" width="760" alt="Agent 设置中的 Pi Rust 托管安装、独立隔离配置与全局追加指令" />
+</p>
 
 ### 手机远程控制（Tailscale 加密直连）
 
@@ -82,7 +90,7 @@ Codev 的中间区域只服务于内容。文本、代码、Markdown、JSON/JSON
 | 文档与数据 | Markdown 与 HTML 原文/渲染及默认模式、Markdown 悬浮目录、可编辑 JSON/JSONL、纯文本日志阅读、CSV/TSV、图片全屏预览、PDF、音视频预览 |
 | 统一搜索 | 顶部搜索、词级莫兰迪蓝高亮、命中计数、前后跳转、替换、代码/Markdown/HTML 原文与渲染一致接入 |
 | 终端 | 本地 Shell、WSL、PTY 分屏、目录追踪、从文件树打开并切到对应目录、前台进程保护、Ctrl+C、复制粘贴、运行态提示、终端搜索 |
-| 插件系统 | 默认关闭的右侧 Dock：JSON 格式化、文本对照、工作台、Pi Agent、Codex；多视口对话；技能以 `$name` 引用 |
+| 插件系统 | 默认关闭的右侧 Dock（支持一键左右镜像）：JSON 格式化、文本对照、工作台、统一 Agent（Pi / Pi Rust / Codex / Antigravity）、Git 收件箱、Tailscale 手机远程控制；支持最多六视口并发与虚拟化长对话渲染 |
 | 工作区 Git | 绑定工作区根目录，查看状态、暂存、提交、拉取、推送及差异/提交图 |
 | 记事本 | 可拖动浮层，记录一次性待办和项目待办 |
 | 系统感知 | 首次欢迎页、关窗口进入托盘、完成后通知、任务栏待读角标、GitHub 更新检查 |
@@ -90,22 +98,22 @@ Codev 的中间区域只服务于内容。文本、代码、Markdown、JSON/JSON
 
 ## 设计取舍
 
-Codev 按「当前工作集」来分配资源：文件树按需展开，阅读器优先保留当前内容，HTML 渲染页只挂载活动页，终端使用可回收的渲染槽位，文件迁移在后台执行并将状态交给界面。插件系统按开关加载；Pi 运行时按会话按需拉起，浏览历史或列出技能不必先唤醒 RPC。这些选择服务于多业务目录并行处理时的响应稳定性，也降低了阅读过程中的视觉噪声和注意力切换成本。
+Codev 按「当前工作集」来分配资源：文件树按需展开，阅读器优先保留当前内容，HTML 渲染页只挂载活动页，终端使用可回收的渲染槽位，文件迁移在后台执行并将状态交给界面。插件系统按开关加载；Agent 运行时采用惰性连接与尾部按块读取——打开历史会话、新建会话或浏览超长 JSONL 记录时不必先唤醒重型子进程，列表检索采用首尾轻量采样，前端对话流启用虚拟滚动与后台空闲视图 LRU 缓存回收。这些选择服务于多业务目录并行处理时的响应稳定性，也降低了阅读过程中的视觉噪声和注意力切换成本。
 
 首次进入会看到欢迎页，说明「人类注意力优先」的定位，并自动落成文件树 / 阅读器 / 终端三栏默认布局。覆盖安装后会再次显示；安装版与便携版各自独立记录。关闭窗口进入托盘，后台任务完成后弹出 Windows 通知；托盘右键可真正退出。
 
 为了保持这个方向，以下能力不在产品边界内：插件市场、扩展运行时、语言服务器、代码诊断、自动格式化、独立 Git 客户端、常驻全盘索引和账号遥测。工作区根目录上的状态、提交和差异只服务于当前文件工作流。需要完整 IDE 能力时，终端和外部专业工具仍然是更清晰的边界。
 
-Pi 出现在 Dock 里，是为了把「当前这些本地路径」交给已经存在的 Pi CLI。文件拖进对话、改完在阅读区打开，这一步向 Visual Studio Code 和 Codex 学习，范围仍收在 Codev 的文件树和插件系统里。
+Agent 工作区出现在 Dock 里，是为了把「当前这些本地路径」交给已经存在的 **Pi**、**Pi Rust**、**Codex** 等代理运行时。文件拖进对话、改完在阅读区打开、从任意节点分叉实验或通过 Tailscale 在手机端续接，范围仍收在 Codev 的文件树和插件系统里。
 
 ## 架构
 
-Codev 基于 Tauri 2。Rust 负责文件系统、监听、迁移、内容搜索、工作区授权、Windows/WSL 路径处理、`portable-pty`，以及插件系统中 Pi / Codex 所需的进程桥；React 负责文件树、阅读器、标签、终端和右侧插件 Dock；Tauri WebView 负责把两层安全地连接为一个本地应用。
+Codev 基于 Tauri 2。Rust 负责文件系统、监听、迁移、内容搜索、工作区授权、Windows/WSL 路径处理、`portable-pty`，以及插件系统中 Pi / Pi Rust / Codex / Antigravity 所需的进程桥、托管安装与尾部分页历史读取；React 负责文件树、阅读器、标签、终端和右侧插件 Dock；Tauri WebView 负责把两层安全地连接为一个本地应用。
 
 ```text
-本地文件系统 / Shell / WSL / 可选的 Pi CLI (~/.pi) / 可选的 Codex CLI
+本地文件系统 / Shell / WSL / Pi CLI / Pi Rust / Codex CLI / agy
              │
-Rust: fs · watch · transfer · grep · workspace · PTY · git · pi_agent · codex_agent
+Rust: fs · watch · transfer · grep · workspace · PTY · git · agent_host
              │ IPC
 React: 多根文件树 · 双阅读器 · 顶部检索 · 终端导航 · 插件系统
 ```
@@ -114,7 +122,7 @@ React: 多根文件树 · 双阅读器 · 顶部检索 · 终端导航 · 插件
 
 ## 从源码运行
 
-前置条件：Rust stable、Node.js 22+、pnpm，以及当前系统的 Tauri 构建依赖。启用 Pi Agent 时，本机还需安装 Pi Coding Agent 并配置可用模型；启用 Codex 时还需安装 Codex CLI。不启用对应插件则不必安装。
+前置条件：Rust stable、Node.js 22+、pnpm，以及当前系统的 Tauri 构建依赖。启用对应 Agent 时，Pi Rust 可在 Agent 设置内托管安装，Pi 需要 Pi Coding Agent，Codex 需要本机 Codex CLI，Antigravity 需要 `agy` CLI；不启用对应插件则不必安装。
 
 ```bash
 pnpm install
@@ -144,10 +152,10 @@ pnpm tauri build --config src-tauri/tauri.portable.conf.json --no-bundle
 
 ## 获取
 
-当前版本为 1.1.1，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
+当前版本为 1.2.0，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
 
 - 安装版与便携版标识独立，可同时运行。
-- Codex 需要本机 Codex CLI；Pi 需要 Pi Coding Agent。不启用对应插件则不必安装。
+- Pi Rust 支持在 Agent 设置中一键托管安装与更新；Pi 需要 Pi Coding Agent；Codex 需要本机 Codex CLI；Antigravity 需要 `agy` CLI。不启用对应代理则不必安装。
 - 玻璃感主题使用系统毛玻璃。若界面不透明，请确认 Windows 已开启透明效果。
 
 ## 致谢与来源
