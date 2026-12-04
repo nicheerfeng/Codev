@@ -387,6 +387,17 @@ async fn phase3_and_4_queue_policy_diagnose_and_delete_work() {
     let items = diag["items"].as_array().unwrap();
     assert!(items.iter().any(|item| item["id"] == "pi"));
     assert!(items.iter().any(|item| item["id"] == "acp:codex"));
+    let agy_diag = items
+        .iter()
+        .find(|item| item["id"] == "acp:antigravity")
+        .unwrap();
+    assert!(
+        agy_diag["hints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| !h.as_str().unwrap_or_default().contains("Google 登录"))
+    );
 
     // Custom harness save & delete
     host.dispatch(

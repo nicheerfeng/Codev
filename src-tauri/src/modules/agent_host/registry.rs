@@ -379,10 +379,6 @@ pub fn diagnose_harness(d: &HarnessDescriptor) -> serde_json::Value {
                 hints.push("未找到 agy 命令，请安装 Antigravity CLI 或填写完整路径（Windows 通常位于 %LOCALAPPDATA%\\agy\\bin）。".into());
                 "missing_binary"
             } else {
-                hints.push(
-                    "凭证归 agy CLI 所有；如遇未登录提示，请在 CMD 运行 agy 完成 Google 登录。"
-                        .into(),
-                );
                 "ready"
             }
         }
