@@ -796,17 +796,20 @@ html *::-webkit-scrollbar {
 }
 .voice-wave i {
   width: 2px;
-  height: 35%;
+  height: 100%;
   border-radius: 999px;
   background: #22c55e;
+  transform-origin: center;
+  transform: scaleY(0.3);
+  will-change: transform;
   animation: voice-wave 0.9s ease-in-out infinite;
 }
 .voice-wave i:nth-child(2) { animation-delay: 0.12s; }
 .voice-wave i:nth-child(3) { animation-delay: 0.24s; }
 .voice-wave i:nth-child(4) { animation-delay: 0.36s; }
 @keyframes voice-wave {
-  0%, 100% { height: 30%; }
-  50% { height: 100%; }
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
 }
 
 @keyframes forge-progress {
@@ -906,6 +909,7 @@ html *::-webkit-scrollbar {
 
 .notepad-fab-orbit {
   transform-origin: center;
+  will-change: transform;
   animation: notepad-fab-spin 6s linear infinite;
 }
 .notepad-fab:hover .notepad-fab-orbit {

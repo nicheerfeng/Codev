@@ -59,11 +59,16 @@ html[data-theme-material="frosted-glass"] .bg-background {
 html[data-theme-material="frosted-glass"] :is(.bg-muted, .bg-secondary) {
   background-color: color-mix(in srgb, var(--frost-raised) 32%, transparent) !important;
 }
-html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="select-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"], [data-slot="command"]) {
+html[data-theme-material="frosted-glass"] :is(.bg-popover:not(.notepad-fab), [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="select-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"], [data-slot="command"]) {
   background: var(--frost-raised) !important;
   backdrop-filter: blur(24px) saturate(125%);
   border: 1px solid var(--frost-edge);
   box-shadow: var(--frost-shadow), inset 0 1px 0 var(--frost-edge);
+}
+html[data-theme-material="frosted-glass"] .notepad-fab {
+  background: var(--frost-raised) !important;
+  border: 1px solid var(--frost-edge);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%), inset 0 1px 0 var(--frost-edge);
 }
 html[data-theme-material="frosted-glass"] [data-slot="tooltip-content"] {
   color: var(--popover-foreground) !important;
