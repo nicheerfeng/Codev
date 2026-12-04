@@ -473,6 +473,34 @@ pub fn agy_session_app_dir(host: &Host, session_id: &str) -> Option<PathBuf> {
     None
 }
 
+pub(super) fn codex_offline_catalog(host: &Host) -> (String, String, Vec<String>) {
+    if let Ok(Some(provider)) = selected(host, "acp:codex") {
+        return (provider.name, provider.model, provider.models);
+    }
+    let settings = read(host, "acp:codex").ok();
+    if settings
+        .as_ref()
+        .is_some_and(|s| s.active == CODEX_OFFICIAL)
+    {
+        let models = settings
+            .and_then(|s| s.native_models.get(CODEX_OFFICIAL).cloned())
+            .unwrap_or_default();
+        return ("OpenAI Official".into(), String::new(), models);
+    }
+    let native = codex_native_config();
+    let provider_name = native["providerName"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Codex")
+        .to_string();
+    let default_model = native["model"].as_str().unwrap_or("").trim().to_string();
+    let native_models = native["providerId"]
+        .as_str()
+        .and_then(|pid| settings.and_then(|s| s.native_models.get(pid).cloned()))
+        .unwrap_or_default();
+    (provider_name, default_model, native_models)
+}
+
 pub fn acp_session_provider(
     host: &Host,
     session_id: &str,
@@ -944,15 +972,19 @@ fn refresh_agy_session_models(host: &Host) {
         state
             .sessions
             .iter()
-            .filter(|(_, v)| {
-                v.binding.harness_id == "acp:antigravity"
-                    && (!v.config_options.is_empty() || !v.models.is_empty())
-            })
+            .filter(|(_, v)| v.binding.harness_id == "acp:antigravity")
             .map(|(id, _)| id.clone())
             .collect()
     };
     for sid in ids {
         let Ok(view) = host.view(&sid) else { continue };
+        if view.instance_id.is_none() && view.config_options.is_empty() {
+            host.refresh_acp_offline_choices(&sid);
+            continue;
+        }
+        if view.config_options.is_empty() && view.models.is_empty() {
+            continue;
+        }
         let native = view.binding.native_session_id.is_some();
         let (label, allowed) = acp_provider_scope(host, &sid, "acp:antigravity", native);
         host.update(&sid, None, |v| {

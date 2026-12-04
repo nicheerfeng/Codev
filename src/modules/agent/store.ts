@@ -340,6 +340,40 @@ function storeView(incoming: SessionView) {
   notifyEvictedViews(evictedIds);
 }
 const openingSessions = new Map<string, Promise<void>>();
+const connectingSessions = new Set<string>();
+
+function connectNewAcpSession(id: string) {
+  const serverId = useAgentStore.getState().serverId;
+  const key = `${serverId}:${id}`;
+  if (connectingSessions.has(key)) return;
+  connectingSessions.add(key);
+  void agentClient
+    .request<SessionView>("session.connect", {}, id)
+    .then((connectedView) => {
+      if (useAgentStore.getState().serverId === serverId) {
+        storeView(connectedView);
+        discardEmptySession(id, useAgentStore.getState().slots);
+      }
+    })
+    .catch((error) => {
+      const current = useAgentStore.getState();
+      const existing = current.views[id];
+      if (
+        current.serverId !== serverId ||
+        !existing ||
+        existing.state === "idle"
+      )
+        return;
+      const message = error instanceof Error ? error.message : String(error);
+      useAgentStore.setState({
+        views: {
+          ...current.views,
+          [id]: { ...existing, error: existing.error || message },
+        },
+      });
+    })
+    .finally(() => connectingSessions.delete(key));
+}
 
 function readSessionHistory(id: string) {
   void agentClient.request("session.history", {}, id).catch((error) => {
@@ -1038,9 +1072,10 @@ export const useAgentStore = create<State>((set, get) => ({
       notifyAgent("请先选择工作目录", "warning");
       return;
     }
+    const targetHarness = harnessId ?? state.harnessId;
     const view = await agentClient.request<SessionView>("session.create", {
       workspaceId: targetWorkspace,
-      harnessId: harnessId ?? state.harnessId,
+      harnessId: targetHarness,
       connect: false,
     });
     const temporarySessions = [...get().temporarySessions, view.id];
@@ -1051,6 +1086,14 @@ export const useAgentStore = create<State>((set, get) => ({
     set({ temporarySessions });
     storeView(view);
     await get().select(view.id);
+    if (
+      (targetHarness === "acp:antigravity" || targetHarness === "acp:codex") &&
+      get().selected === view.id &&
+      !get().views[view.id]?.instanceId &&
+      !view.readOnly
+    ) {
+      connectNewAcpSession(view.id);
+    }
   },
   createChatSession: async (harnessId) => {
     const state = get();
@@ -1061,9 +1104,10 @@ export const useAgentStore = create<State>((set, get) => ({
       );
       return;
     }
+    const targetHarness = harnessId ?? state.harnessId;
     const view = await agentClient.request<SessionView>("session.create", {
       kind: "chat",
-      harnessId: harnessId ?? state.harnessId,
+      harnessId: targetHarness,
       connect: false,
     });
     const temporarySessions = [...get().temporarySessions, view.id];
@@ -1088,6 +1132,14 @@ export const useAgentStore = create<State>((set, get) => ({
     }));
     storeView(view);
     await get().select(view.id);
+    if (
+      (targetHarness === "acp:antigravity" || targetHarness === "acp:codex") &&
+      get().selected === view.id &&
+      !get().views[view.id]?.instanceId &&
+      !view.readOnly
+    ) {
+      connectNewAcpSession(view.id);
+    }
   },
   setQuickHarnesses: async (harnessIds) => {
     await get().command("host.quick_harnesses.set", { harnessIds });

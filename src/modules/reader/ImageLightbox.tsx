@@ -44,7 +44,7 @@ export function ImageLightbox() {
     >
       <button
         type="button"
-        className="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/60"
+        className="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-full border border-black/20 bg-white/90 text-zinc-900 shadow-sm backdrop-blur-sm transition-colors hover:border-black/40 hover:bg-white dark:border-white/70 dark:bg-zinc-900/80 dark:text-white dark:hover:border-white dark:hover:bg-zinc-900"
         aria-label="关闭图片预览"
         onClick={closeImageLightbox}
       >

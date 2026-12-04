@@ -754,6 +754,8 @@ export function AgentSidebar({
           </ContextMenuItem>
           {!mobile &&
             (views[session.id]?.capabilities.supportsFork ??
+              harnesses.find((h) => h.id === session.harnessId)?.capabilities
+                .supportsFork ??
               isPiHarness(session.harnessId)) &&
             !session.readOnly && (
               <ContextMenuItem

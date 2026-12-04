@@ -390,15 +390,7 @@ fn apply_config_with_models(
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string();
-                    let name = if view.binding.harness_id == "acp:antigravity"
-                        && (raw_name.is_empty() || raw_name == val)
-                    {
-                        super::providers::agy_model_display_name(&val)
-                    } else if raw_name.is_empty() {
-                        val.clone()
-                    } else {
-                        raw_name
-                    };
+                    let name = normalize_acp_model_name(&view.binding.harness_id, &val, &raw_name);
                     json!({
                         "id": v.get("value"),
                         "name": name,
@@ -414,11 +406,7 @@ fn apply_config_with_models(
                 .cloned()
                 .or_else(|| {
                     (!current.is_empty()).then(|| {
-                        let name = if view.binding.harness_id == "acp:antigravity" {
-                            super::providers::agy_model_display_name(&current)
-                        } else {
-                            current.clone()
-                        };
+                        let name = normalize_acp_model_name(&view.binding.harness_id, &current, "");
                         json!({
                             "id": current,
                             "name": name,
@@ -457,6 +445,43 @@ enum AcpModelResolution {
 fn strip_models_prefix(value: &str) -> &str {
     let trimmed = value.trim();
     trimmed.strip_prefix("models/").unwrap_or(trimmed)
+}
+
+fn normalize_acp_model_name(harness: &str, model_id: &str, raw_name: &str) -> String {
+    let trimmed_raw = raw_name.trim();
+    if harness != "acp:antigravity" {
+        return if trimmed_raw.is_empty() {
+            model_id.to_string()
+        } else {
+            trimmed_raw.to_string()
+        };
+    }
+    let clean_id = strip_models_prefix(model_id);
+    let stripped = if let Some((prefix, suffix)) = trimmed_raw.rsplit_once(" (") {
+        if let Some(inner) = suffix.strip_suffix(')') {
+            let inner_clean = strip_models_prefix(inner);
+            if !clean_id.is_empty()
+                && (inner_clean.eq_ignore_ascii_case(clean_id)
+                    || inner.trim().eq_ignore_ascii_case(model_id.trim()))
+            {
+                prefix.trim()
+            } else {
+                trimmed_raw
+            }
+        } else {
+            trimmed_raw
+        }
+    } else {
+        trimmed_raw
+    };
+    if stripped.is_empty()
+        || stripped == model_id
+        || (!clean_id.is_empty() && stripped.eq_ignore_ascii_case(clean_id))
+    {
+        super::providers::agy_model_display_name(model_id)
+    } else {
+        stripped.to_string()
+    }
 }
 
 fn split_tiered_model(
@@ -649,11 +674,7 @@ fn apply_provider_scope_with_preferred(
                     continue;
                 }
                 seen_ids.push(id.clone());
-                let display_name = if name.is_empty() || name == id {
-                    super::providers::agy_model_display_name(&id)
-                } else {
-                    name
-                };
+                let display_name = normalize_acp_model_name(&view.binding.harness_id, &id, &name);
                 let mut item = json!({
                     "id": id,
                     "name": display_name,
@@ -690,10 +711,22 @@ fn apply_provider_scope_with_preferred(
     }
     for model in &mut view.models {
         if let Some(obj) = model.as_object_mut() {
+            let mid = obj.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let raw = obj.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+            let normalized = normalize_acp_model_name(&view.binding.harness_id, &mid, &raw);
+            if !normalized.is_empty() {
+                obj.insert("name".into(), json!(normalized));
+            }
             obj.insert("provider".into(), json!(provider_label));
         }
     }
     if let Some(obj) = view.model.as_mut().and_then(Value::as_object_mut) {
+        let mid = obj.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let raw = obj.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        let normalized = normalize_acp_model_name(&view.binding.harness_id, &mid, &raw);
+        if !normalized.is_empty() {
+            obj.insert("name".into(), json!(normalized));
+        }
         obj.insert("provider".into(), json!(provider_label));
     }
 }
@@ -726,9 +759,16 @@ pub(super) fn refresh_view_provider_scope(
         let raw_models: Vec<Value> = choices
             .iter()
             .map(|c| {
+                let val = text(c, "value");
+                let raw_name = c
+                    .get("name")
+                    .or_else(|| c.get("label"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let name = normalize_acp_model_name(&view.binding.harness_id, &val, raw_name);
                 json!({
                     "id": c.get("value"),
-                    "name": c.get("name").or_else(|| c.get("label")),
+                    "name": name,
                     "provider": view.binding.harness_id,
                     "configId": id_str,
                 })
@@ -750,9 +790,10 @@ pub(super) fn refresh_view_provider_scope(
                 .cloned()
                 .or_else(|| {
                     (!raw_current.is_empty()).then(|| {
+                        let name = normalize_acp_model_name(&view.binding.harness_id, &raw_current, "");
                         json!({
                             "id": raw_current,
-                            "name": raw_current,
+                            "name": name,
                             "provider": view.binding.harness_id,
                             "configId": id_str,
                         })
@@ -770,13 +811,158 @@ pub(super) fn refresh_view_provider_scope(
     view.capabilities.supports_model_selection = !view.models.is_empty();
 }
 
+impl Host {
+    pub(super) fn refresh_acp_offline_choices(&self, id: &str) {
+        let Ok(current_view) = self.view(id) else {
+            return;
+        };
+        let harness = current_view.binding.harness_id.clone();
+        if current_view.instance_id.is_some()
+            || !matches!(harness.as_str(), "acp:antigravity" | "acp:codex")
+        {
+            return;
+        }
+        let native = current_view.binding.native_session_id.is_some();
+        let harness_prefs = self.harness_preferences(&harness);
+        let prefs = current_view.binding.preferences.clone();
+        let saved_model = prefs.model_id.as_deref().filter(|s| !s.is_empty());
+        let fresh_harness_model = (!native)
+            .then_some(harness_prefs.model_id.as_deref())
+            .flatten()
+            .filter(|s| !s.is_empty());
+
+        let (provider_label, default_model, configured_ids) = if harness == "acp:antigravity" {
+            match super::providers::agy_for_session(self, id, native) {
+                Ok(Some(provider)) => (provider.name, provider.model, provider.models),
+                _ => return,
+            }
+        } else {
+            super::providers::codex_offline_catalog(self)
+        };
+
+        let mut model_ids: Vec<String> = Vec::new();
+        let mut push_id = |candidate: &str| {
+            let clean = strip_models_prefix(candidate);
+            if !clean.is_empty() && !model_ids.iter().any(|existing| existing == clean) {
+                model_ids.push(clean.to_string());
+            }
+        };
+        for item in &configured_ids {
+            push_id(item);
+        }
+        push_id(&default_model);
+        if let Some(candidate) = saved_model.or(fresh_harness_model) {
+            push_id(candidate);
+        }
+
+        let models: Vec<Value> = model_ids
+            .iter()
+            .map(|mid| {
+                let name = if harness == "acp:antigravity" {
+                    super::providers::agy_model_display_name(mid)
+                } else {
+                    mid.clone()
+                };
+                json!({
+                    "id": mid,
+                    "name": name,
+                    "provider": provider_label,
+                    "configId": "model",
+                })
+            })
+            .collect();
+
+        let preferred_id = saved_model
+            .or_else(|| {
+                let trimmed = default_model.trim();
+                (!trimmed.is_empty()).then_some(trimmed)
+            })
+            .or(fresh_harness_model);
+        let selected_model = preferred_id
+            .and_then(|target| {
+                let clean = strip_models_prefix(target);
+                models
+                    .iter()
+                    .find(|m| {
+                        text(m, "id").eq_ignore_ascii_case(clean)
+                            || text(m, "name").eq_ignore_ascii_case(clean)
+                    })
+                    .cloned()
+            })
+            .or_else(|| models.first().cloned());
+
+        let selected_model_id = selected_model.as_ref().map(|m| text(m, "id"));
+
+        self.update(id, None, |v| {
+            if v.instance_id.is_some() {
+                return;
+            }
+            v.models = models;
+            v.model = selected_model;
+            v.capabilities.supports_model_selection = !v.models.is_empty() || v.model.is_some();
+            if v.thinking_levels.is_empty() {
+                v.thinking_levels = ["low", "medium", "high", "xhigh"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect();
+            }
+            let desired_thinking = prefs
+                .thinking_level
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    (!native)
+                        .then_some(harness_prefs.thinking_level.as_deref())
+                        .flatten()
+                        .filter(|s| !s.is_empty())
+                });
+            if let Some(level) = desired_thinking
+                .filter(|l| v.thinking_levels.iter().any(|t| t == *l))
+            {
+                v.thinking_level = level.to_string();
+            } else if harness == "acp:codex" {
+                if let Some(level) = selected_model_id
+                    .as_deref()
+                    .and_then(codex_effort_from_model_id)
+                    .filter(|l| v.thinking_levels.iter().any(|t| t == l))
+                {
+                    v.thinking_level = level;
+                } else if v.thinking_level.is_empty()
+                    || !v.thinking_levels.contains(&v.thinking_level)
+                {
+                    v.thinking_level = "medium".into();
+                }
+            } else if v.thinking_level.is_empty()
+                || !v.thinking_levels.contains(&v.thinking_level)
+            {
+                v.thinking_level = "medium".into();
+            }
+            v.capabilities.supports_thinking = v.thinking_levels.len() > 1;
+        });
+    }
+}
+
 fn apply_session(view: &mut SessionView, response: &Value) {
     if let Some(commands) = response.get("availableCommands").and_then(Value::as_array) {
         view.commands = commands.clone();
         view.capabilities.supports_skills = !commands.is_empty();
     }
     if let Some(models) = response.get("models") {
-        view.models=models.get("availableModels").and_then(Value::as_array).map(|models|models.iter().map(|m|json!({"id":m.get("modelId"),"name":m.get("name"),"provider":view.binding.harness_id})).collect()).unwrap_or_default();
+        view.models = models
+            .get("availableModels")
+            .and_then(Value::as_array)
+            .map(|models| {
+                models
+                    .iter()
+                    .map(|m| {
+                        let mid = text(m, "modelId");
+                        let raw_name = text(m, "name");
+                        let name = normalize_acp_model_name(&view.binding.harness_id, &mid, &raw_name);
+                        json!({"id": m.get("modelId"), "name": name, "provider": view.binding.harness_id})
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         view.model = view
             .models
             .iter()
@@ -1068,7 +1254,7 @@ fn apply_acp_usage_update(view: &mut SessionView, update: &Value) {
     // agy 1.5.x emits usage_update right after each reply finishes even when keeping session/prompt open for background tasks.
     if view.binding.harness_id == "acp:antigravity" {
         for message in &mut view.messages {
-            if message.kind == "message" && message.role == "assistant" && message.streaming {
+            if message.kind == "message" && message.streaming {
                 message.streaming = false;
                 if message.status == "streaming" {
                     message.status = "completed".into();
@@ -1155,7 +1341,8 @@ impl Host {
         self.update(id, Some(&runtime.instance), |v| {
             v.capabilities = Capabilities {
                 supports_resume: resume,
-                supports_fork: harness == "acp:codex" && supports_fork_cap,
+                supports_fork: matches!(harness.as_str(), "acp:codex" | "acp:antigravity")
+                    && supports_fork_cap,
                 supports_thinking: harness == "acp:codex",
                 supports_images: capabilities
                     .pointer("/promptCapabilities/image")
@@ -2324,13 +2511,14 @@ impl Host {
         }
     }
 
-    pub(super) async fn fork_codex(
+    pub(super) async fn fork_acp(
         self: &Arc<Self>,
         id: &str,
         source: &SessionBinding,
         title: &str,
         entry_id: Option<String>,
     ) -> Result<SessionView, String> {
+        let is_antigravity = source.harness_id == "acp:antigravity";
         let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
         let runtime = { lock(&self.runtimes).get(id).cloned() };
         let source_gate = match runtime.as_ref() {
@@ -2339,7 +2527,24 @@ impl Host {
         };
         let snapshot = self.view(id)?;
         if snapshot.busy() {
-            return Err("请在空闲的 Codex 会话中分叉".into());
+            return Err(if is_antigravity {
+                "请在空闲的 Antigravity 会话中分叉"
+            } else {
+                "请在空闲的 Codex 会话中分叉"
+            }
+            .into());
+        }
+        if is_antigravity
+            && snapshot
+                .binding
+                .native_session_path
+                .as_deref()
+                .is_some_and(super::antigravity_history::is_legacy_desktop_path)
+        {
+            return Err("已禁用 Antigravity 桌面端会话读写，请新建或使用 CLI 独立会话".into());
+        }
+        if is_antigravity && entry_id.is_some() {
+            return Err("Antigravity ACP 目前仅支持整会话分叉，暂不支持从指定历史消息处截断分叉".into());
         }
         let source_native_id = snapshot
             .binding
@@ -2347,11 +2552,20 @@ impl Host {
             .clone()
             .filter(|s| !s.is_empty())
             .ok_or("会话尚未写入可分叉的原生对话")?;
-        let (fork_meta, fallback_messages) = if let Some(ref eid) = entry_id {
+        if is_antigravity
+            && snapshot.history_loaded
+            && !snapshot
+                .messages
+                .iter()
+                .any(|m| matches!(m.role.as_str(), "user" | "assistant"))
+        {
+            return Err("会话尚未写入可分叉的原生消息".into());
+        }
+        let (fork_meta, fallback_messages, fallback_offset) = if let Some(ref eid) = entry_id {
             let (meta, target_idx) = build_codex_fork_meta(&snapshot.messages, eid)?;
-            (Some(meta), snapshot.messages[..=target_idx].to_vec())
+            (Some(meta), snapshot.messages[..=target_idx].to_vec(), 0)
         } else {
-            (None, snapshot.messages.clone())
+            (None, snapshot.messages.clone(), snapshot.history_offset)
         };
         drop(source_gate);
 
@@ -2359,28 +2573,104 @@ impl Host {
             .harnesses()
             .into_iter()
             .find(|h| h.id == source.harness_id)
-            .ok_or("Codex 代理配置不存在")?;
-        let (binary, args) = super::registry::launch(&descriptor)?;
+            .ok_or_else(|| format!("{} 代理配置不存在", source.harness_id))?;
+        let (binary, mut args) = super::registry::launch(&descriptor)?;
         let policy = self.host_tools_policy(&source.harness_id);
+        let mut environment: Vec<(&'static str, Option<String>)> = Vec::new();
+        let mut agy_temp_dir: Option<PathBuf> = None;
+        let mut agy_provider_id: Option<String> = None;
+        let mut _agy_relay: Option<Arc<super::providers::LoopbackRelay>> = None;
+
+        if !is_antigravity && super::providers::codex_official_selected(self)? {
+            environment.push(("MODEL_PROVIDER", Some("openai".into())));
+            environment.push(("OPENAI_BASE_URL", None));
+        }
+        if is_antigravity {
+            if args.iter().any(|arg| {
+                arg.starts_with("--gemini-dir")
+                    || arg.starts_with("--gemini_dir")
+                    || arg.starts_with("--app-data-dir")
+                    || arg.starts_with("--app_data_dir")
+            }) {
+                return Err("请移除自定义 gemini-dir / app-data-dir 参数后使用第三方中转资源".into());
+            }
+            let Some(provider) = super::providers::agy_for_session(self, id, true)? else {
+                return Err("Antigravity 仅支持第三方中转接入，请先在 Agent 设置中添加并启用中转资源".into());
+            };
+            agy_provider_id = Some(provider.id.clone());
+            let harness_prefs = self.harness_preferences(&descriptor.id);
+            let initial_thinking = snapshot
+                .binding
+                .preferences
+                .thinking_level
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| harness_prefs.thinking_level.as_deref().filter(|s| !s.is_empty()))
+                .unwrap_or("medium");
+            let (extra, env, relay) =
+                super::providers::agy_launch(self, &provider, Some(initial_thinking)).await?;
+            _agy_relay = Some(relay);
+            args.extend(extra);
+            args.push("--disable-telemetry".into());
+            args.extend(["--cloud_code_endpoint".into(), "http://127.0.0.1:0".into()]);
+            environment = env;
+            environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
+            environment.push(("PYTHONUNBUFFERED", Some("1".into())));
+            environment.push(("AGY_ACP_FORCE_FILE_STORAGE", Some("1".into())));
+            let short_key: String = new_id()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(12)
+                .collect();
+            let temp_root = std::env::temp_dir().join(format!("cv-agy-fork-{short_key}"));
+            if std::fs::create_dir_all(&temp_root).is_ok() {
+                let temp_str = temp_root.to_string_lossy().into_owned();
+                if cfg!(windows) {
+                    environment.push(("TEMP", Some(temp_str.clone())));
+                    environment.push(("TMP", Some(temp_str)));
+                } else {
+                    environment.push(("TMPDIR", Some(temp_str)));
+                }
+                agy_temp_dir = Some(temp_root);
+            }
+        }
+
         let spawn_cwd = PathBuf::from(&cwd);
-        let (bridge, mut frames) = tokio::task::spawn_blocking(move || {
-            Bridge::spawn_configured(&binary, &args, &spawn_cwd, Wire::Acp, &[], false)
+        let spawned = tokio::task::spawn_blocking(move || {
+            Bridge::spawn_configured(&binary, &args, &spawn_cwd, Wire::Acp, &environment, false)
         })
         .await
-        .map_err(|error| error.to_string())??;
+        .map_err(|error| error.to_string())?;
+        let (bridge, mut frames) = match spawned {
+            Ok(v) => v,
+            Err(error) => {
+                if let Some(dir) = agy_temp_dir.take() {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+                return Err(error);
+            }
+        };
+        if let Some(dir) = agy_temp_dir.take() {
+            bridge.set_temp_dir(dir);
+        }
         let drain = tokio::spawn(async move { while frames.recv().await.is_some() {} });
 
         let fork_result = async {
+            let client_info = if is_antigravity {
+                antigravity_client_info(detect_agy_cli_version().await)
+            } else {
+                json!({ "name": "Codev", "version": env!("CARGO_PKG_VERSION") })
+            };
             let initialize = bridge
                 .request(
                     "initialize",
                     json!({
                         "protocolVersion": 1,
-                        "clientInfo": { "name": "Codev", "version": env!("CARGO_PKG_VERSION") },
+                        "clientInfo": client_info,
                         "clientCapabilities": {
                             "fs": {
-                                "readTextFile": policy.read != "deny",
-                                "writeTextFile": policy.write != "deny"
+                                "readTextFile": !is_antigravity && policy.read != "deny",
+                                "writeTextFile": !is_antigravity && policy.write != "deny"
                             },
                             "terminal": false
                         }
@@ -2397,14 +2687,21 @@ impl Host {
             if initialize.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
                 return Err("代理返回了不兼容的协议版本".into());
             }
-            if !initialize
+            if initialize
                 .pointer("/agentCapabilities/sessionCapabilities/fork")
-                .is_some_and(|v| !v.is_null())
+                .is_none_or(Value::is_null)
             {
-                return Err("当前 Codex 适配器不支持原生分叉".into());
+                return Err(if is_antigravity {
+                    "当前 Antigravity CLI 版本不支持原生分叉，请升级 agy 至 1.5.23 或更高版本"
+                } else {
+                    "当前 Codex 适配器不支持原生分叉"
+                }
+                .into());
             }
-            if let Some(provider) = super::providers::selected(self, &source.harness_id)? {
-                super::providers::apply_codex_bridge(&bridge, Some(&provider)).await?;
+            if !is_antigravity {
+                if let Some(provider) = super::providers::selected(self, &source.harness_id)? {
+                    super::providers::apply_codex_bridge(&bridge, Some(&provider)).await?;
+                }
             }
             let mut params = json!({
                 "sessionId": source_native_id,
@@ -2429,33 +2726,64 @@ impl Host {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
-                .ok_or("Codex 没有返回新的分叉会话标识")?;
-            Ok::<_, String>(new_native_id)
+                .ok_or(if is_antigravity {
+                    "Antigravity 没有返回新的分叉会话标识"
+                } else {
+                    "Codex 没有返回新的分叉会话标识"
+                })?;
+            Ok::<_, String>((new_native_id, response))
         }
         .await;
 
         let _ = tokio::task::spawn_blocking(move || bridge.close_gracefully()).await;
         drain.abort();
-        let new_native_id = fork_result?;
+        drop(_agy_relay);
+        let (new_native_id, fork_response) = fork_result?;
 
-        let rollout_path = tokio::task::spawn_blocking({
-            let native = new_native_id.clone();
-            move || find_codex_rollout_path(&native)
-        })
-        .await
-        .ok()
-        .flatten();
-        let (messages, offset) = match rollout_path.as_ref() {
-            Some(path) => {
-                let p = path.clone();
-                tokio::task::spawn_blocking(move || history::read_codex(&p, None))
-                    .await
-                    .ok()
-                    .and_then(Result::ok)
-                    .filter(|(msgs, _)| !msgs.is_empty())
-                    .unwrap_or((fallback_messages, 0))
+        let native_path = if is_antigravity {
+            agy_provider_id
+                .as_deref()
+                .map(|pid| super::providers::agy_provider_dir(self, pid).join("antigravity-cli"))
+                .or_else(|| super::providers::agy_session_app_dir(self, id))
+                .map(|app_dir| app_dir.join("conversations").join(format!("{new_native_id}.db")))
+                .filter(|path| path.is_file())
+        } else {
+            tokio::task::spawn_blocking({
+                let native = new_native_id.clone();
+                move || find_codex_rollout_path(&native)
+            })
+            .await
+            .ok()
+            .flatten()
+        };
+        let (messages, offset) = if is_antigravity {
+            if !fallback_messages.is_empty() {
+                (fallback_messages, fallback_offset)
+            } else if let Some(path) = native_path.clone() {
+                let native = new_native_id.clone();
+                tokio::task::spawn_blocking(move || {
+                    super::antigravity_history::read_for_session_path(&path, &native, None)
+                })
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or((fallback_messages, 0))
+            } else {
+                (fallback_messages, 0)
             }
-            None => (fallback_messages, 0),
+        } else {
+            match native_path.as_ref() {
+                Some(path) => {
+                    let p = path.clone();
+                    tokio::task::spawn_blocking(move || history::read_codex(&p, None))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .filter(|(msgs, _)| !msgs.is_empty())
+                        .unwrap_or((fallback_messages, 0))
+                }
+                None => (fallback_messages, 0),
+            }
         };
 
         let next = new_id();
@@ -2466,9 +2794,19 @@ impl Host {
             title,
         );
         binding.native_session_id = Some(new_native_id);
-        binding.native_session_path = rollout_path.as_deref().map(metadata::display_path);
+        binding.native_session_path = native_path.as_deref().map(metadata::display_path);
         binding.preferences = source.preferences.clone();
         lock(&self.store).save_session(&binding)?;
+        if let Some(pid) = agy_provider_id.as_deref() {
+            let mut bindings = lock(&self.store)
+                .preference("agySessionProviders")
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            if bindings.get(&next).and_then(Value::as_str) != Some(pid) {
+                bindings.insert(next.clone(), Value::String(pid.to_string()));
+                let _ = lock(&self.store).set_preference("agySessionProviders", &Value::Object(bindings));
+            }
+        }
 
         let mut view = SessionView::new(binding);
         view.messages = messages;
@@ -2476,10 +2814,33 @@ impl Host {
         view.history_available = true;
         view.history_offset = offset;
         view.capabilities = super::registry::baseline_capabilities(&source.harness_id, "acp");
-        let mut state = lock(&self.state);
-        state.sessions.insert(next, view.clone());
-        state.global_dirty = true;
-        Ok(view)
+        view.capabilities.supports_thinking = snapshot.capabilities.supports_thinking;
+        view.capabilities.supports_context_usage = snapshot.capabilities.supports_context_usage;
+        view.capabilities.supports_images = snapshot.capabilities.supports_images;
+        view.context = snapshot.context.clone();
+        apply_session(&mut view, &fork_response);
+        let (provider_label, allowed_models) =
+            super::providers::acp_provider_scope(self, &next, &source.harness_id, true);
+        let available_models = fork_response
+            .pointer("/models/availableModels")
+            .and_then(Value::as_array)
+            .cloned();
+        apply_provider_scope_to_view(
+            &mut view,
+            &provider_label,
+            allowed_models.as_deref(),
+            available_models.as_deref(),
+        );
+        let needs_offline_choices = view.models.is_empty() || view.thinking_levels.is_empty();
+        {
+            let mut state = lock(&self.state);
+            state.sessions.insert(next.clone(), view);
+            state.global_dirty = true;
+        }
+        if needs_offline_choices {
+            self.refresh_acp_offline_choices(&next);
+        }
+        self.view(&next)
     }
 }
 
@@ -2785,6 +3146,15 @@ mod tests {
                 preferences: SessionPreferences::default(),
             });
             view.messages.push(Message {
+                id: "m0".into(),
+                kind: "message".into(),
+                role: "user".into(),
+                text: "launch dev server".into(),
+                streaming: true,
+                status: "streaming".into(),
+                ..Message::default()
+            });
+            view.messages.push(Message {
                 id: "m1".into(),
                 kind: "message".into(),
                 role: "assistant".into(),
@@ -2803,6 +3173,8 @@ mod tests {
         );
         assert!(!agy_view.messages[0].streaming);
         assert_eq!(agy_view.messages[0].status, "completed");
+        assert!(!agy_view.messages[1].streaming);
+        assert_eq!(agy_view.messages[1].status, "completed");
 
         let mut codex_view = make_view("acp:codex");
         apply_acp_usage_update(
@@ -2811,5 +3183,95 @@ mod tests {
         );
         assert!(codex_view.messages[0].streaming);
         assert_eq!(codex_view.messages[0].status, "streaming");
+        assert!(codex_view.messages[1].streaming);
+        assert_eq!(codex_view.messages[1].status, "streaming");
+    }
+
+    #[test]
+    fn strips_trailing_model_id_from_antigravity_display_names() {
+        assert_eq!(
+            normalize_acp_model_name(
+                "acp:antigravity",
+                "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                "Gemini 4 Hydrogen (gemini-4-hydrogen-GLOBALAI_GEMINI)",
+            ),
+            "Gemini 4 Hydrogen"
+        );
+        assert_eq!(
+            normalize_acp_model_name(
+                "acp:antigravity",
+                "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2",
+                "Gemini 4 Hydrogen (gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2)",
+            ),
+            "Gemini 4 Hydrogen"
+        );
+        assert_eq!(
+            normalize_acp_model_name(
+                "acp:antigravity",
+                "gemini-4-hydrogen-xhigh",
+                "Gemini 4 Hydrogen (XHigh)",
+            ),
+            "Gemini 4 Hydrogen (XHigh)"
+        );
+        assert_eq!(
+            normalize_acp_model_name(
+                "acp:codex",
+                "gpt-5.3-codex",
+                "GPT 5.3 Codex (gpt-5.3-codex)",
+            ),
+            "GPT 5.3 Codex (gpt-5.3-codex)"
+        );
+
+        let mut view = SessionView::new(SessionBinding {
+            id: "s-agy-names".into(),
+            workspace_id: "w1".into(),
+            harness_id: "acp:antigravity".into(),
+            title: "新会话".into(),
+            title_is_placeholder: true,
+            native_session_id: None,
+            native_session_path: None,
+            archived: false,
+            pinned: false,
+            read_only: false,
+            imported: false,
+            updated_at: 1,
+            preferences: SessionPreferences::default(),
+        });
+        apply_session(
+            &mut view,
+            &json!({
+                "sessionId": "native-1",
+                "configOptions": [{
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                    "options": [
+                        {
+                            "value": "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                            "name": "Gemini 4 Hydrogen (gemini-4-hydrogen-GLOBALAI_GEMINI)"
+                        },
+                        {
+                            "value": "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2",
+                            "name": "Gemini 4 Hydrogen (gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2)"
+                        }
+                    ]
+                }]
+            }),
+        );
+        apply_provider_scope_to_view(
+            &mut view,
+            "魔方-gemini",
+            Some(&[
+                "gemini-4-hydrogen-GLOBALAI_GEMINI".to_string(),
+                "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2".to_string(),
+            ]),
+            None,
+        );
+        assert_eq!(text(&view.models[0], "name"), "Gemini 4 Hydrogen");
+        assert_eq!(text(&view.models[1], "name"), "Gemini 4 Hydrogen");
+        assert_eq!(text(view.model.as_ref().unwrap(), "name"), "Gemini 4 Hydrogen");
+        assert_eq!(text(view.model.as_ref().unwrap(), "provider"), "魔方-gemini");
     }
 }

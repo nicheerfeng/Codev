@@ -300,9 +300,27 @@ function formatClockTime(ts?: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+export function formatTurnNavTime(ts?: number, nowTs = Date.now()): string {
+  const hhmm = formatClockTime(ts);
+  if (!hhmm || !ts) return "";
+  const d = new Date(ts);
+  const now = new Date(nowTs);
+  if (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  ) {
+    return hhmm;
+  }
+  const mmdd = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (d.getFullYear() === now.getFullYear()) return `${mmdd} ${hhmm}`;
+  return `${d.getFullYear()}-${mmdd} ${hhmm}`;
+}
+
 const Message = memo(function Message({
   message,
   sessionId,
+  sessionBusy,
   canFork,
   canEdit,
   voicePlaybackEnabled,
@@ -314,6 +332,7 @@ const Message = memo(function Message({
 }: {
   message: AgentMessage;
   sessionId?: string;
+  sessionBusy?: boolean;
   canFork?: boolean;
   canEdit?: boolean;
   voicePlaybackEnabled?: boolean;
@@ -450,6 +469,7 @@ const Message = memo(function Message({
     ? { thinking: message.thinking, text: userParsed?.body ?? message.text }
     : splitInlineThinking(message.text, message.thinking, message.streaming);
   const clock = formatClockTime(message.createdAt);
+  const activelyStreaming = !user && message.streaming && Boolean(sessionBusy);
   const isPlaying = speakingThis && voice.status === "playing";
   const imageList = !!message.images?.length && (
     <div className="agent-message-images">
@@ -518,9 +538,9 @@ const Message = memo(function Message({
         </div>
       )}
       {!user && imageList}
-      {!message.streaming && (resolved.text || clock) && (
+      {!activelyStreaming && (resolved.text || clock) && (
         <div className="agent-message-actions">
-          {clock && !user && <span className="agent-msg-time">{clock}</span>}
+          {clock && <span className="agent-msg-time">{clock}</span>}
           {resolved.text && (
             <Button
               type="button"
@@ -1274,6 +1294,11 @@ export function AgentTranscript({
     }
   };
   const query = filter.trim().toLowerCase();
+  const canForkMessage =
+    !session.readOnly &&
+    !mobile &&
+    !!session.capabilities.supportsFork &&
+    session.harnessId !== "acp:antigravity";
   const matches = useMemo(
     () =>
       query
@@ -1337,6 +1362,7 @@ export function AgentTranscript({
           id: m.id,
           index: idx + 1,
           label: m.text.replace(/\s+/g, " ").trim() || `提问 ${idx + 1}`,
+          time: formatTurnNavTime(m.createdAt),
         })),
     [session.messages],
   );
@@ -1727,9 +1753,7 @@ export function AgentTranscript({
                               sessionId={session.id}
                               hideThinking={block.hideThinking}
                               canFork={
-                                !session.readOnly &&
-                                !mobile &&
-                                !!session.capabilities.supportsFork &&
+                                canForkMessage &&
                                 block.message.role === "assistant"
                               }
                               canEdit={
@@ -1743,6 +1767,7 @@ export function AgentTranscript({
                               onFork={onFork}
                               onEditToComposer={handleEditToComposer}
                               onOpenDiff={onOpenDiff}
+                              sessionBusy={turnRunning}
                             />
                           </div>
                         )}
@@ -1824,12 +1849,19 @@ export function AgentTranscript({
                 <TooltipContent
                   side="right"
                   sideOffset={8}
-                  className="pointer-events-none max-w-72 whitespace-pre-wrap break-words text-[11px] leading-relaxed"
+                  className="pointer-events-none max-w-72 flex-col items-start gap-1 whitespace-pre-wrap break-words text-[11px] leading-relaxed"
                 >
-                  <span className="mr-1.5 font-mono text-muted-foreground">
-                    #{turn.index}
-                  </span>
-                  {turn.label}
+                  <div>
+                    <span className="mr-1.5 font-mono text-muted-foreground">
+                      #{turn.index}
+                    </span>
+                    {turn.label}
+                  </div>
+                  {turn.time && (
+                    <div className="font-mono text-[10px] text-muted-foreground/85">
+                      {turn.time}
+                    </div>
+                  )}
                 </TooltipContent>
               </Tooltip>
             );

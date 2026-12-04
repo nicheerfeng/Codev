@@ -1787,5 +1787,276 @@ fn tail_window_readers_handle_large_entries_branched_pi_pagination_and_codex_for
     );
 }
 
+#[tokio::test]
+async fn acp_offline_sessions_prefill_models_and_thinking_and_accept_offline_selection() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+
+    lock(&host.store)
+        .set_preference(
+            "providers:acp:antigravity",
+            &json!({
+                "active": "agy-p1",
+                "items": [{
+                    "id": "agy-p1",
+                    "name": "魔方-gemini",
+                    "baseUrl": "https://relay.example",
+                    "model": "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                    "models": [
+                        "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                        "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2"
+                    ]
+                }]
+            }),
+        )
+        .unwrap();
+    lock(&host.store)
+        .set_preference(
+            "providers:acp:codex",
+            &json!({
+                "active": "codex-p1",
+                "items": [{
+                    "id": "codex-p1",
+                    "name": "Codex Relay",
+                    "baseUrl": "https://codex.example/v1",
+                    "model": "gpt-5.3-codex",
+                    "models": [
+                        "gpt-5.3-codex",
+                        "gpt-5.4"
+                    ]
+                }]
+            }),
+        )
+        .unwrap();
+
+    // 1. session.create with connect=false prefills agy models and thinking levels immediately.
+    let agy_created = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "agy-create-offline".into(),
+                operation: "session.create".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({
+                    "workspaceId": ws.id,
+                    "harnessId": "acp:antigravity",
+                    "connect": false,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    let agy_sid = agy_created["id"].as_str().unwrap().to_string();
+    assert!(agy_created["instanceId"].is_null());
+    assert_eq!(agy_created["capabilities"]["supportsModelSelection"], json!(true));
+    assert_eq!(agy_created["capabilities"]["supportsThinking"], json!(true));
+    assert_eq!(agy_created["thinkingLevels"], json!(["low", "medium", "high", "xhigh"]));
+    assert_eq!(agy_created["thinkingLevel"], json!("medium"));
+    assert_eq!(agy_created["model"]["id"], json!("gemini-4-hydrogen-GLOBALAI_GEMINI"));
+    assert_eq!(agy_created["model"]["name"], json!("Gemini 4 Hydrogen"));
+    assert_eq!(agy_created["model"]["provider"], json!("魔方-gemini"));
+    assert_eq!(agy_created["models"].as_array().unwrap().len(), 2);
+
+    // 2. Offline model + thinking selection updates view and persists preferences without spawning runtime.
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "agy-model-offline".into(),
+            operation: "session.model".into(),
+            session_id: Some(agy_sid.clone()),
+            instance_id: None,
+            payload: json!({
+                "provider": "魔方-gemini",
+                "modelId": "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2",
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "agy-think-offline".into(),
+            operation: "session.thinking".into(),
+            session_id: Some(agy_sid.clone()),
+            instance_id: None,
+            payload: json!({ "level": "high" }),
+        },
+    )
+    .await
+    .unwrap();
+    let agy_view = host.view(&agy_sid).unwrap();
+    assert!(agy_view.instance_id.is_none());
+    assert_eq!(
+        agy_view.model.as_ref().unwrap()["id"],
+        json!("gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2")
+    );
+    assert_eq!(agy_view.thinking_level, "high");
+    assert_eq!(
+        agy_view.binding.preferences.model_id.as_deref(),
+        Some("gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2")
+    );
+    assert_eq!(
+        agy_view.binding.preferences.thinking_level.as_deref(),
+        Some("high")
+    );
+
+    // 3. session.create with connect=false for acp:codex also prefills models and thinking levels.
+    let codex_created = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "codex-create-offline".into(),
+                operation: "session.create".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({
+                    "workspaceId": ws.id,
+                    "harnessId": "acp:codex",
+                    "connect": false,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(codex_created["instanceId"].is_null());
+    assert_eq!(codex_created["capabilities"]["supportsModelSelection"], json!(true));
+    assert_eq!(codex_created["capabilities"]["supportsThinking"], json!(true));
+    assert_eq!(codex_created["model"]["id"], json!("gpt-5.3-codex"));
+    assert_eq!(codex_created["model"]["provider"], json!("Codex Relay"));
+
+    // 4. Reopened historical unconnected session gets prefilled on session.open.
+    let raw_hist = host.create(&ws.id, "acp:antigravity", "Historical").unwrap();
+    assert!(host.view(&raw_hist).unwrap().models.is_empty());
+    let opened = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "agy-open-offline".into(),
+                operation: "session.open".into(),
+                session_id: Some(raw_hist.clone()),
+                instance_id: None,
+                payload: json!({ "loadHistory": false }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(opened["capabilities"]["supportsModelSelection"], json!(true));
+    assert_eq!(opened["capabilities"]["supportsThinking"], json!(true));
+    assert_eq!(opened["models"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn antigravity_supports_whole_session_fork_and_rejects_partial_entry_or_empty_sessions() {
+    assert!(super::adapter::HarnessAdapter::Antigravity.supports_native_fork());
+    assert!(super::registry::baseline_capabilities("acp:antigravity", "acp").supports_fork);
+
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+
+    // 1. Legacy desktop path must be rejected immediately.
+    let legacy_id = host.create(&ws.id, "acp:antigravity", "Legacy Agy").unwrap();
+    host.update(&legacy_id, None, |v| {
+        v.binding.native_session_id = Some("native-legacy".into());
+        v.binding.native_session_path = Some(
+            "C:\\Users\\demo\\.gemini\\antigravity\\conversations\\legacy.db".into(),
+        );
+    });
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "agy-fork-legacy".into(),
+                operation: "session.fork".into(),
+                session_id: Some(legacy_id),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("Antigravity 桌面端会话"), "unexpected error: {err}");
+
+    // 2. Partial entryId fork must be rejected on acp:antigravity.
+    let partial_id = host.create(&ws.id, "acp:antigravity", "Partial Agy").unwrap();
+    host.update(&partial_id, None, |v| {
+        v.binding.native_session_id = Some("native-partial".into());
+        v.messages.push(Message {
+            id: "a1".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "reply".into(),
+            ..Message::default()
+        });
+    });
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "agy-fork-entry".into(),
+                operation: "session.fork".into(),
+                session_id: Some(partial_id.clone()),
+                instance_id: None,
+                payload: json!({ "entryId": "a1" }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("整会话分叉"),
+        "unexpected error for entryId fork: {err}"
+    );
+
+    // 3. Session without native_session_id must be rejected cleanly.
+    let no_native_id = host.create(&ws.id, "acp:antigravity", "No Native").unwrap();
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "agy-fork-nonative".into(),
+                operation: "session.fork".into(),
+                session_id: Some(no_native_id),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("尚未写入可分叉的原生对话"),
+        "unexpected error for missing native id: {err}"
+    );
+
+    // 4. Connected/loaded 0-turn session with no user/assistant messages must be rejected.
+    let empty_loaded_id = host.create(&ws.id, "acp:antigravity", "Zero Turn").unwrap();
+    host.update(&empty_loaded_id, None, |v| {
+        v.binding.native_session_id = Some("native-empty".into());
+        v.history_loaded = true;
+    });
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "agy-fork-empty".into(),
+                operation: "session.fork".into(),
+                session_id: Some(empty_loaded_id),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("尚未写入可分叉的原生消息"),
+        "unexpected error for empty loaded session: {err}"
+    );
+}
+
+
 
 

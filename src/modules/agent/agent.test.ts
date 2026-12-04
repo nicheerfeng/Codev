@@ -42,6 +42,7 @@ import {
   buildTranscriptBlocks,
   findAwaitingBackgroundTools,
 } from "./turnTimeline";
+import { formatTurnNavTime } from "./AgentTranscript";
 import type { AgentMessage, SessionView } from "./types";
 
 function makeMessage(overrides: Partial<AgentMessage> = {}): AgentMessage {
@@ -1341,5 +1342,76 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect(transcriptSource).toContain("virtualizer.measureElement");
     expect(transcriptSource).toContain("MAX_SCROLL_MEMORY = 40");
     expect(transcriptSource).toContain('onHostEvent("views.evicted"');
+  });
+
+  it("auto-connects new ACP sessions and enables offline model/thinking controls in composer", () => {
+    const storeSource = readFileSync(resolve(__dirname, "store.ts"), "utf8");
+    const composerSource = readFileSync(
+      resolve(__dirname, "AgentComposer.tsx"),
+      "utf8",
+    );
+    expect(storeSource).toContain("connectNewAcpSession(");
+    expect(storeSource).toContain('targetHarness === "acp:antigravity"');
+    expect(storeSource).toContain('targetHarness === "acp:codex"');
+    expect(composerSource).toContain('session.harnessId !== "acp:antigravity"');
+    expect(composerSource).toContain("acpOfflineConfigurable");
+    expect(composerSource).toContain("modelOrThinkingDisabled");
+  });
+
+  it("formats left timeline nav timestamps and keeps user/final message actions visible when idle", () => {
+    const now = new Date(2026, 11, 4, 15, 30).getTime();
+    const sameDay = new Date(2026, 11, 4, 9, 5).getTime();
+    const sameYear = new Date(2026, 10, 28, 18, 42).getTime();
+    const prevYear = new Date(2025, 11, 31, 23, 59).getTime();
+
+    expect(formatTurnNavTime(undefined, now)).toBe("");
+    expect(formatTurnNavTime(0, now)).toBe("");
+    expect(formatTurnNavTime(sameDay, now)).toBe("09:05");
+    expect(formatTurnNavTime(sameYear, now)).toBe("11-28 18:42");
+    expect(formatTurnNavTime(prevYear, now)).toBe("2025-12-31 23:59");
+
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+    expect(transcriptSource).toContain("time: formatTurnNavTime(m.createdAt)");
+    expect(transcriptSource).toContain("{turn.time && (");
+    expect(transcriptSource).toContain("flex-col items-start");
+    expect(transcriptSource).toContain(
+      "const activelyStreaming = !user && message.streaming && Boolean(sessionBusy);",
+    );
+    expect(transcriptSource).toContain("{!activelyStreaming && (resolved.text || clock) && (");
+    expect(transcriptSource).toContain(
+      '{clock && <span className="agent-msg-time">{clock}</span>}',
+    );
+    expect(transcriptSource).not.toContain("{clock && !user &&");
+  });
+
+  it("enables whole-session native fork for acp:antigravity while hiding per-message entry fork", () => {
+    const sidebarSource = readFileSync(
+      resolve(__dirname, "AgentSidebar.tsx"),
+      "utf8",
+    );
+    expect(sidebarSource).toContain(
+      "harnesses.find((h) => h.id === session.harnessId)?.capabilities",
+    );
+
+    const composerSource = readFileSync(
+      resolve(__dirname, "AgentComposer.tsx"),
+      "utf8",
+    );
+    expect(composerSource).toContain("session.capabilities.supportsFork &&");
+    expect(composerSource).toContain(
+      'const localAllowed = localMatch?.[1] === "compact" ? nativePi : true;',
+    );
+
+    const transcriptSource = readFileSync(
+      resolve(__dirname, "AgentTranscript.tsx"),
+      "utf8",
+    );
+    expect(transcriptSource).toContain(
+      'session.harnessId !== "acp:antigravity"',
+    );
+    expect(transcriptSource).toContain("const canForkMessage =");
   });
 });

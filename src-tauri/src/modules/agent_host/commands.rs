@@ -175,6 +175,11 @@ impl Host {
                         let _ = self.refresh_pi_model_catalog();
                     }
                     self.refresh_pi_model_choices(&id);
+                } else if matches!(
+                    text(payload, "harnessId").as_str(),
+                    "acp:antigravity" | "acp:codex"
+                ) {
+                    self.refresh_acp_offline_choices(&id);
                 }
                 if text(payload, "harnessId") != super::pi_rust_install::ID && payload
                     .get("connect")
@@ -193,6 +198,13 @@ impl Host {
                         let _ = self.refresh_pi_model_catalog();
                     }
                     self.refresh_pi_model_choices(id);
+                } else if matches!(
+                    view.binding.harness_id.as_str(),
+                    "acp:antigravity" | "acp:codex"
+                ) && view.instance_id.is_none()
+                    && (view.models.is_empty() || view.thinking_levels.is_empty())
+                {
+                    self.refresh_acp_offline_choices(id);
                 }
                 let view = self.view(id)?;
                 if payload.get("loadHistory").and_then(Value::as_bool) != Some(false)
@@ -524,12 +536,46 @@ impl Host {
             "session.model" | "session.thinking" | "session.config" | "session.compact"
             | "session.commands" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                if operation == "session.model" && matches!(self.view(id)?.binding.harness_id.as_str(), "pi" | "pi-rust") {
-                    return self.select_pi_model(id, payload).await;
+                if operation == "session.model" {
+                    let current = self.view(id)?;
+                    if matches!(current.binding.harness_id.as_str(), "pi" | "pi-rust") {
+                        return self.select_pi_model(id, payload).await;
+                    }
+                    if matches!(
+                        current.binding.harness_id.as_str(),
+                        "acp:antigravity" | "acp:codex"
+                    ) && current.instance_id.is_none()
+                    {
+                        let model_id = text(payload, "modelId");
+                        if model_id.is_empty() {
+                            return Err("缺少模型标识".into());
+                        }
+                        let matched = current
+                            .models
+                            .iter()
+                            .find(|m| text(m, "id") == model_id)
+                            .cloned()
+                            .ok_or("模型不在当前可用列表中")?;
+                        let provider = text(&matched, "provider");
+                        self.record_session_preference(id, true, |prefs| {
+                            prefs.model_id = Some(model_id.clone());
+                            if !provider.is_empty() {
+                                prefs.model_provider = Some(provider.clone());
+                            }
+                        })?;
+                        self.update(id, None, |view| {
+                            view.model = Some(matched.clone());
+                        });
+                        return Ok(json!({ "model": matched }));
+                    }
                 }
                 if operation == "session.thinking" {
                     let current = self.view(id)?;
-                    if matches!(current.binding.harness_id.as_str(), "pi" | "pi-rust") && current.instance_id.is_none() {
+                    if matches!(
+                        current.binding.harness_id.as_str(),
+                        "pi" | "pi-rust" | "acp:antigravity" | "acp:codex"
+                    ) && current.instance_id.is_none()
+                    {
                         let level = text(payload, "level");
                         if level.is_empty() || (!current.thinking_levels.is_empty() && !current.thinking_levels.contains(&level)) {
                             return Err("无效的思考等级".into());
@@ -685,8 +731,8 @@ impl Host {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
         let title = format!("{} · 分叉", source.binding.title);
-        if adapter == HarnessAdapter::Codex {
-            let view = self.fork_codex(id, &source.binding, &title, entry_id).await?;
+        if matches!(adapter, HarnessAdapter::Codex | HarnessAdapter::Antigravity) {
+            let view = self.fork_acp(id, &source.binding, &title, entry_id).await?;
             return Ok(json!(view));
         }
         let managed = source.binding.harness_id == super::pi_rust_install::ID;

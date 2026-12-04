@@ -152,7 +152,7 @@ pnpm tauri build --config src-tauri/tauri.portable.conf.json --no-bundle
 
 ## 获取
 
-当前版本为 1.2.0，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
+当前版本为 1.2.1，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
 
 - 安装版与便携版标识独立，可同时运行。
 - Pi Rust 支持在 Agent 设置中一键托管安装与更新；Pi 需要 Pi Coding Agent；Codex 需要本机 Codex CLI；Antigravity 需要 `agy` CLI。不启用对应代理则不必安装。

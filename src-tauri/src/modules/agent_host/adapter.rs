@@ -110,7 +110,7 @@ impl HarnessAdapter {
 
     /// Whether this adapter supports session fork/clone via native RPC.
     pub fn supports_native_fork(self) -> bool {
-        matches!(self, Self::Pi | Self::Codex)
+        matches!(self, Self::Pi | Self::Codex | Self::Antigravity)
     }
 
     /// Whether this adapter supports session compaction.

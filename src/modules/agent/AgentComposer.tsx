@@ -260,7 +260,10 @@ export function AgentComposer({ session }: { session: SessionView }) {
     busy && awaitingBackground && session.harnessId === "acp:antigravity";
   useEffect(() => {
     if (
-      (!piRust && session.harnessId !== "pi" && session.harnessId !== "acp:codex") ||
+      (!piRust &&
+        session.harnessId !== "pi" &&
+        session.harnessId !== "acp:codex" &&
+        session.harnessId !== "acp:antigravity") ||
       !invocationOpen ||
       !connected ||
       session.readOnly ||
@@ -279,6 +282,14 @@ export function AgentComposer({ session }: { session: SessionView }) {
     session.instanceId,
   ]);
 
+  const acpOfflineConfigurable =
+    session.harnessId === "acp:antigravity" ||
+    session.harnessId === "acp:codex";
+  const modelOrThinkingDisabled =
+    !connected ||
+    starting ||
+    session.readOnly ||
+    (!nativePi && !acpOfflineConfigurable && !session.instanceId);
   const configDisabled =
     !connected || starting || session.readOnly || (!nativePi && !session.instanceId);
   const modelPending = nativePi && !session.readOnly && starting;
@@ -375,15 +386,20 @@ export function AgentComposer({ session }: { session: SessionView }) {
         source: "Codev",
         local: "compact",
       });
-    if (!mobile && session.capabilities.supportsFork)
-      entries.push({
-        token: "/fork",
-        label: "/fork",
-        description: "分叉当前线程",
-        group: "命令",
-        source: "Codev",
-        local: "fork",
-      });
+  }
+  if (
+    !mobile &&
+    session.capabilities.supportsFork &&
+    !entries.some((entry) => entry.token.toLowerCase() === "/fork")
+  ) {
+    entries.push({
+      token: "/fork",
+      label: "/fork",
+      description: "分叉当前线程",
+      group: "命令",
+      source: "Codev",
+      local: "fork",
+    });
   }
   const matches = trigger
     ? entries
@@ -475,8 +491,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
       localMatch?.[1] === "compact"
         ? session.capabilities.supportsCompaction
         : !mobile && session.capabilities.supportsFork;
+    const localAllowed = localMatch?.[1] === "compact" ? nativePi : true;
     const local =
-      nativePi &&
+      localAllowed &&
       localSupported &&
       localMatch &&
       (draft.localCommand === localMatch[1] ||
@@ -833,7 +850,11 @@ export function AgentComposer({ session }: { session: SessionView }) {
                       })
                     }
                   >
-                    ×
+                    <HugeiconsIcon
+                      icon={Cancel01Icon}
+                      size={10}
+                      strokeWidth={2.2}
+                    />
                   </button>
                 </div>
               );
@@ -1048,7 +1069,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                         starting ||
                         modelLoading ||
                         session.readOnly
-                      : configDisabled
+                      : modelOrThinkingDisabled
                   }
                   className="agent-model-trigger"
                   title={
@@ -1149,7 +1170,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
             modelPending ||
             (nativePi && session.modelPending)) && (
             <Select
-              disabled={configDisabled}
+              disabled={modelOrThinkingDisabled}
               value={session.thinkingLevel || undefined}
               onValueChange={(level) =>
                 void action("session.thinking", { level })
