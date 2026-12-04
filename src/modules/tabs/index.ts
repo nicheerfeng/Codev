@@ -17,6 +17,7 @@ export {
   type HtmlViewMode,
   type MarkdownTab,
   type MarkdownViewMode,
+  type WebTab,
 } from "./lib/useTabs";
 export { useWorkspaceCwd } from "./lib/useWorkspaceCwd";
 export { useWorkspaceRoots } from "./lib/useWorkspaceRoots";

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { EditorStack, type EditorPaneHandle } from "@/modules/editor";
 import { MarkdownStack } from "@/modules/markdown";
 import { HtmlStack } from "@/modules/html";
+import { WebStack } from "@/modules/web";
 import { VcsDiffView } from "@/modules/vcs/VcsDiffView";
 import { VcsHistoryView } from "@/modules/vcs/VcsHistoryView";
 import type { OpenVcsDiffInput } from "@/modules/vcs/VcsPanel";
@@ -41,6 +42,7 @@ type EditorGroupProps = {
   onDirtyChange: (id: number, dirty: boolean) => void;
   onSetMarkdownView: (id: number, mode: "rendered" | "raw") => void;
   onSetHtmlView: (id: number, mode: "rendered" | "raw") => void;
+  onNavigateWebTab: (id: number, url: string) => void;
   onFocusSearch: () => void;
   onFocusEditor: (id: number) => void;
   onOpenGitDiff?: (input: OpenVcsDiffInput) => void;
@@ -67,6 +69,7 @@ function EditorGroup({
   onDirtyChange,
   onSetMarkdownView,
   onSetHtmlView,
+  onNavigateWebTab,
   onFocusSearch,
   onFocusEditor,
   onOpenGitDiff,
@@ -80,6 +83,7 @@ function EditorGroup({
     activeTab?.kind === "markdown" && activeTab.viewMode === "rendered";
   const showHtmlStack =
     activeTab?.kind === "html" && activeTab.viewMode === "rendered";
+  const showWebStack = activeTab?.kind === "web";
   const showGitDiff = activeTab?.kind === "git-diff";
   const showGitHistory = activeTab?.kind === "git-history";
   const htmlHandles = useRef(new Map<number, EditorPaneHandle>());
@@ -190,6 +194,18 @@ function EditorGroup({
               onSetMarkdownView={onSetMarkdownView}
             />
           </div>
+          <div
+            className={cn(
+              "absolute inset-0",
+              showWebStack ? "pointer-events-auto" : "pointer-events-none",
+            )}
+          >
+            <WebStack
+              tabs={tabs}
+              activeId={activeId}
+              onNavigateWebTab={onNavigateWebTab}
+            />
+          </div>
           {showGitHistory && activeTab?.kind === "git-history" && (
             <div className="absolute inset-0">
               <VcsHistoryView
@@ -243,6 +259,7 @@ type Props = {
   onDirtyChange: (id: number, dirty: boolean) => void;
   onSetMarkdownView: (id: number, mode: "rendered" | "raw") => void;
   onSetHtmlView: (id: number, mode: "rendered" | "raw") => void;
+  onNavigateWebTab: (id: number, url: string) => void;
   onFocusSearch: () => void;
   onFocusEditor: (id: number) => void;
   onOpenGitDiff?: (input: OpenVcsDiffInput) => void;
@@ -271,6 +288,7 @@ export function EditorCompareView({
   onDirtyChange,
   onSetMarkdownView,
   onSetHtmlView,
+  onNavigateWebTab,
   onFocusSearch,
   onFocusEditor,
   onOpenGitDiff,
@@ -297,6 +315,7 @@ export function EditorCompareView({
       onDirtyChange={onDirtyChange}
       onSetMarkdownView={onSetMarkdownView}
       onSetHtmlView={onSetHtmlView}
+      onNavigateWebTab={onNavigateWebTab}
       onFocusSearch={onFocusSearch}
       onFocusEditor={onFocusEditor}
       onOpenGitDiff={onOpenGitDiff}
@@ -324,6 +343,7 @@ export function EditorCompareView({
       onDirtyChange={onDirtyChange}
       onSetMarkdownView={onSetMarkdownView}
       onSetHtmlView={onSetHtmlView}
+      onNavigateWebTab={onNavigateWebTab}
       onFocusSearch={onFocusSearch}
       onFocusEditor={onFocusEditor}
       onOpenGitDiff={onOpenGitDiff}

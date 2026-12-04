@@ -104,7 +104,8 @@ export function useTabCloseGuards({
         nextActiveInSpace(tabs, id) === null &&
         t?.kind !== "editor" &&
         t?.kind !== "markdown" &&
-        t?.kind !== "html"
+        t?.kind !== "html" &&
+        t?.kind !== "web"
       )
         return;
       if (t?.kind === "terminal" && confirmRunningTerminal()) {
@@ -314,7 +315,8 @@ export function useTabCloseGuards({
         if (
           t.kind === "terminal" ||
           t.kind === "git-diff" ||
-          t.kind === "git-history"
+          t.kind === "git-history" ||
+          t.kind === "web"
         )
           continue;
         if (t.path !== path && !t.path.startsWith(`${path}/`)) continue;

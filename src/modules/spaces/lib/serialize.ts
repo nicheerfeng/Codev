@@ -4,6 +4,7 @@ import {
   type SplitDir,
 } from "@/modules/terminal/lib/panes";
 import { isHtmlPath, isMarkdownPath } from "@/lib/utils";
+import { normalizeWebUrl, webTabTitle } from "@/modules/web/url";
 import type {
   EditorTab,
   HtmlTab,
@@ -12,6 +13,7 @@ import type {
   MarkdownViewMode,
   Tab,
   TerminalTab,
+  WebTab,
 } from "@/modules/tabs/lib/useTabs";
 
 type SerializedNode =
@@ -26,7 +28,8 @@ export type SerializedTab =
     }
   | { kind: "editor"; path: string }
   | { kind: "markdown"; path: string; viewMode?: MarkdownViewMode }
-  | { kind: "html"; path: string; viewMode?: HtmlViewMode };
+  | { kind: "html"; path: string; viewMode?: HtmlViewMode }
+  | { kind: "web"; url: string; title?: string };
 
 function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
@@ -54,6 +57,7 @@ export function isSerializableTab(tab: Tab): boolean {
     case "editor":
     case "markdown":
     case "html":
+    case "web":
       return true;
     default:
       return false;
@@ -82,6 +86,12 @@ function serializeTab(tab: Tab): SerializedTab | null {
         kind: "html",
         path: tab.path,
         ...(tab.viewMode === "raw" && { viewMode: "raw" }),
+      };
+    case "web":
+      return {
+        kind: "web",
+        url: tab.url,
+        title: tab.title,
       };
     default:
       return null;
@@ -220,6 +230,18 @@ function hydrateTab(
         viewMode: s.viewMode ?? "rendered",
         dirty: false,
       } satisfies HtmlTab;
+    case "web": {
+      const normalized = normalizeWebUrl(s.url);
+      if (!normalized) return null;
+      return {
+        id: allocId(),
+        kind: "web",
+        spaceId,
+        cold: true,
+        title: s.title?.trim() || webTabTitle(normalized),
+        url: normalized,
+      } satisfies WebTab;
+    }
     default:
       return null;
   }

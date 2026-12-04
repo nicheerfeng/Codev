@@ -1,3 +1,4 @@
+import { webHostLabel } from "@/modules/web/url";
 import { cn } from "@/lib/utils";
 import { useMemo } from "react";
 import { labelFor } from "./lib/tabLabel";
@@ -12,6 +13,7 @@ function subtitleFor(tab: Tab): string | null {
       : null;
   if (tab.kind === "editor" || tab.kind === "markdown" || tab.kind === "html")
     return tab.path.split(/[\\/]/).filter(Boolean).slice(-2, -1)[0] ?? null;
+  if (tab.kind === "web") return webHostLabel(tab.url);
   return null;
 }
 

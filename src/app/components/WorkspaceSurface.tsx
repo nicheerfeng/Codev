@@ -29,6 +29,7 @@ type Props = {
   onEditorDirtyChange: (id: number, dirty: boolean) => void;
   onSetMarkdownView: (id: number, mode: "rendered" | "raw") => void;
   onSetHtmlView: (id: number, mode: "rendered" | "raw") => void;
+  onNavigateWebTab: (id: number, url: string) => void;
   onFocusSearch: () => void;
   onFocusEditor: (id: number) => void;
   onOpenGitDiff?: (input: OpenVcsDiffInput) => void;
@@ -57,6 +58,7 @@ export function WorkspaceSurface({
   onEditorDirtyChange,
   onSetMarkdownView,
   onSetHtmlView,
+  onNavigateWebTab,
   onFocusSearch,
   onFocusEditor,
   onOpenGitDiff,
@@ -85,6 +87,7 @@ export function WorkspaceSurface({
         onDirtyChange={onEditorDirtyChange}
         onSetMarkdownView={onSetMarkdownView}
         onSetHtmlView={onSetHtmlView}
+        onNavigateWebTab={onNavigateWebTab}
         onFocusSearch={onFocusSearch}
         onFocusEditor={onFocusEditor}
         onOpenGitDiff={onOpenGitDiff}

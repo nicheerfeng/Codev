@@ -55,6 +55,7 @@ import {
   composeExplorerPathDropTargets,
   createAgentComposerPathDropTarget,
 } from "@/modules/agent/drop";
+import { rememberRecentWebUrl } from "@/modules/web";
 import { invoke } from "@tauri-apps/api/core";
 import {
   type ShortcutHandlers,
@@ -183,6 +184,7 @@ export default function App() {
     pinTab,
     newMarkdownTab,
     newHtmlTab,
+    openWebTab,
     setMarkdownView,
     setHtmlView,
     setOverrideLanguage,
@@ -840,6 +842,30 @@ export default function App() {
     ],
   );
 
+  const handleOpenWebUrl = useCallback(
+    (url: string) => {
+      const id = openWebTab(url);
+      if (id === null) return;
+      rememberRecentWebUrl(url);
+      if (secondaryEditorIdSet.has(id)) selectSecondaryEditor(id);
+      else selectPrimaryEditor(id);
+    },
+    [
+      openWebTab,
+      secondaryEditorIdSet,
+      selectPrimaryEditor,
+      selectSecondaryEditor,
+    ],
+  );
+
+  const handleNavigateWebTab = useCallback(
+    (id: number, url: string) => {
+      updateTab(id, { url });
+      rememberRecentWebUrl(url);
+    },
+    [updateTab],
+  );
+
   const handleOpenFileToSide = useCallback(
     (path: string) => {
       const existing = secondaryEditorTabs.find((tab) =>
@@ -1341,6 +1367,7 @@ export default function App() {
               openFileTabs={fileTabs}
               activeFileId={isTerminalTab ? null : activeId}
               onSelectFile={focusEditor}
+              onOpenWebUrl={handleOpenWebUrl}
             />
           )}
 
@@ -1437,6 +1464,7 @@ export default function App() {
                       onEditorDirtyChange={handleEditorDirty}
                       onSetMarkdownView={setMarkdownView}
                       onSetHtmlView={setHtmlView}
+                      onNavigateWebTab={handleNavigateWebTab}
                       onFocusSearch={() => searchInlineRef.current?.focus()}
                       onFocusEditor={focusEditor}
                       onOpenGitDiff={(input) => openGitDiffTab(input)}

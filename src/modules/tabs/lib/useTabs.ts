@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import { replacePathPrefix } from "@/lib/pathPrefix";
+import { normalizeWebUrl, webTabTitle } from "@/modules/web/url";
 
 // Matches the renderer slot pool size — over this we'd evict an active leaf.
 export const MAX_PANES_PER_TAB = 4;
@@ -101,13 +102,21 @@ export type GitHistoryTab = TabBase & {
   commits: import("@/modules/vcs/types").VcsCommit[];
 };
 
+export type WebTab = TabBase & {
+  id: number;
+  kind: "web";
+  title: string;
+  url: string;
+};
+
 export type Tab =
   | TerminalTab
   | EditorTab
   | MarkdownTab
   | HtmlTab
   | GitDiffTab
-  | GitHistoryTab;
+  | GitHistoryTab
+  | WebTab;
 
 /** 递归更新终端分屏树内受目录重命名影响的工作目录。 */
 function rebasePaneCwds(node: PaneNode, from: string, to: string): PaneNode {
@@ -129,7 +138,7 @@ function rebasePaneCwds(node: PaneNode, from: string, to: string): PaneNode {
 export function rebaseTabPaths(tabs: Tab[], from: string, to: string): Tab[] {
   let changed = false;
   const next = tabs.map((tab) => {
-    if (tab.kind === "git-history") return tab;
+    if (tab.kind === "git-history" || tab.kind === "web") return tab;
     if (tab.kind === "terminal") {
       const paneTree = rebasePaneCwds(tab.paneTree, from, to);
       const cwd = tab.cwd ? replacePathPrefix(tab.cwd, from, to) : tab.cwd;
@@ -150,6 +159,7 @@ export type TabPatch = Partial<{
   title: string;
   cwd: string;
   path: string;
+  url: string;
   dirty: boolean;
   /** Empty string resets a terminal tab to its cwd-derived name. */
   customTitle: string;
@@ -248,6 +258,39 @@ export function planHtmlTabOpen(
         path,
         viewMode: "rendered",
         dirty: false,
+      },
+    ],
+    tabId,
+  };
+}
+
+/** 规划内嵌网页标签，自动补全 URL 并支持按当前空间去重激活。 */
+export function planWebTabOpen(
+  tabs: Tab[],
+  rawUrl: string,
+  spaceId: string,
+  allocId: () => number,
+  allowDuplicate = false,
+): { tabs: Tab[]; tabId: number } | null {
+  const url = normalizeWebUrl(rawUrl);
+  if (!url) return null;
+  if (!allowDuplicate) {
+    const existing = tabs.find(
+      (tab) => tab.kind === "web" && tab.spaceId === spaceId && tab.url === url,
+    );
+    if (existing) return { tabs, tabId: existing.id };
+  }
+
+  const tabId = allocId();
+  return {
+    tabs: [
+      ...tabs,
+      {
+        id: tabId,
+        kind: "web",
+        spaceId,
+        title: webTabTitle(url),
+        url,
       },
     ],
     tabId,
@@ -969,6 +1012,28 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     [],
   );
 
+  /** 打开内嵌网页标签（用于 Shiny 等本地或远端 Web 应用）。 */
+  const openWebTab = useCallback(
+    (url: string, options: OpenFileTabOptions = {}): number | null => {
+      const curr = tabsRef.current;
+      const plan = planWebTabOpen(
+        curr,
+        url,
+        options.spaceId ?? activeSpaceIdRef.current,
+        () => nextIdRef.current++,
+        options.allowDuplicate ?? false,
+      );
+      if (!plan) return null;
+      if (plan.tabs !== curr) {
+        tabsRef.current = plan.tabs;
+        setTabs(plan.tabs);
+      }
+      if (options.activate ?? true) setActiveId(plan.tabId);
+      return plan.tabId;
+    },
+    [],
+  );
+
   const setOverrideLanguage = useCallback((id: number, lang: string | null) => {
     setTabs((curr) =>
       curr.map((t) => {
@@ -1021,7 +1086,8 @@ export function useTabs(initial?: Partial<TerminalTab>) {
         fallback === null &&
         target?.kind !== "editor" &&
         target?.kind !== "markdown" &&
-        target?.kind !== "html"
+        target?.kind !== "html" &&
+        target?.kind !== "web"
       )
         return curr;
       if (target?.kind === "terminal") {
@@ -1083,6 +1149,20 @@ export function useTabs(initial?: Partial<TerminalTab>) {
             ...x,
             ...(patch.title !== undefined && { title: patch.title }),
             ...(patch.dirty !== undefined && { dirty: patch.dirty }),
+          };
+        }
+        if (x.kind === "web") {
+          const nextUrl =
+            patch.url !== undefined ? (normalizeWebUrl(patch.url) ?? x.url) : x.url;
+          return {
+            ...x,
+            url: nextUrl,
+            title:
+              patch.title !== undefined
+                ? patch.title
+                : patch.url !== undefined
+                  ? webTabTitle(nextUrl)
+                  : x.title,
           };
         }
         // editor tab: auto-promote from preview the moment the file becomes dirty.
@@ -1336,6 +1416,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     pinTab,
     newMarkdownTab,
     newHtmlTab,
+    openWebTab,
     setMarkdownView,
     setHtmlView,
     closeTab,

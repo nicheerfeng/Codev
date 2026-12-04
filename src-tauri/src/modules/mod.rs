@@ -8,4 +8,5 @@ pub mod proc;
 pub mod pty;
 pub mod vcs;
 pub mod voice;
+pub mod web;
 pub mod workspace;

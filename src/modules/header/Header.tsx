@@ -2,6 +2,11 @@ import { UpdateNotice } from "./UpdateNotice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -16,10 +21,17 @@ import { labelFor } from "@/modules/tabs/lib/tabLabel";
 import {
   Files01Icon,
   FolderTreeIcon,
+  Globe02Icon,
   Settings01Icon,
   TerminalIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  loadRecentWebUrls,
+  normalizeWebUrl,
+  rememberRecentWebUrl,
+  webTabTitle,
+} from "@/modules/web";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   SearchInline,
@@ -37,20 +49,22 @@ type Props = {
   openFileTabs: Tab[];
   activeFileId: number | null;
   onSelectFile: (id: number) => void;
+  onOpenWebUrl: (url: string) => void;
 };
 
 const COMPACT_WIDTH = 720;
 
 type FileTab = Exclude<Tab, { kind: "terminal" } | { kind: "git-history" }>;
 
-/** 判断标签是否为可切换的文件标签。 */
+/** 判断标签是否为可切换的视口标签（文件或内嵌网页）。 */
 function isFileTab(tab: Tab): tab is FileTab {
   return tab.kind !== "terminal" && tab.kind !== "git-history";
 }
 
-/** 返回文件路径中紧邻文件名的父目录，用于列表中的轻量定位提示。 */
-function parentFolder(path: string): string {
-  const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
+/** 返回标签的来源提示，文件路径取父目录，网页取主机/地址。 */
+function tabLocationHint(tab: FileTab): string {
+  if (tab.kind === "web") return tab.url;
+  const parts = tab.path.replace(/\\/g, "/").split("/").filter(Boolean);
   return parts.length > 1 ? (parts[parts.length - 2] ?? "") : "";
 }
 
@@ -73,7 +87,9 @@ function OpenFilePicker({
     const needle = query.trim().toLocaleLowerCase();
     if (!needle) return fileTabs;
     return fileTabs.filter((tab) =>
-      `${labelFor(tab)} ${tab.path}`.toLocaleLowerCase().includes(needle),
+      `${labelFor(tab)} ${tab.kind === "web" ? tab.url : tab.path}`
+        .toLocaleLowerCase()
+        .includes(needle),
     );
   }, [fileTabs, query]);
 
@@ -132,15 +148,24 @@ function OpenFilePicker({
                   setOpen(false);
                 }}
               >
-                <img
-                  src={fileIconUrl(tab.title)}
-                  alt=""
-                  className="size-3.5 shrink-0 object-contain"
-                />
+                {tab.kind === "web" ? (
+                  <HugeiconsIcon
+                    icon={Globe02Icon}
+                    size={14}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-sky-500"
+                  />
+                ) : (
+                  <img
+                    src={fileIconUrl(tab.title)}
+                    alt=""
+                    className="size-3.5 shrink-0 object-contain"
+                  />
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{labelFor(tab)}</span>
                   <span className="block truncate text-[10px] text-muted-foreground/70">
-                    {parentFolder(tab.path)}
+                    {tabLocationHint(tab)}
                   </span>
                 </span>
                 {tab.id === activeId && (
@@ -159,6 +184,135 @@ function OpenFilePicker({
   );
 }
 
+/** 顶部搜索框左侧的网页 URL 打开入口，支持输入 Shiny / Web 地址并在主视口打开。 */
+function WebUrlLauncher({
+  onOpenUrl,
+}: {
+  onOpenUrl: (url: string) => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [error, setError] = useState(false);
+  const [recentUrls, setRecentUrls] = useState<string[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setError(false);
+      return;
+    }
+    setRecentUrls(loadRecentWebUrls());
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const openNormalized = (raw: string) => {
+    const normalized = normalizeWebUrl(raw);
+    if (!normalized) {
+      setError(true);
+      return;
+    }
+    setError(false);
+    setRecentUrls(rememberRecentWebUrl(normalized));
+    setUrlInput("");
+    setOpen(false);
+    onOpenUrl(normalized);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          data-no-drag
+          className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          title={t("Open Web URL")}
+          aria-label={t("Open Web URL")}
+        >
+          <HugeiconsIcon icon={Globe02Icon} size={15} strokeWidth={1.75} />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        className="w-88 max-w-[calc(100vw-1rem)] gap-2.5 rounded-xl p-3"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+      >
+        <div className="text-xs font-medium text-foreground">
+          {t("Open Web / Shiny App")}
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            openNormalized(urlInput);
+          }}
+          className="flex items-center gap-1.5"
+        >
+          <Input
+            ref={inputRef}
+            value={urlInput}
+            placeholder="http://127.0.0.1:3838"
+            aria-label={t("Web URL")}
+            aria-invalid={error || undefined}
+            className="h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-xs! focus-visible:ring-1"
+            onChange={(event) => {
+              setUrlInput(event.target.value);
+              if (error) setError(false);
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          />
+          <Button type="submit" size="sm" className="h-7 shrink-0 px-2.5 text-xs">
+            {t("Confirm")}
+          </Button>
+        </form>
+        {error ? (
+          <div className="text-[11px] text-destructive">
+            {t("Please enter a valid http/https URL")}
+          </div>
+        ) : (
+          <div className="text-[11px] text-muted-foreground">
+            {t("Isolated in sandboxed viewport (e.g. Shiny 127.0.0.1:3838)")}
+          </div>
+        )}
+        {recentUrls.length > 0 && (
+          <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
+            <div className="text-[10px] font-medium text-muted-foreground">
+              {t("Recent URLs")}
+            </div>
+            <div className="flex max-h-36 flex-col gap-0.5 overflow-y-auto">
+              {recentUrls.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => openNormalized(item)}
+                  className="flex items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-foreground/90 transition-colors hover:bg-accent"
+                  title={item}
+                >
+                  <HugeiconsIcon
+                    icon={Globe02Icon}
+                    size={13}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-sky-500"
+                  />
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
+                    {webTabTitle(item)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function Header({
   onToggleSidebar,
   onOpenSettings,
@@ -169,6 +323,7 @@ export function Header({
   openFileTabs,
   activeFileId,
   onSelectFile,
+  onOpenWebUrl,
 }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -226,6 +381,7 @@ export function Header({
             activeId={activeFileId}
             onSelect={onSelectFile}
           />
+          <WebUrlLauncher onOpenUrl={onOpenWebUrl} />
           <SearchInline
             ref={searchRef}
             target={searchTarget}

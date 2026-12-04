@@ -22,12 +22,15 @@ import {
 import { resolveDisplayName } from "@/modules/editor/lib/languageResolver";
 import { fileIconUrl } from "@/modules/explorer/lib/iconResolver";
 import { copyToClipboard } from "@/modules/explorer/lib/contextActions";
+import { openExternalUrl } from "@/lib/external-link";
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
   ComputerTerminal02Icon,
   Copy01Icon,
+  Globe02Icon,
+  LinkSquare02Icon,
   PencilEdit02Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
@@ -37,11 +40,18 @@ import { labelFor } from "./lib/tabLabel";
 import { tabWheelDelta } from "./lib/tabScroll";
 import type { EditorTab, Tab } from "./lib/useTabs";
 
-type FileTab = Exclude<Tab, { kind: "terminal" } | { kind: "git-history" }>;
+type FileTab = Exclude<
+  Tab,
+  { kind: "terminal" } | { kind: "git-history" } | { kind: "web" }
+>;
 
 /** 判断标签是否承载工作区文件。 */
 function isFileTab(tab: Tab): tab is FileTab {
-  return tab.kind !== "terminal" && tab.kind !== "git-history";
+  return (
+    tab.kind !== "terminal" &&
+    tab.kind !== "git-history" &&
+    tab.kind !== "web"
+  );
 }
 
 type Props = {
@@ -576,6 +586,7 @@ export function TabBar({
                       {t.kind !== "terminal" &&
                       t.kind !== "git-diff" &&
                       t.kind !== "git-history" &&
+                      t.kind !== "web" &&
                       t.dirty ? (
                         <span
                           aria-label={translate("Unsaved changes")}
@@ -635,6 +646,37 @@ export function TabBar({
                             />
                             <span className="flex-1">
                               {translate("Copy Absolute Path")}
+                            </span>
+                          </ContextMenuItem>
+                          <ContextMenuSeparator />
+                        </>
+                      )}
+                      {t.kind === "web" && (
+                        <>
+                          <ContextMenuItem
+                            className="gap-2 rounded-xl px-2.5 py-1.5 text-[13px]"
+                            onSelect={() => void copyToClipboard(t.url)}
+                          >
+                            <HugeiconsIcon
+                              icon={Copy01Icon}
+                              size={13}
+                              strokeWidth={1.75}
+                            />
+                            <span className="flex-1">
+                              {translate("Copy URL")}
+                            </span>
+                          </ContextMenuItem>
+                          <ContextMenuItem
+                            className="gap-2 rounded-xl px-2.5 py-1.5 text-[13px]"
+                            onSelect={() => void openExternalUrl(t.url)}
+                          >
+                            <HugeiconsIcon
+                              icon={LinkSquare02Icon}
+                              size={13}
+                              strokeWidth={1.75}
+                            />
+                            <span className="flex-1">
+                              {translate("Open in External Browser")}
                             </span>
                           </ContextMenuItem>
                           <ContextMenuSeparator />
@@ -765,6 +807,16 @@ function DropIndicator() {
 }
 
 export function TabIcon({ tab }: { tab: Tab }) {
+  if (tab.kind === "web") {
+    return (
+      <HugeiconsIcon
+        icon={Globe02Icon}
+        size={14}
+        strokeWidth={1.75}
+        className="shrink-0 text-sky-500"
+      />
+    );
+  }
   if (isFileTab(tab)) {
     const url =
       tab.kind === "editor" && tab.overrideLanguage

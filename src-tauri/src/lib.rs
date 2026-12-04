@@ -2,7 +2,7 @@ pub mod modules;
 #[cfg(target_os = "windows")]
 mod window_material;
 
-use modules::{agent_host, app_db, fs, github, history, pty, voice, workspace};
+use modules::{agent_host, app_db, fs, github, history, pty, voice, web, workspace};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -714,6 +714,7 @@ pub fn run() {
             voice::voice_asr_start,
             voice::voice_tts_start,
             github::github_latest_release,
+            web::web_probe_url,
             codev_quit,
         ])
         .build(tauri::generate_context!())
