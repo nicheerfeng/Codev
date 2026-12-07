@@ -64,7 +64,9 @@ export function WebStack({ tabs, activeId, onNavigateWebTab }: Props) {
             inert={!active}
           >
             <WebPane
+              tabId={tab.id}
               url={tab.url}
+              active={active}
               onNavigate={(nextUrl) => onNavigateWebTab(tab.id, nextUrl)}
             />
           </div>

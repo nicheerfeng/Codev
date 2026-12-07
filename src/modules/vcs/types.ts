@@ -215,6 +215,15 @@ export type ForgeAuthStatus = {
   login?: string;
   hasSavedPat: boolean;
   ghInstalled: boolean;
+  imageRepo?: string;
+};
+
+export type ForgeUploadedImage = {
+  url: string;
+  repoFullName: string;
+  branch: string;
+  path: string;
+  usedFallbackRepo: boolean;
 };
 
 export type ForgeLabel = {

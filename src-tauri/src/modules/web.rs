@@ -1,5 +1,9 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use std::time::Duration;
+use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tokio::sync::Mutex as AsyncMutex;
 use url::Url;
 
 #[derive(Debug, Serialize)]
@@ -205,9 +209,305 @@ pub async fn web_probe_url(url: String) -> Result<WebProbeResult, String> {
         .map_err(|error| error.to_string())?
 }
 
+fn validate_http_url(raw_url: &str) -> Result<Url, String> {
+    let parsed = Url::parse(raw_url.trim()).map_err(|e| format!("无效的 URL：{e}"))?;
+    match parsed.scheme() {
+        "http" | "https" => Ok(parsed),
+        other => Err(format!("仅支持 http/https 协议，不支持 {other}:")),
+    }
+}
+
+fn standalone_window_label(url: &Url) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(url.as_str().as_bytes());
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(16);
+    for byte in &digest[..8] {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    format!("web-win-{hex}")
+}
+
+fn standalone_window_title(url: &Url) -> String {
+    let host = url.host_str().unwrap_or("Web");
+    let host_port = match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    };
+    format!("{host_port} — Codev")
+}
+
+/// 在应用内独立顶层 WebView 窗口中打开网页，绕过跨站 iframe 的 Cookie、OAuth 跳转与 X-Frame-Options 限制。
+#[tauri::command]
+pub async fn web_open_standalone_window(
+    app: tauri::AppHandle,
+    url: String,
+) -> Result<(), String> {
+    let parsed = validate_http_url(&url)?;
+    let label = standalone_window_label(&parsed);
+
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    let title = standalone_window_title(&parsed);
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed))
+        .title(title)
+        .inner_size(1160.0, 780.0)
+        .min_inner_size(520.0, 380.0)
+        .resizable(true)
+        .decorations(true);
+
+    let window = builder.build().map_err(|e| e.to_string())?;
+    let _ = window.center();
+    Ok(())
+}
+
+/// 串行化主窗口内嵌子 WebView 的创建、显隐与销毁，避免并发竞态导致重复挂载。
+#[derive(Default)]
+pub struct WebChildState {
+    op_lock: AsyncMutex<()>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebChildBounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl WebChildBounds {
+    fn is_valid(self) -> bool {
+        self.x.is_finite()
+            && self.y.is_finite()
+            && self.width.is_finite()
+            && self.height.is_finite()
+            && self.width >= 8.0
+            && self.height >= 8.0
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebChildNavigatedPayload {
+    tab_id: i64,
+    url: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebChildLoadPayload {
+    tab_id: i64,
+    url: String,
+    state: &'static str,
+}
+
+pub(crate) fn child_webview_label(tab_id: i64) -> String {
+    format!("web-child-{tab_id}")
+}
+
+fn is_allowed_child_scheme(url: &Url) -> bool {
+    !matches!(url.scheme(), "file" | "tauri" | "ipc" | "asset")
+}
+
+/// 同步指定网页标签在主窗口中的原生子 WebView 实例、几何边界与显隐状态。
+#[tauri::command]
+pub async fn web_child_sync(
+    app: tauri::AppHandle,
+    state: State<'_, WebChildState>,
+    tab_id: i64,
+    url: String,
+    bounds: Option<WebChildBounds>,
+    visible: bool,
+) -> Result<(), String> {
+    let _guard = state.op_lock.lock().await;
+    let label = child_webview_label(tab_id);
+
+    let main_window = app
+        .get_window("main")
+        .ok_or_else(|| "主窗口不存在".to_string())?;
+    let minimized = main_window.is_minimized().unwrap_or(false);
+    let bounds_valid = bounds.is_some_and(WebChildBounds::is_valid);
+    let should_show = visible && bounds_valid && !minimized;
+
+    if let Some(webview) = app.get_webview(&label) {
+        if let Some(rect) = bounds.filter(|b| b.is_valid()) {
+            let _ = webview.set_bounds(tauri::Rect {
+                position: tauri::LogicalPosition::new(rect.x, rect.y).into(),
+                size: tauri::LogicalSize::new(rect.width, rect.height).into(),
+            });
+        }
+        if should_show {
+            let _ = webview.show();
+        } else {
+            let _ = webview.hide();
+        }
+        return Ok(());
+    }
+
+    if !should_show {
+        return Ok(());
+    }
+
+    let parsed = validate_http_url(&url)?;
+    let rect = bounds.ok_or_else(|| "缺少有效的视口边界".to_string())?;
+
+    let app_for_nav = app.clone();
+    let app_for_load = app.clone();
+
+    let builder = tauri::webview::WebviewBuilder::new(&label, WebviewUrl::External(parsed))
+        .on_navigation(move |nav_url| {
+            if !is_allowed_child_scheme(nav_url) {
+                return false;
+            }
+            if matches!(nav_url.scheme(), "http" | "https") {
+                let _ = app_for_nav.emit_to(
+                    "main",
+                    "codev:web-child-navigated",
+                    WebChildNavigatedPayload {
+                        tab_id,
+                        url: nav_url.as_str().to_string(),
+                    },
+                );
+            }
+            true
+        })
+        .on_page_load(move |_wv, payload| {
+            let load_url = payload.url();
+            if !matches!(load_url.scheme(), "http" | "https") {
+                return;
+            }
+            let load_state = match payload.event() {
+                tauri::webview::PageLoadEvent::Started => "started",
+                tauri::webview::PageLoadEvent::Finished => "finished",
+            };
+            let _ = app_for_load.emit_to(
+                "main",
+                "codev:web-child-load",
+                WebChildLoadPayload {
+                    tab_id,
+                    url: load_url.as_str().to_string(),
+                    state: load_state,
+                },
+            );
+        });
+
+    let webview = main_window
+        .add_child(
+            builder,
+            tauri::LogicalPosition::new(rect.x, rect.y),
+            tauri::LogicalSize::new(rect.width, rect.height),
+        )
+        .map_err(|e| e.to_string())?;
+
+    let _ = webview.show();
+    Ok(())
+}
+
+/// 在已存在的原生子 WebView 中导航到新 URL（未创建时跳过）。
+#[tauri::command]
+pub async fn web_child_navigate(
+    app: tauri::AppHandle,
+    state: State<'_, WebChildState>,
+    tab_id: i64,
+    url: String,
+) -> Result<(), String> {
+    let _guard = state.op_lock.lock().await;
+    let parsed = validate_http_url(&url)?;
+    let label = child_webview_label(tab_id);
+    if let Some(webview) = app.get_webview(&label) {
+        webview.navigate(parsed).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 刷新指定网页标签对应的原生子 WebView。
+#[tauri::command]
+pub async fn web_child_reload(
+    app: tauri::AppHandle,
+    state: State<'_, WebChildState>,
+    tab_id: i64,
+) -> Result<(), String> {
+    let _guard = state.op_lock.lock().await;
+    let label = child_webview_label(tab_id);
+    if let Some(webview) = app.get_webview(&label) {
+        webview.reload().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 控制指定原生子 WebView 后退或前进历史记录。
+#[tauri::command]
+pub async fn web_child_history(
+    app: tauri::AppHandle,
+    state: State<'_, WebChildState>,
+    tab_id: i64,
+    direction: String,
+) -> Result<(), String> {
+    let _guard = state.op_lock.lock().await;
+    let label = child_webview_label(tab_id);
+    if let Some(webview) = app.get_webview(&label) {
+        let script = if direction == "forward" {
+            "window.history.forward()"
+        } else {
+            "window.history.back()"
+        };
+        webview.eval(script).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 关闭并销毁指定网页标签对应的原生子 WebView。
+#[tauri::command]
+pub async fn web_child_close(
+    app: tauri::AppHandle,
+    state: State<'_, WebChildState>,
+    tab_id: i64,
+) -> Result<(), String> {
+    let _guard = state.op_lock.lock().await;
+    let label = child_webview_label(tab_id);
+    if let Some(webview) = app.get_webview(&label) {
+        let _ = webview.close();
+    }
+    Ok(())
+}
+
+/// 按当前存活的网页标签 ID 列表清理已被关闭或切换工作区遗留的原生子 WebView。
+#[tauri::command]
+pub async fn web_child_prune(
+    app: tauri::AppHandle,
+    state: State<'_, WebChildState>,
+    live_tab_ids: Vec<i64>,
+) -> Result<(), String> {
+    let _guard = state.op_lock.lock().await;
+    let live_labels: std::collections::HashSet<String> = live_tab_ids
+        .into_iter()
+        .map(child_webview_label)
+        .collect();
+    let stale: Vec<_> = app
+        .webviews()
+        .into_iter()
+        .filter(|(label, _)| label.starts_with("web-child-") && !live_labels.contains(label))
+        .map(|(_, webview)| webview)
+        .collect();
+    for webview in stale {
+        let _ = webview.close();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{evaluate_frame_policy, parse_frame_ancestors_directive};
+    use super::{
+        child_webview_label, evaluate_frame_policy, is_allowed_child_scheme,
+        parse_frame_ancestors_directive, standalone_window_label, standalone_window_title,
+        validate_http_url, WebChildBounds,
+    };
 
     #[test]
     fn detects_xfo_sameorigin_and_deny() {
@@ -254,5 +554,55 @@ mod tests {
     fn ignores_non_ancestors_csp_directives() {
         let csp = vec!["default-src 'self'; script-src 'unsafe-inline'".to_string()];
         assert_eq!(parse_frame_ancestors_directive(&csp), None);
+    }
+
+    #[test]
+    fn derives_deterministic_standalone_window_metadata() {
+        let url_a = validate_http_url("http://127.0.0.1:8770/auth/login").unwrap();
+        let url_b = validate_http_url("https://cp.pharmcube.com/project/demo").unwrap();
+        let label_a1 = standalone_window_label(&url_a);
+        let label_a2 = standalone_window_label(&url_a);
+        let label_b = standalone_window_label(&url_b);
+        assert_eq!(label_a1, label_a2);
+        assert_ne!(label_a1, label_b);
+        assert!(label_a1.starts_with("web-win-"));
+        assert_eq!(standalone_window_title(&url_a), "127.0.0.1:8770 — Codev");
+        assert_eq!(standalone_window_title(&url_b), "cp.pharmcube.com — Codev");
+        assert!(validate_http_url("javascript:alert(1)").is_err());
+        assert!(validate_http_url("file:///C:/a.html").is_err());
+    }
+
+    #[test]
+    fn validates_child_webview_bounds_and_schemes() {
+        assert_eq!(child_webview_label(42), "web-child-42");
+        assert!(WebChildBounds {
+            x: 100.0,
+            y: 80.0,
+            width: 800.0,
+            height: 600.0,
+        }
+        .is_valid());
+        assert!(!WebChildBounds {
+            x: 0.0,
+            y: 0.0,
+            width: 4.0,
+            height: 600.0,
+        }
+        .is_valid());
+        assert!(!WebChildBounds {
+            x: f64::NAN,
+            y: 0.0,
+            width: 400.0,
+            height: 400.0,
+        }
+        .is_valid());
+
+        assert!(is_allowed_child_scheme(&url::Url::parse("http://127.0.0.1:2341/").unwrap()));
+        assert!(is_allowed_child_scheme(&url::Url::parse("https://cp.pharmcube.com/").unwrap()));
+        assert!(is_allowed_child_scheme(&url::Url::parse("about:blank").unwrap()));
+        assert!(!is_allowed_child_scheme(&url::Url::parse("file:///C:/secret.txt").unwrap()));
+        assert!(!is_allowed_child_scheme(&url::Url::parse("tauri://localhost").unwrap()));
+        assert!(!is_allowed_child_scheme(&url::Url::parse("ipc://localhost").unwrap()));
+        assert!(!is_allowed_child_scheme(&url::Url::parse("asset://localhost/a").unwrap()));
     }
 }

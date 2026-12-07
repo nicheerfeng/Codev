@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDown01Icon,
   ArrowRight01Icon,
@@ -651,7 +652,11 @@ function resizePanel(origin: PanelBox, edge: Edge, dx: number, dy: number) {
   return clampPanel(next);
 }
 
-export function NotepadPopover() {
+export function NotepadPopover({
+  toolbarHost,
+}: {
+  toolbarHost: HTMLElement | null;
+}) {
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("todo");
   const [draft, setDraft] = useState("");
@@ -662,7 +667,7 @@ export function NotepadPopover() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [position, setPosition] = useState(readBubble);
   const [panel, setPanel] = useState(() => readPanel(readBubble()));
-  const root = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const panelElement = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const drag = useRef<{
@@ -764,7 +769,7 @@ export function NotepadPopover() {
     const close = (event: PointerEvent) => {
       const target = event.target as Element;
       if (target.closest?.("[data-note-preview], [data-note-panel]")) return;
-      if (!root.current?.contains(target)) {
+      if (!triggerRef.current?.contains(target)) {
         finishEditing(null);
         if (viewMode === "markdown" && markdownDirty) {
           replaceFromMarkdown(markdownDraft);
@@ -915,14 +920,45 @@ export function NotepadPopover() {
   const edgeClass = (cursor: string, extra: string) =>
     `pointer-events-auto absolute z-10 border-0 bg-transparent p-0 ${cursor} ${extra}`;
 
-  return (
+  const triggerIcon = (
     <>
+      <HugeiconsIcon icon={CheckListIcon} size={14} />
+      {stats.pending > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-3 rounded-sm bg-muted px-0.5 text-center text-[9px] leading-3 text-muted-foreground">
+          {stats.pending > 99 ? "99+" : stats.pending}
+        </span>
+      )}
+    </>
+  );
+
+  const trigger = toolbarHost
+    ? createPortal(
+        <Tooltip delayDuration={260}>
+          <TooltipTrigger asChild>
+            <button
+              ref={triggerRef}
+              type="button"
+              aria-label="记事本"
+              aria-expanded={open}
+              className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
+              onClick={() => setOpen((value) => !value)}
+            >
+              {triggerIcon}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={4} avoidCollisions={false}>
+            记事本
+          </TooltipContent>
+        </Tooltip>,
+        toolbarHost,
+      )
+    : (
       <div
-        ref={root}
         className="pointer-events-none fixed z-[80]"
         style={{ left: position.x, top: position.y }}
       >
         <button
+          ref={triggerRef}
           type="button"
           aria-label="记事本"
           title="记事本"
@@ -996,18 +1032,19 @@ export function NotepadPopover() {
               strokeDasharray="16 74"
             />
           </svg>
-          <HugeiconsIcon icon={CheckListIcon} size={14} />
-          {stats.pending > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-3 rounded-sm bg-muted px-0.5 text-center text-[9px] leading-3 text-muted-foreground">
-              {stats.pending > 99 ? "99+" : stats.pending}
-            </span>
-          )}
+          {triggerIcon}
         </button>
       </div>
+    );
+
+  return (
+    <>
+      {trigger}
       {open && (
         <div
           ref={panelElement}
           data-note-panel=""
+          data-web-overlay="true"
           className="pointer-events-auto fixed z-[80] flex flex-col rounded-md border border-border bg-popover p-2 shadow-lg"
           style={{
             left: panel.x,

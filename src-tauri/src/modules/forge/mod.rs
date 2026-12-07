@@ -22,6 +22,7 @@ struct CachedAuth {
 #[derive(Default)]
 pub struct ForgeService {
     pat_token: Mutex<Option<String>>,
+    image_repo: Mutex<Option<String>>,
     auth_cache: Mutex<Option<CachedAuth>>,
     cached: Mutex<HashMap<String, ForgeInboxSnapshot>>,
     image_cache: Mutex<HashMap<String, String>>,
@@ -29,8 +30,16 @@ pub struct ForgeService {
 }
 
 impl ForgeService {
-    pub fn load_persisted(&self, pat: Option<String>, read_ids: Vec<String>) {
+    pub fn load_persisted(
+        &self,
+        pat: Option<String>,
+        read_ids: Vec<String>,
+        image_repo: Option<String>,
+    ) {
         *self.pat_token.lock().unwrap() = pat.filter(|s| !s.trim().is_empty());
+        *self.image_repo.lock().unwrap() = image_repo
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         *self.auth_cache.lock().unwrap() = None;
         *self.local_read_ids.lock().unwrap() = read_ids;
     }
@@ -40,6 +49,17 @@ impl ForgeService {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         *self.auth_cache.lock().unwrap() = None;
+    }
+
+    pub fn set_image_repo(&self, repo: Option<String>) {
+        *self.image_repo.lock().unwrap() = repo
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        *self.auth_cache.lock().unwrap() = None;
+    }
+
+    pub fn get_image_repo(&self) -> Option<String> {
+        self.image_repo.lock().unwrap().clone()
     }
 
     pub fn cached_image(&self, url: &str) -> Option<String> {
@@ -76,7 +96,12 @@ impl ForgeService {
 
     pub fn resolve_token(&self) -> (ForgeAuthStatus, Option<String>) {
         let saved_pat = self.pat_token.lock().unwrap().clone();
-        let pat_key = saved_pat.clone().unwrap_or_default();
+        let saved_image_repo = self.image_repo.lock().unwrap().clone();
+        let pat_key = format!(
+            "{}::{}",
+            saved_pat.clone().unwrap_or_default(),
+            saved_image_repo.clone().unwrap_or_default()
+        );
         if let Some(cached) = self.auth_cache.lock().unwrap().as_ref() {
             if cached.pat_key == pat_key && cached.resolved_at.elapsed() < AUTH_CACHE_TTL {
                 return (cached.auth.clone(), cached.token.clone());
@@ -93,6 +118,7 @@ impl ForgeService {
                     login,
                     has_saved_pat: true,
                     gh_installed,
+                    image_repo: saved_image_repo,
                 },
                 Some(tok),
             )
@@ -105,6 +131,7 @@ impl ForgeService {
                     login,
                     has_saved_pat: false,
                     gh_installed,
+                    image_repo: saved_image_repo,
                 },
                 Some(tok),
             )
@@ -116,6 +143,7 @@ impl ForgeService {
                     login: None,
                     has_saved_pat: false,
                     gh_installed,
+                    image_repo: saved_image_repo,
                 },
                 None,
             )
@@ -128,6 +156,22 @@ impl ForgeService {
             token: token.clone(),
         });
         (auth, token)
+    }
+
+    pub fn update_cached_issue(&self, repo_full_name: &str, issue: &ForgeIssue) {
+        let mut cached = self.cached.lock().unwrap();
+        for snap in cached.values_mut() {
+            let same_repo = snap
+                .repo
+                .as_ref()
+                .is_some_and(|r| r.full_name.eq_ignore_ascii_case(repo_full_name));
+            if !same_repo {
+                continue;
+            }
+            if let Some(existing) = snap.issues.iter_mut().find(|item| item.number == issue.number) {
+                *existing = issue.clone();
+            }
+        }
     }
 
     pub fn detect_repo(snapshot: &VcsSnapshot) -> Option<ForgeRepoRef> {

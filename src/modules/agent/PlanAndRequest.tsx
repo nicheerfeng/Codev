@@ -200,7 +200,7 @@ export function TurnFileChangesBar({
   onOpenFile: (path: string) => void;
   onOpenDiff?: (path: string, diff: string, options?: { activate?: boolean }) => void;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   if (!changes.length) return null;
   const totalAdds = changes.reduce((sum, c) => sum + c.adds, 0);
   const totalDels = changes.reduce((sum, c) => sum + c.dels, 0);

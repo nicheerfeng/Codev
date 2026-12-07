@@ -57,6 +57,12 @@ const ZH: Record<string, string> = {
   "Recent URLs": "最近访问",
   "Copy URL": "复制网页地址",
   "Refresh web page": "刷新当前网页",
+  "Standalone Window": "独立窗口",
+  "Open in Standalone Window": "在独立窗口打开",
+  "Open in Standalone Window (supports login, cookies & OAuth redirects)":
+    "在 Codev 独立窗口打开（支持 Cookie 会话、本地鉴权与第三方登录跳转）",
+  "Redirected page refuses to be embedded":
+    "页面跳转的目标地址禁止内嵌显示，建议切到独立窗口完成登录",
   "Open in External Browser": "在外部浏览器打开",
   "Open in system browser (recommended for login & restricted sites)":
     "在系统浏览器中打开（适用于需要登录认证或限制内嵌的网页）",
@@ -359,6 +365,12 @@ const ZH: Record<string, string> = {
   "Click to open the GitHub release page": "点击可打开 GitHub Release 下载页",
   "Current version": "当前版本",
   "Latest version": "最新版本",
+  "Go back": "后退",
+  "Go forward": "前进",
+  "Web view paused while menu or dialog is open":
+    "浮层菜单或弹窗展开中，网页已暂隐",
+  "Restore automatically when closed": "关闭浮层后自动恢复显示",
+  "Loading embedded web view...": "正在加载内嵌网页视图...",
 };
 
 /** 根据当前语言把界面文案映射为中文，未收录文案保持英文。 */

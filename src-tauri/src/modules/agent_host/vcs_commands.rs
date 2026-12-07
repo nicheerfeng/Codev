@@ -243,15 +243,25 @@ impl Host {
                 let set_upstream = payload.get("setUpstream").and_then(Value::as_bool).unwrap_or(false);
                 let output = self.vcs.commit(&root, message, amend).await?;
                 if also_push {
-                    self.vcs.push(&root, set_upstream).await?;
+                    let push_res = self.vcs.push(&root, set_upstream).await;
+                    self.refresh_vcs_snapshot(&root).await;
+                    push_res?;
+                } else {
+                    self.refresh_vcs_snapshot(&root).await;
                 }
-                self.refresh_vcs_snapshot(&root).await;
                 Ok(json!({ "output": output }))
             }
             "vcs.ai_commit" => {
                 self.require_vcs_write(principal)?;
                 let root = self.resolve_vcs_root(payload, sid_opt)?;
                 let msg = crate::modules::vcs::ai_commit::generate_commit_message(&root).await?;
+                Ok(json!({ "message": msg }))
+            }
+            "vcs.rule_commit" => {
+                self.require_vcs_write(principal)?;
+                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let msg =
+                    crate::modules::vcs::ai_commit::generate_rule_commit_message(&root).await?;
                 Ok(json!({ "message": msg }))
             }
             "vcs.checkout" => {
@@ -676,6 +686,53 @@ impl Host {
                     .map_err(|e| e.to_string())?;
                 Ok(json!(auth))
             }
+            "forge.image_repo.set" => {
+                principal.require_desktop()?;
+                let raw = text(payload, "repoFullName");
+                let cleaned = raw.trim().trim_matches('/').to_string();
+                if !cleaned.is_empty() && gh_api::parse_repo_full_name(&cleaned, None).is_none() {
+                    return Err("图床仓库格式需为 owner/repo（例如 user/issue-assets）".into());
+                }
+                lock(&self.store).set_preference("forgeImageRepo", &json!(cleaned))?;
+                self.forge
+                    .set_image_repo((!cleaned.is_empty()).then_some(cleaned));
+                let forge = self.forge.clone();
+                let (auth, _) = tokio::task::spawn_blocking(move || forge.resolve_token())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(json!(auth))
+            }
+            "forge.issue.get" => {
+                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let repo_full_name = payload
+                    .get("repoFullName")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let host = payload.get("host").and_then(Value::as_str).map(str::to_string);
+                let number = payload.get("number").and_then(Value::as_u64).ok_or("缺少编号")?;
+                let vcs = self.vcs.clone();
+                let forge = self.forge.clone();
+                let issue = tokio::task::spawn_blocking(move || -> Result<_, String> {
+                    let repo = resolve_forge_repo_with(
+                        &vcs,
+                        repo_full_name.as_deref(),
+                        host.as_deref(),
+                        root_opt.as_deref(),
+                    )?;
+                    let (auth, tok) = forge.resolve_token();
+                    let fetched = gh_api::fetch_issue(
+                        &repo,
+                        tok.as_deref(),
+                        number,
+                        auth.login.as_deref(),
+                    )?;
+                    forge.update_cached_issue(&repo.full_name, &fetched);
+                    Ok(fetched)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                Ok(json!({ "issue": issue }))
+            }
             "forge.comments" => {
                 let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
                 let repo_full_name = payload
@@ -830,6 +887,103 @@ impl Host {
                 .map_err(|e| e.to_string())??;
                 Ok(json!({ "issue": issue }))
             }
+            "forge.issue.update" => {
+                self.require_vcs_write(principal)?;
+                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let repo_full_name = payload
+                    .get("repoFullName")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let host = payload.get("host").and_then(Value::as_str).map(str::to_string);
+                let number = payload.get("number").and_then(Value::as_u64).ok_or("缺少编号")?;
+                let title = text(payload, "title");
+                let body = text(payload, "body");
+                if title.trim().is_empty() {
+                    return Err("Issue 标题不能为空".into());
+                }
+                let vcs = self.vcs.clone();
+                let forge = self.forge.clone();
+                let issue = tokio::task::spawn_blocking(move || -> Result<_, String> {
+                    let repo = resolve_forge_repo_with(
+                        &vcs,
+                        repo_full_name.as_deref(),
+                        host.as_deref(),
+                        root_opt.as_deref(),
+                    )?;
+                    let (auth, tok) = forge.resolve_token();
+                    let token = tok.ok_or("需要先配置 GitHub PAT 或登录 gh CLI 才能编辑 Issue")?;
+                    let updated = gh_api::update_issue(
+                        &repo,
+                        &token,
+                        number,
+                        &title,
+                        &body,
+                        auth.login.as_deref(),
+                    )?;
+                    forge.update_cached_issue(&repo.full_name, &updated);
+                    Ok(updated)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                Ok(json!({ "issue": issue }))
+            }
+            "forge.image.upload" => {
+                self.require_vcs_write(principal)?;
+                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let repo_full_name = payload
+                    .get("repoFullName")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let host = payload.get("host").and_then(Value::as_str).map(str::to_string);
+                let data = text(payload, "data");
+                let mime_type = text(payload, "mimeType");
+                let vcs = self.vcs.clone();
+                let forge = self.forge.clone();
+                let uploaded = tokio::task::spawn_blocking(move || -> Result<_, String> {
+                    let repo = resolve_forge_repo_with(
+                        &vcs,
+                        repo_full_name.as_deref(),
+                        host.as_deref(),
+                        root_opt.as_deref(),
+                    )?;
+                    let (_, tok) = forge.resolve_token();
+                    let token = tok.ok_or("需要先配置 GitHub PAT 或登录 gh CLI 才能上传图片")?;
+                    match gh_api::upload_issue_image(&repo, &token, &data, &mime_type, false) {
+                        Ok(res) => Ok(res),
+                        Err(gh_api::ImageUploadError::PermissionDenied(_perm_err)) => {
+                            let Some(fallback_name) = forge.get_image_repo() else {
+                                return Err(format!(
+                                    "当前账号对 {} 没有写入权限，无法创建 {} 图床分支；请在 Git 收件箱设置「图床」配置个人兜底仓库（如 owner/assets）",
+                                    repo.full_name,
+                                    gh_api::ASSETS_BRANCH
+                                ));
+                            };
+                            let fallback_repo =
+                                gh_api::parse_repo_full_name(&fallback_name, host.as_deref())
+                                    .ok_or_else(|| {
+                                        format!("已配置的兜底图床仓库格式无效：{fallback_name}")
+                                    })?;
+                            gh_api::upload_issue_image(
+                                &fallback_repo,
+                                &token,
+                                &data,
+                                &mime_type,
+                                true,
+                            )
+                            .map_err(|e| match e {
+                                gh_api::ImageUploadError::PermissionDenied(m)
+                                | gh_api::ImageUploadError::Other(m) => {
+                                    format!("上传到兜底图床仓库 {fallback_name} 失败：{m}")
+                                }
+                            })
+                        }
+                        Err(gh_api::ImageUploadError::Other(msg)) => Err(msg),
+                    }
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                Ok(json!(uploaded))
+            }
             "forge.issue.state" => {
                 self.require_vcs_write(principal)?;
                 let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
@@ -922,55 +1076,6 @@ impl Host {
                 })
                 .await;
                 Ok(json!({ "ok": true }))
-            }
-            "forge.dispatch_agent" => {
-                self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
-                let kind = text(payload, "kind");
-                let number = payload.get("number").and_then(Value::as_u64).unwrap_or(0);
-                let title = text(payload, "title");
-                let body = text(payload, "body");
-                let html_url = text(payload, "htmlUrl");
-                let harness_id = payload
-                    .get("harnessId")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("pi")
-                    .to_string();
-                let base_branch = payload
-                    .get("baseBranch")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                let branch_prefix = if kind == "pr" { "pr" } else { "issue" };
-                let branch = format!("codev/{branch_prefix}-{number}");
-                let session_title = format!("#{number} {title}");
-                let wt = self
-                    .vcs
-                    .worktree_add(
-                        &root,
-                        branch,
-                        true,
-                        base_branch,
-                        Some(format!("Forge #{number}: {title}")),
-                    )
-                    .await?;
-                let workspace = self.workspace(&wt.path)?;
-                let sid = self.create(&workspace.id, &harness_id, &session_title)?;
-                let initial_prompt = format!(
-                    "请处理来自 Git 仓库的 {} #{}：{}\n链接：{}\n\n详情：\n{}\n\n请先核对仓库相关代码并完成修复/实现，自测通过后告知我可以提交并推送的改动摘要。",
-                    if kind == "pr" { "Pull Request" } else { "Issue" },
-                    number,
-                    title,
-                    html_url,
-                    if body.trim().is_empty() { "（无附加正文）" } else { body.trim() }
-                );
-                self.refresh_vcs_snapshot(&wt.path).await;
-                Ok(json!({
-                    "worktree": wt,
-                    "workspace": workspace,
-                    "session": self.view(&sid)?,
-                    "initialPrompt": initial_prompt,
-                }))
             }
             _ => Err(format!("不支持的 VCS/Forge 操作：{op}")),
         }

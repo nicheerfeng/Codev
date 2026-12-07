@@ -7,8 +7,10 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useAgentStore } from "@/modules/agent/store";
+import { copyToClipboard } from "@/modules/explorer/lib/contextActions";
 import { findSnapshotForPath, useVcsStore } from "@/modules/vcs/store";
 import { ForgeMarkdown, parseGithubRepoFromRemote } from "./ForgeMarkdown";
+import { ForgeMarkdownEditor } from "./ForgeMarkdownEditor";
 import { forgeCommentsCacheKey, useForgeStore } from "./store";
 import {
   normalizeVcsPath,
@@ -24,10 +26,11 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   CheckmarkCircle02Icon,
+  Copy01Icon,
   GitBranchIcon,
   Notification01Icon,
+  PencilEdit01Icon,
   Refresh01Icon,
-  SparklesIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -36,17 +39,13 @@ import { toast } from "sonner";
 
 type InboxTab = "notifications" | "issues" | "pulls";
 
-/** 右侧 Dock 的 Git 管理与通知收件箱（支持个人多仓库切换、Issue/PR 审阅、CI 检查及一键派单给 Agent Worktree）。 */
+/** 右侧 Dock 的 Git 管理与通知收件箱（支持个人多仓库切换、Issue/PR 审阅与回复、CI 检查及图文附件）。 */
 export function ForgeInboxPanel({
   workspaceRoots,
   activeRoot,
-  onAddWorkspaceRoot,
-  onFocusAgentTab,
 }: {
   workspaceRoots: string[];
   activeRoot?: string | null;
-  onAddWorkspaceRoot?: (cwd: string) => void;
-  onFocusAgentTab?: () => void;
 }) {
   const targetRoot = activeRoot || workspaceRoots[0] || "";
   const snapshots = useVcsStore((s) => s.snapshots);
@@ -65,6 +64,8 @@ export function ForgeInboxPanel({
   const loadForgeRepos = useForgeStore((s) => s.loadForgeRepos);
   const fetchInbox = useForgeStore((s) => s.fetchInbox);
   const syncForge = useForgeStore((s) => s.syncForge);
+  const fetchIssue = useForgeStore((s) => s.fetchIssue);
+  const updateIssue = useForgeStore((s) => s.updateIssue);
   const fetchComments = useForgeStore((s) => s.fetchComments);
   const fetchPrChecks = useForgeStore((s) => s.fetchPrChecks);
   const fetchPrFiles = useForgeStore((s) => s.fetchPrFiles);
@@ -74,7 +75,7 @@ export function ForgeInboxPanel({
   const mergePr = useForgeStore((s) => s.mergePr);
   const markNotificationRead = useForgeStore((s) => s.markNotificationRead);
   const setForgePat = useForgeStore((s) => s.setForgePat);
-  const dispatchIssueToAgent = useForgeStore((s) => s.dispatchIssueToAgent);
+  const setForgeImageRepo = useForgeStore((s) => s.setForgeImageRepo);
 
   const [tab, setTab] = useState<InboxTab>("notifications");
   const [stateFilter, setStateFilter] = useState<"open" | "closed" | "all">(
@@ -88,16 +89,21 @@ export function ForgeInboxPanel({
   const [repoQuery, setRepoQuery] = useState("");
   const [patOpen, setPatOpen] = useState(false);
   const [patInput, setPatInput] = useState("");
+  const [imageRepoInput, setImageRepoInput] = useState("");
   const [newIssueOpen, setNewIssueOpen] = useState(false);
   const [newIssueTitle, setNewIssueTitle] = useState("");
   const [newIssueBody, setNewIssueBody] = useState("");
 
   const [selectedIssue, setSelectedIssue] = useState<ForgeIssue | null>(null);
   const [selectedPr, setSelectedPr] = useState<ForgePullRequest | null>(null);
+  const [editingIssue, setEditingIssue] = useState(false);
+  const [editIssueTitle, setEditIssueTitle] = useState("");
+  const [editIssueBody, setEditIssueBody] = useState("");
   const [comments, setComments] = useState<ForgeComment[]>([]);
   const [checks, setChecks] = useState<ForgeCheckRun[]>([]);
   const [prFiles, setPrFiles] = useState<ForgePrFile[]>([]);
   const [replyText, setReplyText] = useState("");
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmMergePr, setConfirmMergePr] = useState<number | null>(null);
 
@@ -173,7 +179,7 @@ export function ForgeInboxPanel({
     [repoOptions, selectedRepoFullName],
   );
 
-  const localDispatchRoot = useMemo(() => {
+  const localRepoRoot = useMemo(() => {
     if (selectedOption?.localRoot) return selectedOption.localRoot;
     if (!selectedRepoFullName) return "";
     const targetLower = selectedRepoFullName.toLowerCase();
@@ -193,16 +199,11 @@ export function ForgeInboxPanel({
       return {
         repoFullName: selectedRepoFullName,
         host: selectedOption?.host,
-        root: localDispatchRoot || targetRoot || undefined,
+        root: localRepoRoot || targetRoot || undefined,
       };
     }
     return targetRoot ? { root: targetRoot } : null;
-  }, [
-    selectedRepoFullName,
-    selectedOption?.host,
-    localDispatchRoot,
-    targetRoot,
-  ]);
+  }, [selectedRepoFullName, selectedOption?.host, localRepoRoot, targetRoot]);
 
   // Match active inbox by selected repo, active workspace remote, or first cached inbox
   const matchedInbox = useMemo(() => {
@@ -289,8 +290,39 @@ export function ForgeInboxPanel({
     void reload(false);
   }, [agentConnected, selectedRepoFullName, targetRoot, stateFilter]);
 
+  const selectedIssueNumber = selectedIssue?.number ?? null;
+  const selectedPrNumber = selectedPr?.number ?? null;
+  const selectedPrHeadSha = selectedPr?.headSha ?? null;
+
   useEffect(() => {
-    const num = selectedIssue?.number ?? selectedPr?.number;
+    setEditingIssue(false);
+  }, [selectedIssueNumber, selectedPrNumber, selectedRepoFullName]);
+
+  const refreshSelectedAssets = useCallback(() => {
+    const num = selectedIssueNumber ?? selectedPrNumber;
+    if (!forgeTarget || !num) return;
+    if (selectedIssueNumber) {
+      void fetchIssue(forgeTarget, selectedIssueNumber)
+        .then((fresh) => {
+          setSelectedIssue((cur) =>
+            cur && cur.number === fresh.number ? fresh : cur,
+          );
+        })
+        .catch(() => undefined);
+    }
+    void fetchComments(forgeTarget, num)
+      .then((list) => setComments(list))
+      .catch(() => undefined);
+  }, [
+    fetchComments,
+    fetchIssue,
+    forgeTarget,
+    selectedIssueNumber,
+    selectedPrNumber,
+  ]);
+
+  useEffect(() => {
+    const num = selectedIssueNumber ?? selectedPrNumber;
     if (!forgeTarget || !num) {
       setComments([]);
       setChecks([]);
@@ -304,6 +336,19 @@ export function ForgeInboxPanel({
     const cachedComments = useForgeStore.getState().forgeComments[cacheKey];
     setComments(cachedComments ?? []);
     setDetailLoading(true);
+
+    if (selectedIssueNumber) {
+      void fetchIssue(forgeTarget, selectedIssueNumber)
+        .then((fresh) => {
+          if (!cancelled) {
+            setSelectedIssue((cur) =>
+              cur && cur.number === fresh.number ? fresh : cur,
+            );
+          }
+        })
+        .catch(() => undefined);
+    }
+
     void fetchComments(forgeTarget, num)
       .then((list) => {
         if (!cancelled) setComments(list);
@@ -315,13 +360,13 @@ export function ForgeInboxPanel({
         if (!cancelled) setDetailLoading(false);
       });
 
-    if (selectedPr) {
+    if (selectedPrNumber && selectedPrHeadSha) {
       setPrDetailsLoading(true);
       void Promise.allSettled([
-        fetchPrChecks(forgeTarget, selectedPr.headSha).then((list) => {
+        fetchPrChecks(forgeTarget, selectedPrHeadSha).then((list) => {
           if (!cancelled) setChecks(list);
         }),
-        fetchPrFiles(forgeTarget, selectedPr.number).then((list) => {
+        fetchPrFiles(forgeTarget, selectedPrNumber).then((list) => {
           if (!cancelled) setPrFiles(list);
         }),
       ]).finally(() => {
@@ -337,53 +382,23 @@ export function ForgeInboxPanel({
     };
   }, [
     fetchComments,
+    fetchIssue,
     fetchPrChecks,
     fetchPrFiles,
     forgeTarget,
-    selectedIssue,
-    selectedPr,
+    selectedIssueNumber,
+    selectedPrHeadSha,
+    selectedPrNumber,
   ]);
 
   const handleSelectRepo = (fullName: string) => {
     setActiveInboxRepo(fullName);
     setSelectedIssue(null);
     setSelectedPr(null);
+    setEditingIssue(false);
     setConfirmMergePr(null);
     setRepoPickerOpen(false);
     setRepoQuery("");
-  };
-
-  const handleDispatch = async (opts: {
-    kind: "issue" | "pr";
-    number: number;
-    title: string;
-    body?: string;
-    htmlUrl?: string;
-  }) => {
-    if (!localDispatchRoot) {
-      toast.info(
-        "请先将该仓库的本地目录添加到左侧工作区，即可派单 Agent Worktree",
-      );
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await dispatchIssueToAgent(localDispatchRoot, {
-        ...opts,
-        harnessId: useAgentStore.getState().harnessId,
-      });
-      onAddWorkspaceRoot?.(res.workspace.cwd);
-      const store = useAgentStore.getState();
-      await store.addWorkspace(res.workspace.cwd);
-      await store.select(res.session.id);
-      store.setDraft(res.session.id, { text: res.initialPrompt });
-      onFocusAgentTab?.();
-      toast.success(`已为 #${opts.number} 创建独立 Worktree 并预填 Agent 任务`);
-    } catch (err) {
-      toast.error(String(err));
-    } finally {
-      setBusy(false);
-    }
   };
 
   const handleSavePat = async () => {
@@ -395,6 +410,43 @@ export function ForgeInboxPanel({
       await loadForgeRepos(workspaceRoots).catch(() => undefined);
       await reload(true);
       toast.success("已更新 GitHub PAT 凭据");
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveImageRepo = async () => {
+    setBusy(true);
+    try {
+      const updated = await setForgeImageRepo(imageRepoInput.trim());
+      setImageRepoInput(updated.imageRepo ?? "");
+      toast.success(
+        updated.imageRepo
+          ? `已保存兜底图床仓库：${updated.imageRepo}`
+          : "已清除兜底图床仓库",
+      );
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveIssueEdit = async () => {
+    if (!forgeTarget || !selectedIssue || !editIssueTitle.trim()) return;
+    setBusy(true);
+    try {
+      const updated = await updateIssue(
+        forgeTarget,
+        selectedIssue.number,
+        editIssueTitle.trim(),
+        editIssueBody,
+      );
+      setSelectedIssue(updated);
+      setEditingIssue(false);
+      toast.success(`已更新 Issue #${updated.number}`);
     } catch (err) {
       toast.error(String(err));
     } finally {
@@ -469,6 +521,12 @@ export function ForgeInboxPanel({
     matchedInbox?.auth ?? forgeAuth ?? Object.values(inboxes)[0]?.auth;
   const displayRepoTitle =
     matchedInbox?.repo?.fullName ?? selectedRepoFullName ?? "选择 GitHub 仓库";
+
+  useEffect(() => {
+    if (patOpen) {
+      setImageRepoInput(auth?.imageRepo ?? "");
+    }
+  }, [patOpen, auth?.imageRepo]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card text-xs">
@@ -650,22 +708,41 @@ export function ForgeInboxPanel({
       </header>
 
       {patOpen && (
-        <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/30 px-3 py-2">
-          <Input
-            type="password"
-            value={patInput}
-            onChange={(e) => setPatInput(e.target.value)}
-            placeholder="输入 GitHub Personal Access Token（留空保存即清除）…"
-            className="h-7 flex-1 text-[11px]"
-          />
-          <Button
-            size="sm"
-            className="h-7 text-[11px]"
-            disabled={busy}
-            onClick={() => void handleSavePat()}
-          >
-            保存 PAT
-          </Button>
+        <div className="space-y-1.5 border-b border-border/60 bg-muted/30 px-3 py-2">
+          <div className="flex items-center gap-1.5">
+            <Input
+              type="password"
+              value={patInput}
+              onChange={(e) => setPatInput(e.target.value)}
+              placeholder="输入 GitHub Personal Access Token（留空保存即清除）…"
+              className="h-7 flex-1 text-[11px]"
+            />
+            <Button
+              size="sm"
+              className="h-7 shrink-0 text-[11px]"
+              disabled={busy}
+              onClick={() => void handleSavePat()}
+            >
+              保存 PAT
+            </Button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Input
+              value={imageRepoInput}
+              onChange={(e) => setImageRepoInput(e.target.value)}
+              placeholder="兜底图床仓库 owner/repo（当无权写入当前仓库时自动启用）…"
+              className="h-7 flex-1 text-[11px]"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 text-[11px]"
+              disabled={busy}
+              onClick={() => void handleSaveImageRepo()}
+            >
+              保存图床
+            </Button>
+          </div>
         </div>
       )}
 
@@ -677,12 +754,18 @@ export function ForgeInboxPanel({
             placeholder="Issue 标题…"
             className="h-7 text-[11px]"
           />
-          <textarea
+          <ForgeMarkdownEditor
             value={newIssueBody}
-            onChange={(e) => setNewIssueBody(e.target.value)}
-            rows={3}
-            placeholder="Issue 详情正文…"
-            className="w-full resize-none rounded border border-border/70 bg-background/60 p-2 text-[11px] outline-none"
+            onChange={setNewIssueBody}
+            forgeTarget={forgeTarget}
+            disabled={busy}
+            onUploadingChange={setUploadingImage}
+            onSubmitShortcut={() => {
+              if (!busy && !uploadingImage && newIssueTitle.trim()) {
+                void handleCreateIssue();
+              }
+            }}
+            placeholder="Issue 详情正文（支持 Markdown、粘贴/拖入/上传图片，Ctrl+Enter 提交）…"
           />
           <div className="flex justify-end gap-1.5">
             <Button
@@ -696,7 +779,7 @@ export function ForgeInboxPanel({
             <Button
               size="sm"
               className="h-6 text-[10.5px]"
-              disabled={busy || !newIssueTitle.trim()}
+              disabled={busy || uploadingImage || !newIssueTitle.trim()}
               onClick={() => void handleCreateIssue()}
             >
               提交 Issue
@@ -1017,28 +1100,42 @@ export function ForgeInboxPanel({
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
+                    {selectedIssue && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 gap-1 px-1.5 text-[10px]"
+                        disabled={busy}
+                        title="编辑 Issue 标题与正文"
+                        onClick={() => {
+                          if (editingIssue) {
+                            setEditingIssue(false);
+                          } else {
+                            setEditIssueTitle(selectedIssue.title);
+                            setEditIssueBody(selectedIssue.body);
+                            setEditingIssue(true);
+                          }
+                        }}
+                      >
+                        <HugeiconsIcon icon={PencilEdit01Icon} size={11} />
+                        <span>{editingIssue ? "取消编辑" : "编辑"}</span>
+                      </Button>
+                    )}
                     <Button
                       size="sm"
-                      className="h-6 gap-1 px-2 text-[10px]"
-                      disabled={busy || !localDispatchRoot}
-                      title={
-                        localDispatchRoot
-                          ? "基于本地工作区新建独立 Worktree 并派单 Agent"
-                          : "该仓库尚未添加到左侧工作区，暂不能直接派单 Agent Worktree"
-                      }
+                      variant="ghost"
+                      className="h-6 gap-1 px-1.5 text-[10px]"
+                      title="复制链接"
                       onClick={() => {
-                        const target = (selectedIssue ?? selectedPr)!;
-                        void handleDispatch({
-                          kind: selectedPr ? "pr" : "issue",
-                          number: target.number,
-                          title: target.title,
-                          body: target.body,
-                          htmlUrl: target.htmlUrl,
-                        });
+                        const url = (selectedIssue ?? selectedPr)!.htmlUrl;
+                        if (!url) return;
+                        void copyToClipboard(url).then(() =>
+                          toast.success("已复制链接到剪贴板"),
+                        );
                       }}
                     >
-                      <HugeiconsIcon icon={SparklesIcon} size={11} />
-                      派单 Agent Worktree
+                      <HugeiconsIcon icon={Copy01Icon} size={11} />
+                      <span>复制链接</span>
                     </Button>
                     <Button
                       size="sm"
@@ -1064,12 +1161,62 @@ export function ForgeInboxPanel({
                 </div>
 
                 <div className="reader-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-[11px]">
-                  {(selectedIssue ?? selectedPr)!.body && (
-                    <div className="rounded border border-border/50 bg-card/70 p-3 text-foreground/90">
-                      <ForgeMarkdown
-                        content={(selectedIssue ?? selectedPr)!.body}
+                  {selectedIssue && editingIssue ? (
+                    <div className="space-y-2 rounded border border-primary/40 bg-card/80 p-2.5">
+                      <Input
+                        value={editIssueTitle}
+                        onChange={(e) => setEditIssueTitle(e.target.value)}
+                        placeholder="Issue 标题…"
+                        className="h-7 text-[11px]"
                       />
+                      <ForgeMarkdownEditor
+                        value={editIssueBody}
+                        onChange={setEditIssueBody}
+                        forgeTarget={forgeTarget}
+                        disabled={busy}
+                        onUploadingChange={setUploadingImage}
+                        onSubmitShortcut={() => {
+                          if (
+                            !busy &&
+                            !uploadingImage &&
+                            editIssueTitle.trim()
+                          ) {
+                            void handleSaveIssueEdit();
+                          }
+                        }}
+                        placeholder="编辑 Issue 正文（支持 Markdown、粘贴/拖入/上传图片，Ctrl+Enter 保存）…"
+                      />
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 text-[10px]"
+                          disabled={busy}
+                          onClick={() => setEditingIssue(false)}
+                        >
+                          取消
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="h-6 text-[10px]"
+                          disabled={
+                            busy || uploadingImage || !editIssueTitle.trim()
+                          }
+                          onClick={() => void handleSaveIssueEdit()}
+                        >
+                          保存修改
+                        </Button>
+                      </div>
                     </div>
+                  ) : (
+                    (selectedIssue ?? selectedPr)!.body && (
+                      <div className="rounded border border-border/50 bg-card/70 p-3 text-foreground/90">
+                        <ForgeMarkdown
+                          content={(selectedIssue ?? selectedPr)!.body}
+                          onRefreshAssets={refreshSelectedAssets}
+                        />
+                      </div>
+                    )
                   )}
 
                   {selectedIssue && (
@@ -1261,7 +1408,10 @@ export function ForgeInboxPanel({
                             <span>{c.createdAt.slice(0, 10)}</span>
                           </div>
                           <div className="text-foreground/85">
-                            <ForgeMarkdown content={c.body} />
+                            <ForgeMarkdown
+                              content={c.body}
+                              onRefreshAssets={refreshSelectedAssets}
+                            />
                           </div>
                         </div>
                       ))
@@ -1269,28 +1419,29 @@ export function ForgeInboxPanel({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5 border-t border-border/60 p-2">
-                  <Input
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void handleReply();
-                      }
-                    }}
-                    placeholder="回复评论（回车发送）…"
-                    className="h-7 flex-1 text-[11px]"
-                  />
-                  <Button
-                    size="sm"
-                    className="h-7 px-2.5 text-[11px]"
-                    disabled={busy || !replyText.trim()}
-                    onClick={() => void handleReply()}
-                  >
-                    发送
-                  </Button>
-                </div>
+                <ForgeMarkdownEditor
+                  compact
+                  value={replyText}
+                  onChange={setReplyText}
+                  forgeTarget={forgeTarget}
+                  disabled={busy}
+                  onUploadingChange={setUploadingImage}
+                  onSubmitShortcut={() => {
+                    if (!busy && !uploadingImage && replyText.trim()) {
+                      void handleReply();
+                    }
+                  }}
+                  actionSlot={
+                    <Button
+                      size="sm"
+                      className="h-7 shrink-0 px-2.5 text-[11px]"
+                      disabled={busy || uploadingImage || !replyText.trim()}
+                      onClick={() => void handleReply()}
+                    >
+                      发送
+                    </Button>
+                  }
+                />
               </div>
             )}
           </div>

@@ -769,19 +769,13 @@ export function TurnProcessView({
   block,
   sessionId,
   now,
-  cwd,
-  mobile,
   searchQuery,
-  onOpenFile,
   onOpenDiff,
 }: {
   block: TurnProcessBlock;
   sessionId: string;
   now: number;
-  cwd: string;
-  mobile?: boolean;
   searchQuery?: string;
-  onOpenFile: (path: string) => void;
   onOpenDiff?: (
     path: string,
     diff: string,
@@ -946,15 +940,6 @@ export function TurnProcessView({
         </div>
       )}
 
-      {!block.running && block.fileChanges.length > 0 && (
-        <TurnFileChangesBar
-          changes={block.fileChanges}
-          cwd={cwd}
-          mobile={mobile}
-          onOpenFile={onOpenFile}
-          onOpenDiff={onOpenDiff}
-        />
-      )}
     </div>
   );
 }
@@ -1713,6 +1698,11 @@ export function AgentTranscript({
                   {virtualRows.map((vRow) => {
                     const block = blocks[vRow.index];
                     if (!block) return null;
+                    const previous = blocks[vRow.index - 1];
+                    const footer = block.kind === "process"
+                      ? (!block.finalMessageId ? block : undefined)
+                      : previous?.kind === "process" && previous.finalMessageId === block.id
+                        ? previous : undefined;
                     return (
                       <div
                         key={vRow.key}
@@ -1732,10 +1722,7 @@ export function AgentTranscript({
                             block={block}
                             sessionId={session.id}
                             now={now}
-                            cwd={cwd}
-                            mobile={mobile}
                             searchQuery={query}
-                            onOpenFile={openPath}
                             onOpenDiff={onOpenDiff}
                           />
                         ) : (
@@ -1770,6 +1757,15 @@ export function AgentTranscript({
                               sessionBusy={turnRunning}
                             />
                           </div>
+                        )}
+                        {footer && !footer.running && footer.fileChanges.length > 0 && (
+                          <TurnFileChangesBar
+                            changes={footer.fileChanges}
+                            cwd={cwd}
+                            mobile={mobile}
+                            onOpenFile={openPath}
+                            onOpenDiff={onOpenDiff}
+                          />
                         )}
                       </div>
                     );

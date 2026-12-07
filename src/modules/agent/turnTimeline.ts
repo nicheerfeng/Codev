@@ -68,6 +68,7 @@ export type TurnProcessBlock = {
   startedAt?: number;
   finishedAt?: number;
   fileChanges: TurnFileChange[];
+  finalMessageId?: string;
 };
 
 export type TranscriptBlock =
@@ -542,6 +543,7 @@ export function buildTranscriptBlocks(
         startedAt,
         finishedAt,
         fileChanges,
+        finalMessageId: lastIsDeliverable ? last?.id : undefined,
       });
     }
 

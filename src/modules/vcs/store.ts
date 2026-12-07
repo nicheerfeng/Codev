@@ -88,6 +88,7 @@ type VcsStoreState = {
     opts?: { amend?: boolean; push?: boolean; setUpstream?: boolean },
   ) => Promise<void>;
   aiCommit: (root: string) => Promise<string>;
+  ruleCommit: (root: string) => Promise<string>;
   checkout: (root: string, target: string) => Promise<void>;
   createBranch: (
     root: string,
@@ -371,6 +372,14 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   aiCommit: async (root) => {
     const res = await agentClient.request<{ message: string }>(
       "vcs.ai_commit",
+      { root },
+    );
+    return res.message;
+  },
+
+  ruleCommit: async (root) => {
+    const res = await agentClient.request<{ message: string }>(
+      "vcs.rule_commit",
       { root },
     );
     return res.message;

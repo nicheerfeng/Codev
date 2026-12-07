@@ -263,7 +263,10 @@ impl Host {
             .preference("forgeReadIds")
             .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
             .unwrap_or_default();
-        forge.load_persisted(saved_pat, read_ids);
+        let image_repo = store
+            .preference("forgeImageRepo")
+            .and_then(|v| v.as_str().map(str::to_string));
+        forge.load_persisted(saved_pat, read_ids, image_repo);
         let vcs_bg = store
             .preference("gitUiEnabled")
             .and_then(|v| v.as_bool())

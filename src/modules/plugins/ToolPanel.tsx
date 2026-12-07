@@ -44,7 +44,6 @@ export function ToolPanel({
   workspaceRoots = [],
   activeRoot,
   onAddWorkspaceRoot,
-  onFocusAgentTab,
 }: {
   tool?: ToolId;
   active?: boolean;
@@ -58,7 +57,6 @@ export function ToolPanel({
   workspaceRoots?: string[];
   activeRoot?: string | null;
   onAddWorkspaceRoot?: (path: string) => void;
-  onFocusAgentTab?: () => void;
 }) {
   const enabled = usePluginStore((s) => s.enabled[AGENT_HOST_PLUGIN_ID]);
   const [visited, setVisited] = useState(active && tool === "agent");
@@ -90,8 +88,6 @@ export function ToolPanel({
           <ForgeInboxPanel
             workspaceRoots={workspaceRoots}
             activeRoot={activeRoot}
-            onAddWorkspaceRoot={onAddWorkspaceRoot}
-            onFocusAgentTab={onFocusAgentTab}
           />
         </PanelErrorBoundary>
       </div>

@@ -92,6 +92,7 @@ export function VcsPanel({
   const discard = useVcsStore((s) => s.discard);
   const commit = useVcsStore((s) => s.commit);
   const aiCommit = useVcsStore((s) => s.aiCommit);
+  const ruleCommit = useVcsStore((s) => s.ruleCommit);
   const fetchRemote = useVcsStore((s) => s.fetch);
   const pullRemote = useVcsStore((s) => s.pull);
   const pushRemote = useVcsStore((s) => s.push);
@@ -243,6 +244,44 @@ export function VcsPanel({
       },
       alsoPush ? "已提交并推送到远端" : "已创建本地提交",
     );
+  };
+
+  const handleAutoPush = async () => {
+    if (!repoRoot) return;
+    if (conflicts.length > 0) {
+      toast.error("存在未解决的合并冲突，请先解决冲突后再自动推送");
+      return;
+    }
+    if (staged.length === 0 && changes.length === 0 && !amend) {
+      if ((snapshot?.ahead ?? 0) > 0) {
+        await runAction(
+          () => pushRemote(repoRoot, !snapshot?.upstream),
+          "已推送本地提交到远端",
+        );
+      } else {
+        toast.info("工作区干净，暂无待提交或推送的改动");
+      }
+      return;
+    }
+
+    await runAction(async () => {
+      if (staged.length === 0 && changes.length > 0) {
+        await stageAll(repoRoot, true);
+      }
+      let usedMessage = message.trim();
+      if (!usedMessage) {
+        usedMessage = await ruleCommit(repoRoot);
+        setMessage(usedMessage);
+      }
+      await commit(repoRoot, usedMessage, {
+        amend,
+        push: true,
+        setUpstream: !snapshot?.upstream,
+      });
+      setMessage("");
+      setAmend(false);
+      toast.success(`已自动提交并推送：${usedMessage}`);
+    });
   };
 
   const renderEntryRow = (entry: VcsEntry, isStagedList: boolean) => {
@@ -562,7 +601,7 @@ export function VcsPanel({
                     />
                   </button>
                 </div>
-                <div className="flex items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <label className="flex cursor-pointer items-center gap-1 text-[10.5px] text-muted-foreground">
                     <input
                       type="checkbox"
@@ -576,7 +615,7 @@ export function VcsPanel({
                     <Button
                       size="sm"
                       className="h-6 px-2.5 text-[10.5px]"
-                      disabled={busy}
+                      disabled={busy || aiBusy}
                       onClick={() => void handleCommit(false)}
                     >
                       提交
@@ -585,10 +624,20 @@ export function VcsPanel({
                       size="sm"
                       variant="outline"
                       className="h-6 px-2 text-[10.5px]"
-                      disabled={busy}
+                      disabled={busy || aiBusy}
                       onClick={() => void handleCommit(true)}
                     >
                       提交并推送
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="h-6 px-2 text-[10.5px]"
+                      disabled={busy || aiBusy}
+                      title="自动暂存更改；提交说明留空时按变更统计生成规则说明，若已手写则保留原文，一键提交并推送"
+                      onClick={() => void handleAutoPush()}
+                    >
+                      自动推送
                     </Button>
                   </div>
                 </div>

@@ -37,6 +37,7 @@ import { useForgeStore } from "@/modules/forge/store";
 import { agentClient } from "@/modules/agent/client";
 import { useAgentStore } from "@/modules/agent/store";
 import { NotepadPopover } from "@/modules/notepad/NotepadPopover";
+import { NotepadDockContext } from "@/modules/notepad/NotepadDockContext";
 import {
   Header,
   type SearchInlineHandle,
@@ -55,7 +56,7 @@ import {
   composeExplorerPathDropTargets,
   createAgentComposerPathDropTarget,
 } from "@/modules/agent/drop";
-import { rememberRecentWebUrl } from "@/modules/web";
+import { pruneChildWebviews, rememberRecentWebUrl } from "@/modules/web";
 import { invoke } from "@tauri-apps/api/core";
 import {
   type ShortcutHandlers,
@@ -509,6 +510,19 @@ export default function App() {
     ? (secondaryEditorActiveId ?? -1)
     : (secondaryEditorTabs[secondaryEditorTabs.length - 1]?.id ?? -1);
 
+  // Both editor groups can stay visible while focus moves to the terminal.
+  const notepadWebTabId = [primaryActiveId, secondaryActiveId].find((id) =>
+    fileTabs.some((tab) => tab.id === id && tab.kind === "web" && !tab.cold),
+  );
+  const [notepadHost, setNotepadHost] = useState<HTMLDivElement | null>(null);
+  const notepadDock = useMemo(
+    () =>
+      notepadEnabled && notepadWebTabId !== undefined
+        ? { tabId: notepadWebTabId, setHost: setNotepadHost }
+        : null,
+    [notepadEnabled, notepadWebTabId],
+  );
+
   useEffect(() => {
     const live = new Set(fileTabs.map((tab) => tab.id));
     setSecondaryEditorIds((ids) => {
@@ -768,6 +782,16 @@ export default function App() {
     for (const k of [...searchAddons.current.keys()])
       if (!live.has(k)) searchAddons.current.delete(k);
   }, [tabs]);
+
+  const liveWebIdsKey = tabs
+    .filter((t) => t.kind === "web" && !t.cold)
+    .map((t) => t.id)
+    .sort((a, b) => a - b)
+    .join(",");
+  useEffect(() => {
+    const liveIds = liveWebIdsKey ? liveWebIdsKey.split(",").map(Number) : [];
+    void pruneChildWebviews(liveIds).catch(() => {});
+  }, [liveWebIdsKey]);
 
   // Most-recently-used tab ids, most recent first, pruned to live tabs. Drives
   // the Ctrl+Tab quick switcher so it cycles by recency, not strip order.
@@ -1305,7 +1329,10 @@ export default function App() {
   const shell = (
     <ThemeProvider>
       {showWelcome && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background">
+        <div
+          data-web-overlay="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-background"
+        >
           <div className="w-[min(640px,90vw)] rounded-2xl border bg-card p-10 text-center shadow-2xl">
             <h1 className="mb-5 text-3xl font-semibold tracking-tight">
               欢迎使用 Codev
@@ -1441,7 +1468,7 @@ export default function App() {
                   id="main-content"
                   minSize="60px"
                 >
-                  <div className="relative h-full min-h-0">
+                  <NotepadDockContext.Provider value={notepadDock}>
                     <WorkspaceSurface
                       primaryTabs={primaryEditorTabs}
                       primaryActiveId={primaryActiveId}
@@ -1469,7 +1496,7 @@ export default function App() {
                       onFocusEditor={focusEditor}
                       onOpenGitDiff={(input) => openGitDiffTab(input)}
                     />
-                  </div>
+                  </NotepadDockContext.Provider>
                 </ResizablePanel>
               );
 
@@ -1651,7 +1678,6 @@ export default function App() {
                             workspaceRoots={workspaceRoots}
                             activeRoot={activeRoot}
                             onAddWorkspaceRoot={(path) => void addRoot(path)}
-                            onFocusAgentTab={() => selectDockTab("agent")}
                           />
                         </div>
                       )}
@@ -1740,7 +1766,7 @@ export default function App() {
             />
           )}
 
-          {notepadEnabled && <NotepadPopover />}
+          {notepadEnabled && <NotepadPopover toolbarHost={notepadHost} />}
           <GlobalTitleTooltip />
           <ImageLightbox />
           <CloseDialogs

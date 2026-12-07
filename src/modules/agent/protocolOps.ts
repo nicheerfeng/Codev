@@ -111,6 +111,7 @@ export const HOST_OPS = {
   vcsDiscard: "vcs.discard",
   vcsCommit: "vcs.commit",
   vcsAiCommit: "vcs.ai_commit",
+  vcsRuleCommit: "vcs.rule_commit",
   vcsCheckout: "vcs.checkout",
   vcsBranchCreate: "vcs.branch.create",
   vcsBranchDelete: "vcs.branch.delete",
@@ -143,12 +144,15 @@ export const HOST_OPS = {
   forgePrChecks: "forge.pr.checks",
   forgePrFiles: "forge.pr.files",
   forgeCommentCreate: "forge.comment.create",
+  forgeIssueGet: "forge.issue.get",
   forgeIssueCreate: "forge.issue.create",
+  forgeIssueUpdate: "forge.issue.update",
   forgeIssueState: "forge.issue.state",
   forgePrMerge: "forge.pr.merge",
   forgeNotificationRead: "forge.notification.read",
   forgePatSet: "forge.pat.set",
-  forgeDispatchAgent: "forge.dispatch_agent",
+  forgeImageRepoSet: "forge.image_repo.set",
+  forgeImageUpload: "forge.image.upload",
 } as const;
 
 export type HostOperation = (typeof HOST_OPS)[keyof typeof HOST_OPS];

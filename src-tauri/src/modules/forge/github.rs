@@ -9,6 +9,13 @@ const ACCEPT_JSON: &str = "application/vnd.github+json";
 const ACCEPT_FULL_JSON: &str = "application/vnd.github.full+json";
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const CHECKS_CONCURRENCY: usize = 6;
+pub const ASSETS_BRANCH: &str = "codev-assets";
+
+#[derive(Debug)]
+pub enum ImageUploadError {
+    PermissionDenied(String),
+    Other(String),
+}
 
 pub fn parse_remote_url(raw: &str) -> Option<ForgeRepoRef> {
     let trimmed = raw.trim();
@@ -150,13 +157,13 @@ fn api_request(
     api_request_with_accept(method, url, token, ACCEPT_JSON, body)
 }
 
-fn api_request_with_accept(
+fn api_request_detailed(
     method: &str,
     url: &str,
     token: Option<&str>,
     accept: &str,
     body: Option<Value>,
-) -> Result<Value, String> {
+) -> Result<Value, (u16, String)> {
     let mut req = ureq::request(method, url)
         .set("User-Agent", "Codev")
         .set("Accept", accept)
@@ -165,17 +172,39 @@ fn api_request_with_accept(
     if let Some(tok) = token.filter(|s| !s.is_empty()) {
         req = req.set("Authorization", &format!("Bearer {tok}"));
     }
-    let resp = match body {
+    let result = match body {
         Some(json_body) => req.send_json(json_body),
         None => req.call(),
+    };
+    match result {
+        Ok(resp) => {
+            let status = resp.status();
+            if status == 204 || status == 205 {
+                return Ok(Value::Null);
+            }
+            Ok(resp.into_json::<Value>().unwrap_or(Value::Null))
+        }
+        Err(ureq::Error::Status(status, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            let detail = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| format!("HTTP {status}"));
+            Err((status, format!("GitHub API 请求失败（{status}）：{detail}")))
+        }
+        Err(err) => Err((0, format!("GitHub API 请求失败：{err}"))),
     }
-    .map_err(|err| format!("GitHub API 请求失败：{err}"))?;
+}
 
-    let status = resp.status();
-    if status == 204 || status == 205 {
-        return Ok(Value::Null);
-    }
-    resp.into_json::<Value>().or(Ok(Value::Null))
+fn api_request_with_accept(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    accept: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    api_request_detailed(method, url, token, accept, body).map_err(|(_, msg)| msg)
 }
 
 fn body_with_resolved_assets(item: &Value) -> String {
@@ -189,6 +218,9 @@ fn is_github_cdn_image_url(url: &str) -> bool {
     lower.starts_with("https://private-user-images.githubusercontent.com/")
         || lower.starts_with("https://user-images.githubusercontent.com/")
         || lower.starts_with("https://github-production-user-asset")
+        || lower.starts_with("https://camo.githubusercontent.com/")
+        || lower.starts_with("https://raw.githubusercontent.com/")
+        || lower.starts_with("https://media.githubusercontent.com/")
 }
 
 fn extract_html_image_urls(html: &str) -> Vec<String> {
@@ -349,6 +381,16 @@ fn sniff_image_mime(header_ct: Option<&str>, bytes: &[u8]) -> Option<String> {
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return Some("image/webp".into());
     }
+    if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && (&bytes[8..12] == b"avif" || &bytes[8..12] == b"avis")
+    {
+        return Some("image/avif".into());
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).trim_start().to_ascii_lowercase();
+    if head.starts_with("<svg") || (head.starts_with("<?xml") && head.contains("<svg")) {
+        return Some("image/svg+xml".into());
+    }
     None
 }
 
@@ -369,7 +411,7 @@ pub fn fetch_github_image(raw_url: &str, token: Option<&str>) -> Result<String, 
         }
         let mut req = agent.get(current.as_str()).set("User-Agent", "Codev").set(
             "Accept",
-            "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8",
+            "image/png,image/jpeg,image/webp,image/gif,image/avif,*/*;q=0.8",
         );
         if should_send_bearer(host) {
             if let Some(tok) = token.filter(|s| !s.is_empty()) {
@@ -492,6 +534,42 @@ pub fn fetch_notifications(
     Ok(list)
 }
 
+fn parse_forge_issue(item: &Value, viewer_login: Option<&str>) -> ForgeIssue {
+    let labels = item
+        .get("labels")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .map(|l| ForgeLabel {
+                    name: str_field(l, "name"),
+                    color: str_field(l, "color"),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let is_assigned_to_me = viewer_login.is_some_and(|me| {
+        item.get("assignees")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(|u| str_field(u, "login") == me))
+    });
+    ForgeIssue {
+        id: item.get("id").and_then(Value::as_u64).unwrap_or(0),
+        number: item.get("number").and_then(Value::as_u64).unwrap_or(0),
+        title: str_field(item, "title"),
+        state: str_field(item, "state"),
+        body: body_with_resolved_assets(item),
+        author: item
+            .get("user")
+            .map(|u| str_field(u, "login"))
+            .unwrap_or_default(),
+        labels,
+        comments_count: item.get("comments").and_then(Value::as_u64).unwrap_or(0),
+        updated_at: str_field(item, "updated_at"),
+        html_url: str_field(item, "html_url"),
+        is_assigned_to_me,
+    }
+}
+
 pub fn fetch_issues(
     repo: &ForgeRepoRef,
     token: Option<&str>,
@@ -515,43 +593,21 @@ pub fn fetch_issues(
         .unwrap_or_default()
         .into_iter()
         .filter(|item| item.get("pull_request").is_none())
-        .map(|item| {
-            let labels = item
-                .get("labels")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .map(|l| ForgeLabel {
-                            name: str_field(l, "name"),
-                            color: str_field(l, "color"),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let is_assigned_to_me = viewer_login.is_some_and(|me| {
-                item.get("assignees")
-                    .and_then(Value::as_array)
-                    .is_some_and(|a| a.iter().any(|u| str_field(u, "login") == me))
-            });
-            ForgeIssue {
-                id: item.get("id").and_then(Value::as_u64).unwrap_or(0),
-                number: item.get("number").and_then(Value::as_u64).unwrap_or(0),
-                title: str_field(&item, "title"),
-                state: str_field(&item, "state"),
-                body: body_with_resolved_assets(&item),
-                author: item
-                    .get("user")
-                    .map(|u| str_field(u, "login"))
-                    .unwrap_or_default(),
-                labels,
-                comments_count: item.get("comments").and_then(Value::as_u64).unwrap_or(0),
-                updated_at: str_field(&item, "updated_at"),
-                html_url: str_field(&item, "html_url"),
-                is_assigned_to_me,
-            }
-        })
+        .map(|item| parse_forge_issue(&item, viewer_login))
         .collect();
     Ok(issues)
+}
+
+pub fn fetch_issue(
+    repo: &ForgeRepoRef,
+    token: Option<&str>,
+    number: u64,
+    viewer_login: Option<&str>,
+) -> Result<ForgeIssue, String> {
+    let base = api_base(repo);
+    let url = format!("{base}/repos/{}/{}/issues/{number}", repo.owner, repo.repo);
+    let item = api_request_with_accept("GET", &url, token, ACCEPT_FULL_JSON, None)?;
+    Ok(parse_forge_issue(&item, viewer_login))
 }
 
 pub fn fetch_pulls(
@@ -759,14 +815,20 @@ pub fn create_comment(
         "{base}/repos/{}/{}/issues/{number}/comments",
         repo.owner, repo.repo
     );
-    let c = api_request("POST", &url, Some(token), Some(json!({ "body": body })))?;
+    let c = api_request_with_accept(
+        "POST",
+        &url,
+        Some(token),
+        ACCEPT_FULL_JSON,
+        Some(json!({ "body": body })),
+    )?;
     Ok(ForgeComment {
         id: c.get("id").and_then(Value::as_u64).unwrap_or(0),
         author: c
             .get("user")
             .map(|u| str_field(u, "login"))
             .unwrap_or_default(),
-        body: str_field(&c, "body"),
+        body: body_with_resolved_assets(&c),
         created_at: str_field(&c, "created_at"),
         html_url: str_field(&c, "html_url"),
     })
@@ -780,27 +842,250 @@ pub fn create_issue(
 ) -> Result<ForgeIssue, String> {
     let base = api_base(repo);
     let url = format!("{base}/repos/{}/{}/issues", repo.owner, repo.repo);
-    let item = api_request(
+    let item = api_request_with_accept(
         "POST",
         &url,
         Some(token),
+        ACCEPT_FULL_JSON,
         Some(json!({ "title": title, "body": body })),
     )?;
-    Ok(ForgeIssue {
-        id: item.get("id").and_then(Value::as_u64).unwrap_or(0),
-        number: item.get("number").and_then(Value::as_u64).unwrap_or(0),
-        title: str_field(&item, "title"),
-        state: str_field(&item, "state"),
-        body: str_field(&item, "body"),
-        author: item
-            .get("user")
-            .map(|u| str_field(u, "login"))
-            .unwrap_or_default(),
-        labels: vec![],
-        comments_count: 0,
-        updated_at: str_field(&item, "updated_at"),
-        html_url: str_field(&item, "html_url"),
-        is_assigned_to_me: false,
+    Ok(parse_forge_issue(&item, None))
+}
+
+pub fn update_issue(
+    repo: &ForgeRepoRef,
+    token: &str,
+    number: u64,
+    title: &str,
+    body: &str,
+    viewer_login: Option<&str>,
+) -> Result<ForgeIssue, String> {
+    let base = api_base(repo);
+    let url = format!("{base}/repos/{}/{}/issues/{number}", repo.owner, repo.repo);
+    let item = api_request_with_accept(
+        "PATCH",
+        &url,
+        Some(token),
+        ACCEPT_FULL_JSON,
+        Some(json!({ "title": title, "body": body })),
+    )?;
+    Ok(parse_forge_issue(&item, viewer_login))
+}
+
+fn current_year_month() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let days = (secs / 86_400) as i64;
+    // Civil date from days since 1970-01-01 (Howard Hinnant)
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{year:04}-{m:02}")
+}
+
+fn image_ext_for_mime(mime: &str) -> Result<&'static str, String> {
+    match mime.trim().to_ascii_lowercase().as_str() {
+        "image/png" => Ok("png"),
+        "image/jpeg" | "image/jpg" => Ok("jpg"),
+        "image/webp" => Ok("webp"),
+        "image/gif" => Ok("gif"),
+        _ => Err("仅支持上传 PNG、JPEG、WebP 或 GIF 图片".into()),
+    }
+}
+
+fn map_upload_api_error((status, msg): (u16, String)) -> ImageUploadError {
+    if status == 403 || status == 404 {
+        ImageUploadError::PermissionDenied(msg)
+    } else {
+        ImageUploadError::Other(msg)
+    }
+}
+
+fn ensure_assets_branch(repo: &ForgeRepoRef, token: &str) -> Result<bool, ImageUploadError> {
+    let base = api_base(repo);
+    let ref_url = format!(
+        "{base}/repos/{}/{}/git/ref/heads/{ASSETS_BRANCH}",
+        repo.owner, repo.repo
+    );
+    match api_request_detailed("GET", &ref_url, Some(token), ACCEPT_JSON, None) {
+        Ok(_) => return Ok(false),
+        Err((404, _)) => {}
+        Err(err) => return Err(map_upload_api_error(err)),
+    }
+
+    // Check push permission if GitHub provides repo metadata
+    let repo_url = format!("{base}/repos/{}/{}", repo.owner, repo.repo);
+    match api_request_detailed("GET", &repo_url, Some(token), ACCEPT_JSON, None) {
+        Ok(meta) => {
+            if meta
+                .get("permissions")
+                .and_then(|p| p.get("push"))
+                .and_then(Value::as_bool)
+                == Some(false)
+            {
+                return Err(ImageUploadError::PermissionDenied(format!(
+                    "当前账号对 {} 没有推送权限",
+                    repo.full_name
+                )));
+            }
+        }
+        Err(err) => return Err(map_upload_api_error(err)),
+    }
+
+    // Create an orphan commit + branch so main/default branch history stays untouched
+    let blob_url = format!("{base}/repos/{}/{}/git/blobs", repo.owner, repo.repo);
+    let blob = match api_request_detailed(
+        "POST",
+        &blob_url,
+        Some(token),
+        ACCEPT_JSON,
+        Some(json!({ "content": "Codev issue image assets\n", "encoding": "utf-8" })),
+    ) {
+        Ok(v) => v,
+        // 409 on completely empty repository: Contents API PUT will initialize the branch directly
+        Err((409, _)) => return Ok(true),
+        Err(err) => return Err(map_upload_api_error(err)),
+    };
+    let blob_sha = str_field(&blob, "sha");
+    if blob_sha.is_empty() {
+        return Err(ImageUploadError::Other("创建图床分支初始化 blob 失败".into()));
+    }
+
+    let tree_url = format!("{base}/repos/{}/{}/git/trees", repo.owner, repo.repo);
+    let tree = api_request_detailed(
+        "POST",
+        &tree_url,
+        Some(token),
+        ACCEPT_JSON,
+        Some(json!({
+            "tree": [{
+                "path": "README.md",
+                "mode": "100644",
+                "type": "blob",
+                "sha": blob_sha
+            }]
+        })),
+    )
+    .map_err(map_upload_api_error)?;
+    let tree_sha = str_field(&tree, "sha");
+    if tree_sha.is_empty() {
+        return Err(ImageUploadError::Other("创建图床分支初始化 tree 失败".into()));
+    }
+
+    let commit_url = format!("{base}/repos/{}/{}/git/commits", repo.owner, repo.repo);
+    let commit = api_request_detailed(
+        "POST",
+        &commit_url,
+        Some(token),
+        ACCEPT_JSON,
+        Some(json!({
+            "message": "chore: initialize codev-assets branch",
+            "tree": tree_sha,
+            "parents": []
+        })),
+    )
+    .map_err(map_upload_api_error)?;
+    let commit_sha = str_field(&commit, "sha");
+    if commit_sha.is_empty() {
+        return Err(ImageUploadError::Other("创建图床分支初始化 commit 失败".into()));
+    }
+
+    let refs_url = format!("{base}/repos/{}/{}/git/refs", repo.owner, repo.repo);
+    match api_request_detailed(
+        "POST",
+        &refs_url,
+        Some(token),
+        ACCEPT_JSON,
+        Some(json!({
+            "ref": format!("refs/heads/{ASSETS_BRANCH}"),
+            "sha": commit_sha
+        })),
+    ) {
+        Ok(_) => Ok(false),
+        // Parallel upload race: branch already created (422 Reference already exists)
+        Err((422, _)) => Ok(false),
+        Err(err) => Err(map_upload_api_error(err)),
+    }
+}
+
+/// 将剪贴板/本地图片上传到 GitHub 仓库的独立孤立分支 `codev-assets`，不污染主分支历史。
+pub fn upload_issue_image(
+    repo: &ForgeRepoRef,
+    token: &str,
+    base64_data: &str,
+    mime_type: &str,
+    used_fallback_repo: bool,
+) -> Result<ForgeUploadedImage, ImageUploadError> {
+    let ext = image_ext_for_mime(mime_type).map_err(ImageUploadError::Other)?;
+    let cleaned_b64 = base64_data
+        .trim()
+        .strip_prefix("data:")
+        .and_then(|rest| rest.split_once(";base64,").map(|(_, b)| b))
+        .unwrap_or_else(|| base64_data.trim());
+    if cleaned_b64.is_empty() {
+        return Err(ImageUploadError::Other("图片内容不能为空".into()));
+    }
+    // Rough decoded size guard (base64 is 4/3 of raw bytes)
+    if (cleaned_b64.len() * 3) / 4 > MAX_IMAGE_BYTES {
+        return Err(ImageUploadError::Other("图片体积超过 8MB 限制".into()));
+    }
+
+    let _empty_repo = ensure_assets_branch(repo, token)?;
+    let ym = current_year_month();
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let rel_path = format!("images/{ym}/{id}.{ext}");
+    let base = api_base(repo);
+    let put_url = format!(
+        "{base}/repos/{}/{}/contents/{rel_path}",
+        repo.owner, repo.repo
+    );
+    let resp = api_request_detailed(
+        "PUT",
+        &put_url,
+        Some(token),
+        ACCEPT_JSON,
+        Some(json!({
+            "message": format!("chore(assets): upload issue image {id}.{ext}"),
+            "content": cleaned_b64,
+            "branch": ASSETS_BRANCH
+        })),
+    )
+    .map_err(map_upload_api_error)?;
+
+    let url = if repo.host.eq_ignore_ascii_case("github.com") {
+        format!(
+            "https://raw.githubusercontent.com/{}/{}/{ASSETS_BRANCH}/{rel_path}",
+            repo.owner, repo.repo
+        )
+    } else {
+        let dl = resp
+            .get("content")
+            .map(|c| str_field(c, "download_url"))
+            .unwrap_or_default();
+        if !dl.is_empty() {
+            dl
+        } else {
+            format!(
+                "https://{}/{}/{}/raw/{ASSETS_BRANCH}/{rel_path}",
+                repo.host, repo.owner, repo.repo
+            )
+        }
+    };
+
+    Ok(ForgeUploadedImage {
+        url,
+        repo_full_name: repo.full_name.clone(),
+        branch: ASSETS_BRANCH.to_string(),
+        path: rel_path,
+        used_fallback_repo,
     })
 }
 

@@ -1782,6 +1782,7 @@ fn is_read_only_operation(operation: &str) -> bool {
             | "vcs.turn.diff"
             | "forge.repos"
             | "forge.inbox"
+            | "forge.issue.get"
             | "forge.comments"
             | "forge.pr.checks"
             | "forge.pr.files"

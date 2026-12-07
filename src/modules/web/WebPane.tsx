@@ -3,15 +3,39 @@ import { Input } from "@/components/ui/input";
 import { openExternalUrl } from "@/lib/external-link";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { NotepadDockContext } from "@/modules/notepad/NotepadDockContext";
 import {
   Alert02Icon,
+  AppWindowIcon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  Cancel01Icon,
+  Globe02Icon,
   LinkSquare02Icon,
   RefreshIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { normalizeWebUrl } from "./url";
+import { listen } from "@tauri-apps/api/event";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import {
+  type ChildWebviewBounds,
+  historyChildWebview,
+  isTauriWebRuntime,
+  measureElementInWindow,
+  navigateChildWebview,
+  reloadChildWebview,
+  syncChildWebview,
+} from "./childWebview";
+import { normalizeWebUrl, openStandaloneWebWindow } from "./url";
+import { useWebOverlayBlocked } from "./useWebOverlayBlocked";
 
 export type WebProbeResult = {
   reachable: boolean;
@@ -25,83 +49,355 @@ export type WebProbeResult = {
 };
 
 type Props = {
+  tabId: number;
   url: string;
+  active?: boolean;
   onNavigate: (url: string) => void;
 };
 
-// 受控沙箱：保留现代网页与应用所需的脚本、表单、同源 Cookie/WebSocket、弹窗与文件下载，
-// 故意不开启 allow-top-navigation，防止外链劫持 Codev 宿主窗口跳转。
+type WebChildNavigatedEvent = {
+  tabId: number;
+  url: string;
+};
+
+type WebChildLoadEvent = {
+  tabId: number;
+  url: string;
+  state: "started" | "finished";
+};
+
+type WebFrameNavFailedEvent = {
+  url: string;
+  errorStatus: number;
+};
+
+// 浏览器/QA 非桌面回退模式下的受控沙箱。
 const WEB_IFRAME_SANDBOX =
   "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-modals allow-popups-to-escape-sandbox";
 
 const WEB_IFRAME_ALLOW =
   "clipboard-read; clipboard-write; publickey-credentials-get *; publickey-credentials-create *";
 
+function boundsEqual(
+  a: ChildWebviewBounds | null,
+  b: ChildWebviewBounds | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height
+  );
+}
+
 /**
- * 渲染主视口网页接入容器，内置刷新、地址栏、状态提示与外部浏览器兜底，
- * 并通过 Rust 端响应头探测识别 `X-Frame-Options` / `CSP frame-ancestors` 拦截场景。
+ * 渲染主视口网页接入容器：
+ * - 在 Tauri 桌面环境中，将下方内容区域绑定为主窗口内的原生子 WebView（顶级第一方上下文），
+ *   彻底支持 Cookie、`SameSite=Lax`、本地存储与 OAuth 跳转，并配合浮层互斥避让避免遮挡 Codev 菜单弹窗。
+ * - 在纯浏览器 / QA 预览环境下，优雅回退至可控 `<iframe>`。
  */
-export function WebPane({ url, onNavigate }: Props) {
+export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
   const t = useT();
+  const nativeChildMode = isTauriWebRuntime();
+  const notepadDock = useContext(NotepadDockContext);
   const [draftUrl, setDraftUrl] = useState(url);
   const [urlError, setUrlError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [probe, setProbe] = useState<WebProbeResult | null>(null);
   const [dismissedNotice, setDismissedNotice] = useState(false);
+  const [blockedJump, setBlockedJump] = useState<{
+    url: string;
+    reason: string;
+  } | null>(null);
+
   const inputRef = useRef<HTMLInputElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const lastChildUrlRef = useRef(url);
+  const lastSyncRef = useRef<{
+    bounds: ChildWebviewBounds | null;
+    visible: boolean;
+  } | null>(null);
+  const loadingTimeoutRef = useRef<number | null>(null);
+
+  const overlayBlocked = useWebOverlayBlocked(
+    viewportRef,
+    nativeChildMode && active,
+  );
+  const effectivelyVisible = nativeChildMode && active && !overlayBlocked;
+
+  const armLoadingTimeout = useCallback(() => {
+    if (loadingTimeoutRef.current !== null) {
+      window.clearTimeout(loadingTimeoutRef.current);
+    }
+    loadingTimeoutRef.current = window.setTimeout(() => {
+      loadingTimeoutRef.current = null;
+      setLoading(false);
+    }, 12000);
+  }, []);
 
   useEffect(() => {
-    setDraftUrl(url);
-    setUrlError(false);
-  }, [url]);
-
-  const runProbe = useCallback((targetUrl: string, signal: { cancelled: boolean }) => {
-    setLoading(true);
-    setProbe(null);
-    setDismissedNotice(false);
-
-    const loadTimer = window.setTimeout(() => {
-      if (!signal.cancelled) setLoading(false);
-    }, 12000);
-
-    void invoke<WebProbeResult>("web_probe_url", { url: targetUrl })
-      .then((result) => {
-        if (!signal.cancelled) setProbe(result);
-      })
-      .catch(() => {
-        // 非 Tauri 环境（如纯浏览器/QA 预览）下忽略后端探测失败，直接尝试加载 iframe。
-      });
-
     return () => {
-      signal.cancelled = true;
-      window.clearTimeout(loadTimer);
+      if (loadingTimeoutRef.current !== null) {
+        window.clearTimeout(loadingTimeoutRef.current);
+      }
     };
   }, []);
 
-  const probeSignalRef = useRef<{ cancelled: boolean } | null>(null);
+  useEffect(() => {
+    if (document.activeElement !== inputRef.current) {
+      setDraftUrl(url);
+    }
+    setUrlError(false);
+    setBlockedJump(null);
+  }, [url]);
+
+  // 当外部代码或标签切换把 url 改成与当前子 WebView 不一致的地址时，驱动子 WebView 跳转。
+  useEffect(() => {
+    if (!nativeChildMode) return;
+    if (url === lastChildUrlRef.current) return;
+    lastChildUrlRef.current = url;
+    setLoading(true);
+    armLoadingTimeout();
+    void navigateChildWebview(tabId, url).catch(() => {
+      // 子 WebView 若尚未创建，将在下一次 syncChildWebview 创建时直接使用该 URL。
+    });
+  }, [armLoadingTimeout, nativeChildMode, tabId, url]);
+
+  // 同步原生子 WebView 几何边界与显隐状态。
+  useEffect(() => {
+    if (!nativeChildMode) return;
+
+    let rafId: number | null = null;
+
+    const pushSync = (force = false) => {
+      rafId = null;
+      const bounds = effectivelyVisible
+        ? measureElementInWindow(viewportRef.current)
+        : null;
+      const canShow = effectivelyVisible && bounds !== null;
+      const prev = lastSyncRef.current;
+      if (
+        !force &&
+        prev &&
+        prev.visible === canShow &&
+        (!canShow || boundsEqual(prev.bounds, bounds))
+      ) {
+        return;
+      }
+      lastSyncRef.current = { bounds, visible: canShow };
+      void syncChildWebview(
+        tabId,
+        lastChildUrlRef.current,
+        bounds,
+        canShow,
+      ).catch((error) => {
+        console.warn("[Codev] failed to sync child webview:", error);
+      });
+    };
+
+    const scheduleSync = (force = false) => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => pushSync(force));
+    };
+
+    pushSync(true);
+
+    const el = viewportRef.current;
+    const ro = el ? new ResizeObserver(() => scheduleSync()) : null;
+    if (el && ro) ro.observe(el);
+
+    const onWindowSync = () => scheduleSync();
+    window.addEventListener("resize", onWindowSync);
+    window.addEventListener("scroll", onWindowSync, true);
+    window.addEventListener("focus", onWindowSync);
+    document.addEventListener("visibilitychange", onWindowSync);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener("resize", onWindowSync);
+      window.removeEventListener("scroll", onWindowSync, true);
+      window.removeEventListener("focus", onWindowSync);
+      document.removeEventListener("visibilitychange", onWindowSync);
+    };
+  }, [effectivelyVisible, nativeChildMode, tabId]);
+
+  // 组件卸载时（比如切换 dockSide 导致重建）仅隐藏，真实关闭由 App 层统一清理。
+  useEffect(() => {
+    if (!nativeChildMode) return;
+    return () => {
+      lastSyncRef.current = null;
+      void syncChildWebview(
+        tabId,
+        lastChildUrlRef.current,
+        null,
+        false,
+      ).catch(() => {});
+    };
+  }, [nativeChildMode, tabId]);
+
+  const commitLoadedUrl = useEffectEvent((nextUrl: string) => {
+    lastChildUrlRef.current = nextUrl;
+    if (document.activeElement !== inputRef.current) {
+      setDraftUrl(nextUrl);
+    }
+    if (nextUrl !== url) onNavigate(nextUrl);
+  });
+
+  // 监听原生子 WebView 导航与加载事件，双向同步地址栏与加载指示灯。
+  useEffect(() => {
+    if (!nativeChildMode) return;
+    let cancelled = false;
+    const unlisteners: Array<() => void> = [];
+
+    const setupListeners = async () => {
+      const unlistenNav = await listen<WebChildNavigatedEvent>(
+        "codev:web-child-navigated",
+        (event) => {
+          if (cancelled || event.payload?.tabId !== tabId) return;
+          const nextUrl = event.payload.url;
+          if (!nextUrl) return;
+          if (document.activeElement !== inputRef.current) {
+            setDraftUrl(nextUrl);
+          }
+        },
+      );
+      if (cancelled) {
+        unlistenNav();
+        return;
+      }
+      unlisteners.push(unlistenNav);
+
+      const unlistenLoad = await listen<WebChildLoadEvent>(
+        "codev:web-child-load",
+        (event) => {
+          if (cancelled || event.payload?.tabId !== tabId) return;
+          const nextUrl = event.payload.url;
+          if (event.payload.state === "started") {
+            setLoading(true);
+            armLoadingTimeout();
+            if (nextUrl && document.activeElement !== inputRef.current) {
+              setDraftUrl(nextUrl);
+            }
+            return;
+          }
+          if (loadingTimeoutRef.current !== null) {
+            window.clearTimeout(loadingTimeoutRef.current);
+            loadingTimeoutRef.current = null;
+          }
+          setLoading(false);
+          if (nextUrl) commitLoadedUrl(nextUrl);
+        },
+      );
+      if (cancelled) {
+        unlistenLoad();
+        return;
+      }
+      unlisteners.push(unlistenLoad);
+    };
+
+    void setupListeners().catch(() => {});
+
+    return () => {
+      cancelled = true;
+      for (const unlisten of unlisteners) unlisten();
+    };
+  }, [armLoadingTimeout, nativeChildMode, tabId]);
+
+  // 非 Tauri 环境的 iframe 探测与二次跳转失败提示保留，保证浏览器 QA 预览正常。
+  const runProbe = useCallback(
+    (targetUrl: string, signal: { cancelled: boolean }) => {
+      setLoading(true);
+      setProbe(null);
+      setDismissedNotice(false);
+
+      const loadTimer = window.setTimeout(() => {
+        if (!signal.cancelled) setLoading(false);
+      }, 12000);
+
+      void invoke<WebProbeResult>("web_probe_url", { url: targetUrl })
+        .then((result) => {
+          if (!signal.cancelled) setProbe(result);
+        })
+        .catch(() => {
+          // 非 Tauri 环境下忽略。
+        });
+
+      return () => {
+        signal.cancelled = true;
+        window.clearTimeout(loadTimer);
+      };
+    },
+    [],
+  );
+
   const cleanupProbeTimerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    if (nativeChildMode) {
+      setProbe(null);
+      return;
+    }
     cleanupProbeTimerRef.current?.();
     const signal = { cancelled: false };
-    probeSignalRef.current = signal;
     const cleanup = runProbe(url, signal);
     cleanupProbeTimerRef.current = cleanup;
     return () => {
       cleanup();
     };
-  }, [runProbe, url]);
+  }, [nativeChildMode, runProbe, url]);
+
+  useEffect(() => {
+    if (nativeChildMode || !active) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    void listen<WebFrameNavFailedEvent>(
+      "codev:web-frame-nav-failed",
+      (event) => {
+        const failedUrl = event.payload?.url;
+        if (!failedUrl || cancelled) return;
+        void invoke<WebProbeResult>("web_probe_url", { url: failedUrl })
+          .then((result) => {
+            if (cancelled || !result.frameBlocked) return;
+            setBlockedJump({
+              url: failedUrl,
+              reason: result.blockReason ?? t("Blocked by X-Frame-Options"),
+            });
+          })
+          .catch(() => {});
+      },
+    )
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [active, nativeChildMode, t]);
 
   const handleRefresh = useCallback(() => {
-    setDraftUrl(url);
     setUrlError(false);
+    setBlockedJump(null);
+    if (nativeChildMode) {
+      setLoading(true);
+      armLoadingTimeout();
+      void reloadChildWebview(tabId).catch(() => {});
+      return;
+    }
+    setDraftUrl(url);
     setReloadKey((k) => k + 1);
     cleanupProbeTimerRef.current?.();
     const signal = { cancelled: false };
-    probeSignalRef.current = signal;
     cleanupProbeTimerRef.current = runProbe(url, signal);
-  }, [runProbe, url]);
+  }, [armLoadingTimeout, nativeChildMode, runProbe, tabId, url]);
 
   const handleSubmit = useCallback(
     (event: React.FormEvent) => {
@@ -112,26 +408,84 @@ export function WebPane({ url, onNavigate }: Props) {
         return;
       }
       setUrlError(false);
+      if (nativeChildMode) {
+        if (normalized === lastChildUrlRef.current && normalized === url) {
+          handleRefresh();
+        } else {
+          lastChildUrlRef.current = normalized;
+          setDraftUrl(normalized);
+          setLoading(true);
+          armLoadingTimeout();
+          void navigateChildWebview(tabId, normalized).catch(() => {});
+          if (normalized !== url) {
+            onNavigate(normalized);
+          }
+        }
+        return;
+      }
       if (normalized === url) {
         handleRefresh();
       } else {
         onNavigate(normalized);
       }
     },
-    [draftUrl, handleRefresh, onNavigate, url],
+    [
+      armLoadingTimeout,
+      draftUrl,
+      handleRefresh,
+      nativeChildMode,
+      onNavigate,
+      tabId,
+      url,
+    ],
   );
 
-  const showBlockedNotice = Boolean(probe?.frameBlocked && !dismissedNotice);
-  const showUnreachableNotice = Boolean(
-    probe && !probe.reachable && !dismissedNotice,
-  );
+  const showBlockedNotice =
+    !nativeChildMode && Boolean(probe?.frameBlocked && !dismissedNotice);
+  const showUnreachableNotice =
+    !nativeChildMode && Boolean(probe && !probe.reachable && !dismissedNotice);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden rounded-md border border-border/60 bg-background">
       <form
         onSubmit={handleSubmit}
-        className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 bg-card/70 px-2"
+        className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 bg-card/70 px-2"
       >
+        {nativeChildMode && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => void historyChildWebview(tabId, "back")}
+              title={t("Go back")}
+              aria-label={t("Go back")}
+              className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <HugeiconsIcon
+                icon={ArrowLeft01Icon}
+                size={14}
+                strokeWidth={1.75}
+              />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => void historyChildWebview(tabId, "forward")}
+              title={t("Go forward")}
+              aria-label={t("Go forward")}
+              className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                size={14}
+                strokeWidth={1.75}
+              />
+            </Button>
+          </>
+        )}
+
         <Button
           type="button"
           variant="ghost"
@@ -169,12 +523,17 @@ export function WebPane({ url, onNavigate }: Props) {
           aria-label={t("Web URL")}
           aria-invalid={urlError || undefined}
           className={cn(
-            "h-6.5 min-w-0 flex-1 rounded-md border-border/50 bg-background/70 px-2 font-mono text-xs! focus-visible:ring-1",
+            "mx-0.5 h-6.5 min-w-0 flex-1 rounded-md border-border/50 bg-background/70 px-2 font-mono text-xs! focus-visible:ring-1",
             urlError && "border-destructive focus-visible:ring-destructive",
           )}
         />
 
-        {(probe?.frameBlocked || (probe && !probe.reachable)) &&
+        {nativeChildMode && active && notepadDock?.tabId === tabId && (
+          <div ref={notepadDock.setHost} className="flex shrink-0 items-center" />
+        )}
+
+        {!nativeChildMode &&
+          (probe?.frameBlocked || (probe && !probe.reachable)) &&
           dismissedNotice && (
             <Button
               type="button"
@@ -203,6 +562,21 @@ export function WebPane({ url, onNavigate }: Props) {
           type="button"
           variant="ghost"
           size="sm"
+          onClick={() => void openStandaloneWebWindow(url)}
+          title={t(
+            "Open in Standalone Window (supports login, cookies & OAuth redirects)",
+          )}
+          aria-label={t("Open in Standalone Window")}
+          className="h-7 shrink-0 gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <HugeiconsIcon icon={AppWindowIcon} size={13} strokeWidth={1.75} />
+          <span className="hidden sm:inline">{t("Standalone Window")}</span>
+        </Button>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => void openExternalUrl(url)}
           title={t(
             "Open in system browser (recommended for login & restricted sites)",
@@ -211,93 +585,180 @@ export function WebPane({ url, onNavigate }: Props) {
           className="h-7 shrink-0 gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <HugeiconsIcon icon={LinkSquare02Icon} size={13} strokeWidth={1.75} />
-          <span className="hidden sm:inline">
+          <span className="hidden lg:inline">
             {t("Open in External Browser")}
           </span>
         </Button>
       </form>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-white">
-        <iframe
-          key={`${url}:${reloadKey}`}
-          src={url}
-          title={url}
-          sandbox={WEB_IFRAME_SANDBOX}
-          referrerPolicy="no-referrer-when-downgrade"
-          allow={WEB_IFRAME_ALLOW}
-          onLoad={() => setLoading(false)}
-          className="h-full w-full border-0 bg-white"
-        />
+      {blockedJump && !showBlockedNotice && !showUnreachableNotice && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-foreground">
+          <HugeiconsIcon
+            icon={Alert02Icon}
+            size={14}
+            strokeWidth={1.75}
+            className="shrink-0 text-amber-500"
+          />
+          <span
+            className="min-w-0 flex-1 truncate"
+            title={`${blockedJump.reason}\n${blockedJump.url}`}
+          >
+            {t("Redirected page refuses to be embedded")}{" "}
+            <span className="font-mono text-[11px] text-muted-foreground">
+              ({blockedJump.reason})
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void openStandaloneWebWindow(url)}
+            className="h-6 shrink-0 gap-1 px-2 text-[11px]"
+          >
+            <HugeiconsIcon icon={AppWindowIcon} size={12} strokeWidth={1.75} />
+            <span>{t("Open in Standalone Window")}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setBlockedJump(null)}
+            title={t("Dismiss")}
+            aria-label={t("Dismiss")}
+            className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.75} />
+          </Button>
+        </div>
+      )}
 
-        {(showBlockedNotice || showUnreachableNotice) && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/92 p-6 backdrop-blur-sm">
-            <div className="w-full max-w-md rounded-xl border border-border bg-card p-5 text-card-foreground shadow-lg">
-              <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
-                <HugeiconsIcon
-                  icon={Alert02Icon}
-                  size={18}
-                  strokeWidth={1.75}
-                  className="shrink-0 text-amber-500"
-                />
-                <span>
-                  {showBlockedNotice
-                    ? t("Page refuses to be embedded")
-                    : t("Unable to reach URL")}
-                </span>
-              </div>
-
-              <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-                {showBlockedNotice
-                  ? t(
-                      "The target site sent a security header blocking iframe embedding. Please open it in your external browser, or adjust X-Frame-Options / CSP frame-ancestors on the server.",
-                    )
-                  : t(
-                      "Could not connect to the target address. Please check the URL, network connection, or verify that the local web service is running.",
-                    )}
-              </p>
-
-              {(probe?.blockReason || probe?.networkError) && (
-                <div className="mb-4 break-all rounded-md border border-border/60 bg-muted/50 px-2.5 py-2 font-mono text-[11px] text-foreground/85">
-                  {probe.blockReason ?? probe.networkError}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setDismissedNotice(true)}
-                  className="h-7 text-xs text-muted-foreground"
-                >
-                  {t("Dismiss")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRefresh}
-                  className="h-7 gap-1 text-xs"
-                >
-                  <HugeiconsIcon icon={RefreshIcon} size={13} strokeWidth={1.75} />
-                  <span>{t("Retry")}</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void openExternalUrl(url)}
-                  className="h-7 gap-1 text-xs"
-                >
-                  <HugeiconsIcon
-                    icon={LinkSquare02Icon}
-                    size={13}
-                    strokeWidth={1.75}
-                  />
-                  <span>{t("Open in External Browser")}</span>
-                </Button>
-              </div>
+      <div
+        ref={viewportRef}
+        className={cn(
+          "relative min-h-0 flex-1 overflow-hidden",
+          nativeChildMode ? "bg-muted/20" : "bg-white",
+        )}
+      >
+        {nativeChildMode ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center select-none">
+            <HugeiconsIcon
+              icon={Globe02Icon}
+              size={22}
+              strokeWidth={1.5}
+              className="text-muted-foreground/60"
+            />
+            <div className="text-xs font-medium text-foreground/80">
+              {overlayBlocked
+                ? t("Web view paused while menu or dialog is open")
+                : t("Loading embedded web view...")}
+            </div>
+            <div className="max-w-sm truncate font-mono text-[11px] text-muted-foreground">
+              {overlayBlocked ? t("Restore automatically when closed") : url}
             </div>
           </div>
+        ) : (
+          <>
+            <iframe
+              key={`${url}:${reloadKey}`}
+              src={url}
+              title={url}
+              sandbox={WEB_IFRAME_SANDBOX}
+              referrerPolicy="no-referrer-when-downgrade"
+              allow={WEB_IFRAME_ALLOW}
+              onLoad={() => setLoading(false)}
+              className="h-full w-full border-0 bg-white"
+            />
+
+            {(showBlockedNotice || showUnreachableNotice) && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/92 p-6 backdrop-blur-sm">
+                <div className="w-full max-w-md rounded-xl border border-border bg-card p-5 text-card-foreground shadow-lg">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <HugeiconsIcon
+                      icon={Alert02Icon}
+                      size={18}
+                      strokeWidth={1.75}
+                      className="shrink-0 text-amber-500"
+                    />
+                    <span>
+                      {showBlockedNotice
+                        ? t("Page refuses to be embedded")
+                        : t("Unable to reach URL")}
+                    </span>
+                  </div>
+
+                  <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+                    {showBlockedNotice
+                      ? t(
+                          "The target site sent a security header blocking iframe embedding. Please open it in your external browser, or adjust X-Frame-Options / CSP frame-ancestors on the server.",
+                        )
+                      : t(
+                          "Could not connect to the target address. Please check the URL, network connection, or verify that the local web service is running.",
+                        )}
+                  </p>
+
+                  {(probe?.blockReason || probe?.networkError) && (
+                    <div className="mb-4 break-all rounded-md border border-border/60 bg-muted/50 px-2.5 py-2 font-mono text-[11px] text-foreground/85">
+                      {probe.blockReason ?? probe.networkError}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDismissedNotice(true)}
+                      className="h-7 text-xs text-muted-foreground"
+                    >
+                      {t("Dismiss")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRefresh}
+                      className="h-7 gap-1 text-xs"
+                    >
+                      <HugeiconsIcon
+                        icon={RefreshIcon}
+                        size={13}
+                        strokeWidth={1.75}
+                      />
+                      <span>{t("Retry")}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={showBlockedNotice ? "outline" : "default"}
+                      size="sm"
+                      onClick={() => void openExternalUrl(url)}
+                      className="h-7 gap-1 text-xs"
+                    >
+                      <HugeiconsIcon
+                        icon={LinkSquare02Icon}
+                        size={13}
+                        strokeWidth={1.75}
+                      />
+                      <span>{t("Open in External Browser")}</span>
+                    </Button>
+                    {showBlockedNotice && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void openStandaloneWebWindow(url)}
+                        className="h-7 gap-1 text-xs"
+                      >
+                        <HugeiconsIcon
+                          icon={AppWindowIcon}
+                          size={13}
+                          strokeWidth={1.75}
+                        />
+                        <span>{t("Open in Standalone Window")}</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

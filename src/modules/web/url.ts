@@ -1,5 +1,20 @@
+import { openExternalUrl } from "@/lib/external-link";
+import { invoke } from "@tauri-apps/api/core";
+
 const RECENT_URLS_KEY = "codev.web.recentUrls.v1";
 const MAX_RECENT_URLS = 8;
+
+/** 在应用内独立顶层 WebView 窗口中打开网页，失败时回退外部浏览器。 */
+export async function openStandaloneWebWindow(url: string): Promise<void> {
+  const normalized = normalizeWebUrl(url);
+  if (!normalized) return;
+  try {
+    await invoke("web_open_standalone_window", { url: normalized });
+  } catch (error) {
+    console.warn("[Codev] standalone web window unavailable, falling back:", error);
+    await openExternalUrl(normalized);
+  }
+}
 
 /**
  * 规范化用户输入的网页地址，自动补全 http/https 协议并拒绝不安全协议。

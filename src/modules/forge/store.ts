@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { uiState } from "@/lib/uiState";
 import { agentClient } from "@/modules/agent/client";
 import { onHostEvent } from "@/modules/agent/hostEvents";
-import type { SessionView, Workspace } from "@/modules/agent/types";
 import {
   normalizeVcsPath,
   type ForgeAuthStatus,
@@ -13,7 +12,7 @@ import {
   type ForgePrFile,
   type ForgeRepoOption,
   type ForgeTarget,
-  type VcsWorktree,
+  type ForgeUploadedImage,
 } from "@/modules/vcs/types";
 
 const FORGE_ACTIVE_REPO_KEY = "codev.forge.activeRepo";
@@ -152,6 +151,18 @@ export type ForgeStoreState = {
     title: string,
     body: string,
   ) => Promise<ForgeIssue>;
+  fetchIssue: (target: ForgeTarget, number: number) => Promise<ForgeIssue>;
+  updateIssue: (
+    target: ForgeTarget,
+    number: number,
+    title: string,
+    body: string,
+  ) => Promise<ForgeIssue>;
+  uploadForgeImage: (
+    target: ForgeTarget,
+    data: string,
+    mimeType: string,
+  ) => Promise<ForgeUploadedImage>;
   setIssueState: (
     target: ForgeTarget,
     number: number,
@@ -164,23 +175,9 @@ export type ForgeStoreState = {
   ) => Promise<void>;
   markNotificationRead: (target: ForgeTarget, id: string) => Promise<void>;
   setForgePat: (token: string) => Promise<ForgeInboxSnapshot["auth"]>;
-  dispatchIssueToAgent: (
-    root: string,
-    opts: {
-      kind: "issue" | "pr";
-      number: number;
-      title: string;
-      body?: string;
-      htmlUrl?: string;
-      harnessId?: string;
-      baseBranch?: string;
-    },
-  ) => Promise<{
-    worktree: VcsWorktree;
-    workspace: Workspace;
-    session: SessionView;
-    initialPrompt: string;
-  }>;
+  setForgeImageRepo: (
+    repoFullName: string,
+  ) => Promise<ForgeInboxSnapshot["auth"]>;
 };
 
 const initialForgeCache = readInitialForgeCache();
@@ -344,6 +341,83 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     return res.issue;
   },
 
+  fetchIssue: async (target, number) => {
+    const res = await agentClient.request<{ issue: ForgeIssue }>(
+      "forge.issue.get",
+      { ...toForgeTargetPayload(target), number },
+    );
+    const issue = res.issue;
+    if (issue) {
+      set((state) => {
+        const nextInboxes = { ...state.inboxes };
+        let changed = false;
+        const targetPayload = toForgeTargetPayload(target);
+        const scopeName = targetPayload.repoFullName?.toLowerCase();
+        for (const [key, inbox] of Object.entries(nextInboxes)) {
+          if (
+            scopeName &&
+            inbox.repo?.fullName.toLowerCase() !== scopeName
+          ) {
+            continue;
+          }
+          const idx = inbox.issues.findIndex((i) => i.number === issue.number);
+          if (idx >= 0) {
+            const nextIssues = [...inbox.issues];
+            nextIssues[idx] = issue;
+            nextInboxes[key] = { ...inbox, issues: nextIssues };
+            changed = true;
+          }
+        }
+        if (!changed) return {};
+        writeUiJson(FORGE_INBOXES_CACHE_KEY, trimInboxesForCache(nextInboxes));
+        return { inboxes: nextInboxes };
+      });
+    }
+    return issue;
+  },
+
+  updateIssue: async (target, number, title, body) => {
+    const res = await agentClient.request<{ issue: ForgeIssue }>(
+      "forge.issue.update",
+      { ...toForgeTargetPayload(target), number, title, body },
+    );
+    const issue = res.issue;
+    if (issue) {
+      set((state) => {
+        const nextInboxes = { ...state.inboxes };
+        let changed = false;
+        const targetPayload = toForgeTargetPayload(target);
+        const scopeName = targetPayload.repoFullName?.toLowerCase();
+        for (const [key, inbox] of Object.entries(nextInboxes)) {
+          if (
+            scopeName &&
+            inbox.repo?.fullName.toLowerCase() !== scopeName
+          ) {
+            continue;
+          }
+          const idx = inbox.issues.findIndex((i) => i.number === issue.number);
+          if (idx >= 0) {
+            const nextIssues = [...inbox.issues];
+            nextIssues[idx] = issue;
+            nextInboxes[key] = { ...inbox, issues: nextIssues };
+            changed = true;
+          }
+        }
+        if (!changed) return {};
+        writeUiJson(FORGE_INBOXES_CACHE_KEY, trimInboxesForCache(nextInboxes));
+        return { inboxes: nextInboxes };
+      });
+    }
+    return issue;
+  },
+
+  uploadForgeImage: (target, data, mimeType) =>
+    agentClient.request<ForgeUploadedImage>("forge.image.upload", {
+      ...toForgeTargetPayload(target),
+      data,
+      mimeType,
+    }),
+
   setIssueState: async (target, number, state) => {
     await agentClient.request("forge.issue.state", {
       ...toForgeTargetPayload(target),
@@ -367,11 +441,29 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     });
   },
 
-  setForgePat: (token) =>
-    agentClient.request<ForgeInboxSnapshot["auth"]>("forge.pat.set", { token }),
+  setForgePat: async (token) => {
+    const auth = await agentClient.request<ForgeInboxSnapshot["auth"]>(
+      "forge.pat.set",
+      { token },
+    );
+    set({ forgeAuth: auth });
+    return auth;
+  },
 
-  dispatchIssueToAgent: (root, opts) =>
-    agentClient.request("forge.dispatch_agent", { root, ...opts }),
+  setForgeImageRepo: async (repoFullName) => {
+    const auth = await agentClient.request<ForgeInboxSnapshot["auth"]>(
+      "forge.image_repo.set",
+      { repoFullName },
+    );
+    set((state) => {
+      const nextInboxes = { ...state.inboxes };
+      for (const [key, inbox] of Object.entries(nextInboxes)) {
+        nextInboxes[key] = { ...inbox, auth };
+      }
+      return { forgeAuth: auth, inboxes: nextInboxes };
+    });
+    return auth;
+  },
 }));
 
 // Register event bus subscriptions for host-pushed forge snapshots/updates.

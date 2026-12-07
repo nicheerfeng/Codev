@@ -3,9 +3,10 @@ pub mod modules;
 mod window_material;
 
 use modules::{agent_host, app_db, fs, github, history, pty, voice, web, workspace};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::menu::MenuBuilder;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(target_os = "macos")]
@@ -13,11 +14,15 @@ use tauri::PhysicalPosition;
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 #[cfg(target_os = "windows")]
 use webview2_com::{
-    take_pwstr, Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    take_pwstr,
+    Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Settings3, COREWEBVIEW2_WEB_ERROR_STATUS,
+    },
+    NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler,
 };
 #[cfg(target_os = "windows")]
-use windows::core::{Interface, PWSTR};
+use windows::core::{Interface, BOOL, PWSTR};
 
 const HTML_PREVIEW_BRIDGE: &str = include_str!("html_preview_bridge.js");
 
@@ -146,6 +151,11 @@ fn keep_main_webview_on_minimize(
                 minimized || too_small
             );
             if minimized {
+                for (child_label, child_webview) in window.app_handle().webviews() {
+                    if child_label.starts_with("web-child-") {
+                        let _ = child_webview.hide();
+                    }
+                }
                 return;
             }
             if too_small {
@@ -247,11 +257,40 @@ fn disable_browser_accelerator_keys(
         .map_err(|error| error.to_string())
 }
 
-/// 拦住 PDF/iframe 把顶层 WebView 导航成外部网页，改为系统浏览器打开。
+#[cfg(target_os = "windows")]
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebFrameNavFailedPayload {
+    url: String,
+    error_status: i32,
+}
+
+#[cfg(target_os = "windows")]
+fn is_trackable_iframe_url(uri: &str) -> bool {
+    let lower = uri.trim().to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return false;
+    }
+    const SHELL_PREFIXES: &[&str] = &[
+        "https://tauri.localhost",
+        "http://tauri.localhost",
+        "https://asset.localhost",
+        "http://asset.localhost",
+        "https://ipc.localhost",
+        "http://ipc.localhost",
+        "http://localhost:1420",
+        "http://127.0.0.1:1420",
+    ];
+    !SHELL_PREFIXES.iter().any(|prefix| lower.starts_with(prefix))
+}
+
+/// 拦住 PDF/iframe 把顶层 WebView 导航成外部网页，改为系统浏览器打开；
+/// 同时监听外部 iframe 二次跳转失败，通知前端引导用户切换独立窗口。
 #[cfg(target_os = "windows")]
 fn guard_webview_navigation(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), String> {
+    let app_handle = window.app_handle().clone();
     window
-        .with_webview(|webview| {
+        .with_webview(move |webview| {
             let result = (|| -> Result<(), String> {
                 let core_webview = unsafe {
                     webview
@@ -260,6 +299,11 @@ fn guard_webview_navigation(window: &tauri::WebviewWindow<tauri::Wry>) -> Result
                         .map_err(|error| error.to_string())?
                 };
                 let mut token = 0_i64;
+                let pending_frames: Arc<Mutex<HashMap<u64, String>>> =
+                    Arc::new(Mutex::new(HashMap::new()));
+                let pending_start = Arc::clone(&pending_frames);
+                let pending_done = Arc::clone(&pending_frames);
+                let app_for_frame = app_handle.clone();
                 unsafe {
                     core_webview
                         .add_NavigationStarting(
@@ -295,6 +339,66 @@ fn guard_webview_navigation(window: &tauri::WebviewWindow<tauri::Wry>) -> Result
                                 if is_external_browser_url(&uri) {
                                     args.SetHandled(true)?;
                                     open_external_browser(&uri);
+                                }
+                                Ok(())
+                            })),
+                            &mut token,
+                        )
+                        .map_err(|error| error.to_string())?;
+                    core_webview
+                        .add_FrameNavigationStarting(
+                            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                                let Some(args) = args else {
+                                    return Ok(());
+                                };
+                                let uri = {
+                                    let mut uri = PWSTR::null();
+                                    args.Uri(&mut uri)?;
+                                    take_pwstr(uri)
+                                };
+                                if !is_trackable_iframe_url(&uri) {
+                                    return Ok(());
+                                }
+                                let mut nav_id = 0_u64;
+                                args.NavigationId(&mut nav_id)?;
+                                if let Ok(mut map) = pending_start.lock() {
+                                    if map.len() > 256 {
+                                        map.clear();
+                                    }
+                                    map.insert(nav_id, uri);
+                                }
+                                Ok(())
+                            })),
+                            &mut token,
+                        )
+                        .map_err(|error| error.to_string())?;
+                    core_webview
+                        .add_FrameNavigationCompleted(
+                            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                                let Some(args) = args else {
+                                    return Ok(());
+                                };
+                                let mut nav_id = 0_u64;
+                                args.NavigationId(&mut nav_id)?;
+                                let failed_uri = pending_done
+                                    .lock()
+                                    .ok()
+                                    .and_then(|mut map| map.remove(&nav_id));
+                                let mut is_success = BOOL(1);
+                                args.IsSuccess(&mut is_success)?;
+                                if !is_success.as_bool() {
+                                    if let Some(url) = failed_uri {
+                                        let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                                        let _ = args.WebErrorStatus(&mut status);
+                                        let _ = app_for_frame.emit_to(
+                                            "main",
+                                            "codev:web-frame-nav-failed",
+                                            WebFrameNavFailedPayload {
+                                                url,
+                                                error_status: status.0,
+                                            },
+                                        );
+                                    }
                                 }
                                 Ok(())
                             })),
@@ -630,6 +734,7 @@ pub fn run() {
         .manage(app_db::AppDbState::default())
         .manage(agent_host::AgentHostState::default())
         .manage(voice::VoiceState::default())
+        .manage(web::WebChildState::default())
         .manage(fs::grep::ContentSearchState::default())
         .manage(PendingOpenTargets::default())
         .manage({
@@ -715,6 +820,13 @@ pub fn run() {
             voice::voice_tts_start,
             github::github_latest_release,
             web::web_probe_url,
+            web::web_open_standalone_window,
+            web::web_child_sync,
+            web::web_child_navigate,
+            web::web_child_reload,
+            web::web_child_history,
+            web::web_child_close,
+            web::web_child_prune,
             codev_quit,
         ])
         .build(tauri::generate_context!())

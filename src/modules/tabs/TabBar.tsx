@@ -23,7 +23,9 @@ import { resolveDisplayName } from "@/modules/editor/lib/languageResolver";
 import { fileIconUrl } from "@/modules/explorer/lib/iconResolver";
 import { copyToClipboard } from "@/modules/explorer/lib/contextActions";
 import { openExternalUrl } from "@/lib/external-link";
+import { openStandaloneWebWindow } from "@/modules/web/url";
 import {
+  AppWindowIcon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
@@ -665,6 +667,19 @@ export function TabBar({
                             />
                             <span className="flex-1">
                               {translate("Copy URL")}
+                            </span>
+                          </ContextMenuItem>
+                          <ContextMenuItem
+                            className="gap-2 rounded-xl px-2.5 py-1.5 text-[13px]"
+                            onSelect={() => void openStandaloneWebWindow(t.url)}
+                          >
+                            <HugeiconsIcon
+                              icon={AppWindowIcon}
+                              size={13}
+                              strokeWidth={1.75}
+                            />
+                            <span className="flex-1">
+                              {translate("Open in Standalone Window")}
                             </span>
                           </ContextMenuItem>
                           <ContextMenuItem

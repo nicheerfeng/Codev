@@ -34,6 +34,18 @@ pub struct ForgeAuthStatus {
     pub login: Option<String>,
     pub has_saved_pat: bool,
     pub gh_installed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_repo: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForgeUploadedImage {
+    pub url: String,
+    pub repo_full_name: String,
+    pub branch: String,
+    pub path: String,
+    pub used_fallback_repo: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

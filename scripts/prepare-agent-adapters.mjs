@@ -1,5 +1,6 @@
 // Prepare an isolated, pinned agent adapter. Does not change global CLI configuration.
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile, rename } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -43,4 +44,24 @@ if (await exists(entry)) {
   if (result !== 0) throw new Error(`Adapter installation exited with ${result}.`);
   if (!(await exists(entry))) throw new Error("Adapter entry point is missing after installation.");
   console.log(`Codex ACP ${version} 已准备。原生认证与项目配置保持原样。`);
+}
+
+const marker = "// codev-managed-adapter-v1";
+const original = await readFile(entry, "utf8");
+if (!original.endsWith(marker + "\n")) {
+  if (createHash("sha256").update(original).digest("hex") !== "733b7521c2a437a34ed016d45a6f46bebff2bac123a172467574ee827db98b99") {
+    throw new Error("Unrecognized Codex ACP bundle; refusing to patch it.");
+  }
+  const start = original.indexOf("    const { thread: epThread }", original.indexOf("  async generateAndPersist(userPromptText)"));
+  const end = original.indexOf("    if (!title) return;", start);
+  const startup = 'function startAcpServer() {\n  const codexPath = process.env["CODEX_PATH"];';
+  if (start < 0 || end < start || !original.includes(startup)) throw new Error("Missing adapter patch targets.");
+  const title = '    const title = Array.from(userPromptText.trim().split(/\\r?\\n/, 1)[0]).slice(0, 60).join("");\n';
+  const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+  const relativeBinary = path.join("node_modules", "@openai", "codex", "node_modules", "@openai", `codex-win32-${process.arch}`, "vendor", `${arch}-pc-windows-msvc`, "bin", "codex.exe");
+  const resolveRuntime = `function startAcpServer() {\n  const codexPath = process.env["CODEX_PATH"] ?? (process.platform === "win32" ? (process.env.PATH ?? "").split(path.delimiter).filter(dir => path.isAbsolute(dir)).flatMap(dir => [path.join(dir, "codex.exe"), path.join(dir, ${JSON.stringify(relativeBinary)})]).find(file => existsSync(file)) : undefined);`;
+  const patched = (original.slice(0, start) + title + original.slice(end)).replace(startup, resolveRuntime.replace('existsSync(file)', 'codevExistsSync(file)'));
+  const temporary = `${entry}.${randomUUID()}.tmp`;
+  await writeFile(temporary, patched + '\nimport { existsSync as codevExistsSync } from "node:fs";\n' + marker + '\n', { flag: "wx" });
+  await rename(temporary, entry);
 }
