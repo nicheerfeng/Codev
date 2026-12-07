@@ -610,10 +610,10 @@ fn same_volume(source: &Path, destination: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        return fs::metadata(source).map(|metadata| metadata.dev()).ok()
+        fs::metadata(source).map(|metadata| metadata.dev()).ok()
             == fs::metadata(destination)
                 .map(|metadata| metadata.dev())
-                .ok();
+                .ok()
     }
     #[cfg(not(any(windows, unix)))]
     {

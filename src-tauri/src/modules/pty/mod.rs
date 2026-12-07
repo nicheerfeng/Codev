@@ -100,7 +100,7 @@ pub async fn pty_open(
     Ok(id)
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, clippy::too_many_arguments)]
 pub(crate) async fn open_fixed_terminal(
     app: tauri::AppHandle, state: &PtyState, cols: u16, rows: u16,
     command: portable_pty::CommandBuilder, on_data: Channel<Response>, on_exit: Channel<i32>,

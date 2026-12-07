@@ -318,7 +318,7 @@ impl Host {
             if !loaded && !newly_added && !resource_changed {
                 return Err("运行器没有加载所选模型，请检查模型配置及认证信息；消息未发送".into());
             }
-            if !resource_changed && !(newly_added && !loaded) {
+            if (loaded || !newly_added) && !resource_changed {
                 if view.active_model.as_ref().is_none_or(|active| !same_model(active, selected)) {
                     lock(&runtime.pending_config).model = Some((provider, model_id));
                 }

@@ -2052,7 +2052,7 @@ impl Host {
                                 .arguments
                                 .as_object()
                                 .is_some_and(|o| !o.is_empty());
-                            if !args.is_null() && !(is_empty_obj && has_existing) {
+                            if !(args.is_null() || is_empty_obj && has_existing) {
                                 tool.arguments = sanitize_acp_tool_payload(args);
                                 tool.clamp_arguments_size();
                             }
