@@ -438,18 +438,14 @@ impl Host {
                                 msg.thinking.push_str(piece);
                             }
                         }
-                        "text_end" => {
-                            if msg.text.is_empty() {
-                                if let Some(full) = delta.get("content").and_then(Value::as_str) {
-                                    msg.text = full.into();
-                                }
+                        "text_end" if msg.text.is_empty() => {
+                            if let Some(full) = delta.get("content").and_then(Value::as_str) {
+                                msg.text = full.into();
                             }
                         }
-                        "thinking_end" => {
-                            if msg.thinking.is_empty() {
-                                if let Some(full) = delta.get("content").and_then(Value::as_str) {
-                                    msg.thinking = full.into();
-                                }
+                        "thinking_end" if msg.thinking.is_empty() => {
+                            if let Some(full) = delta.get("content").and_then(Value::as_str) {
+                                msg.thinking = full.into();
                             }
                         }
                         _ => {}

@@ -258,6 +258,20 @@ pub fn fs_watch_add(
     Ok(())
 }
 
+fn canonical_with_deleted_leaf(path: &Path) -> PathBuf {
+    if let Ok(c) = std::fs::canonicalize(path) {
+        return c;
+    }
+    // Deleted directories cannot canonicalize; canonicalize the parent so
+    // Windows 8.3 short paths (e.g. RUNNER~1) and symlinks still match the key.
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+            return canon_parent.join(name);
+        }
+    }
+    path.to_path_buf()
+}
+
 #[tauri::command]
 pub fn fs_watch_remove(
     paths: Vec<String>,
@@ -271,7 +285,7 @@ pub fn fs_watch_remove(
         .into_iter()
         .map(|raw| {
             let resolved = resolve_path(&raw, &workspace);
-            std::fs::canonicalize(&resolved).unwrap_or(resolved)
+            canonical_with_deleted_leaf(&resolved)
         })
         .collect();
     let mut guard = state.inner.lock().expect("fs watch state poisoned");
@@ -296,7 +310,7 @@ mod tests {
         add_paths(&mut inner, vec![canonical.clone(), canonical.clone()]);
         assert_eq!(inner.refcounts.get(&canonical), Some(&2));
         std::fs::remove_dir(&child).unwrap();
-        let fallback = PathBuf::from(to_canon(&child));
+        let fallback = canonical_with_deleted_leaf(&child);
         remove_paths(&mut inner, vec![fallback.clone()]);
         assert_eq!(inner.refcounts.get(&canonical), Some(&1));
         remove_paths(&mut inner, vec![fallback]);

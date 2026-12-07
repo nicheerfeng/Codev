@@ -4,6 +4,7 @@ mod window_material;
 
 use modules::{agent_host, app_db, fs, github, history, pty, voice, workspace};
 use std::path::PathBuf;
+#[cfg(target_os = "windows")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::menu::MenuBuilder;
@@ -22,6 +23,7 @@ use windows::core::{Interface, PWSTR};
 const HTML_PREVIEW_BRIDGE: &str = include_str!("html_preview_bridge.js");
 
 /// 应用内 WebView 允许继续加载的地址，其余 http(s) 交给系统浏览器。
+#[cfg(any(target_os = "windows", test))]
 fn is_app_webview_url(uri: &str) -> bool {
     let lower = uri.trim().to_ascii_lowercase();
     if lower.is_empty() {
@@ -53,6 +55,7 @@ fn is_app_webview_url(uri: &str) -> bool {
         || lower.starts_with("https://[::1]")
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn is_external_browser_url(uri: &str) -> bool {
     let lower = uri.trim().to_ascii_lowercase();
     (lower.starts_with("http://")
@@ -62,6 +65,7 @@ fn is_external_browser_url(uri: &str) -> bool {
         && !is_app_webview_url(uri)
 }
 
+#[cfg(target_os = "windows")]
 fn open_external_browser(uri: &str) {
     if let Err(error) = tauri_plugin_opener::open_url(uri, None::<&str>) {
         log::warn!("[Codev] failed to open external url {uri}: {error}");
@@ -609,14 +613,14 @@ pub fn run() {
             if let Err(error) = install_tray(_app.handle()) {
                 log::warn!("[Codev] tray icon unavailable: {error}");
             }
-            if let Some(main) = _app.get_webview_window("main") {
+            if let Some(_main) = _app.get_webview_window("main") {
                 #[cfg(target_os = "windows")]
                 {
                     // Reinstall native resize borders after the child webview is created.
-                    main.set_resizable(true)?;
-                    let _ = disable_browser_accelerator_keys(&main);
-                    let _ = guard_webview_navigation(&main);
-                    keep_main_webview_on_minimize(_app.handle(), &main);
+                    _main.set_resizable(true)?;
+                    let _ = disable_browser_accelerator_keys(&_main);
+                    let _ = guard_webview_navigation(&_main);
+                    keep_main_webview_on_minimize(_app.handle(), &_main);
                 }
             }
             Ok(())
