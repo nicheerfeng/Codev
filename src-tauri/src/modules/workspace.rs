@@ -922,7 +922,24 @@ mod auth_tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, &link).expect("symlink");
         #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(&outside, &link).expect("symlink");
+        if let Err(err) = std::os::windows::fs::symlink_dir(&outside, &link) {
+            // 非提权 Windows 环境缺少符号链接特权（1314）时退回 NTFS 目录联接，同样应触发路径越界拦截。
+            if err.raw_os_error() == Some(1314) {
+                use std::os::windows::process::CommandExt;
+                let link_arg = link.to_string_lossy();
+                let target_arg = outside.to_string_lossy();
+                let status = std::process::Command::new("cmd.exe")
+                    .args(["/D", "/V:OFF", "/S", "/C"])
+                    .raw_arg(format!("\"mklink /J \"{link_arg}\" \"{target_arg}\"\""))
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .expect("mklink junction");
+                assert!(status.success(), "mklink /J failed");
+            } else {
+                panic!("symlink: {err:?}");
+            }
+        }
         let reg = WorkspaceRegistry::default();
         reg.authorize(&allowed).expect("authorize root");
         let s = link.to_string_lossy().into_owned();

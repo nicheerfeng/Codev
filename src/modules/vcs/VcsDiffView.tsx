@@ -390,7 +390,7 @@ export function VcsDiffView({
             <HtmlPreviewPane path={filePath} onSetView={setFormat} onFocusSearch={() => {}} />
           ) : (
             <div className="flex h-full min-h-0 flex-col">
-              {(isMarkdownPath(path) || isHtmlPath(path)) && <button className="self-end px-2 text-xs" onClick={() => setFormat("rendered")}>渲染预览</button>}
+              {(isMarkdownPath(path) || isHtmlPath(path)) && <button type="button" className="self-end px-2 text-xs" onClick={() => setFormat("rendered")}>渲染预览</button>}
               <div className="min-h-0 flex-1"><EditorPane path={filePath} readOnly /></div>
             </div>
           )}
