@@ -10,7 +10,7 @@ type Props = {
 
 /**
  * 保留已打开网页标签的 iframe 实例，在用户切换查看源码/终端后再切回时
- * 保持 Shiny WebSocket 长连接与页面交互状态不断开。
+ * 保持长连接与页面交互状态不断开。
  */
 export function WebStack({ tabs, activeId, onNavigateWebTab }: Props) {
   const activeWeb = tabs.find(

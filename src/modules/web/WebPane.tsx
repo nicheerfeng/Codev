@@ -5,7 +5,6 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   Alert02Icon,
-  Globe02Icon,
   LinkSquare02Icon,
   RefreshIcon,
 } from "@hugeicons/core-free-icons";
@@ -30,13 +29,16 @@ type Props = {
   onNavigate: (url: string) => void;
 };
 
-// 受控沙箱：保留 Shiny 所需的脚本、表单、同源 Cookie/WebSocket、弹窗与文件下载，
+// 受控沙箱：保留现代网页与应用所需的脚本、表单、同源 Cookie/WebSocket、弹窗与文件下载，
 // 故意不开启 allow-top-navigation，防止外链劫持 Codev 宿主窗口跳转。
 const WEB_IFRAME_SANDBOX =
   "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-modals allow-popups-to-escape-sandbox";
 
+const WEB_IFRAME_ALLOW =
+  "clipboard-read; clipboard-write; publickey-credentials-get *; publickey-credentials-create *";
+
 /**
- * 渲染受控网页沙箱视口，内置地址栏、刷新与外部浏览器兜底，
+ * 渲染主视口网页接入容器，内置刷新、地址栏、状态提示与外部浏览器兜底，
  * 并通过 Rust 端响应头探测识别 `X-Frame-Options` / `CSP frame-ancestors` 拦截场景。
  */
 export function WebPane({ url, onNavigate }: Props) {
@@ -130,26 +132,22 @@ export function WebPane({ url, onNavigate }: Props) {
         onSubmit={handleSubmit}
         className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 bg-card/70 px-2"
       >
-        <span
-          className={cn(
-            "flex size-6 shrink-0 items-center justify-center rounded-md",
-            probe?.frameBlocked || (probe && !probe.reachable)
-              ? "text-amber-500"
-              : "text-muted-foreground",
-          )}
-          title={probe?.blockReason ?? probe?.networkError ?? url}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={handleRefresh}
+          title={t("Refresh web page")}
+          aria-label={t("Refresh web page")}
+          className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <HugeiconsIcon
-            icon={
-              probe?.frameBlocked || (probe && !probe.reachable)
-                ? Alert02Icon
-                : Globe02Icon
-            }
+            icon={RefreshIcon}
             size={14}
             strokeWidth={1.75}
-            className={loading ? "animate-pulse text-sky-500" : undefined}
+            className={loading ? "animate-spin text-sky-500" : undefined}
           />
-        </span>
+        </Button>
 
         <Input
           ref={inputRef}
@@ -166,7 +164,8 @@ export function WebPane({ url, onNavigate }: Props) {
               e.currentTarget.blur();
             }
           }}
-          placeholder="http://127.0.0.1:3838"
+          placeholder={t("https://example.com or localhost:3000")}
+          title={t("Enter any local or online URL and press Enter to open")}
           aria-label={t("Web URL")}
           aria-invalid={urlError || undefined}
           className={cn(
@@ -175,43 +174,39 @@ export function WebPane({ url, onNavigate }: Props) {
           )}
         />
 
-        {probe?.frameBlocked && dismissedNotice && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setDismissedNotice(false)}
-            className="h-6.5 shrink-0 gap-1 rounded-md px-2 text-[11px] text-amber-500 hover:bg-amber-500/10 hover:text-amber-500"
-            title={probe.blockReason ?? t("Blocked by X-Frame-Options")}
-          >
-            <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.75} />
-            <span>{t("Embed restricted")}</span>
-          </Button>
-        )}
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={handleRefresh}
-          title={t("Refresh")}
-          aria-label={t("Refresh")}
-          className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <HugeiconsIcon
-            icon={RefreshIcon}
-            size={14}
-            strokeWidth={1.75}
-            className={loading ? "animate-spin" : undefined}
-          />
-        </Button>
+        {(probe?.frameBlocked || (probe && !probe.reachable)) &&
+          dismissedNotice && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setDismissedNotice(false)}
+              className="h-6.5 shrink-0 gap-1 rounded-md px-2 text-[11px] text-amber-500 hover:bg-amber-500/10 hover:text-amber-500"
+              title={
+                probe.blockReason ??
+                probe.networkError ??
+                (probe.frameBlocked
+                  ? t("Blocked by X-Frame-Options")
+                  : t("Unable to reach URL"))
+              }
+            >
+              <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.75} />
+              <span>
+                {probe.frameBlocked
+                  ? t("Embed restricted")
+                  : t("Unreachable")}
+              </span>
+            </Button>
+          )}
 
         <Button
           type="button"
           variant="ghost"
           size="sm"
           onClick={() => void openExternalUrl(url)}
-          title={t("Open in External Browser")}
+          title={t(
+            "Open in system browser (recommended for login & restricted sites)",
+          )}
           aria-label={t("Open in External Browser")}
           className="h-7 shrink-0 gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
         >
@@ -229,7 +224,7 @@ export function WebPane({ url, onNavigate }: Props) {
           title={url}
           sandbox={WEB_IFRAME_SANDBOX}
           referrerPolicy="no-referrer-when-downgrade"
-          allow="clipboard-read; clipboard-write"
+          allow={WEB_IFRAME_ALLOW}
           onLoad={() => setLoading(false)}
           className="h-full w-full border-0 bg-white"
         />
@@ -257,7 +252,7 @@ export function WebPane({ url, onNavigate }: Props) {
                       "The target site sent a security header blocking iframe embedding. Please open it in your external browser, or adjust X-Frame-Options / CSP frame-ancestors on the server.",
                     )
                   : t(
-                      "Could not connect to the target address. If this is a local Shiny or web app, please ensure the server is running.",
+                      "Could not connect to the target address. Please check the URL, network connection, or verify that the local web service is running.",
                     )}
               </p>
 

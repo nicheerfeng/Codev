@@ -200,8 +200,8 @@ export function HarnessGeneralPanel({
       <SettingCard>
         <SettingRow
           htmlFor={`agent-quick-create-${harness.id}`}
-          title="在项目栏显示新建快捷入口"
-          description={`开启后，悬停项目栏目录时将展示 ${harness.displayName} 的快速新建线程按钮；不影响运行中的线程监测。`}
+          title="在项目与聊天栏显示新建快捷入口"
+          description={`开启后，悬停项目目录或聊天栏时将展示 ${harness.displayName} 的快速新建按钮；不影响运行中的线程监测。`}
           control={
             <Switch
               id={`agent-quick-create-${harness.id}`}

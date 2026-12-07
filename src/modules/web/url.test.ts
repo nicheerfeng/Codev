@@ -12,11 +12,11 @@ describe("web url helpers", () => {
     expect(normalizeWebUrl("192.168.1.20:3838")).toBe(
       "http://192.168.1.20:3838/",
     );
-    expect(normalizeWebUrl("shiny.example.com/report")).toBe(
-      "https://shiny.example.com/report",
+    expect(normalizeWebUrl("app.example.com/report")).toBe(
+      "https://app.example.com/report",
     );
-    expect(normalizeWebUrl("http://shiny.internal/")).toBe(
-      "http://shiny.internal/",
+    expect(normalizeWebUrl("http://docs.internal/")).toBe(
+      "http://docs.internal/",
     );
   });
 
@@ -30,8 +30,8 @@ describe("web url helpers", () => {
 
   it("derives readable tab titles and host labels", () => {
     expect(webTabTitle("http://127.0.0.1:3838/")).toBe("127.0.0.1:3838");
-    expect(webTabTitle("https://shiny.example.com/app/")).toBe(
-      "shiny.example.com/app",
+    expect(webTabTitle("https://app.example.com/app/")).toBe(
+      "app.example.com/app",
     );
     expect(webHostLabel("http://127.0.0.1:3838/app")).toBe("127.0.0.1:3838");
   });

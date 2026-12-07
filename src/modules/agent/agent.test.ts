@@ -864,10 +864,24 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect(projectSectionIdx).toBeGreaterThan(-1);
     expect(chatSectionIdx).toBeGreaterThan(projectSectionIdx);
     expect(archiveSectionIdx).toBeGreaterThan(chatSectionIdx);
-    expect(sidebarSource).toContain('aria-label="新建聊天"');
+    const chatSectionSource = sidebarSource.slice(
+      chatSectionIdx,
+      archiveSectionIdx,
+    );
+    expect(chatSectionSource).toContain("agent-chat-heading");
+    expect(chatSectionSource).toContain("agent-project-actions");
+    expect(chatSectionSource).toContain("quickHarnesses.map");
+    expect(chatSectionSource).toContain("startChatSession(id)");
+    expect(chatSectionSource).toContain(
+      `aria-label={\`使用 ${"$"}{harness.displayName} 新建聊天\`}`,
+    );
+    expect(chatSectionSource).not.toContain("PlusSignIcon");
     expect(sidebarSource).toContain("!isChatWorkspace(workspace)");
     expect(cssSource).toContain(
       ".agent-sidebar-root>button:not(.agent-group-toggle){display:inline-flex;align-items:center;justify-content:center",
+    );
+    expect(cssSource).toContain(
+      ".agent-chat-heading:hover .agent-project-actions,.agent-chat-heading:focus-within .agent-project-actions{opacity:1;visibility:visible}",
     );
 
     expect(paneSource).toContain('activeChatMode ? "聊天" : activeWorkspace?.title');

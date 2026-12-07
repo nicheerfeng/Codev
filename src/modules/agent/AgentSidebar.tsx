@@ -34,7 +34,6 @@ import {
   Cancel01Icon,
   Folder01Icon,
   Layers01Icon,
-  PlusSignIcon,
   Refresh01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
@@ -431,6 +430,12 @@ export function AgentSidebar({
     [rows, chatWorkspaceIds],
   );
   const chatOpen = !collapsedGroups.includes(CHAT_GROUP_ID) || !!search;
+  const hasActiveChat = useMemo(() => {
+    for (const id of chatWorkspaceIds) {
+      if (activeProjectIds.has(id)) return true;
+    }
+    return false;
+  }, [chatWorkspaceIds, activeProjectIds]);
   const chatVisible = chatOpen
     ? chatRows.slice(
         0,
@@ -1268,7 +1273,9 @@ export function AgentSidebar({
         <section className="agent-project-group" data-agent-chat-section="">
           <ContextMenu>
             <ContextMenuTrigger asChild>
-              <div className="agent-sidebar-root">
+              <div
+                className={`agent-sidebar-root agent-chat-heading ${!chatOpen && hasActiveChat ? "is-live" : ""}`}
+              >
                 <button
                   type="button"
                   className="agent-group-toggle"
@@ -1290,16 +1297,35 @@ export function AgentSidebar({
                     size={12}
                   />
                   <span className="truncate">聊天</span>
+                  {!chatOpen && hasActiveChat && (
+                    <span
+                      role="img"
+                      aria-label="聊天运行中"
+                      className="agent-state-dot is-working agent-project-activity"
+                    />
+                  )}
                 </button>
-                <button
-                  type="button"
-                  title="新建聊天"
-                  aria-label="新建聊天"
-                  disabled={creating}
-                  onClick={() => startChatSession()}
-                >
-                  <HugeiconsIcon icon={PlusSignIcon} size={13} />
-                </button>
+                {!mobile && (
+                  <div className="agent-project-actions">
+                    {quickHarnesses.map((id) => {
+                      const harness = harnesses.find((item) => item.id === id);
+                      if (!harness || (id === "pi-rust" && !harness.installed))
+                        return null;
+                      return (
+                        <button
+                          type="button"
+                          key={id}
+                          disabled={creating}
+                          title={`使用 ${harness.displayName} 新建聊天`}
+                          aria-label={`使用 ${harness.displayName} 新建聊天`}
+                          onClick={() => startChatSession(id)}
+                        >
+                          <HarnessIcon harnessId={id} harness={harness} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </ContextMenuTrigger>
             {!mobile && (
@@ -1327,7 +1353,7 @@ export function AgentSidebar({
             <>
               {!chatRows.length && (
                 <p className="agent-sidebar-empty">
-                  {search ? "暂无匹配聊天" : "暂无聊天，点 + 随时开始"}
+                  {search ? "暂无匹配聊天" : "暂无聊天，悬停选择代理开始"}
                 </p>
               )}
               {chatVisible.map(renderSessionRow)}

@@ -184,7 +184,7 @@ function OpenFilePicker({
   );
 }
 
-/** 顶部搜索框左侧的网页 URL 打开入口，支持输入 Shiny / Web 地址并在主视口打开。 */
+/** 顶部搜索框左侧的网页 URL 打开入口，支持输入任意本地服务或在线网页地址并在主视口接入显示。 */
 function WebUrlLauncher({
   onOpenUrl,
 }: {
@@ -231,8 +231,8 @@ function WebUrlLauncher({
           size="icon"
           data-no-drag
           className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-          title={t("Open Web URL")}
-          aria-label={t("Open Web URL")}
+          title={t("Open any web page in main viewport")}
+          aria-label={t("Open any web page in main viewport")}
         >
           <HugeiconsIcon icon={Globe02Icon} size={15} strokeWidth={1.75} />
         </Button>
@@ -245,7 +245,7 @@ function WebUrlLauncher({
         onCloseAutoFocus={(event) => event.preventDefault()}
       >
         <div className="text-xs font-medium text-foreground">
-          {t("Open Web / Shiny App")}
+          {t("Open Web Page in Viewport")}
         </div>
         <form
           onSubmit={(event) => {
@@ -257,7 +257,7 @@ function WebUrlLauncher({
           <Input
             ref={inputRef}
             value={urlInput}
-            placeholder="http://127.0.0.1:3838"
+            placeholder={t("https://example.com or localhost:3000")}
             aria-label={t("Web URL")}
             aria-invalid={error || undefined}
             className="h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-xs! focus-visible:ring-1"
@@ -277,7 +277,9 @@ function WebUrlLauncher({
           </div>
         ) : (
           <div className="text-[11px] text-muted-foreground">
-            {t("Isolated in sandboxed viewport (e.g. Shiny 127.0.0.1:3838)")}
+            {t(
+              "Access local services, dev previews, docs, or online web apps directly in an isolated viewport.",
+            )}
           </div>
         )}
         {recentUrls.length > 0 && (

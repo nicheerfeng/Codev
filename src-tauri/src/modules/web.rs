@@ -163,7 +163,7 @@ fn probe_url_blocking(raw_url: &str) -> Result<WebProbeResult, String> {
     let head_result = call_probe_once(&agent, "HEAD", url_str);
     let response = match head_result {
         Ok(resp) => {
-            // 部分服务器或 Shiny 路由不支持 HEAD（405/501）或只在 GET 返回完整安全头，回退 GET 读取响应头后立即丢弃 body。
+            // 部分服务器或动态 Web 路由不支持 HEAD（405/501）或只在 GET 返回完整安全头，回退 GET 读取响应头后立即丢弃 body。
             let status = resp.status();
             let has_policy = resp.header("x-frame-options").is_some()
                 || resp.header("content-security-policy").is_some();
@@ -236,7 +236,7 @@ mod tests {
     fn csp_frame_ancestors_overrides_xfo() {
         let csp = vec!["default-src 'self'; frame-ancestors 'self' https://portal.example.com".to_string()];
         let (blocked, reason, _, ancestors) =
-            evaluate_frame_policy(None, &csp, "https://shiny.example.com");
+            evaluate_frame_policy(None, &csp, "https://app.example.com");
         assert!(blocked);
         assert_eq!(
             ancestors.as_deref(),
@@ -246,7 +246,7 @@ mod tests {
 
         let wildcard = vec!["frame-ancestors *".to_string()];
         let (blocked_wild, _, _, _) =
-            evaluate_frame_policy(Some("DENY"), &wildcard, "https://shiny.example.com");
+            evaluate_frame_policy(Some("DENY"), &wildcard, "https://app.example.com");
         assert!(!blocked_wild);
     }
 

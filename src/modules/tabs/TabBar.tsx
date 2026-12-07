@@ -365,6 +365,7 @@ export function TabBar({
                     value={String(t.id)}
                     data-tab-id={t.id}
                     data-tab-active={isActive ? "true" : undefined}
+                    title={t.kind === "web" ? t.url : undefined}
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
                       if ((e.target as HTMLElement).closest("[data-no-drag]"))

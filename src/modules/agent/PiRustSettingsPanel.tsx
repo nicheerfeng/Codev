@@ -208,8 +208,8 @@ export function PiRustSettingsPanel() {
         />
         {ready && (
           <SettingRow
-            title="加入项目快捷新建"
-            description="在项目名称旁显示 Pi Rust 新建会话按钮。"
+            title="加入项目与聊天快捷新建"
+            description="在项目名称与聊天栏旁显示 Pi Rust 新建会话按钮。"
             htmlFor="pi-rust-quick-create"
             control={
               <Switch

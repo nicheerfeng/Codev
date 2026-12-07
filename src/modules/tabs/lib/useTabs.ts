@@ -1012,7 +1012,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     [],
   );
 
-  /** 打开内嵌网页标签（用于 Shiny 等本地或远端 Web 应用）。 */
+  /** 打开内嵌网页标签（用于本地或远端任意 Web 页面）。 */
   const openWebTab = useCallback(
     (url: string, options: OpenFileTabOptions = {}): number | null => {
       const curr = tabsRef.current;

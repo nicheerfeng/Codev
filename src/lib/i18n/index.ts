@@ -42,24 +42,33 @@ const ZH: Record<string, string> = {
   "Scroll tabs left": "向左滚动标签",
   "Scroll tabs right": "向右滚动标签",
   "Open files": "打开文件列表",
-  "Open Web URL": "打开网页 URL",
-  "Open Web / Shiny App": "在主视口中打开网页 / Shiny 应用",
-  "Web URL": "网页 URL",
+  "Open any web page in main viewport":
+    "在主视口中接入任意网页（支持本地服务与在线站点）",
+  "Open Web Page in Viewport": "在主视口中接入网页",
+  "Web URL": "网页地址",
+  "https://example.com or localhost:3000":
+    "https://example.com 或 localhost:3000",
+  "Enter any local or online URL and press Enter to open":
+    "输入任意本地服务或在线网页地址，按 Enter 在当前视口打开",
   Confirm: "确认",
   "Please enter a valid http/https URL": "请输入有效的 http 或 https 地址",
-  "Isolated in sandboxed viewport (e.g. Shiny 127.0.0.1:3838)":
-    "以受控沙箱方式渲染（支持本机 Shiny 如 127.0.0.1:3838 等），样式与脚本与 Codev 隔离",
+  "Access local services, dev previews, docs, or online web apps directly in an isolated viewport.":
+    "支持接入本地服务、开发预览、文档与任意在线网页，在隔离视口中直接访问",
   "Recent URLs": "最近访问",
-  "Copy URL": "复制链接地址",
+  "Copy URL": "复制网页地址",
+  "Refresh web page": "刷新当前网页",
   "Open in External Browser": "在外部浏览器打开",
+  "Open in system browser (recommended for login & restricted sites)":
+    "在系统浏览器中打开（适用于需要登录认证或限制内嵌的网页）",
   "Embed restricted": "嵌入受限",
-  "Blocked by X-Frame-Options": "被目标站点 X-Frame-Options / CSP 限制嵌入",
+  Unreachable: "连接失败",
+  "Blocked by X-Frame-Options": "目标站点响应头限制 iframe 内嵌",
   "Page refuses to be embedded": "目标网页拒绝被内嵌显示",
   "The target site sent a security header blocking iframe embedding. Please open it in your external browser, or adjust X-Frame-Options / CSP frame-ancestors on the server.":
-    "目标站点返回的响应头禁止通过 iframe 内嵌渲染。请使用外部浏览器打开，或在服务端调整 X-Frame-Options / CSP frame-ancestors 策略。",
-  "Unable to reach URL": "无法连接到目标地址",
-  "Could not connect to the target address. If this is a local Shiny or web app, please ensure the server is running.":
-    "无法连接到该地址；如果是本机 Shiny 或 Web 服务，请确认服务已启动且端口一致。",
+    "目标站点返回的响应头禁止通过 iframe 内嵌渲染。部分限制嵌入或需要完整会话认证的网页请使用外部浏览器打开，或在服务端调整 X-Frame-Options / CSP frame-ancestors 策略。",
+  "Unable to reach URL": "无法连接到目标网页",
+  "Could not connect to the target address. Please check the URL, network connection, or verify that the local web service is running.":
+    "无法连接到该地址；请检查网址、网络连接，或确认本地 Web 服务已启动且端口一致。",
   Dismiss: "忽略提示",
   "Filter open files": "筛选已打开文件",
   "No open files match": "没有匹配的已打开文件",

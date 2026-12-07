@@ -12,7 +12,7 @@ export function normalizeWebUrl(raw: string): string | null {
   let candidate = trimmed;
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)) {
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate)) {
-      // 显式写出了 localhost:3838 或 127.0.0.1:8000 等 host:port，而非 javascript: 等协议。
+      // 显式写出了 localhost:3000 或 127.0.0.1:8000 等 host:port，而非 javascript: 等协议。
       if (/^(?:javascript|data|vbscript|file|about|blob):/i.test(candidate)) {
         return null;
       }
@@ -44,7 +44,7 @@ export function normalizeWebUrl(raw: string): string | null {
   }
 }
 
-/** 从 URL 提取简短可读的标签标题（如 `127.0.0.1:3838` 或 `shiny.dev/app`）。 */
+/** 从 URL 提取简短可读的标签标题（如 `127.0.0.1:3000` 或 `docs.example.com/guide`）。 */
 export function webTabTitle(url: string): string {
   try {
     const parsed = new URL(url);
