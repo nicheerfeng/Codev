@@ -37,7 +37,6 @@ import { useForgeStore } from "@/modules/forge/store";
 import { agentClient } from "@/modules/agent/client";
 import { useAgentStore } from "@/modules/agent/store";
 import { NotepadPopover } from "@/modules/notepad/NotepadPopover";
-import { NotepadDockContext } from "@/modules/notepad/NotepadDockContext";
 import {
   Header,
   type SearchInlineHandle,
@@ -56,7 +55,11 @@ import {
   composeExplorerPathDropTargets,
   createAgentComposerPathDropTarget,
 } from "@/modules/agent/drop";
-import { pruneChildWebviews, rememberRecentWebUrl } from "@/modules/web";
+import {
+  isTauriWebRuntime,
+  pruneChildWebviews,
+  rememberRecentWebUrl,
+} from "@/modules/web";
 import { invoke } from "@tauri-apps/api/core";
 import {
   type ShortcutHandlers,
@@ -180,7 +183,7 @@ export default function App() {
     setActiveSpaceForNewTabs,
     newTab,
     openFileTab,
-    openGitDiffTab,
+    openGitDiffTab: createGitDiffTab,
     openGitHistoryTab,
     pinTab,
     newMarkdownTab,
@@ -510,18 +513,16 @@ export default function App() {
     ? (secondaryEditorActiveId ?? -1)
     : (secondaryEditorTabs[secondaryEditorTabs.length - 1]?.id ?? -1);
 
-  // Both editor groups can stay visible while focus moves to the terminal.
-  const notepadWebTabId = [primaryActiveId, secondaryActiveId].find((id) =>
-    fileTabs.some((tab) => tab.id === id && tab.kind === "web" && !tab.cold),
-  );
-  const [notepadHost, setNotepadHost] = useState<HTMLDivElement | null>(null);
-  const notepadDock = useMemo(
-    () =>
-      notepadEnabled && notepadWebTabId !== undefined
-        ? { tabId: notepadWebTabId, setHost: setNotepadHost }
-        : null,
-    [notepadEnabled, notepadWebTabId],
-  );
+  // 仅当原生嵌入网页视口处于可见状态时，把记事本入口收靠到顶栏文件树图标旁，避免与网页视图冲突。
+  const [headerNotepadHost, setHeaderNotepadHost] =
+    useState<HTMLDivElement | null>(null);
+  const [zenMode, setZenMode] = useState(false);
+  const hasActiveWebTab =
+    !zenMode &&
+    isTauriWebRuntime() &&
+    [primaryActiveId, secondaryActiveId].some((id) =>
+      fileTabs.some((tab) => tab.id === id && tab.kind === "web" && !tab.cold),
+    );
 
   useEffect(() => {
     const live = new Set(fileTabs.map((tab) => tab.id));
@@ -554,6 +555,12 @@ export default function App() {
     },
     [secondaryEditorIdSet, selectPrimaryEditor, selectSecondaryEditor],
   );
+
+  const openGitDiffTab = useCallback((input: Parameters<typeof createGitDiffTab>[0]) => {
+    const id = createGitDiffTab(input);
+    if (input.activate !== false) focusEditor(id);
+    return id;
+  }, [createGitDiffTab, focusEditor]);
 
   const moveEditorToGroup = useCallback(
     (id: number, group: "primary" | "secondary") => {
@@ -1082,8 +1089,6 @@ export default function App() {
     void handleClose(activeId);
   }, [activeId, closeActivePane, handleClose]);
 
-  const [zenMode, setZenMode] = useState(false);
-
   const shortcutHandlers = useMemo<ShortcutHandlers>(
     () => ({
       "commandPalette.open": () => openCommandPalette("commands"),
@@ -1382,6 +1387,7 @@ export default function App() {
           {!zenMode && (
             <Header
               onToggleSidebar={toggleSidebar}
+              notepadSlotRef={setHeaderNotepadHost}
               onOpenSettings={() => void openSettingsWindow()}
               terminalPanelCollapsed={terminalPanelCollapsed}
               onToggleTerminalPanel={() => {
@@ -1468,35 +1474,33 @@ export default function App() {
                   id="main-content"
                   minSize="60px"
                 >
-                  <NotepadDockContext.Provider value={notepadDock}>
-                    <WorkspaceSurface
-                      primaryTabs={primaryEditorTabs}
-                      primaryActiveId={primaryActiveId}
-                      secondaryTabs={secondaryEditorTabs}
-                      secondaryActiveId={secondaryActiveId}
-                      workspaceRoots={workspaceRoots}
-                      onSelectPrimary={selectPrimaryEditor}
-                      onSelectSecondary={selectSecondaryEditor}
-                      onClose={handleClose}
-                      onCloseTabsToLeft={handleCloseTabsToLeftInGroup}
-                      onCloseTabsToRight={handleCloseTabsToRightInGroup}
-                      onCloseAllTabs={handleCloseAllTabsInGroup}
-                      onPin={pinTab}
-                      onRename={handleRenameTab}
-                      onReorderPrimary={reorderPrimaryEditors}
-                      onReorderSecondary={reorderSecondaryEditors}
-                      onOverrideLanguage={setOverrideLanguage}
-                      onMoveToGroup={moveEditorToGroup}
-                      registerEditorHandle={registerEditorHandle}
-                      onEditorDirtyChange={handleEditorDirty}
-                      onSetMarkdownView={setMarkdownView}
-                      onSetHtmlView={setHtmlView}
-                      onNavigateWebTab={handleNavigateWebTab}
-                      onFocusSearch={() => searchInlineRef.current?.focus()}
-                      onFocusEditor={focusEditor}
-                      onOpenGitDiff={(input) => openGitDiffTab(input)}
-                    />
-                  </NotepadDockContext.Provider>
+                  <WorkspaceSurface
+                    primaryTabs={primaryEditorTabs}
+                    primaryActiveId={primaryActiveId}
+                    secondaryTabs={secondaryEditorTabs}
+                    secondaryActiveId={secondaryActiveId}
+                    workspaceRoots={workspaceRoots}
+                    onSelectPrimary={selectPrimaryEditor}
+                    onSelectSecondary={selectSecondaryEditor}
+                    onClose={handleClose}
+                    onCloseTabsToLeft={handleCloseTabsToLeftInGroup}
+                    onCloseTabsToRight={handleCloseTabsToRightInGroup}
+                    onCloseAllTabs={handleCloseAllTabsInGroup}
+                    onPin={pinTab}
+                    onRename={handleRenameTab}
+                    onReorderPrimary={reorderPrimaryEditors}
+                    onReorderSecondary={reorderSecondaryEditors}
+                    onOverrideLanguage={setOverrideLanguage}
+                    onMoveToGroup={moveEditorToGroup}
+                    registerEditorHandle={registerEditorHandle}
+                    onEditorDirtyChange={handleEditorDirty}
+                    onSetMarkdownView={setMarkdownView}
+                    onSetHtmlView={setHtmlView}
+                    onNavigateWebTab={handleNavigateWebTab}
+                    onFocusSearch={() => searchInlineRef.current?.focus()}
+                    onFocusEditor={focusEditor}
+                    onOpenGitDiff={(input) => openGitDiffTab(input)}
+                  />
                 </ResizablePanel>
               );
 
@@ -1766,7 +1770,11 @@ export default function App() {
             />
           )}
 
-          {notepadEnabled && <NotepadPopover toolbarHost={notepadHost} />}
+          {notepadEnabled && (
+            <NotepadPopover
+              dockHost={hasActiveWebTab ? headerNotepadHost : null}
+            />
+          )}
           <GlobalTitleTooltip />
           <ImageLightbox />
           <CloseDialogs

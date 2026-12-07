@@ -154,7 +154,6 @@ type VcsStoreState = {
     userEmail?: string;
     applyRecommended?: boolean;
   }) => Promise<void>;
-  revertTurnChanges: (sessionId: string) => Promise<void>;
 };
 
 export function entryIndicator(entry: VcsEntry): FileVcsIndicator {
@@ -517,10 +516,6 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
 
   fixDoctor: async (opts) => {
     await agentClient.request("vcs.doctor.fix", opts);
-  },
-
-  revertTurnChanges: async (sessionId) => {
-    await agentClient.request("vcs.turn.revert", {}, sessionId);
   },
 }));
 

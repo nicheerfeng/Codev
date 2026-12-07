@@ -1,3 +1,4 @@
+import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -96,9 +97,18 @@ export function ForgeInboxPanel({
 
   const [selectedIssue, setSelectedIssue] = useState<ForgeIssue | null>(null);
   const [selectedPr, setSelectedPr] = useState<ForgePullRequest | null>(null);
-  const [editingIssue, setEditingIssue] = useState(false);
-  const [editIssueTitle, setEditIssueTitle] = useState("");
-  const [editIssueBody, setEditIssueBody] = useState("");
+  const [wide, setWide] = useState(() => window.matchMedia("(min-width: 48rem)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 48rem)");
+    const update = () => setWide(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const hasDetail = Boolean(selectedIssue || selectedPr);
+
+  const [editing, setEditing] = useState<"title" | "body" | number | null>(null);
+  const [draft, setDraft] = useState("");
+  const updateComment = useForgeStore(state => state.updateComment);
   const [comments, setComments] = useState<ForgeComment[]>([]);
   const [checks, setChecks] = useState<ForgeCheckRun[]>([]);
   const [prFiles, setPrFiles] = useState<ForgePrFile[]>([]);
@@ -295,7 +305,7 @@ export function ForgeInboxPanel({
   const selectedPrHeadSha = selectedPr?.headSha ?? null;
 
   useEffect(() => {
-    setEditingIssue(false);
+    setEditing(null);
   }, [selectedIssueNumber, selectedPrNumber, selectedRepoFullName]);
 
   const refreshSelectedAssets = useCallback(() => {
@@ -395,7 +405,7 @@ export function ForgeInboxPanel({
     setActiveInboxRepo(fullName);
     setSelectedIssue(null);
     setSelectedPr(null);
-    setEditingIssue(false);
+    setEditing(null);
     setConfirmMergePr(null);
     setRepoPickerOpen(false);
     setRepoQuery("");
@@ -434,25 +444,33 @@ export function ForgeInboxPanel({
     }
   };
 
-  const handleSaveIssueEdit = async () => {
-    if (!forgeTarget || !selectedIssue || !editIssueTitle.trim()) return;
+  const item = selectedIssue ?? selectedPr;
+  const saveEdit = async () => {
+    if (!forgeTarget || !item || editing === null || busy || uploadingImage || (editing !== "body" && !draft.trim())) return;
     setBusy(true);
     try {
-      const updated = await updateIssue(
-        forgeTarget,
-        selectedIssue.number,
-        editIssueTitle.trim(),
-        editIssueBody,
-      );
-      setSelectedIssue(updated);
-      setEditingIssue(false);
-      toast.success(`已更新 Issue #${updated.number}`);
-    } catch (err) {
-      toast.error(String(err));
-    } finally {
-      setBusy(false);
-    }
+      if (typeof editing === "number") {
+        const updated = await updateComment(forgeTarget, editing, draft);
+        setComments(list => list.map(comment => comment.id === updated.id ? updated : comment));
+      } else {
+        const updated = await updateIssue(forgeTarget, item.number, editing === "title" ? draft.trim() : undefined, editing === "body" ? draft : undefined);
+        const fields = { title: updated.title, body: updated.body };
+        const matches = (current: { htmlUrl: string } | null) => current?.htmlUrl === item.htmlUrl;
+        setSelectedIssue(current => current && matches(current) ? { ...current, ...fields } : current);
+        setSelectedPr(current => current && matches(current) ? { ...current, ...fields } : current);
+      }
+      setEditing(null);
+    } catch (err) { toast.error(String(err)); } finally { setBusy(false); }
   };
+  const editButton = (target: "title" | "body" | number, value: string, label: string) => (
+    <button type="button" aria-label={label} title={label} disabled={busy || editing !== null} className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-40" onClick={() => { setDraft(value); setEditing(target); }}><HugeiconsIcon icon={PencilEdit01Icon} size={12} /></button>
+  );
+  const editField = () => (
+    <div className="min-w-0 flex-1 space-y-1">
+      {editing === "title" ? <Input autoFocus className="text-[13px]" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void saveEdit(); }} /> : <ForgeMarkdownEditor value={draft} onChange={setDraft} forgeTarget={forgeTarget} disabled={busy} onUploadingChange={setUploadingImage} onSubmitShortcut={() => void saveEdit()} placeholder="编辑 Markdown…" />}
+      <div className="flex justify-end gap-1"><Button size="sm" variant="ghost" disabled={busy || uploadingImage} onClick={() => setEditing(null)}>取消</Button><Button size="sm" disabled={busy || uploadingImage || (editing !== "body" && !draft.trim())} onClick={() => void saveEdit()}>保存</Button></div>
+    </div>
+  );
 
   const handleReply = async () => {
     const num = selectedIssue?.number ?? selectedPr?.number;
@@ -529,7 +547,7 @@ export function ForgeInboxPanel({
   }, [patOpen, auth?.imageRepo]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-card text-xs">
+    <div className="forge-inbox flex h-full min-h-0 flex-col bg-card text-xs">
       <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <HugeiconsIcon
@@ -752,7 +770,7 @@ export function ForgeInboxPanel({
             value={newIssueTitle}
             onChange={(e) => setNewIssueTitle(e.target.value)}
             placeholder="Issue 标题…"
-            className="h-7 text-[11px]"
+            className="h-8 text-[13px]"
           />
           <ForgeMarkdownEditor
             value={newIssueBody}
@@ -854,9 +872,9 @@ export function ForgeInboxPanel({
             <div className="flex items-center gap-1 text-[11px]">
               {(
                 [
-                  ["notifications", `通知 (${notifications.length})`],
                   ["issues", `Issues (${issues.length})`],
                   ["pulls", `PR (${pulls.length})`],
+                  ["notifications", `通知 (${notifications.length})`],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -899,14 +917,9 @@ export function ForgeInboxPanel({
             )}
           </div>
 
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <div
-              className={cn(
-                "min-w-0 flex-1 overflow-y-auto divide-y divide-border/40",
-                (selectedIssue || selectedPr) &&
-                  "hidden max-w-[44%] border-r border-border/60 md:block",
-              )}
-            >
+          <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1 overflow-hidden">
+            {(!hasDetail || wide) && <ResizablePanel id="forge-list" defaultSize="44%" minSize="18%">
+            <div className="h-full min-w-0 overflow-y-auto divide-y divide-border/40">
               {tab === "notifications" &&
                 (notifications.length === 0 ? (
                   <div className="p-4 text-[11px] text-muted-foreground">
@@ -966,7 +979,7 @@ export function ForgeInboxPanel({
                             {n.title}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[10px] text-muted-foreground">
+                        <div className="mt-0.5 text-[12px] leading-[18px] text-muted-foreground">
                           {n.subjectType} {n.number ? `#${n.number}` : ""} ·{" "}
                           {n.updatedAt.slice(0, 10)}
                         </div>
@@ -974,7 +987,7 @@ export function ForgeInboxPanel({
                       {n.unread && (
                         <button
                           type="button"
-                          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                          className="shrink-0 rounded px-1.5 py-0.5 text-[12px] leading-[18px] text-muted-foreground hover:bg-muted hover:text-foreground"
                           onClick={() =>
                             forgeTarget &&
                             void markNotificationRead(forgeTarget, n.id)
@@ -1007,10 +1020,10 @@ export function ForgeInboxPanel({
                       )}
                     >
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="font-mono text-[12px] leading-[18px] text-muted-foreground">
                           #{issue.number}
                         </span>
-                        <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                        <span className="min-w-0 flex-1 truncate text-[13px] leading-5 font-medium text-foreground">
                           {issue.title}
                         </span>
                         {issue.isAssignedToMe && (
@@ -1019,7 +1032,7 @@ export function ForgeInboxPanel({
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1 text-[12px] leading-[18px] text-muted-foreground">
                         <span>@{issue.author}</span>
                         <span>· {issue.commentsCount} 评论</span>
                         {issue.labels.slice(0, 3).map((l) => (
@@ -1068,14 +1081,14 @@ export function ForgeInboxPanel({
                           )}
                           title={`Checks: ${pr.checksStatus}`}
                         />
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="font-mono text-[12px] leading-[18px] text-muted-foreground">
                           #{pr.number}
                         </span>
-                        <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                        <span className="min-w-0 flex-1 truncate text-[13px] leading-5 font-medium text-foreground">
                           {pr.title}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                      <div className="flex items-center gap-1.5 text-[12px] leading-[18px] text-muted-foreground">
                         <span className="truncate font-mono">
                           {pr.headRef} → {pr.baseRef}
                         </span>
@@ -1086,41 +1099,20 @@ export function ForgeInboxPanel({
                 ))}
             </div>
 
+            </ResizablePanel>}
+            {hasDetail && wide && <ResizableHandle withHandle aria-label="Resize inbox columns" />}
             {(selectedIssue || selectedPr) && (
-              <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background/30">
+              <ResizablePanel id="forge-detail" defaultSize="56%" minSize="28%">
+              <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background/30">
                 <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold text-foreground">
-                      #{(selectedIssue ?? selectedPr)!.number}{" "}
-                      {(selectedIssue ?? selectedPr)!.title}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
+                    <div className="flex items-center gap-1 text-[15px] leading-6 font-semibold">{editing === "title" ? editField() : <><span className="truncate">#{item!.number} {item!.title}</span>{editButton("title", item!.title, "编辑标题")}</>}</div>
+                    <div className="text-[12px] leading-[18px] text-muted-foreground">
                       @{(selectedIssue ?? selectedPr)!.author} · 状态：
                       {(selectedIssue ?? selectedPr)!.state}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {selectedIssue && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 gap-1 px-1.5 text-[10px]"
-                        disabled={busy}
-                        title="编辑 Issue 标题与正文"
-                        onClick={() => {
-                          if (editingIssue) {
-                            setEditingIssue(false);
-                          } else {
-                            setEditIssueTitle(selectedIssue.title);
-                            setEditIssueBody(selectedIssue.body);
-                            setEditingIssue(true);
-                          }
-                        }}
-                      >
-                        <HugeiconsIcon icon={PencilEdit01Icon} size={11} />
-                        <span>{editingIssue ? "取消编辑" : "编辑"}</span>
-                      </Button>
-                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -1161,63 +1153,9 @@ export function ForgeInboxPanel({
                 </div>
 
                 <div className="reader-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-[11px]">
-                  {selectedIssue && editingIssue ? (
-                    <div className="space-y-2 rounded border border-primary/40 bg-card/80 p-2.5">
-                      <Input
-                        value={editIssueTitle}
-                        onChange={(e) => setEditIssueTitle(e.target.value)}
-                        placeholder="Issue 标题…"
-                        className="h-7 text-[11px]"
-                      />
-                      <ForgeMarkdownEditor
-                        value={editIssueBody}
-                        onChange={setEditIssueBody}
-                        forgeTarget={forgeTarget}
-                        disabled={busy}
-                        onUploadingChange={setUploadingImage}
-                        onSubmitShortcut={() => {
-                          if (
-                            !busy &&
-                            !uploadingImage &&
-                            editIssueTitle.trim()
-                          ) {
-                            void handleSaveIssueEdit();
-                          }
-                        }}
-                        placeholder="编辑 Issue 正文（支持 Markdown、粘贴/拖入/上传图片，Ctrl+Enter 保存）…"
-                      />
-                      <div className="flex justify-end gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 text-[10px]"
-                          disabled={busy}
-                          onClick={() => setEditingIssue(false)}
-                        >
-                          取消
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="h-6 text-[10px]"
-                          disabled={
-                            busy || uploadingImage || !editIssueTitle.trim()
-                          }
-                          onClick={() => void handleSaveIssueEdit()}
-                        >
-                          保存修改
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    (selectedIssue ?? selectedPr)!.body && (
-                      <div className="rounded border border-border/50 bg-card/70 p-3 text-foreground/90">
-                        <ForgeMarkdown
-                          content={(selectedIssue ?? selectedPr)!.body}
-                          onRefreshAssets={refreshSelectedAssets}
-                        />
-                      </div>
-                    )
-                  )}
+                  <div className="rounded border border-border/50 bg-card/70 p-3 text-foreground/90">
+                    {editing === "body" ? editField() : <><div className="flex justify-end">{editButton("body", item!.body, "编辑正文")}</div><ForgeMarkdown content={item!.body || "暂无正文"} onRefreshAssets={refreshSelectedAssets} /></>}
+                  </div>
 
                   {selectedIssue && (
                     <div className="flex items-center gap-1.5">
@@ -1401,17 +1339,17 @@ export function ForgeInboxPanel({
                           key={c.id}
                           className="rounded border border-border/50 bg-card/50 p-2.5"
                         >
-                          <div className="mb-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
+                          <div className="mb-1.5 flex items-center justify-between text-[12px] leading-[18px] text-muted-foreground">
                             <span className="font-medium text-foreground/90">
                               @{c.author}
                             </span>
-                            <span>{c.createdAt.slice(0, 10)}</span>
+                            <span className="flex items-center gap-1">{c.createdAt.slice(0, 10)}{auth?.login && auth.login.toLowerCase() === c.author.toLowerCase() && editButton(c.id, c.body, "编辑这条评论")}</span>
                           </div>
                           <div className="text-foreground/85">
-                            <ForgeMarkdown
+                            {editing === c.id ? editField() : <ForgeMarkdown
                               content={c.body}
                               onRefreshAssets={refreshSelectedAssets}
-                            />
+                            />}
                           </div>
                         </div>
                       ))
@@ -1443,8 +1381,9 @@ export function ForgeInboxPanel({
                   }
                 />
               </div>
+              </ResizablePanel>
             )}
-          </div>
+          </ResizablePanelGroup>
         </div>
       )}
     </div>

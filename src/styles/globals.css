@@ -821,9 +821,11 @@ html *::-webkit-scrollbar {
   animation: forge-progress 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.forge-markdown h1 { font-size: 1.25em; margin: 0.9em 0 0.45em; }
-.forge-markdown h2 { font-size: 1.14em; margin: 0.85em 0 0.4em; }
-.forge-markdown h3 { font-size: 1.05em; margin: 0.75em 0 0.35em; }
+.forge-inbox .forge-markdown { font-size: 14px; line-height: 22px; font-weight: 400; }
+.forge-inbox .forge-markdown :is(p, li) { font-size: inherit; line-height: 22px; }
+.forge-markdown h1 { font-size: calc(1.25em - 1px); margin: 0.9em 0 0.45em; }
+.forge-markdown h2 { font-size: calc(1.14em - 1px); margin: 0.85em 0 0.4em; }
+.forge-markdown h3 { font-size: calc(1.05em - 1px); margin: 0.75em 0 0.35em; }
 .forge-markdown p { margin: 0.45em 0; line-height: 1.65; }
 .forge-markdown ul,
 .forge-markdown ol { margin: 0.4em 0; padding-left: 1.45em; }

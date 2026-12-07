@@ -3,7 +3,6 @@ import { Input } from "@/components/ui/input";
 import { openExternalUrl } from "@/lib/external-link";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { NotepadDockContext } from "@/modules/notepad/NotepadDockContext";
 import {
   Alert02Icon,
   AppWindowIcon,
@@ -19,7 +18,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   useCallback,
-  useContext,
   useEffect,
   useEffectEvent,
   useRef,
@@ -101,13 +99,13 @@ function boundsEqual(
 export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
   const t = useT();
   const nativeChildMode = isTauriWebRuntime();
-  const notepadDock = useContext(NotepadDockContext);
   const [draftUrl, setDraftUrl] = useState(url);
   const [urlError, setUrlError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [probe, setProbe] = useState<WebProbeResult | null>(null);
   const [dismissedNotice, setDismissedNotice] = useState(false);
+  const [forceVisible, setForceVisible] = useState(false);
   const [blockedJump, setBlockedJump] = useState<{
     url: string;
     reason: string;
@@ -126,7 +124,13 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
     viewportRef,
     nativeChildMode && active,
   );
-  const effectivelyVisible = nativeChildMode && active && !overlayBlocked;
+  useEffect(() => {
+    if (!overlayBlocked || !active) {
+      setForceVisible(false);
+    }
+  }, [active, overlayBlocked]);
+  const effectivelyVisible =
+    nativeChildMode && active && (!overlayBlocked || forceVisible);
 
   const armLoadingTimeout = useCallback(() => {
     if (loadingTimeoutRef.current !== null) {
@@ -528,10 +532,6 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
           )}
         />
 
-        {nativeChildMode && active && notepadDock?.tabId === tabId && (
-          <div ref={notepadDock.setHost} className="flex shrink-0 items-center" />
-        )}
-
         {!nativeChildMode &&
           (probe?.frameBlocked || (probe && !probe.reachable)) &&
           dismissedNotice && (
@@ -654,6 +654,17 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
             <div className="max-w-sm truncate font-mono text-[11px] text-muted-foreground">
               {overlayBlocked ? t("Restore automatically when closed") : url}
             </div>
+            {overlayBlocked && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setForceVisible(true)}
+                className="mt-1 h-7 text-xs"
+              >
+                {t("Force show web view")}
+              </Button>
+            )}
           </div>
         ) : (
           <>

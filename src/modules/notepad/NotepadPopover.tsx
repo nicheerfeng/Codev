@@ -653,9 +653,9 @@ function resizePanel(origin: PanelBox, edge: Edge, dx: number, dy: number) {
 }
 
 export function NotepadPopover({
-  toolbarHost,
+  dockHost = null,
 }: {
-  toolbarHost: HTMLElement | null;
+  dockHost?: HTMLElement | null;
 }) {
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("todo");
@@ -931,26 +931,21 @@ export function NotepadPopover({
     </>
   );
 
-  const trigger = toolbarHost
+  const trigger = dockHost
     ? createPortal(
-        <Tooltip delayDuration={260}>
-          <TooltipTrigger asChild>
-            <button
-              ref={triggerRef}
-              type="button"
-              aria-label="记事本"
-              aria-expanded={open}
-              className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
-              onClick={() => setOpen((value) => !value)}
-            >
-              {triggerIcon}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="top" sideOffset={4} avoidCollisions={false}>
-            记事本
-          </TooltipContent>
-        </Tooltip>,
-        toolbarHost,
+        <button
+          ref={triggerRef}
+          type="button"
+          data-no-drag
+          aria-label="记事本"
+          title={"记事本（已暂靠顶栏）\n网页展示期间自动收靠至此以防遮挡，切回文件后恢复悬浮。"}
+          aria-expanded={open}
+          className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {triggerIcon}
+        </button>,
+        dockHost,
       )
     : (
       <div

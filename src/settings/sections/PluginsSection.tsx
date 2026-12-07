@@ -74,7 +74,7 @@ export function PluginsSection() {
       </SettingRow>
       <SettingRow
         title="记事本"
-        description="在主界面右侧悬浮记录项目待办。"
+        description="在主界面悬浮记录项目待办；原生网页展示时自动收靠至顶栏文件树旁以防遮挡，切回文件或终端后自动还原。"
       >
         <Switch
           checked={enabled[NOTEPAD_PLUGIN_ID]}

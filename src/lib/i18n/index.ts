@@ -370,6 +370,7 @@ const ZH: Record<string, string> = {
   "Web view paused while menu or dialog is open":
     "浮层菜单或弹窗展开中，网页已暂隐",
   "Restore automatically when closed": "关闭浮层后自动恢复显示",
+  "Force show web view": "强制显示网页",
   "Loading embedded web view...": "正在加载内嵌网页视图...",
 };
 

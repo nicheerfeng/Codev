@@ -332,20 +332,4 @@ impl VcsService {
         };
         Some((summary, snap))
     }
-
-    pub async fn revert_turn_changes(&self, session_id: &str, cwd: &str) -> Result<(), String> {
-        let Some(summary) = self.compute_turn_diff(session_id, cwd) else {
-            return Err("未找到本轮基线记录，无法自动撤销".into());
-        };
-        if summary.new_commits > 0 {
-            return Err(
-                "本轮期间产生了新提交，请在 Git 历史面板中使用 Revert 安全回滚。".into(),
-            );
-        }
-        let paths: Vec<String> = summary.changed_files.into_iter().map(|f| f.path).collect();
-        if paths.is_empty() {
-            return Ok(());
-        }
-        self.discard_files(&summary.worktree_root, paths).await
-    }
 }

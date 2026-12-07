@@ -41,6 +41,7 @@ import {
 
 type Props = {
   onToggleSidebar: () => void;
+  notepadSlotRef?: (node: HTMLDivElement | null) => void;
   onOpenSettings: () => void;
   terminalPanelCollapsed: boolean;
   onToggleTerminalPanel: () => void;
@@ -317,6 +318,7 @@ function WebUrlLauncher({
 
 export function Header({
   onToggleSidebar,
+  notepadSlotRef,
   onOpenSettings,
   terminalPanelCollapsed,
   onToggleTerminalPanel,
@@ -373,6 +375,7 @@ export function Header({
           >
             <HugeiconsIcon icon={FolderTreeIcon} size={16} strokeWidth={1.75} />
           </Button>
+          <div ref={notepadSlotRef} className="flex shrink-0 items-center" />
         </div>
 
         <div data-tauri-drag-region className="h-full min-w-0 flex-1" />

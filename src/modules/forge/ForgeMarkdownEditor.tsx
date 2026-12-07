@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useRef,
   useState,
@@ -71,9 +72,9 @@ export function ForgeMarkdownEditor({
   placeholder,
   disabled = false,
   compact = false,
-  minHeight = compact ? 32 : 84,
-  maxAutoHeight = compact ? 150 : 240,
-  submitOnEnter = compact,
+  minHeight = compact ? 60 : 104,
+  maxAutoHeight = Number.POSITIVE_INFINITY,
+  submitOnEnter = false,
   onSubmitShortcut,
   onUploadingChange,
   actionSlot,
@@ -100,18 +101,27 @@ export function ForgeMarkdownEditor({
   }, [uploading, onUploadingChange]);
 
   // Auto-grow height when typing/pasting while respecting manual drag resize
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    if (manualHeight !== null) {
-      if (compact) {
-        el.style.height = `${clamp(manualHeight, minHeight, 320)}px`;
+    const resize = () => {
+      if (compact && (manualHeight !== null || !value)) {
+        el.style.height = `${manualHeight ?? minHeight}px`;
+        return;
       }
-      return;
-    }
-    el.style.height = "auto";
-    const nextHeight = clamp(el.scrollHeight, minHeight, maxAutoHeight);
-    el.style.height = `${nextHeight}px`;
+      el.style.height = "auto";
+      const limit = (el.closest(".forge-inbox")?.clientHeight || window.innerHeight) * 0.4;
+      el.style.height = `${clamp(el.scrollHeight, minHeight, Math.max(minHeight, Math.min(maxAutoHeight, limit)))}px`;
+    };
+    resize();
+    if (!compact || !el.parentElement) return;
+    let width = el.parentElement.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const next = el.parentElement?.clientWidth ?? width;
+      if (width !== next) { width = next; resize(); }
+    });
+    observer.observe(el.parentElement);
+    return () => observer.disconnect();
   }, [value, minHeight, maxAutoHeight, manualHeight, compact]);
 
   const uploadImages = useCallback(
@@ -303,7 +313,7 @@ export function ForgeMarkdownEditor({
         e.preventDefault();
         onSubmitShortcut();
       }
-    } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    } else if (!e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
       onSubmitShortcut();
     }
@@ -366,7 +376,6 @@ export function ForgeMarkdownEditor({
           <span className="h-0.5 w-8 rounded-full bg-border/60 transition-colors group-hover:bg-primary/70" />
         </div>
         {hiddenFileInput}
-        <div className="flex items-end gap-1.5">
           <div className="relative flex min-w-0 flex-1 items-end rounded border border-border/70 bg-background/70 focus-within:border-primary/60">
             <textarea
               ref={textareaRef}
@@ -375,13 +384,13 @@ export function ForgeMarkdownEditor({
               onPaste={handlePaste}
               onKeyDown={handleKeyDown}
               disabled={disabled}
-              rows={1}
+              rows={2}
               style={{ minHeight: `${minHeight}px` }}
               placeholder={
-                placeholder ?? "回复评论（Enter 发送，Shift+Enter 换行，支持粘贴/拖入图片）…"
+                placeholder ?? "回复评论…"
               }
               className={cn(
-                "reader-scrollbar w-full resize-none overflow-y-auto bg-transparent px-2 py-1.5 text-[11px] leading-[1.45] outline-none disabled:opacity-50",
+                "reader-scrollbar w-full resize-none overflow-y-auto bg-transparent pl-9 pr-16 py-1.5 text-[14px] leading-[22px] outline-none disabled:opacity-50",
                 textareaClassName,
               )}
             />
@@ -394,7 +403,7 @@ export function ForgeMarkdownEditor({
                   ? "正在上传图片…"
                   : "上传图片（也可 Ctrl+V 粘贴或拖入图片）"
               }
-              className="mb-1 mr-1 shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+              className="absolute bottom-1 left-1 shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
             >
               <HugeiconsIcon
                 icon={uploading ? Refresh01Icon : ImageAdd01Icon}
@@ -402,9 +411,8 @@ export function ForgeMarkdownEditor({
                 className={uploading ? "animate-spin text-primary" : ""}
               />
             </button>
+            <div className="absolute bottom-1 right-1">{actionSlot}</div>
           </div>
-          {actionSlot}
-        </div>
       </div>
     );
   }
@@ -429,7 +437,7 @@ export function ForgeMarkdownEditor({
         style={{ minHeight: `${minHeight}px` }}
         placeholder={placeholder}
         className={cn(
-          "reader-scrollbar block w-full resize-y overflow-y-auto bg-transparent p-2 text-[11px] leading-relaxed outline-none disabled:opacity-50",
+          "reader-scrollbar block w-full resize-y overflow-y-auto bg-transparent p-2 text-[14px] leading-[22px] outline-none disabled:opacity-50",
           textareaClassName,
         )}
       />

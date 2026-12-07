@@ -133,7 +133,6 @@ export const HOST_OPS = {
   vcsPush: "vcs.push",
   vcsDoctorCheck: "vcs.doctor.check",
   vcsDoctorFix: "vcs.doctor.fix",
-  vcsTurnRevert: "vcs.turn.revert",
 
   // Forge
   forgeRepos: "forge.repos",

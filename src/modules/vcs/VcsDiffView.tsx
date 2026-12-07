@@ -1,11 +1,17 @@
+import { EditorPane } from "@/modules/editor/EditorPane";
+import { HtmlPreviewPane } from "@/modules/html/HtmlPreviewPane";
+import { MarkdownPreviewPane } from "@/modules/markdown/MarkdownPreviewPane";
+import { isHtmlPath, isMarkdownPath } from "@/lib/utils";
+import { usePreferencesStore } from "@/modules/settings/preferences";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { currentWorkspaceEnv } from "@/modules/workspace";
+import { invoke } from "@tauri-apps/api/core";
 import { buildSharedExtensions } from "@/modules/editor/lib/extensions";
 import { useEditorThemeExt } from "@/modules/editor/lib/useEditorThemeExt";
 import { mergeConflictAcceptBoth, parseUnifiedHunks } from "@/modules/vcs/hunks";
 import { useVcsStore } from "@/modules/vcs/store";
 import type { VcsConflictVersions, VcsDiffPayload } from "@/modules/vcs/types";
-import { MergeView, unifiedMergeView } from "@codemirror/merge";
+import { MergeView } from "@codemirror/merge";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
@@ -28,11 +34,13 @@ export function VcsDiffView({
   conflict?: boolean;
   commitHash?: string;
 }) {
+  const [reading, setReading] = useState(false);
+  const markdownDefault = usePreferencesStore(state => state.markdownDefaultView);
+  const [format, setFormat] = useState<"raw" | "rendered">(() => isHtmlPath(path) ? "rendered" : markdownDefault);
   const theme = useEditorThemeExt();
   const [payload, setPayload] = useState<VcsDiffPayload | null>(null);
   const [conflictData, setConflictData] = useState<VcsConflictVersions | null>(null);
   const [resolvedText, setResolvedText] = useState("");
-  const [viewMode, setViewMode] = useState<"side-by-side" | "unified">("side-by-side");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -118,7 +126,7 @@ export function VcsDiffView({
   // Render Side-by-Side MergeView directly inside mergeHostRef
   useEffect(() => {
     const container = mergeHostRef.current;
-    if (!container || conflict || viewMode !== "side-by-side" || !payload || payload.binary) {
+    if (!container || conflict || !payload || payload.binary) {
       mergeViewRef.current?.destroy();
       mergeViewRef.current = null;
       return;
@@ -144,22 +152,17 @@ export function VcsDiffView({
       mergeViewRef.current?.destroy();
       mergeViewRef.current = null;
     };
-  }, [conflict, payload, theme, viewMode]);
+  }, [conflict, payload, theme]);
 
-  const unifiedExtensions = useMemo(() => {
-    if (!payload) return [EditorState.readOnly.of(true)];
-    return [
-      ...buildSharedExtensions(),
-      EditorState.readOnly.of(true),
-      EditorView.editable.of(false),
-      unifiedMergeView({
-        original: payload.original,
-        highlightChanges: true,
-        gutter: true,
-        mergeControls: false,
-      }),
-    ];
-  }, [payload]);
+  const filePath = `${repoRoot.replace(/[\\/]+$/, "")}/${path}`;
+  const [availablePath, setAvailablePath] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void invoke<{ kind: string }>("fs_stat", { path: filePath, workspace: currentWorkspaceEnv() })
+      .then(stat => { if (active) setAvailablePath(stat.kind === "file" ? filePath : null); })
+      .catch(() => { if (active) setAvailablePath(null); });
+    return () => { active = false; };
+  }, [filePath, payload]);
 
   const handleHunk = async (hunkPatch: string, action: "stage" | "unstage" | "discard") => {
     setBusy(true);
@@ -320,30 +323,8 @@ export function VcsDiffView({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setViewMode("side-by-side")}
-            className={cn(
-              "rounded px-2 py-0.5 text-[11px]",
-              viewMode === "side-by-side"
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:bg-muted",
-            )}
-          >
-            并排对比
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("unified")}
-            className={cn(
-              "rounded px-2 py-0.5 text-[11px]",
-              viewMode === "unified"
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:bg-muted",
-            )}
-          >
-            内联对比
-          </button>
+          <Button size="sm" variant={!reading ? "secondary" : "ghost"} aria-pressed={!reading} className="h-6 px-2 text-[11px]" onClick={() => setReading(false)}>并排对比</Button>
+          <Button size="sm" variant={reading ? "secondary" : "ghost"} aria-pressed={reading} className="h-6 px-2 text-[11px]" disabled={availablePath !== filePath} title={availablePath !== filePath ? "工作区中没有可读取的文件" : undefined} onClick={() => setReading(true)}>当前文件</Button>
           <Button
             size="sm"
             variant="ghost"
@@ -356,7 +337,7 @@ export function VcsDiffView({
         </div>
       </header>
 
-      {!commitHash && parsedHunks.hunks.length > 0 && (
+      {!reading && !commitHash && parsedHunks.hunks.length > 0 && (
         <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border/50 bg-muted/20 px-3 py-1">
           <span className="shrink-0 text-[10px] text-muted-foreground">代码块级操作：</span>
           {parsedHunks.hunks.map((hunk, i) => (
@@ -401,23 +382,29 @@ export function VcsDiffView({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      {reading && (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {availablePath !== filePath ? <p>工作区中没有可读取的文件</p> : format === "rendered" && isMarkdownPath(path) ? (
+            <MarkdownPreviewPane path={filePath} visible onSetView={setFormat} />
+          ) : format === "rendered" && isHtmlPath(path) ? (
+            <HtmlPreviewPane path={filePath} onSetView={setFormat} onFocusSearch={() => {}} />
+          ) : (
+            <div className="flex h-full min-h-0 flex-col">
+              {(isMarkdownPath(path) || isHtmlPath(path)) && <button className="self-end px-2 text-xs" onClick={() => setFormat("rendered")}>渲染预览</button>}
+              <div className="min-h-0 flex-1"><EditorPane path={filePath} readOnly /></div>
+            </div>
+          )}
+        </div>
+      )}
+      <div hidden={reading} className="min-h-0 flex-1 overflow-auto">
         {payload?.binary ? (
           <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
             当前文件为二进制内容，无法文本对照预览。
           </div>
-        ) : payload && viewMode === "side-by-side" ? (
+        ) : payload ? (
           <div
             ref={mergeHostRef}
             className="codev-vcs-merge h-full min-h-0 [&_.cm-mergeView]:h-full [&_.cm-mergeViewEditors]:min-h-full [&_.cm-editor]:text-[12px]"
-          />
-        ) : payload ? (
-          <CodeMirror
-            value={payload.modified}
-            theme={theme}
-            extensions={unifiedExtensions}
-            height="100%"
-            className="h-full min-h-0 text-[12px]"
           />
         ) : (
           <pre className="p-3 font-mono text-[11px] text-muted-foreground">

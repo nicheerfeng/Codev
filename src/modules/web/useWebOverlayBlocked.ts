@@ -8,14 +8,12 @@ const OVERLAY_SELECTOR = [
   '[role="alertdialog"]',
   '[role="menu"]',
   '[role="listbox"]',
-  '[data-slot="tooltip-content"]',
   '[data-slot="dialog-content"]',
   '[data-slot="alert-dialog-content"]',
   '[data-slot="sheet-content"]',
   '[data-slot="popover-content"]',
   '[data-slot="context-menu-content"]',
   '[data-slot="dropdown-menu-content"]',
-  "[data-sonner-toast]",
 ].join(",");
 
 function isOverlayNodeVisible(el: HTMLElement): boolean {
@@ -41,6 +39,13 @@ function hasBlockingOverlay(bounds: DOMRect | null): boolean {
   const nodes = document.querySelectorAll<HTMLElement>(OVERLAY_SELECTOR);
   for (const node of nodes) {
     if (!isOverlayNodeVisible(node)) continue;
+    // 悬停 Tooltip 不遮断网页浏览，避免鼠标经过工具栏图标时整个网页闪烁暂隐。
+    if (
+      node.hasAttribute("data-radix-popper-content-wrapper") &&
+      node.querySelector(':scope > [data-slot="tooltip-content"]') !== null
+    ) {
+      continue;
+    }
     const rect = node.getBoundingClientRect();
     if (rectsOverlap(bounds, rect)) {
       return true;

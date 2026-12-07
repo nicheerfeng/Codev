@@ -91,7 +91,6 @@ export function VcsPanel({
   const stageAll = useVcsStore((s) => s.stageAll);
   const discard = useVcsStore((s) => s.discard);
   const commit = useVcsStore((s) => s.commit);
-  const aiCommit = useVcsStore((s) => s.aiCommit);
   const ruleCommit = useVcsStore((s) => s.ruleCommit);
   const fetchRemote = useVcsStore((s) => s.fetch);
   const pullRemote = useVcsStore((s) => s.pull);
@@ -115,7 +114,6 @@ export function VcsPanel({
 
   const [tab, setTab] = useState<VcsTab>("changes");
   const [message, setMessage] = useState("");
-  const [amend, setAmend] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<{ code: string | null; message: string } | null>(null);
@@ -208,11 +206,11 @@ export function VcsPanel({
     });
   };
 
-  const handleGenerateAiMessage = async () => {
+  const handleGenerateMessage = async () => {
     if (!repoRoot) return;
     setAiBusy(true);
     try {
-      const generated = await aiCommit(repoRoot);
+      const generated = await ruleCommit(repoRoot);
       setMessage(generated);
     } catch (error) {
       toast.error(parseVcsError(error).message);
@@ -221,38 +219,15 @@ export function VcsPanel({
     }
   };
 
-  const handleCommit = async (alsoPush: boolean) => {
-    if (!repoRoot) return;
-    if (!message.trim()) {
-      toast.error("请输入提交说明");
-      return;
-    }
-    if (staged.length === 0 && !amend) {
-      // Auto stage working changes when staged is empty? Wait: prompt explicitly or auto-stage tracked!
-      toast.info("暂存区为空，请先点击文件右侧 + 暂存更改");
-      return;
-    }
-    await runAction(
-      async () => {
-        await commit(repoRoot, message.trim(), {
-          amend,
-          push: alsoPush,
-          setUpstream: alsoPush && !snapshot?.upstream,
-        });
-        setMessage("");
-        setAmend(false);
-      },
-      alsoPush ? "已提交并推送到远端" : "已创建本地提交",
-    );
-  };
-
-  const handleAutoPush = async () => {
-    if (!repoRoot) return;
+  const hasChanges = staged.length > 0 || changes.length > 0;
+  const pushOnly = !hasChanges && (snapshot?.ahead ?? 0) > 0;
+  const handleCommit = async (automatic: boolean) => {
+    if (!repoRoot || busy || aiBusy || (!automatic && !message.trim())) return;
     if (conflicts.length > 0) {
       toast.error("存在未解决的合并冲突，请先解决冲突后再自动推送");
       return;
     }
-    if (staged.length === 0 && changes.length === 0 && !amend) {
+    if (!hasChanges) {
       if ((snapshot?.ahead ?? 0) > 0) {
         await runAction(
           () => pushRemote(repoRoot, !snapshot?.upstream),
@@ -265,22 +240,16 @@ export function VcsPanel({
     }
 
     await runAction(async () => {
-      if (staged.length === 0 && changes.length > 0) {
-        await stageAll(repoRoot, true);
-      }
-      let usedMessage = message.trim();
-      if (!usedMessage) {
-        usedMessage = await ruleCommit(repoRoot);
-        setMessage(usedMessage);
-      }
+      await stageAll(repoRoot, true);
+      const usedMessage = automatic ? await ruleCommit(repoRoot) : message.trim();
       await commit(repoRoot, usedMessage, {
-        amend,
+        amend: false,
         push: true,
         setUpstream: !snapshot?.upstream,
       });
       setMessage("");
-      setAmend(false);
-      toast.success(`已自动提交并推送：${usedMessage}`);
+
+      toast.success(`已提交并推送：${usedMessage}`);
     });
   };
 
@@ -577,7 +546,7 @@ export function VcsPanel({
                   <textarea
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="输入提交说明（Ctrl+Enter 提交）…"
+                    placeholder="输入提交说明（Ctrl+Enter 提交并推送）…"
                     rows={3}
                     onKeyDown={(e) => {
                       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
@@ -590,8 +559,8 @@ export function VcsPanel({
                   <button
                     type="button"
                     disabled={aiBusy}
-                    onClick={() => void handleGenerateAiMessage()}
-                    title="由独立 Agent 根据变更生成提交信息"
+                    onClick={() => void handleGenerateMessage()}
+                    title="按规则生成提交说明，确认后再提交"
                     className="absolute top-1.5 right-1.5 rounded p-1 text-muted-foreground hover:bg-muted hover:text-primary disabled:opacity-40"
                   >
                     <HugeiconsIcon
@@ -601,43 +570,27 @@ export function VcsPanel({
                     />
                   </button>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <label className="flex cursor-pointer items-center gap-1 text-[10.5px] text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={amend}
-                      onChange={(e) => setAmend(e.target.checked)}
-                      className="size-3 rounded"
-                    />
-                    追加上次提交 (--amend)
-                  </label>
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <div className="flex items-center gap-1">
                     <Button
                       size="sm"
-                      className="h-6 px-2.5 text-[10.5px]"
-                      disabled={busy || aiBusy}
+                      variant="outline"
+                      className="h-6 px-2 text-[10.5px]"
+                      disabled={busy || aiBusy || !hasChanges || !message.trim() || conflicts.length > 0}
+                      title="全部暂存，使用输入框的说明提交并推送"
                       onClick={() => void handleCommit(false)}
                     >
-                      提交
+                      手动提交并推送
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       className="h-6 px-2 text-[10.5px]"
-                      disabled={busy || aiBusy}
+                      disabled={busy || aiBusy || conflicts.length > 0 || (!hasChanges && !pushOnly)}
+                      title={pushOnly ? "只推送已有提交" : "全部暂存，按规则生成说明并提交推送，不使用输入框草稿"}
                       onClick={() => void handleCommit(true)}
                     >
-                      提交并推送
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="h-6 px-2 text-[10.5px]"
-                      disabled={busy || aiBusy}
-                      title="自动暂存更改；提交说明留空时按变更统计生成规则说明，若已手写则保留原文，一键提交并推送"
-                      onClick={() => void handleAutoPush()}
-                    >
-                      自动推送
+                      {pushOnly ? "推送本地提交" : "自动提交并推送"}
                     </Button>
                   </div>
                 </div>
@@ -673,16 +626,6 @@ export function VcsPanel({
                 <section className="space-y-0.5">
                   <div className="flex items-center justify-between px-1 text-[10px] font-medium text-muted-foreground">
                     <span>工作区更改（{changes.length}）</span>
-                    {changes.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void runAction(() => stageAll(snapshot.worktreeRoot, true))}
-                        className="hover:text-foreground"
-                      >
-                        全部暂存 +
-                      </button>
-                    )}
                   </div>
                   {changes.length === 0 && staged.length === 0 && conflicts.length === 0 ? (
                     <div className="flex items-center gap-1.5 px-2 py-4 text-[11px] text-muted-foreground">

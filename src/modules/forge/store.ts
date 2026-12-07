@@ -155,9 +155,10 @@ export type ForgeStoreState = {
   updateIssue: (
     target: ForgeTarget,
     number: number,
-    title: string,
-    body: string,
+    title?: string,
+    body?: string,
   ) => Promise<ForgeIssue>;
+  updateComment: (target: ForgeTarget, commentId: number, body: string) => Promise<ForgeComment>;
   uploadForgeImage: (
     target: ForgeTarget,
     data: string,
@@ -376,6 +377,10 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     return issue;
   },
 
+  updateComment: async (target, commentId, body) => {
+    const result = await agentClient.request<{ comment: ForgeComment }>("forge.comment.update", { ...toForgeTargetPayload(target), commentId, body });
+    return result.comment;
+  },
   updateIssue: async (target, number, title, body) => {
     const res = await agentClient.request<{ issue: ForgeIssue }>(
       "forge.issue.update",
@@ -394,6 +399,10 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
             inbox.repo?.fullName.toLowerCase() !== scopeName
           ) {
             continue;
+          }
+          if (inbox.pulls.some(pr => pr.number === issue.number)) {
+            nextInboxes[key] = { ...inbox, pulls: inbox.pulls.map(pr => pr.number === issue.number ? { ...pr, title: issue.title, body: issue.body } : pr) };
+            changed = true;
           }
           const idx = inbox.issues.findIndex((i) => i.number === issue.number);
           if (idx >= 0) {

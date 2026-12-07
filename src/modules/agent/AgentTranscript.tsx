@@ -60,7 +60,6 @@ import {
 } from "@/modules/voice/output";
 import { splitInlineThinking } from "./inlineThinking";
 import { usePreferencesStore } from "@/modules/settings/preferences";
-import { TurnGitCard } from "@/modules/vcs/TurnGitCard";
 import type { VcsTurnDiffSummary } from "@/modules/vcs/types";
 import {
   EditDiffView,
@@ -1006,9 +1005,9 @@ export function AgentTranscript({
   const chatMode = isChatWorkspace(sessionWorkspace);
   const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled) && !chatMode;
   const cwd = sessionWorkspace?.cwd ?? "";
-  const turnGit = chatMode
-    ? null
-    : ((session.statuses?.turnGit as VcsTurnDiffSummary | undefined) ?? null);
+  const turnGit = gitUiEnabled
+    ? ((session.statuses?.turnGit as VcsTurnDiffSummary | undefined) ?? null)
+    : null;
   const blocks = useMemo(
     () => buildTranscriptBlocks(session.messages, turnRunning, cwd, turnGit),
     [session.messages, turnRunning, cwd, turnGit],
@@ -1779,14 +1778,6 @@ export function AgentTranscript({
                 onOpenFile={openPath}
                 onOpenDiff={onOpenDiff}
               />
-              {gitUiEnabled && (
-                <TurnGitCard
-                  sessionId={session.id}
-                  summary={turnGit}
-                  mobile={mobile}
-                  onOpenDiff={onOpenDiff}
-                />
-              )}
               {session.pendingRequests.map((request) => (
                 <StructuredRequestCard
                   key={request.id}

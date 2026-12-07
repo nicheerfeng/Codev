@@ -815,9 +815,18 @@ pub fn create_comment(
         "{base}/repos/{}/{}/issues/{number}/comments",
         repo.owner, repo.repo
     );
+    write_comment(&url, token, "POST", body)
+}
+
+pub fn update_comment(repo: &ForgeRepoRef, token: &str, id: u64, body: &str) -> Result<ForgeComment, String> {
+    let url = format!("{}/repos/{}/{}/issues/comments/{id}", api_base(repo), repo.owner, repo.repo);
+    write_comment(&url, token, "PATCH", body)
+}
+
+fn write_comment(url: &str, token: &str, method: &str, body: &str) -> Result<ForgeComment, String> {
     let c = api_request_with_accept(
-        "POST",
-        &url,
+        method,
+        url,
         Some(token),
         ACCEPT_FULL_JSON,
         Some(json!({ "body": body })),
@@ -856,18 +865,21 @@ pub fn update_issue(
     repo: &ForgeRepoRef,
     token: &str,
     number: u64,
-    title: &str,
-    body: &str,
+    title: Option<&str>,
+    body: Option<&str>,
     viewer_login: Option<&str>,
 ) -> Result<ForgeIssue, String> {
     let base = api_base(repo);
     let url = format!("{base}/repos/{}/{}/issues/{number}", repo.owner, repo.repo);
+    let mut fields = json!({});
+    if let Some(value) = title { fields["title"] = json!(value); }
+    if let Some(value) = body { fields["body"] = json!(value); }
     let item = api_request_with_accept(
         "PATCH",
         &url,
         Some(token),
         ACCEPT_FULL_JSON,
-        Some(json!({ "title": title, "body": body })),
+        Some(fields),
     )?;
     Ok(parse_forge_issue(&item, viewer_login))
 }

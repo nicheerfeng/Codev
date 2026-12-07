@@ -218,6 +218,7 @@ function EditorGroup({
           {showGitDiff && activeTab?.kind === "git-diff" && (
             <div className="absolute inset-0">
               <VcsDiffView
+                key={activeTab.id}
                 repoRoot={activeTab.repoRoot}
                 path={activeTab.path}
                 diff={activeTab.diff}

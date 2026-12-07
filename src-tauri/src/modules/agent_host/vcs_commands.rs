@@ -531,20 +531,6 @@ impl Host {
                 .map_err(|e| e.to_string())??;
                 Ok(json!({ "ok": true }))
             }
-            "vcs.turn.revert" => {
-                self.require_vcs_write(principal)?;
-                let sid = sid_opt.ok_or("缺少会话标识")?;
-                let cwd = self.session_cwd(sid).ok_or("缺少会话工作目录")?;
-                self.vcs.revert_turn_changes(sid, &cwd).await?;
-                if let Ok(rt) = self.view(sid) {
-                    let sid_clone = sid.to_string();
-                    self.update(&sid_clone, rt.instance_id.as_deref(), |v| {
-                        v.statuses.remove("turnGit");
-                    });
-                }
-                self.refresh_vcs_snapshot(&cwd).await;
-                Ok(json!({ "ok": true }))
-            }
             "forge.repos" => {
                 let extra_roots: Vec<String> = payload
                     .get("roots")
@@ -827,7 +813,8 @@ impl Host {
                 .map_err(|e| e.to_string())??;
                 Ok(json!({ "dataUrl": data_url }))
             }
-            "forge.comment.create" => {
+            operation @ ("forge.comment.create" | "forge.comment.update") => {
+                let editing = operation == "forge.comment.update";
                 self.require_vcs_write(principal)?;
                 let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
                 let repo_full_name = payload
@@ -835,7 +822,7 @@ impl Host {
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 let host = payload.get("host").and_then(Value::as_str).map(str::to_string);
-                let number = payload.get("number").and_then(Value::as_u64).ok_or("缺少编号")?;
+                let number = payload.get(if editing { "commentId" } else { "number" }).and_then(Value::as_u64).ok_or("缺少编号")?;
                 let body = text(payload, "body");
                 if body.trim().is_empty() {
                     return Err("评论内容不能为空".into());
@@ -851,7 +838,7 @@ impl Host {
                     )?;
                     let (_, tok) = forge.resolve_token();
                     let token = tok.ok_or("需要先配置 GitHub PAT 或登录 gh CLI 才能发表评论")?;
-                    gh_api::create_comment(&repo, &token, number, &body)
+                    if editing { gh_api::update_comment(&repo, &token, number, &body) } else { gh_api::create_comment(&repo, &token, number, &body) }
                 })
                 .await
                 .map_err(|e| e.to_string())??;
@@ -896,9 +883,9 @@ impl Host {
                     .map(str::to_string);
                 let host = payload.get("host").and_then(Value::as_str).map(str::to_string);
                 let number = payload.get("number").and_then(Value::as_u64).ok_or("缺少编号")?;
-                let title = text(payload, "title");
-                let body = text(payload, "body");
-                if title.trim().is_empty() {
+                let title = payload.get("title").and_then(Value::as_str).map(str::to_owned);
+                let body = payload.get("body").and_then(Value::as_str).map(str::to_owned);
+                if (title.is_none() && body.is_none()) || title.as_ref().is_some_and(|t| t.trim().is_empty()) {
                     return Err("Issue 标题不能为空".into());
                 }
                 let vcs = self.vcs.clone();
@@ -916,8 +903,8 @@ impl Host {
                         &repo,
                         &token,
                         number,
-                        &title,
-                        &body,
+                        title.as_deref(),
+                        body.as_deref(),
                         auth.login.as_deref(),
                     )?;
                     forge.update_cached_issue(&repo.full_name, &updated);

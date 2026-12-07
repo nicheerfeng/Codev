@@ -70,6 +70,7 @@ export type EditorPaneHandle = TextSearchHandle & {
 type Props = {
   path: string;
   active?: boolean;
+  readOnly?: boolean;
   overrideLanguage?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
 };
@@ -641,7 +642,9 @@ export const EditorPane = memo(
         <CodeMirror
           ref={cmRef}
           value={doc.content}
-          onChange={onChange}
+          readOnly={props.readOnly}
+          editable={!props.readOnly}
+          onChange={props.readOnly ? undefined : onChange}
           theme={themeExt}
           extensions={extensions}
           onCreateEditor={(view) => {
