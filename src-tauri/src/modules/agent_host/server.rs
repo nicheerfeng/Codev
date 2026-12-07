@@ -45,6 +45,7 @@ fn token(headers: &HeaderMap) -> Option<String> {
                 })
         })
 }
+#[allow(clippy::result_large_err)]
 fn authorize(host: &Host, headers: &HeaderMap) -> Result<Principal, Response> {
     token(headers)
         .and_then(|t| host.authenticate(&t))

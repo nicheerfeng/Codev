@@ -425,7 +425,7 @@ fn parse_number_from_api_url(url: &str) -> Option<u64> {
 }
 
 fn api_url_to_html(
-    api_url: &str,
+    _api_url: &str,
     repo_full_name: &str,
     subject_type: &str,
     number: Option<u64>,
@@ -437,8 +437,6 @@ fn api_url_to_html(
             _ => return format!("https://github.com/{repo_full_name}"),
         };
         format!("https://github.com/{repo_full_name}/{seg}/{num}")
-    } else if !api_url.is_empty() {
-        format!("https://github.com/{repo_full_name}")
     } else {
         format!("https://github.com/{repo_full_name}")
     }

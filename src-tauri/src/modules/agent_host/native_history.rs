@@ -75,109 +75,6 @@ impl NativeHistory {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::modules::agent_host::{bridge::lock, coordinator::Host};
-    use serde_json::json;
-
-    #[test]
-    fn reads_native_titles_and_skips_codex_context_blocks() {
-        let dir = tempfile::tempdir().unwrap();
-        let pi = dir.path().join("pi.jsonl");
-        let cwd = dir.path().to_string_lossy();
-        let pi_entries = [
-            json!({"type":"session","id":"pi-1","cwd":cwd}),
-            json!({"type":"message","message":{"role":"user","content":[{"type":"text","text":"你好"}]}}),
-            json!({"type":"session_info","name":"测试会话"}),
-        ];
-        std::fs::write(&pi, pi_entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
-        let (_, binding) = parse_summary(&pi, true, None).unwrap();
-        assert_eq!(binding.title, "测试会话");
-        assert!(!binding.read_only);
-
-        let codex = dir.path().join("codex.jsonl");
-        let codex_entries = [
-            json!({"type":"session_meta","payload":{"id":"codex-1","cwd":cwd}}),
-            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>ignored</environment_context>"},{"type":"input_text","text":"真实问题"}]}}),
-        ];
-        std::fs::write(&codex, codex_entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
-        let (_, binding) = parse_summary(&codex, false, None).unwrap();
-        assert_eq!(binding.title, "真实问题");
-        assert!(!binding.read_only);
-
-        // > 64 KB file should sample head (id/cwd/first_user) and tail (session_info/updated_at).
-        let big = dir.path().join("big.jsonl");
-        let filler = "a".repeat(20_000);
-        let mut lines = vec![
-            json!({"type":"session","id":"pi-big-summary","cwd":cwd}).to_string(),
-            json!({"type":"message","message":{"role":"user","content":"首个问题","timestamp":1_700_000_000_000_u64}}).to_string(),
-        ];
-        for i in 0..5 {
-            lines.push(json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":format!("{i}-{filler}")}],"timestamp":1_700_000_010_000_u64}}).to_string());
-        }
-        lines.push(json!({"type":"session_info","name":"尾部更新标题"}).to_string());
-        lines.push(json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"收尾"}],"timestamp":1_700_000_999_000_u64}}).to_string());
-        std::fs::write(&big, lines.join("\n")).unwrap();
-        assert!(std::fs::metadata(&big).unwrap().len() > 64 * 1024);
-        let (_, big_binding) = parse_summary(&big, true, None).unwrap();
-        assert_eq!(big_binding.title, "尾部更新标题");
-        assert_eq!(big_binding.updated_at, 1_700_000_999);
-    }
-
-    #[test]
-    fn merges_live_sessions_and_keeps_removed_native_sessions_hidden() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("project");
-        std::fs::create_dir(&root).unwrap();
-        let file = dir.path().join("session.jsonl");
-        let entries = [
-            json!({"type":"session","id":"pi-live","cwd":root}),
-            json!({"type":"message","message":{"role":"user","content":"hello","timestamp":1_700_000_000_000_u64}}),
-            json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"timestamp":1_700_000_120_000_u64}}),
-            json!({"type":"compaction","timestamp":"2026-11-30T02:23:56.229Z"}),
-        ];
-        std::fs::write(&file, entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
-        let (cwd, binding) = parse_summary(&file, true, None).unwrap();
-        assert_eq!(binding.updated_at, 1_700_000_120, "updated_at should follow last conversation interaction, ignoring compaction");
-        let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
-        let workspace = host.workspace(&cwd.to_string_lossy()).unwrap();
-        let live_id = host.create(&workspace.id, "pi", "live").unwrap();
-        host.update(&live_id, None, |view| {
-            view.instance_id = Some("runtime".into());
-            view.binding.native_session_id = binding.native_session_id.clone();
-            view.binding.native_session_path = binding.native_session_path.clone();
-        });
-
-        host.apply_native_history(vec![(cwd.clone(), binding.clone())]).unwrap();
-        assert_eq!(lock(&host.state).sessions.len(), 1);
-        host.update(&live_id, None, |view| {
-            view.instance_id = None;
-            view.binding.title = "我的标题".into();
-            view.binding.pinned = true;
-            view.binding.updated_at = 9_999_999_999;
-        });
-        host.persist(&live_id).unwrap();
-        host.apply_native_history(vec![(cwd.clone(), binding.clone())]).unwrap();
-        let view = host.view(&live_id).unwrap();
-        assert_eq!(view.binding.title, "我的标题");
-        assert!(view.binding.pinned);
-        assert_eq!(view.binding.updated_at, 1_700_000_120, "apply_native_history must heal polluted updated_at on persisted native sessions");
-
-        // Opening/reading history must not overwrite updated_at to now()
-        host.update(&live_id, None, |v| {
-            v.history_loaded = true;
-        });
-        assert_eq!(host.view(&live_id).unwrap().binding.updated_at, 1_700_000_120);
-
-        lock(&host.store).set_preference("hiddenNativeSessions", &json!([super::super::coordinator::native_session_key(&view.binding)])).unwrap();
-        lock(&host.store).remove_session(&live_id).unwrap();
-        lock(&host.state).sessions.remove(&live_id);
-        host.apply_native_history(vec![(cwd, binding)]).unwrap();
-        assert!(lock(&host.state).sessions.is_empty());
-    }
-}
-
 fn user_text(value: &Value) -> Option<String> {
     let is_message = |text: &&str| {
         !text.is_empty() && !["<environment_context>", "<permissions instructions>",
@@ -318,4 +215,107 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
         archived: false, pinned: false, read_only: false, imported: true, updated_at,
         preferences: SessionPreferences::default(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::agent_host::{bridge::lock, coordinator::Host};
+    use serde_json::json;
+
+    #[test]
+    fn reads_native_titles_and_skips_codex_context_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let pi = dir.path().join("pi.jsonl");
+        let cwd = dir.path().to_string_lossy();
+        let pi_entries = [
+            json!({"type":"session","id":"pi-1","cwd":cwd}),
+            json!({"type":"message","message":{"role":"user","content":[{"type":"text","text":"你好"}]}}),
+            json!({"type":"session_info","name":"测试会话"}),
+        ];
+        std::fs::write(&pi, pi_entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        let (_, binding) = parse_summary(&pi, true, None).unwrap();
+        assert_eq!(binding.title, "测试会话");
+        assert!(!binding.read_only);
+
+        let codex = dir.path().join("codex.jsonl");
+        let codex_entries = [
+            json!({"type":"session_meta","payload":{"id":"codex-1","cwd":cwd}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>ignored</environment_context>"},{"type":"input_text","text":"真实问题"}]}}),
+        ];
+        std::fs::write(&codex, codex_entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        let (_, binding) = parse_summary(&codex, false, None).unwrap();
+        assert_eq!(binding.title, "真实问题");
+        assert!(!binding.read_only);
+
+        // > 64 KB file should sample head (id/cwd/first_user) and tail (session_info/updated_at).
+        let big = dir.path().join("big.jsonl");
+        let filler = "a".repeat(20_000);
+        let mut lines = vec![
+            json!({"type":"session","id":"pi-big-summary","cwd":cwd}).to_string(),
+            json!({"type":"message","message":{"role":"user","content":"首个问题","timestamp":1_700_000_000_000_u64}}).to_string(),
+        ];
+        for i in 0..5 {
+            lines.push(json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":format!("{i}-{filler}")}],"timestamp":1_700_000_010_000_u64}}).to_string());
+        }
+        lines.push(json!({"type":"session_info","name":"尾部更新标题"}).to_string());
+        lines.push(json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"收尾"}],"timestamp":1_700_000_999_000_u64}}).to_string());
+        std::fs::write(&big, lines.join("\n")).unwrap();
+        assert!(std::fs::metadata(&big).unwrap().len() > 64 * 1024);
+        let (_, big_binding) = parse_summary(&big, true, None).unwrap();
+        assert_eq!(big_binding.title, "尾部更新标题");
+        assert_eq!(big_binding.updated_at, 1_700_000_999);
+    }
+
+    #[test]
+    fn merges_live_sessions_and_keeps_removed_native_sessions_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let file = dir.path().join("session.jsonl");
+        let entries = [
+            json!({"type":"session","id":"pi-live","cwd":root}),
+            json!({"type":"message","message":{"role":"user","content":"hello","timestamp":1_700_000_000_000_u64}}),
+            json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"timestamp":1_700_000_120_000_u64}}),
+            json!({"type":"compaction","timestamp":"2026-11-30T02:23:56.229Z"}),
+        ];
+        std::fs::write(&file, entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        let (cwd, binding) = parse_summary(&file, true, None).unwrap();
+        assert_eq!(binding.updated_at, 1_700_000_120, "updated_at should follow last conversation interaction, ignoring compaction");
+        let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+        let workspace = host.workspace(&cwd.to_string_lossy()).unwrap();
+        let live_id = host.create(&workspace.id, "pi", "live").unwrap();
+        host.update(&live_id, None, |view| {
+            view.instance_id = Some("runtime".into());
+            view.binding.native_session_id = binding.native_session_id.clone();
+            view.binding.native_session_path = binding.native_session_path.clone();
+        });
+
+        host.apply_native_history(vec![(cwd.clone(), binding.clone())]).unwrap();
+        assert_eq!(lock(&host.state).sessions.len(), 1);
+        host.update(&live_id, None, |view| {
+            view.instance_id = None;
+            view.binding.title = "我的标题".into();
+            view.binding.pinned = true;
+            view.binding.updated_at = 9_999_999_999;
+        });
+        host.persist(&live_id).unwrap();
+        host.apply_native_history(vec![(cwd.clone(), binding.clone())]).unwrap();
+        let view = host.view(&live_id).unwrap();
+        assert_eq!(view.binding.title, "我的标题");
+        assert!(view.binding.pinned);
+        assert_eq!(view.binding.updated_at, 1_700_000_120, "apply_native_history must heal polluted updated_at on persisted native sessions");
+
+        // Opening/reading history must not overwrite updated_at to now()
+        host.update(&live_id, None, |v| {
+            v.history_loaded = true;
+        });
+        assert_eq!(host.view(&live_id).unwrap().binding.updated_at, 1_700_000_120);
+
+        lock(&host.store).set_preference("hiddenNativeSessions", &json!([super::super::coordinator::native_session_key(&view.binding)])).unwrap();
+        lock(&host.store).remove_session(&live_id).unwrap();
+        lock(&host.state).sessions.remove(&live_id);
+        host.apply_native_history(vec![(cwd, binding)]).unwrap();
+        assert!(lock(&host.state).sessions.is_empty());
+    }
 }

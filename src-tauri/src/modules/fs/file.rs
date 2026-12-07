@@ -561,6 +561,7 @@ pub async fn fs_find_text(
 
 /// 对单个文本文件执行字面量替换，使用临时文件完成原子更新。
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn fs_replace_text(
     path: String,
     query: String,

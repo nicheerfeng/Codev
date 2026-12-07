@@ -62,12 +62,14 @@ mod secrets {
     }
     pub fn set(id: &str, value: &str) -> Result<(), String> {
         let mut name = target(id);
-        let mut credential = CREDENTIALW::default();
-        credential.Type = CRED_TYPE_GENERIC;
-        credential.TargetName = name.as_mut_ptr();
-        credential.CredentialBlobSize = value.len().try_into().map_err(|_| "密钥过长")?;
-        credential.CredentialBlob = value.as_ptr() as *mut u8;
-        credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        let credential = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: name.as_mut_ptr(),
+            CredentialBlobSize: value.len().try_into().map_err(|_| "密钥过长")?,
+            CredentialBlob: value.as_ptr() as *mut u8,
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
         if unsafe { CredWriteW(&credential, 0) } == 0 { return Err(format!("保存系统凭据失败：{}", std::io::Error::last_os_error())); }
         Ok(())
     }

@@ -558,7 +558,7 @@ pub(super) fn read_git_config(repo: Option<&Path>, key: &str) -> Option<String> 
     (!text.is_empty()).then_some(text)
 }
 
-fn parse_ref_badges(raw_refs: &str, head_branch: &str) -> Vec<VcsRefBadge> {
+fn parse_ref_badges(raw_refs: &str, _head_branch: &str) -> Vec<VcsRefBadge> {
     if raw_refs.trim().is_empty() {
         return vec![];
     }
@@ -585,11 +585,7 @@ fn parse_ref_badges(raw_refs: &str, head_branch: &str) -> Vec<VcsRefBadge> {
             } else if token.contains('/') && !token.starts_with("feat/") && !token.starts_with("fix/") && !token.starts_with("codev/") {
                 VcsRefBadge {
                     label: token.to_string(),
-                    kind: if !head_branch.is_empty() && token.ends_with(&format!("/{head_branch}")) {
-                        "remote".into()
-                    } else {
-                        "remote".into()
-                    },
+                    kind: "remote".into(),
                 }
             } else {
                 VcsRefBadge {
