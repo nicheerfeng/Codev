@@ -325,12 +325,14 @@ pub(super) fn mark_saved(data: &Path, binding: &SessionBinding) -> Result<(), St
         .map_err(|_| "无法记录 Pi Rust 存档状态".into())
 }
 
+pub(super) type LaunchSpec = (Vec<String>, Vec<(&'static str, Option<String>)>);
+
 pub(super) fn launch_args(
     data: &Path,
     binding: &SessionBinding,
     cwd: &str,
     trusted: bool,
-) -> Result<(Vec<String>, Vec<(&'static str, Option<String>)>), String> {
+) -> Result<LaunchSpec, String> {
     let directory = session_dir(data, &binding.id, true)?;
     let profile = install::ensure_profile(data)?;
     let append_system = ensure_append_system(data)?;

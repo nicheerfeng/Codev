@@ -119,6 +119,7 @@ pub async fn fs_search_query(
 }
 
 /// 分批推送命中，超过二十万个文件才停止扫描。
+#[allow(clippy::too_many_arguments)]
 fn search_walk(roots: Vec<String>, query: String, limit: Option<usize>, workspace: Option<WorkspaceEnv>, show_hidden: Option<bool>, include_generated: bool, scan_limit: usize, cancel: &AtomicBool, progress: Option<&dyn Fn(Vec<SearchHit>)>) -> Result<SearchResult, String> {
     let q = query.trim();
     if q.is_empty() {
