@@ -72,6 +72,10 @@ jobs:
         with:
           tool: cargo-nextest,cargo-machete
 
+      - name: Ensure dist placeholder exists for tauri-build
+        shell: bash
+        run: mkdir -p dist
+
       - name: cargo check
         working-directory: src-tauri
         run: cargo check --all-targets --locked
@@ -112,6 +116,10 @@ jobs:
         with:
           tool: cargo-nextest
 
+      - name: Ensure dist placeholder exists for tauri-build
+        shell: bash
+        run: mkdir -p dist
+
       - name: cargo check
         working-directory: src-tauri
         run: cargo check --all-targets --locked
@@ -147,6 +155,10 @@ jobs:
       - uses: taiki-e/install-action@v2.85.12
         with:
           tool: cargo-llvm-cov,cargo-nextest
+
+      - name: Ensure dist placeholder exists for tauri-build
+        shell: bash
+        run: mkdir -p dist
 
       - name: Generate coverage
         working-directory: src-tauri
