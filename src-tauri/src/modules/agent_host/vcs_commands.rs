@@ -552,7 +552,7 @@ impl Host {
                 let vcs = self.vcs.clone();
                 let forge = self.forge.clone();
                 let (repos, auth) = tokio::task::spawn_blocking(move || {
-                    for dir in extra_roots.into_iter().chain(workspace_cwds.into_iter()) {
+                    for dir in extra_roots.into_iter().chain(workspace_cwds) {
                         let _ = vcs.snapshot(&dir);
                     }
                     let mut local_map: HashMap<String, (ForgeRepoRef, String)> = HashMap::new();
@@ -571,7 +571,7 @@ impl Host {
 
                     let mut merged: Vec<ForgeRepoOption> = Vec::new();
                     let mut seen = std::collections::HashSet::new();
-                    for (_, (repo, local_root)) in local_map.iter() {
+                    for (repo, local_root) in local_map.values() {
                         let key = repo.full_name.to_ascii_lowercase();
                         if !seen.insert(key) {
                             continue;

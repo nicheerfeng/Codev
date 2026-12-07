@@ -222,13 +222,10 @@ fn extract_html_image_urls(html: &str) -> Vec<String> {
 
 fn extract_asset_key(url: &str) -> Option<&str> {
     let without_query = url.split(['?', '#']).next().unwrap_or(url);
-    let rest = if let Some(pos) = without_query.find("/user-attachments/assets/") {
-        &without_query[pos + "/user-attachments/assets/".len()..]
-    } else if let Some(pos) = without_query.find("/assets/") {
-        &without_query[pos + "/assets/".len()..]
-    } else {
-        return None;
-    };
+    let rest = without_query
+        .find("/user-attachments/assets/")
+        .map(|pos| &without_query[pos + "/user-attachments/assets/".len()..])
+        .or_else(|| without_query.find("/assets/").map(|pos| &without_query[pos + "/assets/".len()..]))?;
     let tail = rest
         .trim_end_matches('/')
         .rsplit('/')
@@ -619,7 +616,7 @@ pub fn fetch_pulls(
             }
         });
     }
-    for (pull, status) in pulls.iter_mut().zip(statuses.into_iter()) {
+    for (pull, status) in pulls.iter_mut().zip(statuses) {
         pull.checks_status = status;
     }
     Ok(pulls)

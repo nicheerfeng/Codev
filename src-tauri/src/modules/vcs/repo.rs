@@ -1757,7 +1757,7 @@ impl VcsService {
         };
         Ok(VcsDiffPayload {
             path: rel,
-            original_label: format!("{}^", &hash.trim().chars().take(7).collect::<String>()),
+            original_label: format!("{}^", hash.trim().chars().take(7).collect::<String>()),
             modified_label: hash.trim().chars().take(7).collect(),
             original,
             modified,

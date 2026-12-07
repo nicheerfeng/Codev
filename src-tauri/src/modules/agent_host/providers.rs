@@ -560,16 +560,18 @@ pub fn agy_for_session(host: &Host, session_id: &str, _native: bool) -> Result<O
 
 fn is_dir_link(path: &std::path::Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
+        if meta.file_type().is_symlink() {
+            return true;
+        }
         use std::os::windows::fs::MetadataExt;
         (meta.file_attributes() & 0x400) != 0
     }
     #[cfg(not(windows))]
-    false
+    {
+        meta.file_type().is_symlink()
+    }
 }
 
 fn remove_link(link: &std::path::Path) -> Result<(), String> {
@@ -597,6 +599,8 @@ fn merge_dir_into(src: &std::path::Path, dst: &std::path::Path) -> Result<(), St
 }
 
 fn ensure_dir_link(shared: &std::path::Path, link: &std::path::Path, err_msg: &str) -> Result<(), String> {
+    #[cfg(not(windows))]
+    let _ = err_msg;
     if is_dir_link(link) {
         if std::fs::read_link(link).ok().as_deref() == Some(shared) {
             return Ok(());
