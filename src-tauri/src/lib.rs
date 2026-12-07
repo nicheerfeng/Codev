@@ -820,7 +820,6 @@ pub fn run() {
             voice::voice_tts_start,
             github::github_latest_release,
             web::web_probe_url,
-            web::web_open_standalone_window,
             web::web_child_sync,
             web::web_child_navigate,
             web::web_child_reload,

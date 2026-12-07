@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::fmt::Write as _;
 use std::time::Duration;
-use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, State, WebviewUrl};
 use tokio::sync::Mutex as AsyncMutex;
 use url::Url;
 
@@ -215,55 +213,6 @@ fn validate_http_url(raw_url: &str) -> Result<Url, String> {
         "http" | "https" => Ok(parsed),
         other => Err(format!("仅支持 http/https 协议，不支持 {other}:")),
     }
-}
-
-fn standalone_window_label(url: &Url) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(url.as_str().as_bytes());
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(16);
-    for byte in &digest[..8] {
-        let _ = write!(hex, "{byte:02x}");
-    }
-    format!("web-win-{hex}")
-}
-
-fn standalone_window_title(url: &Url) -> String {
-    let host = url.host_str().unwrap_or("Web");
-    let host_port = match url.port() {
-        Some(port) => format!("{host}:{port}"),
-        None => host.to_string(),
-    };
-    format!("{host_port} — Codev")
-}
-
-/// 在应用内独立顶层 WebView 窗口中打开网页，绕过跨站 iframe 的 Cookie、OAuth 跳转与 X-Frame-Options 限制。
-#[tauri::command]
-pub async fn web_open_standalone_window(
-    app: tauri::AppHandle,
-    url: String,
-) -> Result<(), String> {
-    let parsed = validate_http_url(&url)?;
-    let label = standalone_window_label(&parsed);
-
-    if let Some(window) = app.get_webview_window(&label) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-
-    let title = standalone_window_title(&parsed);
-    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed))
-        .title(title)
-        .inner_size(1160.0, 780.0)
-        .min_inner_size(520.0, 380.0)
-        .resizable(true)
-        .decorations(true);
-
-    let window = builder.build().map_err(|e| e.to_string())?;
-    let _ = window.center();
-    Ok(())
 }
 
 /// 串行化主窗口内嵌子 WebView 的创建、显隐与销毁，避免并发竞态导致重复挂载。
@@ -505,8 +454,7 @@ pub async fn web_child_prune(
 mod tests {
     use super::{
         child_webview_label, evaluate_frame_policy, is_allowed_child_scheme,
-        parse_frame_ancestors_directive, standalone_window_label, standalone_window_title,
-        validate_http_url, WebChildBounds,
+        parse_frame_ancestors_directive, validate_http_url, WebChildBounds,
     };
 
     #[test]
@@ -557,17 +505,9 @@ mod tests {
     }
 
     #[test]
-    fn derives_deterministic_standalone_window_metadata() {
-        let url_a = validate_http_url("http://127.0.0.1:8770/auth/login").unwrap();
-        let url_b = validate_http_url("https://cp.pharmcube.com/project/demo").unwrap();
-        let label_a1 = standalone_window_label(&url_a);
-        let label_a2 = standalone_window_label(&url_a);
-        let label_b = standalone_window_label(&url_b);
-        assert_eq!(label_a1, label_a2);
-        assert_ne!(label_a1, label_b);
-        assert!(label_a1.starts_with("web-win-"));
-        assert_eq!(standalone_window_title(&url_a), "127.0.0.1:8770 — Codev");
-        assert_eq!(standalone_window_title(&url_b), "cp.pharmcube.com — Codev");
+    fn validates_http_urls() {
+        assert!(validate_http_url("http://127.0.0.1:8770/auth/login").is_ok());
+        assert!(validate_http_url("https://cp.pharmcube.com/project/demo").is_ok());
         assert!(validate_http_url("javascript:alert(1)").is_err());
         assert!(validate_http_url("file:///C:/a.html").is_err());
     }

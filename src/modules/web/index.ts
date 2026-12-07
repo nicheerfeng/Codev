@@ -8,7 +8,6 @@ export {
 export {
   loadRecentWebUrls,
   normalizeWebUrl,
-  openStandaloneWebWindow,
   rememberRecentWebUrl,
   webHostLabel,
   webTabTitle,

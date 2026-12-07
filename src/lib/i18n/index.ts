@@ -57,12 +57,8 @@ const ZH: Record<string, string> = {
   "Recent URLs": "最近访问",
   "Copy URL": "复制网页地址",
   "Refresh web page": "刷新当前网页",
-  "Standalone Window": "独立窗口",
-  "Open in Standalone Window": "在独立窗口打开",
-  "Open in Standalone Window (supports login, cookies & OAuth redirects)":
-    "在 Codev 独立窗口打开（支持 Cookie 会话、本地鉴权与第三方登录跳转）",
   "Redirected page refuses to be embedded":
-    "页面跳转的目标地址禁止内嵌显示，建议切到独立窗口完成登录",
+    "页面跳转的目标地址禁止内嵌显示，建议在外部浏览器打开",
   "Open in External Browser": "在外部浏览器打开",
   "Open in system browser (recommended for login & restricted sites)":
     "在系统浏览器中打开（适用于需要登录认证或限制内嵌的网页）",

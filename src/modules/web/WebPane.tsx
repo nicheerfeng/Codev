@@ -5,7 +5,6 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   Alert02Icon,
-  AppWindowIcon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
@@ -32,7 +31,7 @@ import {
   reloadChildWebview,
   syncChildWebview,
 } from "./childWebview";
-import { normalizeWebUrl, openStandaloneWebWindow } from "./url";
+import { normalizeWebUrl } from "./url";
 import { useWebOverlayBlocked } from "./useWebOverlayBlocked";
 
 export type WebProbeResult = {
@@ -562,21 +561,6 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
           type="button"
           variant="ghost"
           size="sm"
-          onClick={() => void openStandaloneWebWindow(url)}
-          title={t(
-            "Open in Standalone Window (supports login, cookies & OAuth redirects)",
-          )}
-          aria-label={t("Open in Standalone Window")}
-          className="h-7 shrink-0 gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <HugeiconsIcon icon={AppWindowIcon} size={13} strokeWidth={1.75} />
-          <span className="hidden sm:inline">{t("Standalone Window")}</span>
-        </Button>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
           onClick={() => void openExternalUrl(url)}
           title={t(
             "Open in system browser (recommended for login & restricted sites)",
@@ -611,11 +595,11 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
           <Button
             type="button"
             size="sm"
-            onClick={() => void openStandaloneWebWindow(url)}
+            onClick={() => void openExternalUrl(url)}
             className="h-6 shrink-0 gap-1 px-2 text-[11px]"
           >
-            <HugeiconsIcon icon={AppWindowIcon} size={12} strokeWidth={1.75} />
-            <span>{t("Open in Standalone Window")}</span>
+            <HugeiconsIcon icon={LinkSquare02Icon} size={12} strokeWidth={1.75} />
+            <span>{t("Open in External Browser")}</span>
           </Button>
           <Button
             type="button"
@@ -738,7 +722,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
                     </Button>
                     <Button
                       type="button"
-                      variant={showBlockedNotice ? "outline" : "default"}
+                      variant="default"
                       size="sm"
                       onClick={() => void openExternalUrl(url)}
                       className="h-7 gap-1 text-xs"
@@ -750,21 +734,6 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
                       />
                       <span>{t("Open in External Browser")}</span>
                     </Button>
-                    {showBlockedNotice && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => void openStandaloneWebWindow(url)}
-                        className="h-7 gap-1 text-xs"
-                      >
-                        <HugeiconsIcon
-                          icon={AppWindowIcon}
-                          size={13}
-                          strokeWidth={1.75}
-                        />
-                        <span>{t("Open in Standalone Window")}</span>
-                      </Button>
-                    )}
                   </div>
                 </div>
               </div>
