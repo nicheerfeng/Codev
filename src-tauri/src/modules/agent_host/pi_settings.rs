@@ -29,13 +29,15 @@ pub(super) fn run_isolated_command(
     run_command_output(binary, args, timeout, 4096, false, Some((cwd, env)))
 }
 
+type IsolatedEnv<'a> = (&'a Path, &'a [(&'a str, Option<String>)]);
+
 fn run_command_output(
     binary: &Path,
     args: &[String],
     timeout: std::time::Duration,
     max_bytes: u64,
     stdout_only: bool,
-    isolated: Option<(&Path, &[(&str, Option<String>)])>,
+    isolated: Option<IsolatedEnv<'_>>,
 ) -> Result<String, String> {
     use std::io::{Read, Seek};
     let mut output = tempfile::tempfile().map_err(|e| e.to_string())?;
@@ -120,7 +122,7 @@ pub(super) fn export_session(
     mut args: Vec<String>,
     source: &str,
     output: &str,
-    isolated: Option<(&Path, &[(&str, Option<String>)])>,
+    isolated: Option<IsolatedEnv<'_>>,
 ) -> Result<Value, String> {
     let source = Path::new(source);
     let output = Path::new(output);

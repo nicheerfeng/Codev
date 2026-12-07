@@ -53,6 +53,7 @@ pub fn fs_rename(from: String, to: String, workspace: Option<WorkspaceEnv>) -> R
 }
 
 /// 判断单个文件名是否为 Windows 保留设备名或以点/空格结尾的异常名称。
+#[cfg_attr(not(windows), allow(dead_code))]
 #[cfg(any(windows, test))]
 fn is_windows_reserved_name(name: &str) -> bool {
     if name.is_empty() {

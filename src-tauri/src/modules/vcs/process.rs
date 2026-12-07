@@ -21,12 +21,13 @@ impl Drop for Permit {
 
 fn acquire(deadline: Instant) -> Result<Permit, String> {
     loop {
-        if RUNNING
+        #[allow(deprecated)]
+        let acquired = RUNNING
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
                 (n < 4).then_some(n + 1)
             })
-            .is_ok()
-        {
+            .is_ok();
+        if acquired {
             return Ok(Permit);
         }
         if Instant::now() >= deadline {
