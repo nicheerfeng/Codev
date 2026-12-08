@@ -1,19 +1,23 @@
-import { STORAGE_KEYS, readString, writeString } from "@/lib/clientStorage";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   isPermissionGranted,
   requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
+import {
+  isAgentReminderEnabled,
+  setAgentReminderPreference,
+} from "./reminders/preferences";
+import { isDesktopWindowFocused } from "./reminders/visibility";
 
 let permissionAsked = false;
 
 export function agentNotifyEnabled(): boolean {
-  return readString(STORAGE_KEYS.agentNotify, "1") !== "0";
+  return isAgentReminderEnabled("notify");
 }
 
 export function setAgentNotifyEnabled(enabled: boolean): void {
-  writeString(STORAGE_KEYS.agentNotify, enabled ? "1" : "0");
+  setAgentReminderPreference("notify", enabled);
 }
 
 async function ensurePermission(): Promise<boolean> {
@@ -37,7 +41,7 @@ async function windowIsForeground(): Promise<boolean> {
     ]);
     return visible && focused && !minimized && !document.hidden;
   } catch {
-    return !document.hidden;
+    return isDesktopWindowFocused();
   }
 }
 
@@ -45,15 +49,20 @@ export async function notifyAgentTurnFinished(input: {
   sessionTitle: string;
   workspaceTitle?: string;
   failed?: boolean;
+  kind?: "finished" | "failed" | "waiting";
   preview?: string;
 }): Promise<void> {
   if (!agentNotifyEnabled()) return;
   if (await windowIsForeground()) return;
   if (!(await ensurePermission())) return;
+  const kind = input.kind ?? (input.failed ? "failed" : "finished");
   const project = input.workspaceTitle || "Agent 工作区";
-  const title = input.failed
-    ? `${project} · 执行失败`
-    : `${project} · 回复完成`;
+  const title =
+    kind === "failed"
+      ? `${project} · 执行失败`
+      : kind === "waiting"
+        ? `${project} · 等待确认`
+        : `${project} · 回复完成`;
   const detail = [input.sessionTitle, input.preview]
     .filter(Boolean)
     .join(" — ")

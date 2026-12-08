@@ -27,7 +27,11 @@ import {
 import { HarnessAssetsPanel } from "./HarnessAssetsPanel";
 import { HarnessIcon } from "./HarnessIcon";
 import { HarnessModelsPanel } from "./HarnessModelsPanel";
-import { agentNotifyEnabled, setAgentNotifyEnabled } from "./notify";
+import {
+  setAgentReminderPreference,
+  useAgentReminderPreferences,
+} from "./reminders/preferences";
+import { previewAgentSound } from "./reminders/sound";
 import { PiAssetsPanel } from "./PiAssetsPanel";
 import { PiModelsPanel } from "./PiModelsPanel";
 import { PiRustSettingsPanel } from "./PiRustSettingsPanel";
@@ -109,7 +113,7 @@ export function AgentSettings({
   const [piRustAppendDraft, setPiRustAppendDraft] = useState("");
   const [codexAgentsDraft, setCodexAgentsDraft] = useState("");
   const [antigravityAgentsDraft, setAntigravityAgentsDraft] = useState("");
-  const [notifyOn, setNotifyOn] = useState(agentNotifyEnabled);
+  const reminderPrefs = useAgentReminderPreferences();
   const [pair, setPair] = useState<Pairing | null>(null);
   const [qr, setQr] = useState("");
   const [address, setAddress] = useState("");
@@ -706,21 +710,60 @@ export function AgentSettings({
                 {panel === "general" && generalTab === "prefs" && (
                   <section className="space-y-4">
                     <SettingSectionHeader
-                      title="工作区偏好"
-                      description="管理桌面端通知等全局行为。"
+                      title="提醒"
+                      description="整合任务栏角标、提示音与桌面通知提醒，默认全部开启。"
                     />
                     <SettingCard>
                       <SettingRow
+                        htmlFor="agent-badge-switch"
+                        title="任务栏待读角标"
+                        description="在应用图标右下角及 Agent 标签页显示已完成、尚未查看的代理任务数量。"
+                        control={
+                          <Switch
+                            id="agent-badge-switch"
+                            checked={reminderPrefs.badge}
+                            onCheckedChange={(checked) => {
+                              setAgentReminderPreference("badge", checked);
+                            }}
+                          />
+                        }
+                      />
+                      <SettingRow
+                        htmlFor="agent-sound-switch"
+                        title="完成与确认提示音"
+                        description="当会话在后台结束、失败或等待操作确认时播放轻柔提示音，方便佩戴耳机时感知。"
+                        control={
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                              onClick={() => previewAgentSound()}
+                            >
+                              试听
+                            </Button>
+                            <Switch
+                              id="agent-sound-switch"
+                              checked={reminderPrefs.sound}
+                              onCheckedChange={(checked) => {
+                                setAgentReminderPreference("sound", checked);
+                                if (checked) previewAgentSound();
+                              }}
+                            />
+                          </>
+                        }
+                      />
+                      <SettingRow
                         htmlFor="agent-notify-switch"
-                        title="回合结束系统桌面通知"
-                        description="当 Agent 完成当前回合且窗口未聚焦时发送系统通知提醒。"
+                        title="右下角桌面通知弹窗"
+                        description="当窗口未聚焦、Agent 完成当前回合或等待确认时在系统右下角发送桌面通知提醒。"
                         control={
                           <Switch
                             id="agent-notify-switch"
-                            checked={notifyOn}
+                            checked={reminderPrefs.notify}
                             onCheckedChange={(checked) => {
-                              setNotifyOn(checked);
-                              setAgentNotifyEnabled(checked);
+                              setAgentReminderPreference("notify", checked);
                             }}
                           />
                         }

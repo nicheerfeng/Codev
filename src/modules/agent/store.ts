@@ -21,9 +21,15 @@ import {
   type Workspace,
 } from "./types";
 import {
+  clearUnreadIds,
   markTaskRead,
   markUnreadTask,
-} from "@/modules/plugins/taskbar-unread/unreadTasks";
+} from "./reminders/unreadTasks";
+import { playAgentSoundIfEnabled } from "./reminders/sound";
+import {
+  isSessionVisibleOnDesktop,
+  onAgentForegroundGained,
+} from "./reminders/visibility";
 
 import type { PiPathAttachment } from "./attachments";
 
@@ -465,6 +471,28 @@ export function focusAgentSession(id: string, open = true) {
     void openSession(id).catch(state.report);
   }
 }
+function markSessionsRead(sessionIds: string[]) {
+  const unique = Array.from(new Set(sessionIds.filter(Boolean)));
+  if (unique.length === 0) return;
+  clearUnreadIds(unique.map((id) => `agent:${id}`));
+  const current = useAgentStore.getState();
+  if (!unique.some((id) => current.unread.includes(id))) return;
+  const readSet = new Set(unique);
+  useAgentStore.setState((s) => ({
+    unread: s.unread.filter((id) => !readSet.has(id)),
+  }));
+}
+
+onAgentForegroundGained(() => {
+  const state = useAgentStore.getState();
+  if (state.mobile || state.unread.length === 0) return;
+  const visibleIds = [
+    ...(state.selected ? [state.selected] : []),
+    ...state.slots.filter((id): id is string => !!id),
+  ];
+  markSessionsRead(visibleIds);
+});
+
 export function consumeFrameForTest(frame: Frame) {
   consume(frame);
 }
@@ -545,6 +573,15 @@ function restore(snapshot: HostSnapshot) {
       : selectedWs && !isChatWorkspace(selectedWs)
         ? selectedWs.id
         : (regularWorkspaces[0]?.id ?? null);
+  const nextUnread = previous.unread.filter(
+    (id) => sessions[id] && !sessions[id].archived && !isBusy(sessions[id]),
+  );
+  const removedUnread = previous.unread.filter(
+    (id) => !nextUnread.includes(id),
+  );
+  if (removedUnread.length > 0) {
+    clearUnreadIds(removedUnread.map((id) => `agent:${id}`));
+  }
   useAgentStore.setState({
     serverId: snapshot.serverId,
     workspaces: snapshot.workspaces,
@@ -558,6 +595,7 @@ function restore(snapshot: HostSnapshot) {
       ? previous.activeViewport
       : Math.max(0, nextSlots.indexOf(selected)),
     opened: nextOpened,
+    unread: nextUnread,
   });
   notifyEvictedViews(evictedIds);
   if (snapshot.vcsSnapshots?.length || snapshot.forgeInboxes?.length) {
@@ -621,6 +659,119 @@ export async function withInflightPrompt<T>(
   }
 }
 
+function handleSessionReminders(input: {
+  previous?: SessionSummary;
+  next: SessionSummary;
+  prevPendingCount?: number;
+  nextPendingCount?: number;
+  pendingTitle?: string;
+  lastAssistantText?: string;
+  lastAssistantId?: string;
+  allowVoiceSpeak?: boolean;
+}) {
+  const { previous, next } = input;
+  const state = useAgentStore.getState();
+
+  if (next.archived) {
+    markSessionsRead([next.id]);
+    return;
+  }
+
+  if (isBusy(next) && (!previous || !isBusy(previous))) {
+    markSessionsRead([next.id]);
+  }
+
+  const completedFromActive =
+    !!previous &&
+    isBusy(previous) &&
+    previous.state !== "compacting" &&
+    previous.state !== "stopping" &&
+    ((next.state === "idle" && previous.state !== "starting") ||
+      next.state === "crashed");
+
+  if (completedFromActive) {
+    const failed = next.state === "crashed" || !!next.error;
+    const viewedNow =
+      !state.mobile &&
+      isSessionVisibleOnDesktop(next.id, state.selected, state.slots);
+
+    if (!viewedNow) {
+      markUnreadTask(`agent:${next.id}`);
+      if (!state.unread.includes(next.id)) {
+        useAgentStore.setState((s) =>
+          s.unread.includes(next.id)
+            ? s
+            : { unread: [...s.unread, next.id] },
+        );
+      }
+      if (!state.mobile) {
+        playAgentSoundIfEnabled(failed ? "attention" : "finished");
+      }
+    }
+
+    if (!state.mobile) {
+      const workspaceTitle = state.workspaces.find(
+        (w) => w.id === next.workspaceId,
+      )?.title;
+      void import("./notify")
+        .then((m) =>
+          m.notifyAgentTurnFinished({
+            sessionTitle: next.title,
+            workspaceTitle,
+            failed,
+            kind: failed ? "failed" : "finished",
+            preview: input.lastAssistantText?.slice(0, 120),
+          }),
+        )
+        .catch(() => undefined);
+    }
+
+    if (
+      !state.mobile &&
+      input.allowVoiceSpeak &&
+      !next.error &&
+      input.lastAssistantText &&
+      input.lastAssistantId
+    ) {
+      void import("@/modules/voice/output")
+        .then((module) =>
+          module.speakFinalIfEnabled(
+            input.lastAssistantText as string,
+            `${state.serverId}:${next.id}:${input.lastAssistantId}`,
+          ),
+        )
+        .catch((e) => console.warn("Agent 语音输出不可用", e));
+    }
+    return;
+  }
+
+  const enteredWaiting =
+    (input.prevPendingCount ?? 0) === 0 && (input.nextPendingCount ?? 0) > 0;
+  if (enteredWaiting && !state.mobile) {
+    const viewedNow = isSessionVisibleOnDesktop(
+      next.id,
+      state.selected,
+      state.slots,
+    );
+    if (!viewedNow) {
+      playAgentSoundIfEnabled("attention");
+    }
+    const workspaceTitle = state.workspaces.find(
+      (w) => w.id === next.workspaceId,
+    )?.title;
+    void import("./notify")
+      .then((m) =>
+        m.notifyAgentTurnFinished({
+          sessionTitle: next.title,
+          workspaceTitle,
+          kind: "waiting",
+          preview: input.pendingTitle,
+        }),
+      )
+      .catch(() => undefined);
+  }
+}
+
 function consume(frame: Frame) {
   if (frame.type === "snapshot" || frame.type === "resync") {
     restore(frame.snapshot);
@@ -660,6 +811,11 @@ function consume(frame: Frame) {
       HostSnapshot,
       "workspaces" | "sessions" | "harnesses"
     >;
+    const beforeState = useAgentStore.getState();
+    const transitions: Array<{
+      previous?: SessionSummary;
+      next: SessionSummary;
+    }> = [];
     let evictedIds: string[] = [];
     useAgentStore.setState((s) => {
       const nextSessions = Object.fromEntries(
@@ -669,23 +825,29 @@ function consume(frame: Frame) {
           const merged = toSessionSummary(
             prevSummary ? { ...prevSummary, ...v } : v,
           );
-          if (
+          const resolved =
             prevView &&
             prevView.instanceId === v.instanceId &&
             (prevView.revision ?? 0) > (v.revision ?? 0)
+              ? {
+                  ...merged,
+                  state: prevView.state,
+                  revision: prevView.revision,
+                }
+              : merged;
+          if (
+            prevSummary?.state !== resolved.state ||
+            prevSummary?.archived !== resolved.archived
           ) {
-            return [
-              v.id,
-              {
-                ...merged,
-                state: prevView.state,
-                revision: prevView.revision,
-              },
-            ];
+            transitions.push({ previous: prevSummary, next: resolved });
           }
-          return [v.id, merged];
+          return [v.id, resolved];
         }),
       );
+      const removedUnread = s.unread.filter((id) => !nextSessions[id]);
+      if (removedUnread.length > 0) {
+        clearUnreadIds(removedUnread.map((id) => `agent:${id}`));
+      }
       const survivingViews = Object.fromEntries(
         Object.entries(s.views)
           .filter(([id]) => !!nextSessions[id])
@@ -715,6 +877,7 @@ function consume(frame: Frame) {
         slots: nextSlots,
         opened: syncOpened(nextSlots, nextSelected),
         selected: nextSelected,
+        unread: s.unread.filter((id) => !!nextSessions[id]),
         workspaceId:
           s.workspaceId &&
           value.workspaces.some(
@@ -724,6 +887,17 @@ function consume(frame: Frame) {
             : (value.workspaces.find((w) => !isChatWorkspace(w))?.id ?? null),
       };
     });
+    for (const item of transitions) {
+      handleSessionReminders({
+        previous: item.previous,
+        next: item.next,
+      });
+    }
+    for (const id of beforeState.unread) {
+      if (!useAgentStore.getState().sessions[id]) {
+        markTaskRead(`agent:${id}`);
+      }
+    }
     notifyEvictedViews(evictedIds);
     return;
   }
@@ -773,61 +947,21 @@ function consume(frame: Frame) {
     .reverse()
     .find((m) => m.role === "assistant" && m.kind === "message" && !!m.text);
 
-  if (view.archived) {
-    markTaskRead(`agent:${view.id}`);
-    if (state.unread.includes(view.id)) {
-      useAgentStore.setState({
-        unread: state.unread.filter((v) => v !== view.id),
-      });
-    }
-  } else if (
-    previous &&
-    previous.state !== "starting" &&
-    previous.state !== "stopping" &&
-    isBusy(previous) &&
-    (view.state === "idle" || view.state === "crashed")
-  ) {
-    if (
-      state.selected !== view.id ||
-      (typeof document !== "undefined" && document.hidden)
-    ) {
-      markUnreadTask(`agent:${view.id}`);
-      useAgentStore.setState({
-        unread: [...new Set([...state.unread, view.id])],
-      });
-    }
-    if (!state.mobile && previous.state !== "compacting") {
-      const workspaceTitle = state.workspaces.find(
-        (w) => w.id === view.workspaceId,
-      )?.title;
-      void import("./notify")
-        .then((m) =>
-          m.notifyAgentTurnFinished({
-            sessionTitle: view.title,
-            workspaceTitle,
-            failed: view.state === "crashed" || !!view.error,
-            preview: lastAssistant?.text.slice(0, 120),
-          }),
-        )
-        .catch(() => undefined);
-    }
-    if (
-      !state.mobile &&
-      event.kind === "session.patch" &&
-      !view.error &&
-      previous.state !== "compacting" &&
-      lastAssistant
-    ) {
-      void import("@/modules/voice/output")
-        .then((module) =>
-          module.speakFinalIfEnabled(
-            lastAssistant.text,
-            `${state.serverId}:${view.id}:${lastAssistant.id}`,
-          ),
-        )
-        .catch((e) => console.warn("Agent 语音输出不可用", e));
-    }
-  }
+  const prevPendingCount = prevView?.pendingRequests?.length ?? 0;
+  const nextPendingCount = Array.isArray(view.pendingRequests)
+    ? view.pendingRequests.length
+    : prevPendingCount;
+
+  handleSessionReminders({
+    previous,
+    next: view,
+    prevPendingCount,
+    nextPendingCount,
+    pendingTitle: view.pendingRequests?.[0]?.title,
+    lastAssistantText: lastAssistant?.text,
+    lastAssistantId: lastAssistant?.id,
+    allowVoiceSpeak: event.kind === "session.patch",
+  });
   let evictedIds: string[] = [];
   useAgentStore.setState((s) => {
     const prevSummary = s.sessions[view.id];

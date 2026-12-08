@@ -43,6 +43,19 @@ import {
   findAwaitingBackgroundTools,
 } from "./turnTimeline";
 import { formatTurnNavTime } from "./AgentTranscript";
+import {
+  getAgentReminderPreferences,
+  setAgentReminderPreference,
+} from "./reminders/preferences";
+import {
+  hasUnreadTask,
+  resetUnreadTasks,
+  unreadTaskCount,
+} from "./reminders/unreadTasks";
+import {
+  resetAgentSurfaceForTest,
+  setAgentSurfaceForTest,
+} from "./reminders/visibility";
 import type { AgentMessage, SessionView } from "./types";
 
 function makeMessage(overrides: Partial<AgentMessage> = {}): AgentMessage {
@@ -1145,7 +1158,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
 
   it("renders all loaded turn numbers in a compact scroll-following rail without auto-loading JSONL", () => {
     const cssSource = readFileSync(resolve(__dirname, "agent.css"), "utf8");
-    expect(cssSource).toContain("grid-template:auto minmax(0,1fr) / 26px minmax(0,1fr)");
+    expect(cssSource).toContain("grid-template:auto minmax(0,1fr) / 36px minmax(0,1fr)");
     expect(cssSource).toContain("font-size:8.5px");
     const transcriptSource = readFileSync(
       resolve(__dirname, "AgentTranscript.tsx"),
@@ -1427,5 +1440,169 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       'session.harnessId !== "acp:antigravity"',
     );
     expect(transcriptSource).toContain("const canForkMessage =");
+  });
+
+  it("marks selected session unread when unfocused or Dock hidden, and clears when foreground returns", () => {
+    resetUnreadTasks();
+    resetAgentSurfaceForTest();
+
+    const makeReminderView = (id: string, state: string): SessionView =>
+      makeView({ id, workspaceId: "ws-1", title: id, state });
+
+    // Seed two sessions: s1 is selected, s2 is in background
+    consumeFrameForTest({
+      type: "snapshot",
+      snapshot: {
+        protocolVersion: 1,
+        serverId: "srv-1",
+        sequence: 1,
+        workspaces: [
+          {
+            id: "ws-1",
+            cwd: "D:/repo",
+            title: "repo",
+            manual: false,
+          },
+        ],
+        sessions: [
+          toSessionSummary(makeReminderView("s1", "working")),
+          toSessionSummary(makeReminderView("s2", "working")),
+        ],
+        harnesses: [],
+      },
+    });
+    useAgentStore.setState({ selected: "s1", slots: ["s1"], unread: [] });
+
+    // 1) Window unfocused while Agent panel is visible: finishing selected s1 MUST record unread
+    setAgentSurfaceForTest({ windowFocused: false, agentPanelVisible: true });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 2,
+        kind: "session.patch",
+        payload: {
+          view: { ...makeReminderView("s1", "idle"), revision: 2 },
+          messageUpserts: [],
+          messageOrder: [],
+        },
+      },
+    });
+    expect(useAgentStore.getState().unread).toContain("s1");
+    expect(hasUnreadTask("agent:s1")).toBe(true);
+
+    // Regaining focus clears visible selected s1
+    setAgentSurfaceForTest({ windowFocused: true, agentPanelVisible: true });
+    expect(useAgentStore.getState().unread).not.toContain("s1");
+    expect(hasUnreadTask("agent:s1")).toBe(false);
+
+    // 2) Window focused, but Dock is on Terminal / collapsed (agentPanelVisible: false)
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 3,
+        kind: "session.summary",
+        payload: { ...makeReminderView("s1", "working"), revision: 3 },
+      },
+    });
+    setAgentSurfaceForTest({ windowFocused: true, agentPanelVisible: false });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 4,
+        kind: "session.summary",
+        payload: { ...makeReminderView("s1", "idle"), revision: 4 },
+      },
+    });
+    expect(useAgentStore.getState().unread).toContain("s1");
+    expect(hasUnreadTask("agent:s1")).toBe(true);
+
+    // 3) Background s2 finishes too -> total unread is 2
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 5,
+        kind: "session.summary",
+        payload: { ...makeReminderView("s2", "idle"), revision: 2 },
+      },
+    });
+    expect(unreadTaskCount()).toBe(2);
+
+    // Switching back to Agent Dock clears visible s1 only, keeping background s2 unread
+    setAgentSurfaceForTest({ windowFocused: true, agentPanelVisible: true });
+    expect(useAgentStore.getState().unread).toEqual(["s2"]);
+    expect(hasUnreadTask("agent:s1")).toBe(false);
+    expect(hasUnreadTask("agent:s2")).toBe(true);
+
+    // 4) Starting a new turn in background s2 clears stale unread
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 6,
+        kind: "session.summary",
+        payload: { ...makeReminderView("s2", "working"), revision: 3 },
+      },
+    });
+    expect(useAgentStore.getState().unread).toEqual([]);
+    expect(unreadTaskCount()).toBe(0);
+
+    // 5) Truly foregrounded turn completion on selected session does NOT mark unread
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 7,
+        kind: "session.summary",
+        payload: { ...makeReminderView("s1", "working"), revision: 5 },
+      },
+    });
+    consumeFrameForTest({
+      type: "event",
+      event: {
+        protocolVersion: 1,
+        sequence: 8,
+        kind: "session.summary",
+        payload: { ...makeReminderView("s1", "idle"), revision: 6 },
+      },
+    });
+    expect(useAgentStore.getState().unread).toEqual([]);
+    expect(unreadTaskCount()).toBe(0);
+  });
+
+  it("integrates all three Agent reminder toggles (default on) and removes taskbar-unread from system plugins", () => {
+    expect(getAgentReminderPreferences()).toEqual({
+      badge: true,
+      sound: true,
+      notify: true,
+    });
+    setAgentReminderPreference("sound", false);
+    expect(getAgentReminderPreferences().sound).toBe(false);
+    setAgentReminderPreference("sound", true);
+
+    const pluginsSectionSource = readFileSync(
+      resolve(__dirname, "../../settings/sections/PluginsSection.tsx"),
+      "utf8",
+    );
+    expect(pluginsSectionSource).not.toContain("TASKBAR_UNREAD_PLUGIN_ID");
+    expect(pluginsSectionSource).not.toContain("Taskbar unread badge");
+
+    const settingsSource = readFileSync(
+      resolve(__dirname, "AgentSettings.tsx"),
+      "utf8",
+    );
+    expect(settingsSource).toContain("agent-badge-switch");
+    expect(settingsSource).toContain("agent-sound-switch");
+    expect(settingsSource).toContain("agent-notify-switch");
+
+    const paneSource = readFileSync(
+      resolve(__dirname, "AgentPane.tsx"),
+      "utf8",
+    );
+    expect(paneSource).not.toContain("VolumeHighIcon");
+    expect(paneSource).not.toContain("VolumeMute02Icon");
   });
 });

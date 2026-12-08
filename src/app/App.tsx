@@ -46,11 +46,15 @@ import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
   NOTEPAD_PLUGIN_ID,
-  TASKBAR_UNREAD_PLUGIN_ID,
   ToolPanel,
   usePluginStore,
 } from "@/modules/plugins";
-import { useTaskbarUnreadBadge } from "@/modules/plugins/taskbar-unread/useTaskbarUnreadBadge";
+import { useAgentReminderPreferences } from "@/modules/agent/reminders/preferences";
+import { useTaskbarUnreadBadge } from "@/modules/agent/reminders/useTaskbarUnreadBadge";
+import {
+  setAgentPanelVisible,
+  subscribeDesktopWindowFocus,
+} from "@/modules/agent/reminders/visibility";
 import {
   composeExplorerPathDropTargets,
   createAgentComposerPathDropTarget,
@@ -136,10 +140,12 @@ function tabPathMatches(tab: Tab, path: string): boolean {
 }
 
 export default function App() {
-  const taskbarUnreadEnabled = usePluginStore(
-    (state) => state.enabled[TASKBAR_UNREAD_PLUGIN_ID],
+  const agentPluginEnabled = usePluginStore(
+    (state) => state.enabled["agent-host"],
   );
-  useTaskbarUnreadBadge(taskbarUnreadEnabled);
+  const reminderPrefs = useAgentReminderPreferences();
+  useTaskbarUnreadBadge(agentPluginEnabled && reminderPrefs.badge);
+  useEffect(() => subscribeDesktopWindowFocus(), []);
   const [installStamp, setInstallStamp] = useState<string | null>(null);
   const [vcsModalOpen, setVcsModalOpen] = useState(false);
   const [vcsModalRoot, setVcsModalRoot] = useState<string | null>(null);
@@ -294,6 +300,7 @@ export default function App() {
   }, [dockSide]);
 
   const totalForgeUnread = useForgeStore((state) => state.totalForgeUnread);
+  const agentUnreadCount = useAgentStore((state) => state.unread.length);
   const availableDockTabs = useMemo<DockTab[]>(
     () => [
       "terminal",
@@ -623,6 +630,14 @@ export default function App() {
   useEffect(() => {
     if (agentProjectRequest) expandTerminalPanel();
   }, [agentProjectRequest, expandTerminalPanel]);
+  useEffect(() => {
+    setAgentPanelVisible(
+      agentEnabled &&
+        !terminalPanelCollapsed &&
+        rightDockView === "tools" &&
+        toolView === "agent",
+    );
+  }, [agentEnabled, terminalPanelCollapsed, rightDockView, toolView]);
 
   if (needsInitialLayout && !seededFirstLayout.current) {
     seededFirstLayout.current = true;
@@ -1569,6 +1584,13 @@ export default function App() {
                                 {...dockReorder.tabProps(tab)}
                               >
                                 <span>{label}</span>
+                                {tab === "agent" && agentUnreadCount > 0 && (
+                                  <span className="rounded-full bg-primary/20 px-1 text-[9.5px] font-semibold text-primary">
+                                    {agentUnreadCount > 9
+                                      ? "9+"
+                                      : agentUnreadCount}
+                                  </span>
+                                )}
                                 {tab === "git-inbox" &&
                                   totalForgeUnread > 0 && (
                                     <span className="rounded-full bg-primary/20 px-1 text-[9.5px] font-semibold text-primary">

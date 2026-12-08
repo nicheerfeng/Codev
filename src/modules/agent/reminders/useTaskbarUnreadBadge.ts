@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { renderUnreadBadgePng } from "./taskbarUnreadBadge";
 import { subscribeUnreadTasks, unreadTaskCount } from "./unreadTasks";
 
-/** 把完成待读总数叠到 Windows 任务栏图标右下角；关闭插件只撤角标。 */
+/** 把完成待读总数叠到 Windows 任务栏图标右下角；关闭提醒时撤掉角标。 */
 export function useTaskbarUnreadBadge(enabled: boolean) {
   useEffect(() => {
     if (!enabled) {

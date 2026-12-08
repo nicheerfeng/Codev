@@ -5,7 +5,6 @@ import {
   AGENT_HOST_PLUGIN_ID,
   JSON_FORMATTER_PLUGIN_ID,
   TEXT_DIFF_PLUGIN_ID,
-  TASKBAR_UNREAD_PLUGIN_ID,
   NOTEPAD_PLUGIN_ID,
   setPluginEnabled,
   usePluginStore,
@@ -58,17 +57,6 @@ export function PluginsSection() {
           checked={enabled[TEXT_DIFF_PLUGIN_ID]}
           onCheckedChange={(value) =>
             void setPluginEnabled(TEXT_DIFF_PLUGIN_ID, value)
-          }
-        />
-      </SettingRow>
-      <SettingRow
-        title={t("Taskbar unread badge")}
-        description="在应用图标显示已完成、尚未查看的代理任务数量。"
-      >
-        <Switch
-          checked={enabled[TASKBAR_UNREAD_PLUGIN_ID]}
-          onCheckedChange={(value) =>
-            void setPluginEnabled(TASKBAR_UNREAD_PLUGIN_ID, value)
           }
         />
       </SettingRow>

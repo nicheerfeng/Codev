@@ -15,6 +15,8 @@ export const STORAGE_KEYS = {
   agentSidebarWidth: "codev.agent.sidebar.width",
   agentWelcomeDismissed: "codev.agent.welcomeDismissed",
   agentNotify: "codev.agent.notify",
+  agentSound: "codev.agent.sound",
+  agentTaskbarBadge: "codev.agent.taskbarBadge",
   agentDeviceToken: "codev.agent.deviceToken",
   agentPromptHistoryPrefix: "codev.agent.prompts:",
 } as const;
