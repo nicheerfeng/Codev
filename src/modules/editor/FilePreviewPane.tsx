@@ -1,5 +1,6 @@
 import { bindFileScroll } from "@/modules/reader/fileScroll";
 import { ImageViewport } from "@/modules/reader/ImageViewport";
+import { ParquetPreview } from "@/modules/reader/parquet/ParquetPreview";
 import { PdfPreview } from "@/modules/reader/pdf/PdfPreview";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -35,7 +36,7 @@ type Props = {
   textOnly?: boolean;
 };
 
-type PreviewKind = "asset" | "text";
+type PreviewKind = "asset" | "text" | "parquet";
 
 type TextLinePreview = {
   preview: string;
@@ -120,6 +121,7 @@ export function getPreviewKind(path: string): PreviewKind | null {
   const extension = path.split(".").pop()?.toLowerCase() ?? "";
   if (ASSET_EXTENSIONS.has(extension)) return "asset";
   if (TEXT_PREVIEW_EXTENSIONS.has(extension)) return "text";
+  if (extension === "parquet") return "parquet";
   return null;
 }
 
@@ -741,6 +743,16 @@ export const FilePreviewPane = memo(
     if (!props.textOnly && props.path.toLowerCase().endsWith(".pdf")) {
       return (
         <PdfPreview
+          key={props.path}
+          ref={ref}
+          path={props.path}
+          onDirtyChange={props.onDirtyChange}
+        />
+      );
+    }
+    if (!props.textOnly && props.path.toLowerCase().endsWith(".parquet")) {
+      return (
+        <ParquetPreview
           key={props.path}
           ref={ref}
           path={props.path}

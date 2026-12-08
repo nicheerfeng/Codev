@@ -4,7 +4,7 @@ import { toast } from "sonner";
 // Text files may use arbitrary extensions; only known non-preview formats are
 // routed externally before Codev has inspected their contents.
 const externalExtensions = new Set(
-  "xlsx xls xlsm xlsb xlt xltx xltm ods doc docx docm dot dotx dotm odt rtf ppt pptx pptm pps ppsx pot potx odp zip rar 7z gz bz2 xz tar tgz zst iso img dmg exe msi dll so dylib bin db sqlite sqlite3 parquet arrow feather pkl pickle npy npz psd ai eps sketch fig tiff tif heic heif avi mkv wmv flv wma epub mobi azw azw3 ttf otf woff woff2".split(
+  "xlsx xls xlsm xlsb xlt xltx xltm ods doc docx docm dot dotx dotm odt rtf ppt pptx pptm pps ppsx pot potx odp zip rar 7z gz bz2 xz tar tgz zst iso img dmg exe msi dll so dylib bin db sqlite sqlite3 arrow feather pkl pickle npy npz psd ai eps sketch fig tiff tif heic heif avi mkv wmv flv wma epub mobi azw azw3 ttf otf woff woff2".split(
     " ",
   ),
 );

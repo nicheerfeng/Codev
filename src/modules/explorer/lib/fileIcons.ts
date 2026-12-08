@@ -451,6 +451,7 @@ const fileIcons: FileIcons = {
       "db",
       "db3",
       "dat",
+      "parquet",
     ],
   },
   deno_lock: {

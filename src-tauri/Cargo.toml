@@ -72,6 +72,11 @@ trash = "5"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 url = "2"
 sha2 = "0.10"
+parquet = "60.2"
+arrow-array = "60.2"
+arrow-cast = "60.2"
+arrow-json = "60.2"
+arrow-schema = "60.2"
 # Shared desktop / remote agent host. The host itself has no WebView dependency.
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }

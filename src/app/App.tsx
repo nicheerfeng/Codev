@@ -1245,7 +1245,8 @@ export default function App() {
     (activeTab?.kind !== "html" || activeTab.viewMode === "raw") &&
     !(
       activeTab?.kind === "editor" &&
-      activeTab.path.toLowerCase().endsWith(".pdf")
+      (activeTab.path.toLowerCase().endsWith(".pdf") ||
+        activeTab.path.toLowerCase().endsWith(".parquet"))
     );
 
   const searchTarget = useMemo<SearchTarget>(() => {

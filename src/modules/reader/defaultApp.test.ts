@@ -18,7 +18,6 @@ describe("default application routing", () => {
       "C:\\work\\Report.XLSX",
       "/work/a.docx",
       "/work/a.zip",
-      "/work/a.parquet",
     ]) {
       expect(shouldOpenExternally(path)).toBe(true);
     }
@@ -30,6 +29,7 @@ describe("default application routing", () => {
       "a.md",
       "a.html",
       "a.csv",
+      "a.parquet",
       "a.pdf",
       "a.png",
       "a.bmp",
