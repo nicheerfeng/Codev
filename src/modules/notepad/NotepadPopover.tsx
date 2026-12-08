@@ -312,7 +312,7 @@ function NoteRow({
             side="left"
             align="start"
             sideOffset={8}
-            className="z-[110] max-h-64 max-w-80 overflow-auto rounded-md border border-border bg-popover px-2.5 py-2 text-popover-foreground shadow-lg"
+            className="z-[45] max-h-64 max-w-80 overflow-auto rounded-md border border-border bg-popover px-2.5 py-2 text-popover-foreground shadow-lg"
           >
             <NoteInlineMarkdown text={item.text} done={item.done} />
           </TooltipContent>
@@ -949,7 +949,7 @@ export function NotepadPopover({
       )
     : (
       <div
-        className="pointer-events-none fixed z-[80]"
+        className="pointer-events-none fixed z-40"
         style={{ left: position.x, top: position.y }}
       >
         <button
@@ -1040,7 +1040,7 @@ export function NotepadPopover({
           ref={panelElement}
           data-note-panel=""
           data-web-overlay="true"
-          className="pointer-events-auto fixed z-[80] flex flex-col rounded-md border border-border bg-popover p-2 shadow-lg"
+          className="pointer-events-auto fixed z-40 flex flex-col rounded-md border border-border bg-popover p-2 shadow-lg"
           style={{
             left: panel.x,
             top: panel.y,
@@ -1222,7 +1222,7 @@ export function NotepadPopover({
               <TooltipContent
                 side="bottom"
                 align="end"
-                className="z-[100] max-w-64 rounded-md border border-border bg-popover px-2.5 py-1.5 text-[11px] leading-relaxed text-popover-foreground shadow-md"
+                className="z-[45] max-w-64 rounded-md border border-border bg-popover px-2.5 py-1.5 text-[11px] leading-relaxed text-popover-foreground shadow-md"
               >
                 Enter 确认并退出编辑 · Ctrl+Enter 确认并新建下一条 · Shift+Enter
                 条内换行 · Esc / 点击空白退出（空条自动清理）

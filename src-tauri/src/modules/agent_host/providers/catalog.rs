@@ -87,45 +87,248 @@ pub(super) fn duplicate(host: &Host, harness: &str, id: &str) -> Result<Value, S
     append(host, harness, settings, vec![(copy, key)])
 }
 
-pub(super) fn discover(host: &Host, harness: &str, id: &str) -> Result<Value, String> {
-    let (provider, key) = connection(&read(host, harness)?, harness, id)?;
-    validate_base_url(&provider.base_url)?;
-    let base = provider.base_url.trim_end_matches('/');
-    let gemini = harness == "acp:antigravity";
-    let url = if gemini && !base.ends_with("/v1beta") && !base.ends_with("/v1") {
-        format!("{base}/v1beta/models")
-    } else { format!("{base}/models") };
-    let client = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(10)).redirects(0).build();
-    let mut req = client.get(&url);
-    if !key.is_empty() {
-        req = if gemini { req.set("x-goog-api-key", &key) } else { req.set("Authorization", &format!("Bearer {key}")) };
+fn ends_with_ignore_ascii_case(value: &str, suffix: &str) -> bool {
+    value.len() >= suffix.len()
+        && value[value.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+}
+
+fn catalog_probe_urls(base_url: &str, gemini: bool) -> Vec<String> {
+    let base = base_url.trim().trim_end_matches('/');
+    let mut urls = Vec::new();
+    let mut push = |url: String| {
+        if !urls.iter().any(|existing| existing == &url) {
+            urls.push(url);
+        }
+    };
+    if gemini {
+        let root = normalize_agy_base_url(base);
+        let explicit_v1beta = ends_with_ignore_ascii_case(base, "/v1beta");
+        let explicit_v1 = ends_with_ignore_ascii_case(base, "/v1");
+        if explicit_v1beta || explicit_v1 {
+            push(format!("{base}/models"));
+            if !explicit_v1beta {
+                push(format!("{root}/v1beta/models"));
+            }
+            if !explicit_v1 {
+                push(format!("{root}/v1/models"));
+            }
+            push(format!("{root}/models"));
+        } else {
+            push(format!("{root}/v1beta/models"));
+            push(format!("{root}/v1/models"));
+            push(format!("{root}/models"));
+        }
+    } else {
+        push(format!("{base}/models"));
+        if !ends_with_ignore_ascii_case(base, "/v1") {
+            push(format!("{base}/v1/models"));
+        }
     }
-    let response = req.call().map_err(|error| match error {
-        ureq::Error::Status(code, _) => format!("模型目录返回 HTTP {code}"),
-        _ => "无法连接模型目录".into(),
-    })?;
-    let body: Value = serde_json::from_reader(response.into_reader().take(2 * 1024 * 1024)).map_err(|_| "模型目录不是有效 JSON")?;
+    urls
+}
+
+#[derive(Clone, Copy)]
+enum CatalogAuth {
+    Bearer,
+    GoogleApiKey,
+}
+
+fn auth_candidates(url: &str, key: &str, gemini: bool) -> Vec<Option<CatalogAuth>> {
+    if key.is_empty() {
+        return vec![None];
+    }
+    if !gemini {
+        return vec![Some(CatalogAuth::Bearer)];
+    }
+    if ends_with_ignore_ascii_case(url, "/v1/models") {
+        vec![Some(CatalogAuth::Bearer), Some(CatalogAuth::GoogleApiKey)]
+    } else {
+        vec![Some(CatalogAuth::GoogleApiKey), Some(CatalogAuth::Bearer)]
+    }
+}
+
+fn parse_catalog_models(body: &Value, gemini: bool) -> Result<Vec<String>, String> {
     let rows = if gemini {
         body["models"].as_array().or_else(|| body["data"].as_array())
     } else {
         body["data"].as_array()
     }
-    .ok_or("供应商未提供标准模型目录")?;
-    let models: Vec<_> = rows
+    .ok_or_else(|| "供应商未提供标准模型目录".to_string())?;
+    Ok(rows
         .iter()
         .filter_map(|row| {
             if gemini {
                 row["name"]
                     .as_str()
-                    .map(|value| value.strip_prefix("models/").unwrap_or(value))
                     .or_else(|| row["id"].as_str())
                     .or_else(|| row["displayName"].as_str())
+                    .map(|value| value.strip_prefix("models/").unwrap_or(value))
             } else {
                 row["id"].as_str()
             }
         })
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .collect();
-    Ok(json!({"models":models}))
+        .map(str::to_string)
+        .collect())
+}
+
+fn record_probe_error(best: &mut Option<(u8, String)>, priority: u8, message: String) {
+    if best.as_ref().is_none_or(|(current, _)| priority > *current) {
+        *best = Some((priority, message));
+    }
+}
+
+pub(super) fn fetch_catalog_models(base_url: &str, key: &str, gemini: bool) -> Result<Vec<String>, String> {
+    validate_base_url(base_url)?;
+    let client = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(10))
+        .redirects(0)
+        .build();
+    let mut best_error: Option<(u8, String)> = None;
+
+    for url in catalog_probe_urls(base_url, gemini) {
+        for auth in auth_candidates(&url, key, gemini) {
+            let mut req = client.get(&url);
+            if let Some(mode) = auth {
+                req = match mode {
+                    CatalogAuth::Bearer => req.set("Authorization", &format!("Bearer {key}")),
+                    CatalogAuth::GoogleApiKey => req.set("x-goog-api-key", key),
+                };
+            }
+            match req.call() {
+                Ok(response) => {
+                    let body: Value = match serde_json::from_reader(response.into_reader().take(2 * 1024 * 1024)) {
+                        Ok(value) => value,
+                        Err(_) => {
+                            record_probe_error(&mut best_error, 2, "模型目录不是有效 JSON".into());
+                            break;
+                        }
+                    };
+                    match parse_catalog_models(&body, gemini) {
+                        Ok(models) => return Ok(models),
+                        Err(err) => {
+                            record_probe_error(&mut best_error, 2, err);
+                            break;
+                        }
+                    }
+                }
+                Err(ureq::Error::Status(code, _)) => {
+                    let priority = match code {
+                        401 | 403 => 3,
+                        404 | 405 | 501 => 1,
+                        _ => 2,
+                    };
+                    record_probe_error(&mut best_error, priority, format!("模型目录返回 HTTP {code}"));
+                    if !matches!(code, 401 | 403) {
+                        break;
+                    }
+                }
+                Err(_) => return Err("无法连接模型目录".into()),
+            }
+        }
+    }
+
+    Err(best_error
+        .map(|(_, message)| message)
+        .unwrap_or_else(|| "无法连接模型目录".into()))
+}
+
+pub(super) fn discover(host: &Host, harness: &str, id: &str) -> Result<Value, String> {
+    let (provider, key) = connection(&read(host, harness)?, harness, id)?;
+    let models = fetch_catalog_models(&provider.base_url, &key, harness == "acp:antigravity")?;
+    Ok(json!({ "models": models }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    fn spawn_mock_catalog(responses: impl Fn(&str, &str) -> (&'static str, &'static str) + Send + Sync + 'static) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(match stream.try_clone() {
+                    Ok(clone) => clone,
+                    Err(_) => continue,
+                });
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    continue;
+                }
+                let path = request_line.split_whitespace().nth(1).unwrap_or("");
+                let mut headers = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() || line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    headers.push_str(&line);
+                }
+                let (status, body) = responses(path, &headers);
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let mut stream = stream;
+                let _ = stream.write_all(reply.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn gemini_discover_falls_back_from_v1beta_404_to_openai_v1_models() {
+        let base = spawn_mock_catalog(|path, headers| {
+            let lower = headers.to_ascii_lowercase();
+            if path == "/v1/models" && lower.contains("authorization: bearer sk-relay") {
+                ("200 OK", r#"{"object":"list","data":[{"id":"gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2"}]}"#)
+            } else {
+                ("404 Not Found", r#"{"error":"not found"}"#)
+            }
+        });
+        let models = fetch_catalog_models(&format!("{base}/"), "sk-relay", true).unwrap();
+        assert_eq!(models, vec!["gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2"]);
+    }
+
+    #[test]
+    fn gemini_discover_retries_bearer_when_v1beta_rejects_goog_header() {
+        let base = spawn_mock_catalog(|path, headers| {
+            let lower = headers.to_ascii_lowercase();
+            if path == "/v1beta/models" && lower.contains("authorization: bearer sk-relay") {
+                ("200 OK", r#"{"models":[{"name":"models/gemini-2.5-pro"}]}"#)
+            } else if path == "/v1beta/models" {
+                ("401 Unauthorized", r#"{"error":"unauthorized"}"#)
+            } else {
+                ("404 Not Found", r#"{"error":"not found"}"#)
+            }
+        });
+        let models = fetch_catalog_models(&base, "sk-relay", true).unwrap();
+        assert_eq!(models, vec!["gemini-2.5-pro"]);
+    }
+
+    #[test]
+    fn gemini_discover_reports_404_when_all_candidate_paths_fail() {
+        let base = spawn_mock_catalog(|_, _| ("404 Not Found", r#"{"error":"missing"}"#));
+        let err = fetch_catalog_models(&base, "sk-relay", true).unwrap_err();
+        assert_eq!(err, "模型目录返回 HTTP 404");
+    }
+
+    #[test]
+    fn gemini_discover_skips_html_spa_fallback_on_v1beta_and_uses_v1_models() {
+        let base = spawn_mock_catalog(|path, headers| {
+            let lower = headers.to_ascii_lowercase();
+            if path == "/v1/models" && lower.contains("authorization: bearer sk-relay") {
+                ("200 OK", r#"{"data":[{"id":"gemini-2.5-flash"}]}"#)
+            } else {
+                ("200 OK", "<!doctype html><html><body>SPA</body></html>")
+            }
+        });
+        let models = fetch_catalog_models(&base, "sk-relay", true).unwrap();
+        assert_eq!(models, vec!["gemini-2.5-flash"]);
+    }
 }
