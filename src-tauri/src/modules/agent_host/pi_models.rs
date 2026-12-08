@@ -206,6 +206,16 @@ impl Host {
                         || selected["requiresReload"] == true
                 });
             view.model_pending = different || pending.as_ref().is_some_and(|pending| !pending.is_empty());
+            if runtime.is_none() {
+                if let Some(input) = view
+                    .model
+                    .as_ref()
+                    .and_then(|m| m.get("input"))
+                    .and_then(Value::as_array)
+                {
+                    view.capabilities.supports_images = input.iter().any(|v| v == "image");
+                }
+            }
             view.capabilities.supports_model_selection = true;
         });
     }
@@ -228,6 +238,9 @@ impl Host {
                 prefs.model_id = Some(text(&selected, "id"));
             })?;
             self.update(id, None, |view| {
+                if let Some(input) = selected.get("input").and_then(Value::as_array) {
+                    view.capabilities.supports_images = input.iter().any(|v| v == "image");
+                }
                 view.model = Some(selected.clone());
                 view.model_pending = false;
                 view.model_selection_error = None;

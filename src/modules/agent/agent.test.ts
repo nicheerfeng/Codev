@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   base64ImageSrc,
   prepareAgentImageFromBytes,
@@ -26,6 +26,7 @@ import {
   MAX_WARM_BG_VIEWS,
   consumeFrameForTest,
   mergeView,
+  resolveAgentImageSupport,
   shareMessage,
   toSessionSummary,
   useAgentStore,
@@ -56,7 +57,7 @@ import {
   resetAgentSurfaceForTest,
   setAgentSurfaceForTest,
 } from "./reminders/visibility";
-import type { AgentMessage, SessionView } from "./types";
+import type { AgentMessage, Frame, HostSnapshot, SessionView } from "./types";
 
 function makeMessage(overrides: Partial<AgentMessage> = {}): AgentMessage {
   return {
@@ -1604,5 +1605,171 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     );
     expect(paneSource).not.toContain("VolumeHighIcon");
     expect(paneSource).not.toContain("VolumeMute02Icon");
+  });
+
+  it("re-syncs snapshot and updates status when reconnecting on an open WebSocket (HMR recovery)", async () => {
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      static CONNECTING = 0;
+      static OPEN = 1;
+      static CLOSING = 2;
+      static CLOSED = 3;
+      readyState = FakeSocket.OPEN;
+      sent: string[] = [];
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(public url: string, public protocols?: string[]) {
+        sockets.push(this);
+      }
+      send(data: string) {
+        this.sent.push(data);
+      }
+      close() {
+        this.readyState = FakeSocket.CLOSED;
+        this.onclose?.();
+      }
+    }
+
+    vi.stubGlobal("WebSocket", FakeSocket);
+    try {
+      const client = new AgentHostClient();
+      const firstFrames: Frame[] = [];
+      const firstStatuses: string[] = [];
+      client.connect(
+        { endpoint: "ws://127.0.0.1:4200", token: "tok-1" },
+        (frame) => firstFrames.push(frame),
+        (state) => firstStatuses.push(state),
+      );
+      expect(sockets).toHaveLength(1);
+
+      const snapshot: HostSnapshot = {
+        protocolVersion: 1,
+        serverId: "srv-hmr",
+        sequence: 1,
+        workspaces: [],
+        sessions: [],
+        harnesses: [],
+      };
+      sockets[0].onmessage?.({
+        data: JSON.stringify({ type: "snapshot", snapshot }),
+      });
+      expect(firstFrames).toHaveLength(1);
+      expect(firstStatuses).toContain("connected");
+
+      // Simulate store HMR reload calling connect() with new callbacks while socket stays OPEN
+      const secondFrames: Frame[] = [];
+      const secondStatuses: string[] = [];
+      let readyCount = 0;
+      client.onReady(() => {
+        readyCount += 1;
+      });
+      client.connect(
+        { endpoint: "ws://127.0.0.1:4200", token: "tok-1" },
+        (frame) => secondFrames.push(frame),
+        (state) => secondStatuses.push(state),
+      );
+
+      // Should reuse existing WebSocket and send host.resync
+      expect(sockets).toHaveLength(1);
+      expect(sockets[0].sent).toHaveLength(1);
+      const resyncCmd = JSON.parse(sockets[0].sent[0]) as {
+        requestId: string;
+        operation: string;
+      };
+      expect(resyncCmd.operation).toBe("host.resync");
+
+      sockets[0].onmessage?.({
+        data: JSON.stringify({
+          type: "response",
+          requestId: resyncCmd.requestId,
+          ok: true,
+          data: { ...snapshot, sequence: 2 },
+        }),
+      });
+      await vi.waitFor(() => {
+        expect(secondFrames.map((f) => f.type)).toEqual(["resync"]);
+        expect(secondStatuses[secondStatuses.length - 1]).toBe("connected");
+        expect(readyCount).toBe(1);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("allows cold-start image input across agy/codex/pi without waiting for ACP startup and respects explicit text-only or readOnly state", async () => {
+    const agyCold = makeView({
+      id: "agy-cold",
+      harnessId: "acp:antigravity",
+      instanceId: null,
+      state: "stopped",
+      capabilities: {
+        ...makeView().capabilities,
+        supportsImages: false,
+      },
+    });
+    const codexStarting = makeView({
+      id: "codex-starting",
+      harnessId: "acp:codex",
+      instanceId: "inst-1",
+      state: "starting",
+      capabilities: {
+        ...makeView().capabilities,
+        supportsImages: false,
+      },
+    });
+    const piTextOnly = makeView({
+      id: "pi-text-only",
+      harnessId: "pi",
+      instanceId: null,
+      state: "stopped",
+      model: { id: "text-only", input: ["text"] },
+      capabilities: {
+        ...makeView().capabilities,
+        supportsImages: false,
+      },
+    });
+    const agyConnectedUnsupported = makeView({
+      id: "agy-no-img",
+      harnessId: "acp:antigravity",
+      instanceId: "inst-2",
+      state: "idle",
+      capabilities: {
+        ...makeView().capabilities,
+        supportsImages: false,
+      },
+    });
+    const agyReadOnly = makeView({
+      id: "agy-ro",
+      harnessId: "acp:antigravity",
+      readOnly: true,
+      instanceId: null,
+      state: "stopped",
+    });
+
+    useAgentStore.setState({
+      views: {
+        "agy-cold": agyCold,
+        "codex-starting": codexStarting,
+        "pi-text-only": piTextOnly,
+        "agy-no-img": agyConnectedUnsupported,
+        "agy-ro": agyReadOnly,
+      },
+    });
+
+    await expect(resolveAgentImageSupport("agy-cold")).resolves.toBe(true);
+    await expect(resolveAgentImageSupport("codex-starting")).resolves.toBe(true);
+    await expect(resolveAgentImageSupport("pi-text-only")).resolves.toBe(false);
+    await expect(resolveAgentImageSupport("agy-no-img")).resolves.toBe(false);
+    await expect(resolveAgentImageSupport("agy-ro")).resolves.toBe(false);
+
+    const composerSource = readFileSync(
+      resolve(__dirname, "AgentComposer.tsx"),
+      "utf8",
+    );
+    expect(composerSource).not.toContain(
+      "(!session.capabilities.supportsImages && !piRust)",
+    );
+    expect(composerSource).toContain("if (!images.length || session.readOnly) return;");
   });
 });

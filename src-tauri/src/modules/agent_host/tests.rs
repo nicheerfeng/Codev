@@ -1864,6 +1864,7 @@ async fn acp_offline_sessions_prefill_models_and_thinking_and_accept_offline_sel
     assert!(agy_created["instanceId"].is_null());
     assert_eq!(agy_created["capabilities"]["supportsModelSelection"], json!(true));
     assert_eq!(agy_created["capabilities"]["supportsThinking"], json!(true));
+    assert_eq!(agy_created["capabilities"]["supportsImages"], json!(true));
     assert_eq!(agy_created["thinkingLevels"], json!(["low", "medium", "high", "xhigh"]));
     assert_eq!(agy_created["thinkingLevel"], json!("medium"));
     assert_eq!(agy_created["model"]["id"], json!("gemini-4-hydrogen-GLOBALAI_GEMINI"));
@@ -1936,12 +1937,15 @@ async fn acp_offline_sessions_prefill_models_and_thinking_and_accept_offline_sel
     assert!(codex_created["instanceId"].is_null());
     assert_eq!(codex_created["capabilities"]["supportsModelSelection"], json!(true));
     assert_eq!(codex_created["capabilities"]["supportsThinking"], json!(true));
+    assert_eq!(codex_created["capabilities"]["supportsImages"], json!(true));
     assert_eq!(codex_created["model"]["id"], json!("gpt-5.3-codex"));
     assert_eq!(codex_created["model"]["provider"], json!("Codex Relay"));
 
     // 4. Reopened historical unconnected session gets prefilled on session.open.
     let raw_hist = host.create(&ws.id, "acp:antigravity", "Historical").unwrap();
-    assert!(host.view(&raw_hist).unwrap().models.is_empty());
+    let raw_view = host.view(&raw_hist).unwrap();
+    assert!(raw_view.models.is_empty());
+    assert!(raw_view.capabilities.supports_images);
     let opened = host
         .dispatch(
             &desktop,
@@ -1957,6 +1961,7 @@ async fn acp_offline_sessions_prefill_models_and_thinking_and_accept_offline_sel
         .unwrap();
     assert_eq!(opened["capabilities"]["supportsModelSelection"], json!(true));
     assert_eq!(opened["capabilities"]["supportsThinking"], json!(true));
+    assert_eq!(opened["capabilities"]["supportsImages"], json!(true));
     assert_eq!(opened["models"].as_array().unwrap().len(), 2);
 }
 

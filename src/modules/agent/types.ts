@@ -44,6 +44,7 @@ export type Model = {
   contextWindow?: number;
   configId?: string;
   requiresReload?: boolean;
+  input?: string[];
 };
 export type AgentImage = {
   type: "image";

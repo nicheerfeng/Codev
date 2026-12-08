@@ -73,11 +73,31 @@ export class AgentHostClient {
     frame: (frame: Frame) => void,
     status: (state: string, error?: string) => void,
   ) {
+    const sameTarget =
+      this.options?.endpoint === options.endpoint &&
+      this.options?.token === options.token;
     this.options = options;
     this.frame = frame;
     this.status = status;
     this.stopped = false;
-    if (this.socket && this.socket.readyState < WebSocket.CLOSING) return;
+    if (sameTarget && this.socket && this.socket.readyState < WebSocket.CLOSING) {
+      if (this.socket.readyState === WebSocket.OPEN && this.ready) {
+        if (this.resyncing) {
+          this.status("reconnecting", "正在同步会话快照");
+        } else {
+          this.requestResync(this.socket);
+        }
+      } else {
+        this.status(this.attempts ? "reconnecting" : "connecting");
+      }
+      return;
+    }
+    if (!sameTarget && this.socket) {
+      const previous = this.socket;
+      this.ready = false;
+      this.socket = null;
+      previous.close();
+    }
     this.open();
   }
   private open() {

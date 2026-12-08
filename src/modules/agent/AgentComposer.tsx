@@ -1000,16 +1000,12 @@ export function AgentComposer({ session }: { session: SessionView }) {
             const images = Array.from(e.clipboardData.files).filter((f) =>
               f.type.startsWith("image/"),
             );
-            if (
-              !images.length ||
-              (!session.capabilities.supportsImages && !piRust)
-            )
-              return;
+            if (!images.length || session.readOnly) return;
             e.preventDefault();
             void resolveAgentImageSupport(session.id)
               .then((supported) => {
                 if (supported) return addImages(images);
-                notifyAgent("当前模型不支持图片", "info");
+                notifyAgent("当前代理或模型不支持图片", "info");
               })
               .catch(report);
           }}

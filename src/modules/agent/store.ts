@@ -420,20 +420,33 @@ function openSession(id: string) {
 export async function resolveAgentImageSupport(id: string): Promise<boolean> {
   const state = useAgentStore.getState();
   const view = state.views[id];
-  if (
-    view?.harnessId === "pi-rust" &&
-    !view.readOnly &&
-    !state.mobile &&
-    (!view.instanceId || view.state === "starting")
-  ) {
-    const connected = await state.command<SessionView>(
-      "session.connect",
-      {},
-      id,
-    );
-    return connected.capabilities.supportsImages;
+  if (!view || view.readOnly) return false;
+  if (view.capabilities.supportsImages) return true;
+  if (!view.instanceId || view.state === "starting") {
+    const modelInput = view.model?.input;
+    if (Array.isArray(modelInput)) {
+      return modelInput.includes("image");
+    }
+    if (view.harnessId === "pi-rust") {
+      if (state.mobile) return false;
+      const connected = await state.command<SessionView>(
+        "session.connect",
+        {},
+        id,
+      );
+      return connected.capabilities.supportsImages;
+    }
+    const harness = state.harnesses.find((h) => h.id === view.harnessId);
+    if (
+      harness?.capabilities.supportsImages ||
+      view.harnessId === "acp:antigravity" ||
+      view.harnessId === "acp:codex" ||
+      view.harnessId === "pi"
+    ) {
+      return true;
+    }
   }
-  return view?.capabilities.supportsImages ?? false;
+  return false;
 }
 
 export function focusAgentSession(id: string, open = true) {

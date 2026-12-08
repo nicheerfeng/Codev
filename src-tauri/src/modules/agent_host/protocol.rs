@@ -296,6 +296,7 @@ impl SessionView {
         } else {
             Capabilities {
                 supports_fork: binding.harness_id == "pi" || binding.harness_id == "acp:codex",
+                supports_images: true,
                 supports_model_selection: binding.harness_id == "pi",
                 ..Capabilities::default()
             }

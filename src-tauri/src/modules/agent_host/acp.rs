@@ -899,6 +899,7 @@ impl Host {
             }
             v.models = models;
             v.model = selected_model;
+            v.capabilities.supports_images = true;
             v.capabilities.supports_model_selection = !v.models.is_empty() || v.model.is_some();
             if v.thinking_levels.is_empty() {
                 v.thinking_levels = ["low", "medium", "high", "xhigh"]
