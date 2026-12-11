@@ -5,7 +5,8 @@ import {
   readPathImage,
 } from "@/modules/agent/attachments";
 import type { ForgeTarget } from "@/modules/vcs/types";
-import { ImageAdd01Icon, Refresh01Icon } from "@hugeicons/core-free-icons";
+import ImageAdd01Icon from "@hugeicons/core-free-icons/ImageAdd01Icon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   useCallback,

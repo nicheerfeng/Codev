@@ -25,10 +25,23 @@ struct CompositionAttribute {
 
 type SetComposition = unsafe extern "system" fn(HWND, *mut CompositionAttribute) -> i32;
 
-pub fn apply(window: &tauri::WebviewWindow, glass: bool, dark: bool) -> Result<bool, String> {
+pub fn apply(
+    window: &tauri::WebviewWindow,
+    glass: bool,
+    dark: bool,
+    follow_system: bool,
+) -> Result<bool, String> {
     use tauri::window::Color;
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
-    window.set_theme(Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light }))
+    let native_theme = if follow_system {
+        None
+    } else if dark {
+        Some(tauri::Theme::Dark)
+    } else {
+        Some(tauri::Theme::Light)
+    };
+    window
+        .set_theme(native_theme)
         .map_err(|e| e.to_string())?;
     window.set_background_color(Some(Color(0, 0, 0, 0))).map_err(|e| e.to_string())?;
     // Clear the system backdrop before installing an accent policy: never stack both.

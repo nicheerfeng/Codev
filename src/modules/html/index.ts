@@ -1,1 +1,1 @@
-export { HtmlStack } from "./HtmlStack";
+export { HtmlStack } from "./HtmlStackLazy";

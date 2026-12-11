@@ -1,14 +1,28 @@
 import { PanelErrorBoundary } from "@/components/PanelErrorBoundary";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { ForgeInboxPanel } from "@/modules/forge/ForgeInboxPanel";
-import { JsonFormatterPane } from "./json-formatter/JsonFormatterPane";
-import { TextDiffPane } from "./text-diff/TextDiffPane";
 import { AGENT_HOST_PLUGIN_ID, usePluginStore } from "./store";
+
 const AgentPane = lazy(() =>
   import("@/modules/agent/AgentPane").then((module) => ({
     default: module.AgentPane,
   })),
 );
+const ForgeInboxPanel = lazy(() =>
+  import("@/modules/forge/ForgeInboxPanel").then((module) => ({
+    default: module.ForgeInboxPanel,
+  })),
+);
+const JsonFormatterPane = lazy(() =>
+  import("./json-formatter/JsonFormatterPane").then((module) => ({
+    default: module.JsonFormatterPane,
+  })),
+);
+const TextDiffPane = lazy(() =>
+  import("./text-diff/TextDiffPane").then((module) => ({
+    default: module.TextDiffPane,
+  })),
+);
+
 export type ToolId = "json" | "diff" | "agent" | "git-inbox";
 
 function JsonFormatterTool() {
@@ -35,6 +49,7 @@ function JsonFormatterTool() {
     </div>
   );
 }
+
 export function ToolPanel({
   tool = "agent",
   active = true,
@@ -59,10 +74,20 @@ export function ToolPanel({
   onAddWorkspaceRoot?: (path: string) => void;
 }) {
   const enabled = usePluginStore((s) => s.enabled[AGENT_HOST_PLUGIN_ID]);
-  const [visited, setVisited] = useState(active && tool === "agent");
+  const [visited, setVisited] = useState<Record<ToolId, boolean>>(() => ({
+    json: active && tool === "json",
+    diff: active && tool === "diff",
+    agent: active && tool === "agent",
+    "git-inbox": active && tool === "git-inbox",
+  }));
+
   useEffect(() => {
-    if (active && tool === "agent") setVisited(true);
+    if (!active) return;
+    setVisited((current) =>
+      current[tool] ? current : { ...current, [tool]: true },
+    );
   }, [active, tool]);
+
   return (
     <div className="relative h-full min-h-0 min-w-0 overflow-hidden bg-card">
       <div
@@ -70,33 +95,45 @@ export function ToolPanel({
           tool === "json" ? "absolute inset-0" : "hidden absolute inset-0"
         }
       >
-        <JsonFormatterTool />
+        {(visited.json || (active && tool === "json")) && (
+          <Suspense fallback={null}>
+            <JsonFormatterTool />
+          </Suspense>
+        )}
       </div>
       <div
         className={
           tool === "diff" ? "absolute inset-0" : "hidden absolute inset-0"
         }
       >
-        <TextDiffPane />
+        {(visited.diff || (active && tool === "diff")) && (
+          <Suspense fallback={null}>
+            <TextDiffPane />
+          </Suspense>
+        )}
       </div>
       <div
         className={
           tool === "git-inbox" ? "absolute inset-0" : "hidden absolute inset-0"
         }
       >
-        <PanelErrorBoundary title="Git 收件箱">
-          <ForgeInboxPanel
-            workspaceRoots={workspaceRoots}
-            activeRoot={activeRoot}
-          />
-        </PanelErrorBoundary>
+        {(visited["git-inbox"] || (active && tool === "git-inbox")) && (
+          <PanelErrorBoundary title="Git 收件箱">
+            <Suspense fallback={null}>
+              <ForgeInboxPanel
+                workspaceRoots={workspaceRoots}
+                activeRoot={activeRoot}
+              />
+            </Suspense>
+          </PanelErrorBoundary>
+        )}
       </div>
       <div
         className={
           tool === "agent" ? "absolute inset-0" : "hidden absolute inset-0"
         }
       >
-        {visited && enabled && (
+        {(visited.agent || (active && tool === "agent")) && enabled && (
           <PanelErrorBoundary title="Agent">
             <Suspense
               fallback={

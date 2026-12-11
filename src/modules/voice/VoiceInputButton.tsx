@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Mic01Icon } from "@hugeicons/core-free-icons";
+import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
 import { Button } from "@/components/ui/button";
 import { listVoiceConfig, startVoiceAsr } from "./native";
 import { onVoiceEvents } from "./output";

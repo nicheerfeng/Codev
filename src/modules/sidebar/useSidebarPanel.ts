@@ -76,6 +76,13 @@ export function useSidebarPanel(
     else p.collapse();
   }, []);
 
+  const expandSidebar = useCallback(() => {
+    const p = sidebarRef.current;
+    if (p && p.getSize().asPercentage <= 0) {
+      p.resize(`${sidebarWidthRef.current}px`);
+    }
+  }, []);
+
   const persistSidebarWidth = useCallback(
     (next: number, isUserInteraction: boolean) => {
       if (!shouldPersistSidebarWidth(next, isUserInteraction)) return;
@@ -140,6 +147,7 @@ export function useSidebarPanel(
     initialSidebarCollapsed,
     persistSidebarCollapsed,
     toggleSidebar,
+    expandSidebar,
     persistSidebarWidth,
     toggleExplorerFocus,
   };

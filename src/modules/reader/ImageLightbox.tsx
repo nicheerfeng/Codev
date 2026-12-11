@@ -1,13 +1,16 @@
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
-import { useEffect, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ImageViewport } from "./ImageViewport";
 import {
   closeImageLightbox,
   getImageLightbox,
   subscribeImageLightbox,
 } from "./imageLightboxStore";
+
+const ImageViewport = lazy(() =>
+  import("./ImageViewport").then((m) => ({ default: m.ImageViewport })),
+);
 
 function useImageLightboxState() {
   return useSyncExternalStore(
@@ -50,7 +53,9 @@ export function ImageLightbox() {
       >
         <HugeiconsIcon icon={Cancel01Icon} size={16} />
       </button>
-      <ImageViewport src={item.src} alt={item.alt} onBackgroundClick={closeImageLightbox} />
+      <Suspense fallback={null}>
+        <ImageViewport src={item.src} alt={item.alt} onBackgroundClick={closeImageLightbox} />
+      </Suspense>
     </div>
   );
   return createPortal(overlay, document.body);

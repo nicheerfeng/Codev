@@ -590,13 +590,22 @@ fn install_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>
 
 /// Apply material only to the invoking application window.
 #[tauri::command]
-fn set_window_material(window: tauri::WebviewWindow, glass: bool, dark: bool) -> Result<bool, String> {
+fn set_window_material(
+    window: tauri::WebviewWindow,
+    glass: bool,
+    dark: bool,
+    follow_system: Option<bool>,
+) -> Result<bool, String> {
+    let follow_system = follow_system.unwrap_or(false);
     #[cfg(target_os = "windows")]
     {
-        window_material::apply(&window, glass, dark)
+        window_material::apply(&window, glass, dark, follow_system)
     }
     #[cfg(not(target_os = "windows"))]
-    { let _ = (window, glass, dark); Ok(false) }
+    {
+        let _ = (window, glass, dark, follow_system);
+        Ok(false)
+    }
 }
 
 /// 打开并居中单页面设置窗口。

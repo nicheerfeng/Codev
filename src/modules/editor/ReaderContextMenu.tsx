@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { EditorView } from "@codemirror/view";
+import { findCmViewFromDom } from "@/modules/editor/lib/cmDomFinder";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   ContextMenu,
@@ -38,7 +38,7 @@ export function ReaderContextMenu({
   function capture(element: HTMLElement, frameText?: string) {
     setHtmlFrameContext(isHtmlFrameTarget(element));
     const editor = element.closest(".cm-editor");
-    const view = editor ? EditorView.findFromDOM(editor as HTMLElement) : null;
+    const view = editor ? findCmViewFromDom(editor as HTMLElement) : null;
     if (frameText !== undefined) target.current = { text: frameText };
     else if (view) {
       const range = view.state.selection.main;

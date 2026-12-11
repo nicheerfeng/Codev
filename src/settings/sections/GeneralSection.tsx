@@ -18,13 +18,12 @@ import {
   setZoomLevel,
 } from "@/modules/settings/store";
 import { useTheme } from "@/modules/theme";
-import {
-  ComputerIcon,
-  Moon02Icon,
-  Sun03Icon,
-} from "@hugeicons/core-free-icons";
+import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
+import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
+import Sun03Icon from "@hugeicons/core-free-icons/Sun03Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { SettingRow } from "../components/SettingRow";
+import { ThemesSection } from "./ThemesSection";
 
 const APPEARANCE: {
   id: ThemePref;
@@ -53,18 +52,22 @@ export function GeneralSection() {
       <h2 className="text-[12px] font-semibold tracking-tight">
         {t("General")}
       </h2>
-      <SettingRow title={t("Appearance")}>
-        <div className="flex items-center gap-1">
+      <SettingRow
+        title={t("Appearance")}
+        description={t("Follow system or choose light and dark mode.")}
+      >
+        <div className="inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-muted/40 p-0.5">
           {APPEARANCE.map((option) => (
             <button
               key={option.id}
               type="button"
+              aria-pressed={mode === option.id}
               onClick={() => setMode(option.id)}
               className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] transition-colors",
+                "inline-flex h-6 items-center gap-1 rounded-[5px] border px-2 text-[11px] transition-colors",
                 mode === option.id
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ? "border-foreground/15 bg-accent text-accent-foreground shadow-xs"
+                  : "border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground",
               )}
             >
               <HugeiconsIcon icon={option.icon} size={12} strokeWidth={1.75} />
@@ -73,12 +76,13 @@ export function GeneralSection() {
           ))}
         </div>
       </SettingRow>
+      <ThemesSection />
       <SettingRow title={t("Language")} description={t("Interface language")}>
         <Select
           value={locale}
           onValueChange={(value) => void setLocale(value as Locale)}
         >
-          <SelectTrigger value={locale} className="h-7 w-20 text-[11px]">
+          <SelectTrigger value={locale} className="h-7 w-24 text-[11px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -91,7 +95,10 @@ export function GeneralSection() {
           </SelectContent>
         </Select>
       </SettingRow>
-      <SettingRow title={t("UI zoom level")}>
+      <SettingRow
+        title={t("UI zoom level")}
+        description={t("Adjust global interface text and layout scale.")}
+      >
         <div className="flex w-36 items-center gap-2">
           <Slider
             value={[zoomLevel]}

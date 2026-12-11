@@ -1,18 +1,16 @@
 import type { SearchTarget } from "@/modules/header";
 import { MAX_PANES_PER_TAB, type Tab } from "@/modules/tabs";
 import { leafIds } from "@/modules/terminal";
-import {
-  Cancel01Icon,
-  FileEditIcon,
-  FileSearchIcon,
-  LayoutTwoColumnIcon,
-  LayoutTwoRowIcon,
-  PaintBoardIcon,
-  Search01Icon,
-  Settings01Icon,
-  SidebarLeftIcon,
-  TerminalIcon,
-} from "@hugeicons/core-free-icons";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import FileEditIcon from "@hugeicons/core-free-icons/FileEditIcon";
+import FileSearchIcon from "@hugeicons/core-free-icons/FileSearchIcon";
+import LayoutTwoColumnIcon from "@hugeicons/core-free-icons/LayoutTwoColumnIcon";
+import LayoutTwoRowIcon from "@hugeicons/core-free-icons/LayoutTwoRowIcon";
+import PaintBoardIcon from "@hugeicons/core-free-icons/PaintBoardIcon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
+import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
+import SidebarLeftIcon from "@hugeicons/core-free-icons/SidebarLeftIcon";
+import TerminalIcon from "@hugeicons/core-free-icons/TerminalIcon";
 import type { PaletteItem } from "./types";
 
 export const COMMAND_GROUPS = [

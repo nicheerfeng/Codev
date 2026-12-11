@@ -11,5 +11,4 @@ export type {
   TextSearchOptions,
   TextSearchStatus,
 } from "./lib/textSearch";
-export { NewEditorDialog } from "./NewEditorDialog";
 export { useEditorFileSync } from "./useEditorFileSync";

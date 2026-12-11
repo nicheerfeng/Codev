@@ -23,16 +23,14 @@ import {
   type ForgeRepoOption,
   type ForgeTarget,
 } from "@/modules/vcs/types";
-import {
-  Alert02Icon,
-  ArrowDown01Icon,
-  CheckmarkCircle02Icon,
-  Copy01Icon,
-  GitBranchIcon,
-  Notification01Icon,
-  PencilEdit01Icon,
-  Refresh01Icon,
-} from "@hugeicons/core-free-icons";
+import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
+import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
+import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useState } from "react";

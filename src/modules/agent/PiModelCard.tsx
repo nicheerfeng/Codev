@@ -4,12 +4,10 @@ import { json } from "@codemirror/lang-json";
 import { EditorView } from "@codemirror/view";
 import { openSearchPanel } from "@codemirror/search";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  Copy01Icon,
-  Delete02Icon,
-  FloppyDiskIcon,
-  Search01Icon,
-} from "@hugeicons/core-free-icons";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
+import FloppyDiskIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { Button } from "@/components/ui/button";
 import { useEditorThemeExt } from "@/modules/editor/lib/useEditorThemeExt";
 

@@ -9,13 +9,12 @@ export type OpenTargetPayload = {
 };
 
 export async function initLaunchDir(): Promise<void> {
-  const explicit = await invoke<string | null>("get_launch_dir").catch(
-    () => null,
-  );
+  const [explicit, fallbackDir] = await Promise.all([
+    invoke<string | null>("get_launch_dir").catch(() => null),
+    invoke<string>("workspace_current_dir").catch(() => null),
+  ]);
   explicitCached = explicit ? explicit.replace(/\\/g, "/") : undefined;
-  const dir =
-    explicit ??
-    (await invoke<string>("workspace_current_dir").catch(() => null));
+  const dir = explicit ?? fallbackDir;
   cached = dir ? dir.replace(/\\/g, "/") : undefined;
 }
 

@@ -1,5 +1,5 @@
 export { WebPane, type WebProbeResult } from "./WebPane";
-export { WebStack } from "./WebStack";
+export { WebStack } from "./WebStackLazy";
 export {
   closeChildWebview,
   isTauriWebRuntime,

@@ -13,7 +13,7 @@ export function SettingRow({ title, description, children, className }: Props) {
     <div
       data-frost="setting"
       className={cn(
-        "flex items-start justify-between gap-3 rounded-md border border-border/60 bg-card/60 px-2.5 py-2",
+        "flex min-h-[52px] items-center justify-between gap-3 rounded-md border border-border/60 bg-card/60 px-3 py-2.5",
         className,
       )}
     >

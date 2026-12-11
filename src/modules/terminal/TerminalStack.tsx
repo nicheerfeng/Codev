@@ -8,12 +8,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import {
-  Copy01Icon,
-  Cancel01Icon,
-  Maximize01Icon,
-  Minimize01Icon,
-} from "@hugeicons/core-free-icons";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Maximize01Icon from "@hugeicons/core-free-icons/Maximize01Icon";
+import Minimize01Icon from "@hugeicons/core-free-icons/Minimize01Icon";
 import { ViewportSlotActions } from "@/components/ViewportCount";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { selectLiveTerminals } from "./lib/liveTerminals";

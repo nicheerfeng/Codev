@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,23 +29,38 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  ArrowDown01Icon,
-  ArrowRight01Icon,
-  Cancel01Icon,
-  Folder01Icon,
-  Layers01Icon,
-  Refresh01Icon,
-  Search01Icon,
-} from "@hugeicons/core-free-icons";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
+import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import {
   anchorDraggedSession,
-  moveDisplayedItem,
   pruneExpiredSessionAnchors,
   sortSessionsNaturally,
   type SessionManualAnchors,
 } from "@/modules/agent/sidebarOrder";
+import { useWorkspaceOrganization } from "@/modules/explorer/lib/workspaceOrganization";
+import { usePreferencesStore } from "@/modules/settings/preferences";
+import { normalizeWorkspaceRoot } from "@/modules/settings/store";
 import { useAgentProjectRequest } from "./agentProjectRequest";
+import {
+  matchAgentProjectColors,
+  useAgentProjectColorSyncEnabled,
+} from "./projectColors";
+import {
+  type AgentOrganization,
+  assignAgentProjectGroup,
+  dissolveAgentGroup,
+  getVisibleAgentGroups,
+  moveAgentWorkspaceAcrossGroups,
+  normalizeAgentOrganization,
+  reorderAgentGroups,
+  resolveAgentProjectGroupId,
+  upsertAgentGroup,
+} from "./projectGroups";
 import {
   canAcceptViewportSlot,
   MAX_AGENT_VIEWPORTS,
@@ -69,30 +85,12 @@ const CHAT_GROUP_ID = "__chat__";
 const SESSION_PAGE = 5;
 const SESSION_MORE = 50;
 
-type Organization = {
-  groups: Array<{ id: string; name: string }>;
-  projectGroups: Record<string, string>;
-};
+type Organization = AgentOrganization;
 
 function readOrganization(): Organization {
-  const value = readJson<Record<string, unknown>>(ORGANIZATION_KEY, {});
-  return {
-    groups: Array.isArray(value.groups)
-      ? value.groups.filter(
-          (group: unknown): group is { id: string; name: string } =>
-            typeof group === "object" &&
-            group !== null &&
-            typeof (group as { id?: unknown }).id === "string" &&
-            typeof (group as { name?: unknown }).name === "string",
-        )
-      : [],
-    projectGroups:
-      value.projectGroups &&
-      typeof value.projectGroups === "object" &&
-      !Array.isArray(value.projectGroups)
-        ? (value.projectGroups as Record<string, string>)
-        : {},
-  };
+  return normalizeAgentOrganization(
+    readJson<Record<string, unknown>>(ORGANIZATION_KEY, {}),
+  );
 }
 
 function readOrder(key: string): string[] {
@@ -168,11 +166,15 @@ export function AgentSidebar({
   onSelect,
   onViewportHover,
   onPiRustSettings,
+  workspaceRoots = [],
+  onAddWorkspaceRoot,
 }: {
   onAdd?: () => void;
   onPiRustSettings?: () => void;
   onSelect?: () => void;
   onViewportHover?: (index: number | null) => void;
+  workspaceRoots?: string[];
+  onAddWorkspaceRoot?: (cwd: string) => void;
 }) {
   const {
     workspaces,
@@ -215,17 +217,50 @@ export function AgentSidebar({
   const [refreshing, setRefreshing] = useState(false);
   const [organization, setOrganization] =
     useState<Organization>(readOrganization);
+  const projectColorSyncEnabled = useAgentProjectColorSyncEnabled();
+  const explorerRoots = usePreferencesStore((s) => s.workspaceRoots);
+  const explorerOrganization = useWorkspaceOrganization();
+  const projectColors = useMemo(
+    () =>
+      projectColorSyncEnabled
+        ? matchAgentProjectColors(
+            workspaces,
+            explorerRoots,
+            explorerOrganization,
+          ).colors
+        : {},
+    [
+      projectColorSyncEnabled,
+      workspaces,
+      explorerRoots,
+      explorerOrganization,
+    ],
+  );
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [groupEdit, setGroupEdit] = useState<{
     id: string;
     name: string;
   } | null>(null);
-  const [dropTarget, setDropTarget] = useState<{
-    kind: "workspace" | "session";
-    id: string;
-    after: boolean;
-  } | null>(null);
+  const [dropTarget, setDropTarget] = useState<
+    | {
+        kind: "group" | "workspace" | "session";
+        id: string;
+        after: boolean;
+      }
+    | { kind: "workspace-to-group"; id: string }
+    | null
+  >(null);
+  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  const [draggingWorkspaceId, setDraggingWorkspaceId] = useState<string | null>(
+    null,
+  );
+  const listRef = useRef<HTMLDivElement>(null);
   const selectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const visibleProjectGroups = useMemo(
+    () => getVisibleAgentGroups(organization, { id: "", name: "项目" }),
+    [organization],
+  );
 
   const updateOrganization = (next: Organization) => {
     setOrganization(next);
@@ -237,6 +272,22 @@ export function AgentSidebar({
     },
     [],
   );
+  const cancelPointerReorderRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && dragState.current) {
+        if (dragState.current.moving) {
+          suppressClick.current = true;
+          setTimeout(() => {
+            suppressClick.current = false;
+          }, 0);
+        }
+        cancelPointerReorderRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   useEffect(() => {
     if (!Object.keys(sessions).length) return;
     setSessionAnchors((current) => {
@@ -262,7 +313,7 @@ export function AgentSidebar({
   }, [workspaces]);
 
   const dragState = useRef<{
-    kind: "workspace" | "session";
+    kind: "group" | "workspace" | "session";
     id: string;
     pointer: number;
     y: number;
@@ -479,12 +530,158 @@ export function AgentSidebar({
       });
   }, [workspaces, rows, search, wsOrder]);
 
+  const resolveGroupDragGap = (
+    sourceId: string,
+    clientX: number,
+    clientY: number,
+  ) => {
+    const container = listRef.current;
+    if (!container) return null;
+    const bounds = container.getBoundingClientRect();
+    if (clientY < bounds.top + 24) container.scrollTop -= 16;
+    if (clientY > bounds.bottom - 24) container.scrollTop += 16;
+
+    const groupEls = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-agent-group-id]"),
+    );
+    if (groupEls.length === 0) return null;
+
+    let hit = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>("[data-agent-group-id]");
+    if (!hit) {
+      const firstRect = groupEls[0].getBoundingClientRect();
+      if (clientY < firstRect.top) {
+        hit = groupEls[0];
+      } else {
+        hit =
+          groupEls.find((el) => {
+            const rect = el.getBoundingClientRect();
+            return clientY >= rect.top && clientY <= rect.bottom;
+          }) ?? groupEls[groupEls.length - 1];
+      }
+    }
+    const targetId = hit?.dataset.agentGroupId;
+    if (targetId === undefined) return null;
+    const targetIdx = visibleProjectGroups.findIndex((g) => g.id === targetId);
+    const from = visibleProjectGroups.findIndex((g) => g.id === sourceId);
+    if (targetIdx < 0 || from < 0) return null;
+    const rect = hit.getBoundingClientRect();
+    const after = clientY > rect.top + rect.height / 2;
+    const gap = targetIdx + (after ? 1 : 0);
+    if (gap === from || gap === from + 1) return null;
+    return { targetId, after, gap };
+  };
+
+  const resolveWorkspaceDragTarget = (
+    sourceId: string,
+    clientX: number,
+    clientY: number,
+  ): {
+    drop:
+      | { kind: "workspace"; id: string; after: boolean }
+      | { kind: "workspace-to-group"; id: string };
+    targetGroupId: string;
+    gap: number;
+  } | null => {
+    const container = listRef.current;
+    if (container) {
+      const bounds = container.getBoundingClientRect();
+      if (clientY < bounds.top + 24) container.scrollTop -= 16;
+      if (clientY > bounds.bottom - 24) container.scrollTop += 16;
+    }
+
+    const hitEl = document.elementFromPoint(clientX, clientY);
+    const hitGroup = hitEl?.closest<HTMLElement>("[data-agent-group-id]");
+    if (!hitGroup) return null;
+    const targetGroupId = hitGroup.dataset.agentGroupId ?? "";
+    const sourceGroupId = resolveAgentProjectGroupId(organization, sourceId);
+    const targetVisibleIds = projectRows
+      .filter(
+        (w) => resolveAgentProjectGroupId(organization, w.id) === targetGroupId,
+      )
+      .map((w) => w.id);
+
+    const hitWs = hitEl?.closest<HTMLElement>("[data-agent-workspace-id]");
+    if (hitWs && hitGroup.contains(hitWs)) {
+      const targetId = hitWs.dataset.agentWorkspaceId;
+      if (!targetId) return null;
+      const targetIdx = targetVisibleIds.indexOf(targetId);
+      if (targetIdx < 0) return null;
+      const rect = hitWs.getBoundingClientRect();
+      const after = clientY > rect.top + rect.height / 2;
+      const gap = targetIdx + (after ? 1 : 0);
+      if (targetGroupId === sourceGroupId) {
+        const from = targetVisibleIds.indexOf(sourceId);
+        if (targetId === sourceId || gap === from || gap === from + 1) {
+          return null;
+        }
+      }
+      return {
+        drop: { kind: "workspace", id: targetId, after },
+        targetGroupId,
+        gap,
+      };
+    }
+
+    const hitRoot = hitEl?.closest<HTMLElement>(
+      "[data-agent-group-id] > .agent-sidebar-root",
+    );
+    if (hitRoot && hitGroup.contains(hitRoot)) {
+      if (targetGroupId === sourceGroupId) return null;
+      const isCollapsed = collapsedGroups.includes(targetGroupId);
+      const gap =
+        !isCollapsed && targetVisibleIds.length > 0
+          ? 0
+          : Number.MAX_SAFE_INTEGER;
+      return {
+        drop: { kind: "workspace-to-group", id: targetGroupId },
+        targetGroupId,
+        gap,
+      };
+    }
+
+    const wsEls = Array.from(
+      hitGroup.querySelectorAll<HTMLElement>("[data-agent-workspace-id]"),
+    );
+    if (wsEls.length === 0) {
+      if (targetGroupId === sourceGroupId) return null;
+      return {
+        drop: { kind: "workspace-to-group", id: targetGroupId },
+        targetGroupId,
+        gap: Number.MAX_SAFE_INTEGER,
+      };
+    }
+
+    const lastWsEl = wsEls[wsEls.length - 1];
+    const lastId = lastWsEl.dataset.agentWorkspaceId;
+    const lastProjectEl =
+      lastWsEl.closest<HTMLElement>(".agent-project") ?? lastWsEl;
+    if (lastId && clientY >= lastProjectEl.getBoundingClientRect().bottom - 4) {
+      const gap = targetVisibleIds.length;
+      if (
+        targetGroupId === sourceGroupId &&
+        targetVisibleIds.indexOf(sourceId) === targetVisibleIds.length - 1
+      ) {
+        return null;
+      }
+      return {
+        drop: { kind: "workspace", id: lastId, after: true },
+        targetGroupId,
+        gap,
+      };
+    }
+
+    return null;
+  };
+
   const startPointerReorder = (
     event: ReactPointerEvent<HTMLElement>,
-    kind: "workspace" | "session",
+    kind: "group" | "workspace" | "session",
     id: string,
   ) => {
     if (mobile || event.button !== 0 || renaming || archive) return;
+    if (kind === "group" && visibleProjectGroups.length <= 1) return;
     suppressClick.current = false;
     dragState.current = {
       kind,
@@ -511,6 +708,8 @@ export function AgentSidebar({
       selectTimer.current = null;
       cur.moving = true;
       suppressClick.current = true;
+      if (cur.kind === "group") setDraggingGroupId(cur.id);
+      if (cur.kind === "workspace") setDraggingWorkspaceId(cur.id);
       cur.target.setPointerCapture(event.pointerId);
     }
     if (cur.kind === "session" && onViewportHover) {
@@ -525,31 +724,43 @@ export function AgentSidebar({
       setDropTarget(null);
       return;
     }
-    const selector =
-      cur.kind === "session"
-        ? "[data-agent-session-row]"
-        : "[data-agent-workspace-id]";
+    if (cur.kind === "group") {
+      const resolved = resolveGroupDragGap(
+        cur.id,
+        event.clientX,
+        event.clientY,
+      );
+      setDropTarget(
+        resolved
+          ? { kind: "group", id: resolved.targetId, after: resolved.after }
+          : null,
+      );
+      return;
+    }
+    if (cur.kind === "workspace") {
+      const resolved = resolveWorkspaceDragTarget(
+        cur.id,
+        event.clientX,
+        event.clientY,
+      );
+      setDropTarget(resolved ? resolved.drop : null);
+      return;
+    }
     const hit = document
       .elementFromPoint(event.clientX, event.clientY)
-      ?.closest<HTMLElement>(selector);
-    const id =
-      cur.kind === "session"
-        ? hit?.dataset.agentSessionRow
-        : hit?.dataset.agentWorkspaceId;
+      ?.closest<HTMLElement>("[data-agent-session-row]");
+    const id = hit?.dataset.agentSessionRow;
     const sameContainer =
-      cur.kind === "session"
-        ? (isChatSession(sessions[cur.id])
-            ? isChatSession(sessions[id ?? ""])
-            : !isChatSession(sessions[id ?? ""]) &&
-              sessions[id ?? ""]?.workspaceId ===
-                sessions[cur.id]?.workspaceId) &&
-          sessions[id ?? ""]?.pinned === sessions[cur.id]?.pinned
-        : (organization.projectGroups[id ?? ""] ?? "") ===
-          (organization.projectGroups[cur.id] ?? "");
+      (isChatSession(sessions[cur.id])
+        ? isChatSession(sessions[id ?? ""])
+        : !isChatSession(sessions[id ?? ""]) &&
+          sessions[id ?? ""]?.workspaceId ===
+            sessions[cur.id]?.workspaceId) &&
+      sessions[id ?? ""]?.pinned === sessions[cur.id]?.pinned;
     if (hit && id && id !== cur.id && sameContainer) {
       const rect = hit.getBoundingClientRect();
       setDropTarget({
-        kind: cur.kind,
+        kind: "session",
         id,
         after: event.clientY > rect.top + rect.height / 2,
       });
@@ -559,20 +770,43 @@ export function AgentSidebar({
     const current = dragState.current;
     dragState.current = null;
     setDropTarget(null);
+    setDraggingGroupId(null);
+    setDraggingWorkspaceId(null);
     onViewportHover?.(null);
     if (current?.target.hasPointerCapture(current.pointer))
       current.target.releasePointerCapture(current.pointer);
   };
+  cancelPointerReorderRef.current = cancelPointerReorder;
 
   const endPointerReorder = (event: ReactPointerEvent<HTMLElement>) => {
     const cur = dragState.current;
     dragState.current = null;
     setDropTarget(null);
+    setDraggingGroupId(null);
+    setDraggingWorkspaceId(null);
     onViewportHover?.(null);
     if (cur?.target.hasPointerCapture(cur.pointer)) {
       cur.target.releasePointerCapture(cur.pointer);
     }
     if (!cur?.moving) return;
+    setTimeout(() => {
+      suppressClick.current = false;
+    }, 0);
+
+    if (cur.kind === "group") {
+      if (search) return;
+      const resolved = resolveGroupDragGap(
+        cur.id,
+        event.clientX,
+        event.clientY,
+      );
+      if (resolved) {
+        updateOrganization(
+          reorderAgentGroups(organization, cur.id, resolved.gap),
+        );
+      }
+      return;
+    }
 
     const hitEl = document.elementFromPoint(event.clientX, event.clientY);
     if (cur.kind === "session") {
@@ -625,25 +859,31 @@ export function AgentSidebar({
       }
     } else if (cur.kind === "workspace") {
       if (search) return;
-      const targetWs = hitEl?.closest<HTMLElement>("[data-agent-workspace-id]");
-      const targetId = targetWs?.dataset.agentWorkspaceId;
-      if (targetId && targetId !== cur.id) {
-        const group = organization.projectGroups[cur.id] ?? "";
-        if ((organization.projectGroups[targetId] ?? "") !== group) return;
-        const visibleIds = projectRows
-          .filter((w) => (organization.projectGroups[w.id] ?? "") === group)
-          .map((w) => w.id);
-        const base = [
-          ...new Set([...wsOrder, ...projectRows.map((w) => w.id)]),
-        ];
-        const rect = targetWs!.getBoundingClientRect();
-        const gap =
-          visibleIds.indexOf(targetId) +
-          (event.clientY > rect.top + rect.height / 2 ? 1 : 0);
-        const next = moveDisplayedItem(base, visibleIds, cur.id, gap);
-        setWsOrder(next);
-        saveOrder(WS_ORDER_KEY, next);
+      const resolved = resolveWorkspaceDragTarget(
+        cur.id,
+        event.clientX,
+        event.clientY,
+      );
+      if (!resolved) return;
+      const moved = moveAgentWorkspaceAcrossGroups({
+        organization,
+        wsOrder,
+        orderedWorkspaceIds: projectRows.map((w) => w.id),
+        sourceId: cur.id,
+        targetGroupId: resolved.targetGroupId,
+        gap: resolved.gap,
+      });
+      if (!moved.changed) return;
+      if (moved.organization !== organization) {
+        updateOrganization(moved.organization);
       }
+      if (moved.wsOrder !== wsOrder) {
+        setWsOrder(moved.wsOrder);
+        saveOrder(WS_ORDER_KEY, moved.wsOrder);
+      }
+      setCollapsedGroups((current) =>
+        current.filter((id) => id !== resolved.targetGroupId),
+      );
     }
   };
 
@@ -908,23 +1148,44 @@ export function AgentSidebar({
           className="h-7 rounded-lg pl-7 text-xs!"
         />
       </div>
-      <div className="reader-scrollbar min-h-0 flex-1 overflow-y-auto">
-        {[{ id: "", name: "项目" }, ...organization.groups].map((group) => (
-          <section key={group.id} className="agent-project-group">
+      <div
+        ref={listRef}
+        className="reader-scrollbar min-h-0 flex-1 overflow-y-auto"
+      >
+        {visibleProjectGroups.map((group) => (
+          <section
+            key={group.id || "__default__"}
+            data-agent-group-id={group.id}
+            className={`agent-project-group ${draggingGroupId === group.id ? "opacity-50" : ""} ${dropTarget?.kind === "group" && dropTarget.id === group.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
+          >
             <ContextMenu>
               <ContextMenuTrigger asChild>
-                <div className="agent-sidebar-root">
+                <div
+                  className={`agent-sidebar-root ${dropTarget?.kind === "workspace-to-group" && dropTarget.id === group.id ? "is-drop-target" : ""}`}
+                >
                   <button
                     type="button"
                     className="agent-group-toggle"
                     aria-expanded={!collapsedGroups.includes(group.id)}
-                    onClick={() =>
+                    onDragStart={(e) => e.preventDefault()}
+                    onPointerDown={(e) =>
+                      startPointerReorder(e, "group", group.id)
+                    }
+                    onPointerMove={movePointerReorder}
+                    onPointerUp={endPointerReorder}
+                    onPointerCancel={cancelPointerReorder}
+                    onLostPointerCapture={cancelPointerReorder}
+                    onClick={() => {
+                      if (suppressClick.current) {
+                        suppressClick.current = false;
+                        return;
+                      }
                       setCollapsedGroups((current) =>
                         current.includes(group.id)
                           ? current.filter((id) => id !== group.id)
                           : [...current, group.id],
-                      )
-                    }
+                      );
+                    }}
                   >
                     <HugeiconsIcon
                       icon={
@@ -983,16 +1244,9 @@ export function AgentSidebar({
                   </ContextMenuItem>
                   <ContextMenuItem
                     onSelect={() =>
-                      updateOrganization({
-                        groups: organization.groups.filter(
-                          (item) => item.id !== group.id,
-                        ),
-                        projectGroups: Object.fromEntries(
-                          Object.entries(organization.projectGroups).filter(
-                            ([, id]) => id !== group.id,
-                          ),
-                        ),
-                      })
+                      updateOrganization(
+                        dissolveAgentGroup(organization, group.id),
+                      )
                     }
                   >
                     解散组（保留项目）
@@ -1004,7 +1258,7 @@ export function AgentSidebar({
               projectRows
                 .filter(
                   (workspace) =>
-                    (organization.projectGroups[workspace.id] ?? "") ===
+                    resolveAgentProjectGroupId(organization, workspace.id) ===
                     group.id,
                 )
                 .map((workspace) => {
@@ -1016,6 +1270,9 @@ export function AgentSidebar({
                     (expanded[workspace.id] ?? workspace.id === workspaceId);
                   const showActivity =
                     !isOpen && activeProjectIds.has(workspace.id);
+                  const syncedColor = !showActivity
+                    ? projectColors[workspace.id]
+                    : undefined;
                   const visible = isOpen
                     ? list.slice(
                         0,
@@ -1025,11 +1282,24 @@ export function AgentSidebar({
                       )
                     : [];
                   return (
-                    <section className="agent-project" key={workspace.id}>
+                    <section
+                      className={`agent-project ${draggingWorkspaceId === workspace.id ? "opacity-50" : ""}`}
+                      key={workspace.id}
+                    >
                       <ContextMenu>
                         <ContextMenuTrigger asChild>
                           <div
                             data-agent-workspace-id={workspace.id}
+                            data-has-project-color={
+                              syncedColor ? "true" : undefined
+                            }
+                            style={
+                              syncedColor
+                                ? ({
+                                    "--agent-project-color": syncedColor,
+                                  } as CSSProperties)
+                                : undefined
+                            }
                             className={`agent-project-heading ${workspace.id === workspaceId ? "is-selected" : ""} ${showActivity ? "is-live" : ""} ${dropTarget?.kind === "workspace" && dropTarget.id === workspace.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
                           >
                             <button
@@ -1075,7 +1345,7 @@ export function AgentSidebar({
                               <HugeiconsIcon
                                 icon={Folder01Icon}
                                 size={14}
-                                className="mr-1.5 shrink-0"
+                                className="agent-project-icon mr-1.5 shrink-0"
                               />
                               <span className="min-w-0 truncate">
                                 {workspace.title}
@@ -1185,20 +1455,17 @@ export function AgentSidebar({
                                 移到组
                               </ContextMenuSubTrigger>
                               <ContextMenuSubContent>
-                                {[
-                                  { id: "", name: "项目" },
-                                  ...organization.groups,
-                                ].map((target) => (
+                                {visibleProjectGroups.map((target) => (
                                   <ContextMenuItem
-                                    key={target.id}
+                                    key={target.id || "__default__"}
                                     onSelect={() => {
-                                      updateOrganization({
-                                        ...organization,
-                                        projectGroups: {
-                                          ...organization.projectGroups,
-                                          [workspace.id]: target.id,
-                                        },
-                                      });
+                                      updateOrganization(
+                                        assignAgentProjectGroup(
+                                          organization,
+                                          workspace.id,
+                                          target.id,
+                                        ),
+                                      );
                                       setCollapsedGroups((current) =>
                                         current.filter(
                                           (id) => id !== target.id,
@@ -1211,6 +1478,32 @@ export function AgentSidebar({
                                 ))}
                               </ContextMenuSubContent>
                             </ContextMenuSub>
+                            {onAddWorkspaceRoot && (
+                              <ContextMenuItem
+                                onSelect={() => {
+                                  const targetKey = normalizeWorkspaceRoot(
+                                    workspace.cwd,
+                                  )?.toLowerCase();
+                                  const existsInExplorer =
+                                    !!targetKey &&
+                                    workspaceRoots.some(
+                                      (root) =>
+                                        normalizeWorkspaceRoot(
+                                          root,
+                                        )?.toLowerCase() === targetKey,
+                                    );
+                                  onAddWorkspaceRoot(workspace.cwd);
+                                  notifyAgent(
+                                    existsInExplorer
+                                      ? `“${workspace.title}”已在左侧工作区，已为你定位`
+                                      : `已将“${workspace.title}”添加到左侧工作区`,
+                                    "info",
+                                  );
+                                }}
+                              >
+                                添加到左侧工作区
+                              </ContextMenuItem>
+                            )}
                             <ContextMenuItem
                               onSelect={() =>
                                 void revealItemInDir(workspace.cwd).catch(
@@ -1411,17 +1704,7 @@ export function AgentSidebar({
               event.preventDefault();
               if (!groupEdit?.name.trim()) return;
               const value = { ...groupEdit, name: groupEdit.name.trim() };
-              const exists = organization.groups.some(
-                (group) => group.id === value.id,
-              );
-              updateOrganization({
-                ...organization,
-                groups: exists
-                  ? organization.groups.map((group) =>
-                      group.id === value.id ? value : group,
-                    )
-                  : [...organization.groups, value],
-              });
+              updateOrganization(upsertAgentGroup(organization, value));
               setGroupEdit(null);
             }}
           >

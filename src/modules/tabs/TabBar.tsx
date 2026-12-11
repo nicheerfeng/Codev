@@ -23,17 +23,15 @@ import { resolveDisplayName } from "@/modules/editor/lib/languageResolver";
 import { fileIconUrl } from "@/modules/explorer/lib/iconResolver";
 import { copyToClipboard } from "@/modules/explorer/lib/contextActions";
 import { openExternalUrl } from "@/lib/external-link";
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Cancel01Icon,
-  ComputerTerminal02Icon,
-  Copy01Icon,
-  Globe02Icon,
-  LinkSquare02Icon,
-  PencilEdit02Icon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import ComputerTerminal02Icon from "@hugeicons/core-free-icons/ComputerTerminal02Icon";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
+import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
+import PencilEdit02Icon from "@hugeicons/core-free-icons/PencilEdit02Icon";
+import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { labelFor } from "./lib/tabLabel";

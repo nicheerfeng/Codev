@@ -8,16 +8,14 @@ import {
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  PlusSignIcon,
-  Settings01Icon,
-  SidebarRight01Icon,
-  Maximize01Icon,
-  Minimize01Icon,
-  Analytics01Icon,
-  GridViewIcon,
-  Search01Icon,
-} from "@hugeicons/core-free-icons";
+import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
+import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
+import SidebarRight01Icon from "@hugeicons/core-free-icons/SidebarRight01Icon";
+import Maximize01Icon from "@hugeicons/core-free-icons/Maximize01Icon";
+import Minimize01Icon from "@hugeicons/core-free-icons/Minimize01Icon";
+import Analytics01Icon from "@hugeicons/core-free-icons/Analytics01Icon";
+import GridViewIcon from "@hugeicons/core-free-icons/GridViewIcon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ViewportCount, ViewportSlotActions } from "@/components/ViewportCount";
@@ -969,6 +967,8 @@ export function AgentPane({
                 onAdd={() => void addDirectory().catch(report)}
                 onSelect={mobile ? () => setSidebar(false) : undefined}
                 onViewportHover={state.slots.length > 1 ? setHover : undefined}
+                workspaceRoots={workspaceRoots}
+                onAddWorkspaceRoot={!mobile ? onAddWorkspaceRoot : undefined}
               />
             </div>
           </>

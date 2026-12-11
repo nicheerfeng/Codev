@@ -5,6 +5,8 @@ import type { Locale } from "./types";
 const ZH: Record<string, string> = {
   About: "关于",
   Appearance: "外观",
+  "Follow system or choose light and dark mode.":
+    "跟随系统或手动切换浅色与深色模式。",
   Auto: "自动",
   Back: "返回",
   Bar: "竖线",
@@ -248,6 +250,38 @@ const ZH: Record<string, string> = {
   "Type at least 2 characters": "至少输入 2 个字符",
   Zoom: "缩放",
   "UI zoom level": "界面缩放比例",
+  "Adjust global interface text and layout scale.":
+    "调整全局界面文字与布局比例（Ctrl + / - / 0）。",
+  "Git tools and agent branch awareness": "Git 工具与代理分支感知",
+  "Provide on-demand Git modal, Agent branch switcher, and turn diff cards; disable to hide completely.":
+    "提供工作区顶部按需弹出的 Git 窗口、Agent 分支切换与本轮变更卡片；关闭后完全隐藏以减少注意力干扰。",
+  "Explorer Git status badges": "文件树 Git 状态角标",
+  "Show M / A / U status badges and directory change dots in the file tree (off by default for clean browsing).":
+    "在文件树中显示 M / A / U 修改角标与目录变动小圆点（默认关闭以保持纯净浏览）。",
+  "Sidebar Git inbox": "右侧 Git 收件箱",
+  "Show the GitHub notifications, issues, and pull requests tab in the right dock.":
+    "在右侧工具栏显示 GitHub 通知、Issue 与 PR 管理标签。",
+  "Agent Workspace": "Agent 工作区",
+  "Unified Rust agent host with native Pi sessions, standalone runtimes, and mobile remote control.":
+    "统一的 Rust 代理主机，支持 Pi 原生会话、独立代理与手机连接。",
+  Notepad: "记事本",
+  "Floating project todo notepad; automatically docks near the explorer when native web views are open.":
+    "在主界面悬浮记录项目待办；原生网页展示时自动收靠至顶栏文件树旁以防遮挡，切回文件或终端后自动还原。",
+  "Refresh local version": "刷新本机版本",
+  "Auto-check updates": "自动检查更新",
+  "Periodically check GitHub for the latest release.":
+    "定时检查 GitHub 最新发行版本。",
+  "Check interval": "检查间隔",
+  "Time between automatic update checks.": "两次自动检查更新之间的时间间隔。",
+  "Update check interval": "更新检查间隔",
+  hours: "小时",
+  "Local Codev": "本机 Codev",
+  "Not detected": "未探测到",
+  "GitHub latest": "GitHub 最新",
+  Repository: "仓库",
+  "Checking…": "检测中…",
+  "Check updates": "检测更新",
+  "Recent updates": "最近更新",
   "Include dot-prefixed files and folders (.env, .gitignore, .config) in the file explorer and search.":
     "在文件树和搜索中显示点号开头的文件和文件夹（.env、.gitignore、.config）。",
   "Cursor blinking": "光标闪烁",

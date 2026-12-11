@@ -9,11 +9,9 @@ import {
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  ExternalLinkIcon,
-  FitToScreenIcon,
-  Search01Icon,
-} from "@hugeicons/core-free-icons";
+import ExternalLinkIcon from "@hugeicons/core-free-icons/ExternalLinkIcon";
+import FitToScreenIcon from "@hugeicons/core-free-icons/FitToScreenIcon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import type { EditorPaneHandle } from "@/modules/editor/EditorPane";
 import { bindFileScroll } from "../fileScroll";
 import { createPdfSearchSession } from "./pdfSearch";

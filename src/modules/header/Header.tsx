@@ -18,13 +18,11 @@ import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { fileIconUrl } from "@/modules/explorer/lib/iconResolver";
 import type { Tab } from "@/modules/tabs";
 import { labelFor } from "@/modules/tabs/lib/tabLabel";
-import {
-  Files01Icon,
-  FolderTreeIcon,
-  Globe02Icon,
-  Settings01Icon,
-  TerminalIcon,
-} from "@hugeicons/core-free-icons";
+import Files01Icon from "@hugeicons/core-free-icons/Files01Icon";
+import FolderTreeIcon from "@hugeicons/core-free-icons/FolderTreeIcon";
+import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
+import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
+import TerminalIcon from "@hugeicons/core-free-icons/TerminalIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   loadRecentWebUrls,

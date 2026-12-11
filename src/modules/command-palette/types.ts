@@ -1,5 +1,5 @@
 import type { ShortcutId } from "@/modules/shortcuts";
-import type { TerminalIcon } from "@hugeicons/core-free-icons";
+import type TerminalIcon from "@hugeicons/core-free-icons/TerminalIcon";
 
 type PaletteIcon = typeof TerminalIcon;
 

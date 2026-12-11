@@ -8,13 +8,22 @@ import { EditorStack, type EditorPaneHandle } from "@/modules/editor";
 import { MarkdownStack } from "@/modules/markdown";
 import { HtmlStack } from "@/modules/html";
 import { WebStack } from "@/modules/web";
-import { VcsDiffView } from "@/modules/vcs/VcsDiffView";
-import { VcsHistoryView } from "@/modules/vcs/VcsHistoryView";
 import type { OpenVcsDiffInput } from "@/modules/vcs/VcsPanel";
 import { ReaderContextMenu } from "@/modules/editor/ReaderContextMenu";
 import { TabBar } from "@/modules/tabs";
 import type { Tab } from "@/modules/tabs";
-import { useCallback, useRef } from "react";
+import { lazy, Suspense, useCallback, useRef } from "react";
+
+const VcsDiffView = lazy(() =>
+  import("@/modules/vcs/VcsDiffView").then((m) => ({
+    default: m.VcsDiffView,
+  })),
+);
+const VcsHistoryView = lazy(() =>
+  import("@/modules/vcs/VcsHistoryView").then((m) => ({
+    default: m.VcsHistoryView,
+  })),
+);
 
 type EditorGroupId = "primary" | "secondary";
 
@@ -208,24 +217,28 @@ function EditorGroup({
           </div>
           {showGitHistory && activeTab?.kind === "git-history" && (
             <div className="absolute inset-0">
-              <VcsHistoryView
-                repoRoot={activeTab.repoRoot}
-                initialCommits={activeTab.commits}
-                onOpenDiff={onOpenGitDiff}
-              />
+              <Suspense fallback={null}>
+                <VcsHistoryView
+                  repoRoot={activeTab.repoRoot}
+                  initialCommits={activeTab.commits}
+                  onOpenDiff={onOpenGitDiff}
+                />
+              </Suspense>
             </div>
           )}
           {showGitDiff && activeTab?.kind === "git-diff" && (
             <div className="absolute inset-0">
-              <VcsDiffView
-                key={activeTab.id}
-                repoRoot={activeTab.repoRoot}
-                path={activeTab.path}
-                diff={activeTab.diff}
-                staged={activeTab.staged}
-                conflict={activeTab.conflict}
-                commitHash={activeTab.commitHash}
-              />
+              <Suspense fallback={null}>
+                <VcsDiffView
+                  key={activeTab.id}
+                  repoRoot={activeTab.repoRoot}
+                  path={activeTab.path}
+                  diff={activeTab.diff}
+                  staged={activeTab.staged}
+                  conflict={activeTab.conflict}
+                  commitHash={activeTab.commitHash}
+                />
+              </Suspense>
             </div>
           )}
         </div>

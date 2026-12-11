@@ -7,8 +7,10 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { useWorkspaceOrganization } from "@/modules/explorer/lib/workspaceOrganization";
+import { usePreferencesStore } from "@/modules/settings/preferences";
 import { VoiceSettingsPanel } from "@/modules/voice/VoiceSettingsPanel";
-import { Settings01Icon } from "@hugeicons/core-free-icons";
+import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -40,6 +42,11 @@ import {
   SettingRow,
   SettingSectionHeader,
 } from "./SettingPrimitives";
+import {
+  matchAgentProjectColors,
+  setAgentProjectColorSyncEnabled,
+  useAgentProjectColorSyncEnabled,
+} from "./projectColors";
 import { useAgentStore } from "./store";
 import type { Harness } from "./types";
 
@@ -114,6 +121,15 @@ export function AgentSettings({
   const [codexAgentsDraft, setCodexAgentsDraft] = useState("");
   const [antigravityAgentsDraft, setAntigravityAgentsDraft] = useState("");
   const reminderPrefs = useAgentReminderPreferences();
+  const projectColorSyncEnabled = useAgentProjectColorSyncEnabled();
+  const workspaces = useAgentStore((s) => s.workspaces);
+  const explorerRoots = usePreferencesStore((s) => s.workspaceRoots);
+  const explorerOrganization = useWorkspaceOrganization();
+  const matchedProjectCount = matchAgentProjectColors(
+    workspaces,
+    explorerRoots,
+    explorerOrganization,
+  ).matchedCount;
   const [pair, setPair] = useState<Pairing | null>(null);
   const [qr, setQr] = useState("");
   const [address, setAddress] = useState("");
@@ -764,6 +780,40 @@ export function AgentSettings({
                             checked={reminderPrefs.notify}
                             onCheckedChange={(checked) => {
                               setAgentReminderPreference("notify", checked);
+                            }}
+                          />
+                        }
+                      />
+                    </SettingCard>
+                  </section>
+                )}
+
+                {panel === "general" && generalTab === "prefs" && (
+                  <section className="space-y-4">
+                    <SettingSectionHeader
+                      title="项目外观"
+                      description="与左侧工作区文件夹配色保持视觉呼应，仅匹配同名项目。"
+                    />
+                    <SettingCard>
+                      <SettingRow
+                        htmlFor="agent-project-color-sync-switch"
+                        title="同步左侧工作区颜色"
+                        description={
+                          <span>
+                            开启后，仅将名称完全一致的左侧工作区文件夹颜色柔和同步到 Agent 项目图标。
+                            {projectColorSyncEnabled && (
+                              <span className="ml-1 text-foreground/80">
+                                当前已匹配 {matchedProjectCount} 个同名项目。
+                              </span>
+                            )}
+                          </span>
+                        }
+                        control={
+                          <Switch
+                            id="agent-project-color-sync-switch"
+                            checked={projectColorSyncEnabled}
+                            onCheckedChange={(checked) => {
+                              setAgentProjectColorSyncEnabled(checked);
                             }}
                           />
                         }

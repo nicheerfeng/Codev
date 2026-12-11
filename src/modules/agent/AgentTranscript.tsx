@@ -10,19 +10,17 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Streamdown } from "streamdown";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  ArrowDown01Icon,
-  ArrowTurnBackwardIcon,
-  ArrowUp01Icon,
-  Cancel01Icon,
-  Copy01Icon,
-  File01Icon,
-  GitForkIcon,
-  PencilEdit01Icon,
-  StopIcon,
-  Tick02Icon,
-  VolumeHighIcon,
-} from "@hugeicons/core-free-icons";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowTurnBackwardIcon from "@hugeicons/core-free-icons/ArrowTurnBackwardIcon";
+import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import File01Icon from "@hugeicons/core-free-icons/File01Icon";
+import GitForkIcon from "@hugeicons/core-free-icons/GitForkIcon";
+import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
+import StopIcon from "@hugeicons/core-free-icons/StopIcon";
+import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
+import VolumeHighIcon from "@hugeicons/core-free-icons/VolumeHighIcon";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

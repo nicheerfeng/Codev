@@ -16,7 +16,7 @@ import {
 import { useVcsStore } from "@/modules/vcs/store";
 import { normalizeVcsPath, type VcsCommit } from "@/modules/vcs/types";
 import { type OpenVcsDiffInput, VcsPanel } from "@/modules/vcs/VcsPanel";
-import { GitBranchIcon } from "@hugeicons/core-free-icons";
+import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useMemo, useState } from "react";
 

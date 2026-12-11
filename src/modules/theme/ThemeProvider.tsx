@@ -168,12 +168,20 @@ export function ThemeProvider({
     const glass = activeTheme.material === "frosted-glass";
     if (!glass) delete root.dataset.nativeGlass;
     if (isTauri()) {
+      const followSystem = mode === "system";
       void invoke<boolean>("set_window_material", {
         glass,
         dark: resolvedMode === "dark",
+        followSystem,
       })
         .then((enabled) => {
-          if (active) root.dataset.nativeGlass = enabled ? "true" : "false";
+          if (!active) return;
+          root.dataset.nativeGlass = enabled ? "true" : "false";
+          if (followSystem) {
+            setSystemDark(
+              window.matchMedia("(prefers-color-scheme: dark)").matches,
+            );
+          }
         })
         .catch((error) => {
           if (active) root.dataset.nativeGlass = "false";
@@ -183,7 +191,7 @@ export function ThemeProvider({
     return () => {
       active = false;
     };
-  }, [activeTheme.material, resolvedMode]);
+  }, [activeTheme.material, mode, resolvedMode]);
 
   const setMode = useCallback((next: ThemePref) => {
     setModeState(next);

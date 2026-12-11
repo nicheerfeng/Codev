@@ -15,11 +15,9 @@ import {
   type VcsBranch,
   type VcsWorktree,
 } from "@/modules/vcs/types";
-import {
-  ArrowDown01Icon,
-  ArrowUp01Icon,
-  GitBranchIcon,
-} from "@hugeicons/core-free-icons";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";

@@ -1,3 +1,4 @@
+import { useT } from "@/lib/i18n";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
   setAutoCheckUpdates,
@@ -6,7 +7,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { getIdentifier, getVersion } from "@tauri-apps/api/app";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Refresh01Icon } from "@hugeicons/core-free-icons";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -32,6 +33,7 @@ import {
 
 /** 主设置只负责 Codev 本机版本和 GitHub 发行检测。 */
 export function VersionSection() {
+  const t = useT();
   const enabled = usePreferencesStore((state) => state.autoCheckUpdates);
   const hours = usePreferencesStore((state) => state.updateCheckHours);
   const [channel, setChannel] = useState<VersionChannelState>({
@@ -90,13 +92,13 @@ export function VersionSection() {
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <h2 className="flex-1 text-[12px] font-semibold tracking-tight">
-          版本
+          {t("Version")}
         </h2>
         <Button
           variant="ghost"
           size="icon-sm"
-          title="刷新本机版本"
-          aria-label="刷新本机版本"
+          title={t("Refresh local version")}
+          aria-label={t("Refresh local version")}
           disabled={busy}
           onClick={() => void load()}
         >
@@ -110,8 +112,8 @@ export function VersionSection() {
       <SettingCard>
         <SettingRow
           htmlFor="settings-auto-check-updates"
-          title="自动检查更新"
-          description="定时检查 GitHub 最新发行版本。"
+          title={t("Auto-check updates")}
+          description={t("Periodically check GitHub for the latest release.")}
           control={
             <Switch
               id="settings-auto-check-updates"
@@ -121,8 +123,8 @@ export function VersionSection() {
           }
         />
         <SettingRow
-          title="检查间隔"
-          description="两次自动检查更新之间的时间间隔。"
+          title={t("Check interval")}
+          description={t("Time between automatic update checks.")}
           control={
             <Select
               value={String(hours)}
@@ -132,14 +134,14 @@ export function VersionSection() {
               <SelectTrigger
                 size="sm"
                 className="w-24"
-                aria-label="更新检查间隔"
+                aria-label={t("Update check interval")}
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {[1, 2, 4, 8, 12, 24, 48, 168].map((value) => (
                   <SelectItem key={value} value={String(value)}>
-                    {value} 小时
+                    {value} {t("hours")}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -148,8 +150,8 @@ export function VersionSection() {
         />
       </SettingCard>
       <VersionChannelCard
-        title="本机 Codev"
-        fallback="未探测到"
+        title={t("Local Codev")}
+        fallback={t("Not detected")}
         repoUrl={CODEV_REPO_URL}
         channel={channel}
         onCheck={() => void check()}

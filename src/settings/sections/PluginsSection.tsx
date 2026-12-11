@@ -24,8 +24,10 @@ export function PluginsSection() {
         {t("Plugins")}
       </h2>
       <SettingRow
-        title="Agent 工作区"
-        description="统一的 Rust 代理主机，支持 Pi 原生会话、独立代理与手机连接。"
+        title={t("Agent Workspace")}
+        description={t(
+          "Unified Rust agent host with native Pi sessions, standalone runtimes, and mobile remote control.",
+        )}
       >
         <Switch
           checked={enabled[AGENT_HOST_PLUGIN_ID]}
@@ -61,8 +63,10 @@ export function PluginsSection() {
         />
       </SettingRow>
       <SettingRow
-        title="记事本"
-        description="在主界面悬浮记录项目待办；原生网页展示时自动收靠至顶栏文件树旁以防遮挡，切回文件或终端后自动还原。"
+        title={t("Notepad")}
+        description={t(
+          "Floating project todo notepad; automatically docks near the explorer when native web views are open.",
+        )}
       >
         <Switch
           checked={enabled[NOTEPAD_PLUGIN_ID]}

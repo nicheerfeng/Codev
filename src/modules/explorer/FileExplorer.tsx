@@ -1,4 +1,3 @@
-import { AgentProjectMenuItems } from "./AgentProjectMenuItems";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -6,22 +5,45 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
-  Cancel01Icon,
-  FileAddIcon,
-  Folder01Icon,
-  FolderAddIcon,
-  GitBranchIcon,
-  PlusSignIcon,
-  Refresh01Icon,
-  Search01Icon,
-} from "@hugeicons/core-free-icons";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { useT } from "@/lib/i18n";
+import { replacePathPrefix } from "@/lib/pathPrefix";
+import { usePreferencesStore } from "@/modules/settings/preferences";
+import { useGlobalShortcuts } from "@/modules/shortcuts";
+import { currentWorkspaceEnv } from "@/modules/workspace";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
+import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
+import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
+import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { toast } from "sonner";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   forwardRef,
@@ -29,44 +51,65 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { useT } from "@/lib/i18n";
-import { currentWorkspaceEnv } from "@/modules/workspace";
-import { copyToClipboard } from "./lib/contextActions";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "./lib/menuItemClass";
-import { RootTree, type RootTreeHandle, type RootTreeProps } from "./RootTree";
-import { ExplorerSearch, type ExplorerSearchHandle } from "./ExplorerSearch";
-import { useGlobalShortcuts } from "@/modules/shortcuts";
-import { folderIconUrl } from "./lib/iconResolver";
-import { useFileTransfer } from "./lib/useFileTransfer";
-import { useSelectedFileMeta } from "./lib/useSelectedFileMeta";
-import { useWorkspaceFolderDrop } from "./lib/useWorkspaceFolderDrop";
-import { ExplorerStatusBar } from "./ExplorerStatusBar";
+import { toast } from "sonner";
+import { AgentProjectMenuItems } from "./AgentProjectMenuItems";
 import { ExplorerPropertiesDialog } from "./ExplorerPropertiesDialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ExplorerSearch, type ExplorerSearchHandle } from "./ExplorerSearch";
+import { ExplorerStatusBar } from "./ExplorerStatusBar";
 import { InlineInput } from "./InlineInput";
-import { cacheRenamedExpansion } from "./lib/useFileTree";
+import {
+  type ExplorerClipboardPayload,
+  selectExplorerClipboard,
+} from "./lib/clipboardPriority";
+import { copyToClipboard } from "./lib/contextActions";
+import { folderIconUrl } from "./lib/iconResolver";
+import { COMPACT_CONTENT, COMPACT_ITEM } from "./lib/menuItemClass";
+import { rootBasename as basename, rootColor } from "./lib/rootColors";
 import {
   mergeNewCollapsedRoots,
   readFileTreeRootCollapsed,
   rootCollapseKey,
   writeFileTreeRootCollapsed,
 } from "./lib/rootCollapse";
-import { useRootReorder } from "./lib/useRootReorder";
-import { replacePathPrefix } from "@/lib/pathPrefix";
 import { useExplorerDnd } from "./lib/useExplorerDnd";
+import { useFileTransfer } from "./lib/useFileTransfer";
+import { cacheRenamedExpansion } from "./lib/useFileTree";
+import { useGroupReorder } from "./lib/useGroupReorder";
+import { useRootReorder } from "./lib/useRootReorder";
+import { useSelectedFileMeta } from "./lib/useSelectedFileMeta";
+import { useWorkspaceFolderDrop } from "./lib/useWorkspaceFolderDrop";
 import {
-  selectExplorerClipboard,
-  type ExplorerClipboardPayload,
-} from "./lib/clipboardPriority";
+  assignRootToGroup,
+  collapseAllWorkspaceGroups,
+  computeFlatGapForGroupMove,
+  createWorkspaceGroup,
+  DEFAULT_WORKSPACE_GROUP_ID,
+  DEFAULT_WORKSPACE_GROUP_NAME,
+  dissolveWorkspaceGroup,
+  expandAllWorkspaceGroups,
+  getRootGroupId,
+  getVisibleWorkspaceGroups,
+  migrateRenamedRootInOrganization,
+  readWorkspaceOrganization,
+  removeRootFromOrganization,
+  renameWorkspaceGroup,
+  reorderWorkspaceGroups,
+  setGroupCollapsed,
+  type WorkspaceOrganization,
+  type WorkspaceProjectGroup,
+  writeWorkspaceOrganization,
+} from "./lib/workspaceOrganization";
+import { RootTree, type RootTreeHandle, type RootTreeProps } from "./RootTree";
 
 export type FileExplorerHandle = {
   focus: () => void;
   isFocused: () => boolean;
   focusSearch: () => void;
+  revealRoot: (path: string) => void;
 };
 
 type Props = Omit<
@@ -94,61 +137,15 @@ type ClipboardKind = "files" | "directories" | "mixed";
 
 type ExternalFileClipboard = ExplorerClipboardPayload;
 
-/** 提取工作区根目录的最后一级名称。 */
-function basename(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : path;
-}
-
-const ROOT_COLORS = [
-  "#31b8d8",
-  "#d89b31",
-  "#bf31d8",
-  "#4cd831",
-  "#313ad8",
-  "#b1d831",
-  "#31d894",
-  "#7431d8",
-  "#3186d8",
-  "#d8cd31",
-  "#7ed831",
-  "#31d849",
-  "#31d8c6",
-  "#65d831",
-  "#31d862",
-  "#31d8ad",
-  "#319fd8",
-  "#3153d8",
-  "#4131d8",
-  "#8d31d8",
-  "#a631d8",
-  "#d831d8",
-  "#d8b431",
-  "#cad831",
-  "#98d831",
-  "#33d831",
-  "#31d87b",
-  "#31d1d8",
-  "#316cd8",
-  "#5b31d8",
-] as const;
-
-/** 按根目录顺序分配鲜明的 30 色色谱，避免相邻目录拿到近似颜色。 */
-function rootColor(path: string, roots: string[]): string {
-  const normalizedPath = path.replace(/\\/g, "/").toLowerCase();
-  const index = roots.findIndex(
-    (root) => root.replace(/\\/g, "/").toLowerCase() === normalizedPath,
-  );
-  return ROOT_COLORS[Math.max(0, index) % ROOT_COLORS.length];
-}
-
 /** 为文件树空白区域提供稳定的添加工作区目录菜单。 */
 function EmptyExplorerContextMenu({
   onAddFolder,
+  onCreateGroup,
   onPaste,
   children,
 }: {
   onAddFolder: () => void;
+  onCreateGroup?: () => void;
   onPaste?: () => void;
   children: React.ReactNode;
 }) {
@@ -166,6 +163,11 @@ function EmptyExplorerContextMenu({
         <ContextMenuItem className={COMPACT_ITEM} onSelect={onAddFolder}>
           {t("Add folder to workspace")}
         </ContextMenuItem>
+        {onCreateGroup ? (
+          <ContextMenuItem className={COMPACT_ITEM} onSelect={onCreateGroup}>
+            新建项目分类…
+          </ContextMenuItem>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -175,6 +177,7 @@ function EmptyExplorerContextMenu({
 function RootSection({
   reorderHeaderProps,
   insertBefore,
+  dragging = false,
   root,
   roots,
   selected,
@@ -193,6 +196,10 @@ function RootSection({
   onOpenTerminal,
   onPaste,
   onShowProperties,
+  groups = [],
+  currentGroupId = DEFAULT_WORKSPACE_GROUP_ID,
+  onMoveToGroup,
+  onCreateGroupAndMove,
   open,
   onOpenChange,
   pathDropTarget,
@@ -200,6 +207,7 @@ function RootSection({
 }: {
   reorderHeaderProps: React.HTMLAttributes<HTMLDivElement>;
   insertBefore: boolean;
+  dragging?: boolean;
   root: string;
   roots: string[];
   selected: boolean;
@@ -218,6 +226,10 @@ function RootSection({
   onOpenTerminal?: () => void;
   onPaste?: () => void;
   onShowProperties?: () => void;
+  groups?: WorkspaceProjectGroup[];
+  currentGroupId?: string;
+  onMoveToGroup?: (groupId: string) => void;
+  onCreateGroupAndMove?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pathDropTarget?: RootTreeProps["pathDropTarget"];
@@ -247,7 +259,7 @@ function RootSection({
 
   return (
     <div
-      className="relative flex min-w-0 flex-col"
+      className="relative flex min-w-0 flex-col border-b border-border/50"
       data-explorer-drop=""
       data-fs-path={root}
       data-fs-kind="dir"
@@ -260,9 +272,12 @@ function RootSection({
           <div
             {...reorderHeaderProps}
             data-root-reorder-header=""
-            className={`group/root relative flex h-7 shrink-0 cursor-pointer items-center gap-1 overflow-hidden border-b border-l-2 px-2 text-xs font-medium select-none hover:bg-accent/70 ${selected ? "border-primary bg-primary/12 ring-1 ring-inset ring-primary/80" : "border-border/60"}`}
+            className={`group/root relative mx-1 my-0.5 flex h-7 shrink-0 cursor-pointer items-center gap-1 overflow-hidden rounded-sm border px-1.5 text-xs font-medium select-none transition-colors ${
+              selected
+                ? "border-primary/35 bg-primary/12 text-foreground shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_10%,transparent)] hover:bg-primary/16"
+                : "border-transparent hover:bg-accent/70"
+            } ${dragging ? "opacity-50" : ""}`}
             style={{
-              borderLeftColor: color,
               color: "var(--foreground)",
             }}
             onMouseEnter={() => setRootHeaderHovered(true)}
@@ -284,7 +299,7 @@ function RootSection({
             title={root}
           >
             {selected && (
-              <span className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-primary" />
+              <span className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full bg-primary" />
             )}
             <button
               type="button"
@@ -359,6 +374,51 @@ function RootSection({
             </ContextMenuItem>
           ) : null}
           <AgentProjectMenuItems cwd={root} />
+          {(onMoveToGroup || onCreateGroupAndMove) && (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger className={COMPACT_ITEM}>
+                移动到分类
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className={COMPACT_CONTENT}>
+                {(groups.length > 0
+                  ? groups
+                  : [
+                      {
+                        id: DEFAULT_WORKSPACE_GROUP_ID,
+                        name: DEFAULT_WORKSPACE_GROUP_NAME,
+                      },
+                    ]
+                ).map((group) => (
+                  <ContextMenuItem
+                    key={group.id || "__default__"}
+                    className={COMPACT_ITEM}
+                    disabled={group.id === currentGroupId}
+                    onSelect={() => onMoveToGroup?.(group.id)}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {group.name}
+                    </span>
+                    {group.id === currentGroupId ? (
+                      <span className="text-[10px] text-muted-foreground">
+                        当前
+                      </span>
+                    ) : null}
+                  </ContextMenuItem>
+                ))}
+                {onCreateGroupAndMove ? (
+                  <>
+                    <ContextMenuSeparator className="my-0.5" />
+                    <ContextMenuItem
+                      className={COMPACT_ITEM}
+                      onSelect={onCreateGroupAndMove}
+                    >
+                      新建分类并移入…
+                    </ContextMenuItem>
+                  </>
+                ) : null}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          )}
           <ContextMenuItem className={COMPACT_ITEM} onSelect={onAddFolder}>
             {t("Add folder to workspace")}
           </ContextMenuItem>
@@ -514,21 +574,120 @@ export const FileExplorer = memo(
     const transfer = useFileTransfer();
     const selectedMeta = useSelectedFileMeta(treeProps.activeFilePath ?? null);
     const containerRef = useRef<HTMLDivElement>(null);
-    /** 保存排序失败时提示用户，避免静默丢失顺序。 */
-    const persistRootOrder = async (source: string, gap: number) => {
-      try {
-        await onReorderRoot(source, gap);
-      } catch (error) {
-        toast.error(`根目录排序保存失败：${String(error)}`);
+    const [organization, setOrganization] = useState<WorkspaceOrganization>(
+      readWorkspaceOrganization,
+    );
+    const organizationRef = useRef(organization);
+    organizationRef.current = organization;
+    const updateOrganization = useCallback(
+      (
+        updater:
+          | WorkspaceOrganization
+          | ((prev: WorkspaceOrganization) => WorkspaceOrganization),
+      ) => {
+        setOrganization((prev) => {
+          const next = typeof updater === "function" ? updater(prev) : updater;
+          organizationRef.current = next;
+          writeWorkspaceOrganization(next);
+          return next;
+        });
+      },
+      [],
+    );
+    const [groupEdit, setGroupEdit] = useState<{
+      id: string;
+      name: string;
+      initialAssignRoot?: string;
+    } | null>(null);
+    const visibleGroups = useMemo(
+      () => getVisibleWorkspaceGroups(organization),
+      [organization],
+    );
+    const rootsByGroup = useMemo(() => {
+      if (visibleGroups.length === 0) return new Map<string, string[]>();
+      const grouped = new Map<string, string[]>(
+        visibleGroups.map((group) => [group.id, []]),
+      );
+      for (const root of roots) {
+        const owner = getRootGroupId(organization, root);
+        const bucket =
+          grouped.get(owner) ?? grouped.get(DEFAULT_WORKSPACE_GROUP_ID);
+        bucket?.push(root);
       }
+      return grouped;
+    }, [organization, roots, visibleGroups]);
+    /** 按当前面板展示顺序排列的根目录列表，保证同组与相邻目录顺次取色避免撞色。 */
+    const orderedDisplayRoots = useMemo(() => {
+      if (visibleGroups.length === 0) return roots;
+      return visibleGroups.flatMap((group) => rootsByGroup.get(group.id) ?? []);
+    }, [roots, rootsByGroup, visibleGroups]);
+
+    /** 处理工作区根目录跨分类移动及同/跨分类排序持久化。 */
+    const moveRootAcrossGroups = useCallback(
+      async (source: string, targetGroupId: string, gap: number) => {
+        const currentOrg = organizationRef.current;
+        const flatGap = computeFlatGapForGroupMove(
+          roots,
+          currentOrg,
+          source,
+          targetGroupId,
+          gap,
+        );
+        updateOrganization((prev) =>
+          assignRootToGroup(prev, source, targetGroupId, true),
+        );
+        if (flatGap === null) return;
+        try {
+          await onReorderRoot(source, flatGap);
+        } catch (error) {
+          toast.error(`根目录排序保存失败：${String(error)}`);
+        }
+      },
+      [onReorderRoot, roots, updateOrganization],
+    );
+    const rootReorder = useRootReorder(containerRef, moveRootAcrossGroups);
+    const groupReorder = useGroupReorder(
+      containerRef,
+      useCallback(
+        (sourceGroupId, gap) => {
+          updateOrganization((prev) =>
+            reorderWorkspaceGroups(prev, sourceGroupId, gap),
+          );
+        },
+        [updateOrganization],
+      ),
+    );
+    const showGroupGap = (gap: number) => {
+      const pos = groupReorder.position;
+      if (!pos || pos.gap !== gap) return false;
+      const sourceIndex = visibleGroups.findIndex((g) => g.id === pos.sourceId);
+      if (
+        sourceIndex >= 0 &&
+        (gap === sourceIndex || gap === sourceIndex + 1)
+      ) {
+        return false;
+      }
+      return true;
     };
-    const rootReorder = useRootReorder(containerRef, persistRootOrder);
-    const sourceIndex = roots.indexOf(rootReorder.position?.source ?? "");
     /** 仅显示实际改变顺序的根目录插入位置。 */
-    const showRootGap = (gap: number) =>
-      rootReorder.position?.gap === gap &&
-      gap !== sourceIndex &&
-      gap !== sourceIndex + 1;
+    const showRootGap = (
+      groupId: string,
+      gap: number,
+      groupRoots: string[],
+    ) => {
+      const pos = rootReorder.position;
+      if (pos?.mode !== "gap" || pos.groupId !== groupId || pos.gap !== gap) {
+        return false;
+      }
+      const sourceIndex = groupRoots.indexOf(pos.source);
+      if (
+        sourceIndex >= 0 &&
+        (gap === sourceIndex || gap === sourceIndex + 1)
+      ) {
+        return false;
+      }
+      return true;
+    };
     const treeRefs = useRef<Map<string, RootTreeHandle>>(new Map());
     const rootRevealNonceRef = useRef(0);
     const [rootRevealRequest, setRootRevealRequest] = useState<{
@@ -643,12 +802,24 @@ export const FileExplorer = memo(
       [startTransfer],
     );
 
-    /** 将外部拖入的目录直接登记为新的工作区根目录。 */
+    /** 将外部拖入的目录直接登记为新的工作区根目录（新目录默认归入既有默认分类）。 */
     const addDroppedRoots = useCallback(
       (paths: string[]) => {
-        for (const path of paths) onAddRoot(path.replace(/\\/g, "/"));
+        for (const rawPath of paths) {
+          const normalized = rawPath.replace(/\\/g, "/");
+          const existing = roots.find(
+            (r) => rootCollapseKey(r) === rootCollapseKey(normalized),
+          );
+          const ownerGroup = existing
+            ? getRootGroupId(organizationRef.current, existing)
+            : DEFAULT_WORKSPACE_GROUP_ID;
+          updateOrganization((prev) =>
+            setGroupCollapsed(prev, ownerGroup, false),
+          );
+          onAddRoot(normalized);
+        }
       },
-      [onAddRoot],
+      [onAddRoot, roots, updateOrganization],
     );
 
     useWorkspaceFolderDrop({ onAddRoot: addDroppedRoots });
@@ -782,23 +953,41 @@ export const FileExplorer = memo(
       for (const tree of treeRefs.current.values()) tree.refresh();
     }, [transfer.event]);
 
-    /** 直接打开系统目录选择器并把所选目录加入工作区。 */
+    /** 直接打开系统目录选择器并把所选目录加入工作区；未指定分类时归入既有默认分类。 */
     const requestAddFolder = useCallback(
-      (defaultPath?: unknown) => {
+      (defaultPath?: unknown, targetGroupId?: string) => {
         void open({
           directory: true,
           multiple: false,
-          defaultPath: typeof defaultPath === "string" ? defaultPath : undefined,
+          defaultPath:
+            typeof defaultPath === "string" ? defaultPath : undefined,
           title: t("Select folder"),
         })
           .then((result) => {
-            if (typeof result === "string") onAddRoot(result.replace(/\\/g, "/"));
+            if (typeof result !== "string") return;
+            const normalized = result.replace(/\\/g, "/");
+            if (targetGroupId !== undefined) {
+              updateOrganization((prev) =>
+                assignRootToGroup(prev, normalized, targetGroupId, true),
+              );
+            } else {
+              const existing = roots.find(
+                (r) => rootCollapseKey(r) === rootCollapseKey(normalized),
+              );
+              const ownerGroup = existing
+                ? getRootGroupId(organizationRef.current, existing)
+                : DEFAULT_WORKSPACE_GROUP_ID;
+              updateOrganization((prev) =>
+                setGroupCollapsed(prev, ownerGroup, false),
+              );
+            }
+            onAddRoot(normalized);
           })
           .catch((cause) => {
             console.error("[Codev] folder picker failed:", cause);
           });
       },
-      [onAddRoot, t],
+      [onAddRoot, roots, t, updateOrganization],
     );
 
     /** 更新整个侧栏共享的 Ctrl/⌘ 多选路径集合。 */
@@ -820,15 +1009,16 @@ export const FileExplorer = memo(
       [onSetActiveRoot],
     );
 
-    /** 移除项目根目录时同步清理侧栏中的选中路径。 */
+    /** 移除项目根目录时同步清理侧栏中的选中路径与分类归属。 */
     const removeRoot = useCallback(
       (root: string) => {
         setSelectedPaths((paths) =>
           paths.filter((path) => path !== root && !path.startsWith(`${root}/`)),
         );
+        updateOrganization((prev) => removeRootFromOrganization(prev, root));
         onRemoveRoot(root);
       },
-      [onRemoveRoot],
+      [onRemoveRoot, updateOrganization],
     );
 
     /** 同步目录重命名影响的共享选中项、剪贴板和标签路径。 */
@@ -889,12 +1079,15 @@ export const FileExplorer = memo(
             });
           }
           handleTreePathRenamed(root, to);
+          updateOrganization((prev) =>
+            migrateRenamedRootInOrganization(prev, root, to),
+          );
           await onRenameRoot(root, to);
         } catch (error) {
           toast.error(`重命名失败：${String(error)}`);
         }
       },
-      [handleTreePathRenamed, onRenameRoot],
+      [handleTreePathRenamed, onRenameRoot, updateOrganization],
     );
 
     const getActiveTree = useCallback((): RootTreeHandle | null => {
@@ -923,12 +1116,16 @@ export const FileExplorer = memo(
           }
         }
         if (owner) {
+          const ownerGroupId = getRootGroupId(organizationRef.current, owner);
+          updateOrganization((prev) =>
+            setGroupCollapsed(prev, ownerGroupId, false),
+          );
           const nonce = ++rootRevealNonceRef.current;
           setRootRevealRequest({ root: owner, nonce, path });
           onSetActiveRoot(owner);
         }
       },
-      [onSetActiveRoot, roots],
+      [onSetActiveRoot, roots, updateOrganization],
     );
 
     const [searchOpen, setSearchOpen] = useState(false);
@@ -987,20 +1184,136 @@ export const FileExplorer = memo(
       },
     });
 
-    /** 在当前项目根创建文件。 */
-    const createActiveFile = useCallback(() => {
-      getActiveTree()?.createFile();
-    }, [getActiveTree]);
+    const openCreateGroupDialog = useCallback((initialAssignRoot?: string) => {
+      setGroupEdit({
+        id: crypto.randomUUID(),
+        name: "",
+        initialAssignRoot,
+      });
+    }, []);
 
-    /** 在当前项目根创建文件夹。 */
-    const createActiveFolder = useCallback(() => {
-      getActiveTree()?.createFolder();
-    }, [getActiveTree]);
+    const renderRootSection = (
+      root: string,
+      groupId: string,
+      groupIndex: number,
+      groupRoots: string[],
+    ) => (
+      <RootSection
+        key={root}
+        reorderHeaderProps={rootReorder.headerProps(root)}
+        insertBefore={showRootGap(groupId, groupIndex, groupRoots)}
+        dragging={rootReorder.position?.source === root}
+        root={root}
+        roots={orderedDisplayRoots}
+        selected={selectedPaths.includes(root)}
+        revealRequest={
+          rootRevealRequest?.root === root ? rootRevealRequest : null
+        }
+        onRevealPath={revealRootPath}
+        onActivate={() => onSetActiveRoot(root)}
+        onSelectRoot={() => selectRoot(root)}
+        onOpenGit={activeGitHandler}
+        onRemove={() => removeRoot(root)}
+        onCopy={() => void copyToClipboard(root)}
+        onRename={(name) => void renameRoot(root, name)}
+        onCreateFile={() => treeRefs.current.get(root)?.createFile()}
+        onCreateFolder={() => treeRefs.current.get(root)?.createFolder()}
+        onAddFolder={() => requestAddFolder(root, groupId)}
+        onSearchInFolder={() => openSearchInFolder(root)}
+        onOpenTerminal={
+          treeProps.onRevealInTerminal
+            ? () => treeProps.onRevealInTerminal?.(root)
+            : undefined
+        }
+        onPaste={pasteAvailable ? () => void pasteClipboard(root) : undefined}
+        onShowProperties={() => setPropertiesPath(root)}
+        groups={visibleGroups}
+        currentGroupId={groupId}
+        onMoveToGroup={(targetId) => {
+          updateOrganization((prev) =>
+            assignRootToGroup(prev, root, targetId, true),
+          );
+        }}
+        onCreateGroupAndMove={() => openCreateGroupDialog(root)}
+        open={!collapsedRoots.has(rootCollapseKey(root))}
+        onOpenChange={(nextOpen) => setRootOpen(root, nextOpen)}
+        pathDropTarget={treeProps.pathDropTarget}
+      >
+        <RootTree
+          ref={(h) => {
+            if (h) treeRefs.current.set(root, h);
+            else treeRefs.current.delete(root);
+          }}
+          rootPath={root}
+          onAddAsRoot={onAddRoot}
+          onRequestAddRoot={() => requestAddFolder(root, groupId)}
+          selectedPaths={selectedPaths}
+          onSelectPath={selectPath}
+          onActivateRoot={() => onSetActiveRoot(root)}
+          onSearchInFolder={openSearchInFolder}
+          showToolbar={false}
+          {...treeProps}
+          onPathRenamed={handleTreePathRenamed}
+          onRevealDirectory={revealSearchDirectory}
+          onTransfer={startTransfer}
+          onExternalCopy={startExternalCopy}
+          onCopyPaths={copyPaths}
+          onCutPaths={cutPaths}
+          onDeletePaths={deletePaths}
+          onShowProperties={(targetPath) => setPropertiesPath(targetPath)}
+          clipboardAvailable={pasteAvailable}
+          onPasteTo={(path) => void pasteClipboard(path)}
+          sharedScroll
+        />
+      </RootSection>
+    );
 
-    /** 刷新当前项目根的文件树。 */
-    const refreshActiveRoot = useCallback(() => {
-      getActiveTree()?.refresh();
-    }, [getActiveTree]);
+    const draggedTargetGroupName = useMemo(() => {
+      const pos = rootReorder.position;
+      if (!pos || visibleGroups.length === 0) return null;
+      const sourceGroupId = getRootGroupId(organization, pos.source);
+      if (pos.gap === null || pos.groupId === sourceGroupId) return null;
+      return (
+        visibleGroups.find((group) => group.id === pos.groupId)?.name ?? null
+      );
+    }, [organization, rootReorder.position, visibleGroups]);
+
+    const pendingRevealRootRef = useRef<string | null>(null);
+    const applyRevealRoot = useCallback(
+      (rawPath: string): boolean => {
+        const targetKey = rootCollapseKey(rawPath);
+        if (!targetKey) return false;
+        const matched = roots.find(
+          (root) => rootCollapseKey(root) === targetKey,
+        );
+        if (!matched) return false;
+        const ownerGroupId = getRootGroupId(organizationRef.current, matched);
+        updateOrganization((prev) =>
+          setGroupCollapsed(prev, ownerGroupId, false),
+        );
+        setSelectedPaths([matched]);
+        onSetActiveRoot(matched);
+        requestAnimationFrame(() => {
+          const container = containerRef.current;
+          if (!container) return;
+          const targetEl = Array.from(
+            container.querySelectorAll<HTMLElement>("[data-fs-path]"),
+          ).find((el) => el.dataset.fsPath === matched);
+          const header =
+            targetEl?.querySelector<HTMLElement>("[data-root-reorder-header]") ??
+            targetEl;
+          header?.scrollIntoView({ block: "nearest" });
+        });
+        return true;
+      },
+      [onSetActiveRoot, roots, updateOrganization],
+    );
+    useEffect(() => {
+      if (!pendingRevealRootRef.current) return;
+      if (applyRevealRoot(pendingRevealRootRef.current)) {
+        pendingRevealRootRef.current = null;
+      }
+    }, [applyRevealRoot]);
 
     useImperativeHandle(
       ref,
@@ -1015,8 +1328,13 @@ export const FileExplorer = memo(
           return active instanceof Node && c.contains(active);
         },
         focusSearch: () => focusActiveSearch(),
+        revealRoot: (path: string) => {
+          if (!applyRevealRoot(path)) {
+            pendingRevealRootRef.current = path;
+          }
+        },
       }),
-      [focusActiveSearch, getActiveTree],
+      [applyRevealRoot, focusActiveSearch, getActiveTree],
     );
 
     return (
@@ -1051,51 +1369,100 @@ export const FileExplorer = memo(
               >
                 <HugeiconsIcon icon={Search01Icon} size={13} strokeWidth={2} />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-35"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  createActiveFile();
-                }}
-                disabled={!activeRoot}
-                title={t("New file")}
-                aria-label={t("New file")}
-              >
-                <HugeiconsIcon icon={FileAddIcon} size={13} strokeWidth={2} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-35"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  createActiveFolder();
-                }}
-                disabled={!activeRoot}
-                title={t("New folder")}
-                aria-label={t("New folder")}
-              >
-                <HugeiconsIcon icon={FolderAddIcon} size={13} strokeWidth={2} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-35"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  refreshActiveRoot();
-                }}
-                disabled={!activeRoot}
-                title={t("Refresh")}
-                aria-label={t("Refresh")}
-              >
-                <HugeiconsIcon icon={Refresh01Icon} size={12} strokeWidth={2} />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-6 text-muted-foreground hover:text-foreground"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => event.stopPropagation()}
+                    title="项目管理"
+                    aria-label="项目管理"
+                  >
+                    <HugeiconsIcon
+                      icon={Layers01Icon}
+                      size={13}
+                      strokeWidth={2}
+                    />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className={COMPACT_CONTENT}>
+                  <DropdownMenuItem
+                    className={COMPACT_ITEM}
+                    onSelect={() => openCreateGroupDialog()}
+                  >
+                    <HugeiconsIcon
+                      icon={Layers01Icon}
+                      size={13}
+                      strokeWidth={2}
+                    />
+                    <span>新建项目分类…</span>
+                  </DropdownMenuItem>
+                  {organization.groups.length > 0 ? (
+                    <>
+                      <DropdownMenuSeparator className="my-0.5" />
+                      <DropdownMenuItem
+                        className={COMPACT_ITEM}
+                        onSelect={() =>
+                          updateOrganization(expandAllWorkspaceGroups)
+                        }
+                      >
+                        全部展开分类
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className={COMPACT_ITEM}
+                        onSelect={() =>
+                          updateOrganization(collapseAllWorkspaceGroups)
+                        }
+                      >
+                        全部折叠分类
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator className="my-0.5" />
+                      {visibleGroups
+                        .filter((group) => group.id !== DEFAULT_WORKSPACE_GROUP_ID)
+                        .map((group) => (
+                        <DropdownMenuSub key={group.id}>
+                          <DropdownMenuSubTrigger className={COMPACT_ITEM}>
+                            <span className="min-w-0 flex-1 truncate">
+                              {group.name}
+                            </span>
+                            <span className="ml-2 text-[10px] tabular-nums text-muted-foreground">
+                              {(rootsByGroup.get(group.id) ?? []).length}
+                            </span>
+                          </DropdownMenuSubTrigger>
+                          <DropdownMenuSubContent className={COMPACT_CONTENT}>
+                            <DropdownMenuItem
+                              className={COMPACT_ITEM}
+                              onSelect={() =>
+                                requestAddFolder(undefined, group.id)
+                              }
+                            >
+                              添加文件夹到此分类…
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className={COMPACT_ITEM}
+                              onSelect={() => setGroupEdit(group)}
+                            >
+                              重命名分类
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className={COMPACT_ITEM}
+                              onSelect={() =>
+                                updateOrganization((prev) =>
+                                  dissolveWorkspaceGroup(prev, group.id),
+                                )
+                              }
+                            >
+                              解散分类（保留文件夹）
+                            </DropdownMenuItem>
+                          </DropdownMenuSubContent>
+                        </DropdownMenuSub>
+                      ))}
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button
                 variant="ghost"
                 size="icon"
@@ -1146,9 +1513,15 @@ export const FileExplorer = memo(
             ) : null}
             <ContextMenuItem
               className={COMPACT_ITEM}
-              onSelect={requestAddFolder}
+              onSelect={() => requestAddFolder()}
             >
               {t("Add folder to workspace")}
+            </ContextMenuItem>
+            <ContextMenuItem
+              className={COMPACT_ITEM}
+              onSelect={() => openCreateGroupDialog()}
+            >
+              新建项目分类…
             </ContextMenuItem>
             {roots.length > 0 ? (
               <>
@@ -1229,15 +1602,22 @@ export const FileExplorer = memo(
             <ContextMenuContent className={COMPACT_CONTENT}>
               <ContextMenuItem
                 className={COMPACT_ITEM}
-                onSelect={requestAddFolder}
+                onSelect={() => requestAddFolder()}
               >
                 {t("Add folder to workspace")}
+              </ContextMenuItem>
+              <ContextMenuItem
+                className={COMPACT_ITEM}
+                onSelect={() => openCreateGroupDialog()}
+              >
+                新建项目分类…
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
         ) : (
           <EmptyExplorerContextMenu
-            onAddFolder={requestAddFolder}
+            onAddFolder={() => requestAddFolder()}
+            onCreateGroup={() => openCreateGroupDialog()}
             onPaste={
               pasteAvailable && activeRoot
                 ? () => void pasteClipboard(activeRoot)
@@ -1250,89 +1630,314 @@ export const FileExplorer = memo(
             >
               <ScrollArea className="explorer-scroll-flow h-full min-h-0 min-w-0">
                 <div className="min-w-0">
-                  {roots.map((root, index) => (
-                    <RootSection
-                      key={root}
-                      reorderHeaderProps={rootReorder.headerProps(root)}
-                      insertBefore={showRootGap(index)}
-                      root={root}
-                      roots={roots}
-                      selected={selectedPaths.includes(root)}
-                      revealRequest={
-                        rootRevealRequest?.root === root
-                          ? rootRevealRequest
-                          : null
-                      }
-                      onRevealPath={revealRootPath}
-                      onActivate={() => onSetActiveRoot(root)}
-                      onSelectRoot={() => selectRoot(root)}
-                      onOpenGit={activeGitHandler}
-                      onRemove={() => removeRoot(root)}
-                      onCopy={() => void copyToClipboard(root)}
-                      onRename={(name) => void renameRoot(root, name)}
-                      onCreateFile={() =>
-                        treeRefs.current.get(root)?.createFile()
-                      }
-                      onCreateFolder={() =>
-                        treeRefs.current.get(root)?.createFolder()
-                      }
-                      onAddFolder={() => requestAddFolder(root)}
-                      onSearchInFolder={() => openSearchInFolder(root)}
-                      onOpenTerminal={
-                        treeProps.onRevealInTerminal
-                          ? () => treeProps.onRevealInTerminal?.(root)
-                          : undefined
-                      }
-                      onPaste={
-                        pasteAvailable
-                          ? () => void pasteClipboard(root)
-                          : undefined
-                      }
-                      onShowProperties={() => setPropertiesPath(root)}
-                      open={!collapsedRoots.has(rootCollapseKey(root))}
-                      onOpenChange={(nextOpen) => setRootOpen(root, nextOpen)}
-                      pathDropTarget={treeProps.pathDropTarget}
-                    >
-                      <RootTree
-                        ref={(h) => {
-                          if (h) treeRefs.current.set(root, h);
-                          else treeRefs.current.delete(root);
-                        }}
-                        rootPath={root}
-                        onAddAsRoot={onAddRoot}
-                        onRequestAddRoot={requestAddFolder}
-                        selectedPaths={selectedPaths}
-                        onSelectPath={selectPath}
-                        onActivateRoot={() => onSetActiveRoot(root)}
-                        onSearchInFolder={openSearchInFolder}
-                        showToolbar={false}
-                        {...treeProps}
-                        onPathRenamed={handleTreePathRenamed}
-                        onRevealDirectory={revealSearchDirectory}
-                        onTransfer={startTransfer}
-                        onExternalCopy={startExternalCopy}
-                        onCopyPaths={copyPaths}
-                        onCutPaths={cutPaths}
-                        onDeletePaths={deletePaths}
-                        onShowProperties={(targetPath) =>
-                          setPropertiesPath(targetPath)
-                        }
-                        clipboardAvailable={pasteAvailable}
-                        onPasteTo={(path) => void pasteClipboard(path)}
-                        sharedScroll
-                      />
-                    </RootSection>
-                  ))}
-                  {showRootGap(roots.length) && (
-                    <div className="relative h-0">
-                      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-[#7894b0]" />
-                    </div>
+                  {visibleGroups.length === 0 ? (
+                    <>
+                      {roots.map((root, index) =>
+                        renderRootSection(root, "", index, roots),
+                      )}
+                      {showRootGap("", roots.length, roots) && (
+                        <div className="relative h-0">
+                          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-[#7894b0]" />
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {visibleGroups.map((group, groupIndex) => {
+                        const groupRoots = rootsByGroup.get(group.id) ?? [];
+                        const groupOpen = !organization.collapsedGroups.includes(
+                          group.id,
+                        );
+                        const isGroupDropHighlight =
+                          rootReorder.position?.mode === "header" &&
+                          rootReorder.position.groupId === group.id;
+                        const isGroupDragging =
+                          groupReorder.position?.sourceId === group.id;
+                        const isCustomGroup =
+                          group.id !== DEFAULT_WORKSPACE_GROUP_ID;
+                        return (
+                          <section
+                            key={group.id || "__default__"}
+                            data-workspace-group-id={group.id}
+                            className={`relative min-w-0 ${isGroupDragging ? "opacity-50" : ""}`}
+                          >
+                            {showGroupGap(groupIndex) && (
+                              <span className="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 bg-[#7894b0]" />
+                            )}
+                            <ContextMenu>
+                              <ContextMenuTrigger asChild>
+                                <div
+                                  {...groupReorder.headerProps(group.id)}
+                                  data-workspace-group-header={group.id}
+                                  data-workspace-group-expanded={
+                                    groupOpen ? "true" : "false"
+                                  }
+                                  className={`group/wsgroup flex h-7 items-center gap-1 border-b border-border/50 px-1.5 text-[11px] font-medium select-none transition-colors ${
+                                    isGroupDropHighlight
+                                      ? "bg-primary/15 text-foreground ring-1 ring-inset ring-primary"
+                                      : "bg-muted/25 text-muted-foreground hover:bg-muted/45 hover:text-foreground"
+                                  }`}
+                                >
+                                <button
+                                  type="button"
+                                  aria-expanded={groupOpen}
+                                  className="flex min-w-0 flex-1 items-center gap-1 text-left"
+                                  onClick={() =>
+                                    updateOrganization((prev) =>
+                                      setGroupCollapsed(
+                                        prev,
+                                        group.id,
+                                        groupOpen,
+                                      ),
+                                    )
+                                  }
+                                  onDoubleClick={(event) => {
+                                    if (!isCustomGroup) return;
+                                    event.stopPropagation();
+                                    setGroupEdit(group);
+                                  }}
+                                  title={
+                                    isCustomGroup
+                                      ? `${group.name}（双击可重命名，支持拖入工作区根目录）`
+                                      : `${group.name}（未归类及新增目录默认位置，支持拖入工作区根目录）`
+                                  }
+                                >
+                                  <span className="flex size-4 shrink-0 items-center justify-center">
+                                    <HugeiconsIcon
+                                      icon={
+                                        groupOpen
+                                          ? ArrowDown01Icon
+                                          : ArrowRight01Icon
+                                      }
+                                      size={12}
+                                    />
+                                  </span>
+                                  <span className="min-w-0 flex-1 truncate">
+                                    {group.name}
+                                  </span>
+                                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
+                                    {groupRoots.length}
+                                  </span>
+                                </button>
+                                  <button
+                                    type="button"
+                                    data-workspace-group-add=""
+                                    className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/wsgroup:opacity-100 focus-visible:opacity-100"
+                                  onPointerDown={(event) =>
+                                    event.stopPropagation()
+                                  }
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    requestAddFolder(undefined, group.id);
+                                  }}
+                                  title={`向“${group.name}”添加文件夹`}
+                                  aria-label={`向“${group.name}”添加文件夹`}
+                                >
+                                  <HugeiconsIcon
+                                    icon={PlusSignIcon}
+                                    size={11}
+                                    strokeWidth={2}
+                                  />
+                                </button>
+                              </div>
+                            </ContextMenuTrigger>
+                            <ContextMenuContent className={COMPACT_CONTENT}>
+                              <ContextMenuItem
+                                className={COMPACT_ITEM}
+                                onSelect={() =>
+                                  requestAddFolder(undefined, group.id)
+                                }
+                              >
+                                添加文件夹到此分类…
+                              </ContextMenuItem>
+                              <ContextMenuItem
+                                className={COMPACT_ITEM}
+                                onSelect={() => openCreateGroupDialog()}
+                              >
+                                新建项目分类…
+                              </ContextMenuItem>
+                              {isCustomGroup ? (
+                                <>
+                                  <ContextMenuSeparator className="my-0.5" />
+                                  <ContextMenuItem
+                                    className={COMPACT_ITEM}
+                                    onSelect={() => setGroupEdit(group)}
+                                  >
+                                    重命名分类
+                                  </ContextMenuItem>
+                                  <ContextMenuItem
+                                    className={COMPACT_ITEM}
+                                    onSelect={() =>
+                                      updateOrganization((prev) =>
+                                        dissolveWorkspaceGroup(prev, group.id),
+                                      )
+                                    }
+                                  >
+                                    解散分类（保留文件夹）
+                                  </ContextMenuItem>
+                                </>
+                              ) : null}
+                            </ContextMenuContent>
+                          </ContextMenu>
+                          {groupOpen ? (
+                            <div className="min-w-0">
+                              {groupRoots.length === 0 ? (
+                                <div
+                                  data-workspace-group-empty={group.id}
+                                  className={`border-b border-border/40 px-3 py-2 text-[11px] transition-colors ${
+                                    isGroupDropHighlight
+                                      ? "bg-primary/10 text-primary"
+                                      : "text-muted-foreground/70"
+                                  }`}
+                                >
+                                  暂无目录，可将根目录卡片拖入此分类
+                                </div>
+                              ) : (
+                                <>
+                                  {groupRoots.map((root, index) =>
+                                    renderRootSection(
+                                      root,
+                                      group.id,
+                                      index,
+                                      groupRoots,
+                                    ),
+                                  )}
+                                  {showRootGap(
+                                    group.id,
+                                    groupRoots.length,
+                                    groupRoots,
+                                  ) && (
+                                    <div className="relative h-0">
+                                      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-[#7894b0]" />
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          ) : null}
+                          </section>
+                        );
+                      })}
+                      {showGroupGap(visibleGroups.length) && (
+                        <div className="relative h-0">
+                          <span className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5 bg-[#7894b0]" />
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </ScrollArea>
             </div>
           </EmptyExplorerContextMenu>
         )}
+        {rootReorder.position ? (
+          <div
+            className="pointer-events-none fixed z-50 flex items-center gap-1.5 rounded-md border border-border bg-popover/95 px-2 py-1 text-xs font-medium text-popover-foreground shadow-md backdrop-blur-xs"
+            style={{
+              left: rootReorder.position.clientX + 12,
+              top: rootReorder.position.clientY + 8,
+            }}
+          >
+            <img
+              src={folderIconUrl(
+                basename(rootReorder.position.source),
+                false,
+                rootColor(rootReorder.position.source, orderedDisplayRoots),
+              )}
+              alt=""
+              height={13}
+              width={13}
+              className="shrink-0"
+            />
+            <span className="max-w-44 truncate">
+              {basename(rootReorder.position.source) ||
+                rootReorder.position.source}
+            </span>
+            {draggedTargetGroupName ? (
+              <span className="text-[11px] text-primary">
+                → {draggedTargetGroupName}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <Dialog
+          open={!!groupEdit}
+          onOpenChange={(open) => {
+            if (!open) setGroupEdit(null);
+          }}
+        >
+          <DialogContent showCloseButton={false}>
+            <DialogTitle>
+              {organization.groups.some((group) => group.id === groupEdit?.id)
+                ? "重命名项目分类"
+                : "新建项目分类"}
+            </DialogTitle>
+            <DialogDescription>
+              将工作区根目录按项目或业务分类整理，支持跨分类拖拽与排序。
+            </DialogDescription>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!groupEdit?.name.trim()) return;
+                const trimmedName = groupEdit.name.trim();
+                const exists = organization.groups.some(
+                  (group) => group.id === groupEdit.id,
+                );
+                updateOrganization((prev) => {
+                  if (exists) {
+                    return renameWorkspaceGroup(
+                      prev,
+                      groupEdit.id,
+                      trimmedName,
+                    );
+                  }
+                  const created = createWorkspaceGroup(
+                    prev,
+                    trimmedName,
+                    groupEdit.id,
+                  );
+                  let next = created.organization;
+                  if (groupEdit.initialAssignRoot && created.group) {
+                    next = assignRootToGroup(
+                      next,
+                      groupEdit.initialAssignRoot,
+                      created.group.id,
+                      true,
+                    );
+                  }
+                  return next;
+                });
+                setGroupEdit(null);
+              }}
+            >
+              <Input
+                autoFocus
+                aria-label="分类名称"
+                placeholder="输入项目分类名称"
+                value={groupEdit?.name ?? ""}
+                onChange={(event) =>
+                  setGroupEdit((current) =>
+                    current
+                      ? { ...current, name: event.target.value }
+                      : current,
+                  )
+                }
+              />
+              <div className="mt-4 flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setGroupEdit(null)}
+                >
+                  取消
+                </Button>
+                <Button type="submit" disabled={!groupEdit?.name.trim()}>
+                  保存
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
         <ExplorerStatusBar
           transfer={transfer.event}
           selectedMeta={selectedMeta}

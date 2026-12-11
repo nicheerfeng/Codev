@@ -6,7 +6,7 @@ import {
 } from "@/components/ui/resizable";
 import type { Layout, LayoutChangedMeta } from "react-resizable-panels";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ArrowLeftRightIcon } from "@hugeicons/core-free-icons";
+import ArrowLeftRightIcon from "@hugeicons/core-free-icons/ArrowLeftRightIcon";
 import { GlobalTitleTooltip } from "@/components/GlobalTitleTooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -21,10 +21,9 @@ import { isHtmlPath, isMarkdownPath } from "@/lib/utils";
 import { useZoom } from "@/lib/useZoom";
 import { ImageLightbox } from "@/modules/reader/ImageLightbox";
 import { quoteShellArg } from "@/lib/shellQuote";
-import { CommandPalette, createCommandItems } from "@/modules/command-palette";
+import { createCommandItems } from "@/modules/command-palette/commands";
 import {
   type EditorPaneHandle,
-  NewEditorDialog,
   type ReaderFileDropKind,
   useReaderFileDrop,
   useApplyEditorFontSize,
@@ -32,7 +31,6 @@ import {
 } from "@/modules/editor";
 import { PanelErrorBoundary } from "@/components/PanelErrorBoundary";
 import { FileExplorer, type FileExplorerHandle } from "@/modules/explorer";
-import { VcsModal } from "@/modules/vcs/VcsModal";
 import { useForgeStore } from "@/modules/forge/store";
 import { agentClient } from "@/modules/agent/client";
 import { useAgentStore } from "@/modules/agent/store";
@@ -107,6 +105,8 @@ import { USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import type { SearchAddon } from "@xterm/addon-search";
 import {
   Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -114,6 +114,22 @@ import {
   useRef,
   useState,
 } from "react";
+
+const CommandPalette = lazy(() =>
+  import("@/modules/command-palette/CommandPalette").then((m) => ({
+    default: m.CommandPalette,
+  })),
+);
+const NewEditorDialog = lazy(() =>
+  import("@/modules/editor/NewEditorDialog").then((m) => ({
+    default: m.NewEditorDialog,
+  })),
+);
+const VcsModal = lazy(() =>
+  import("@/modules/vcs/VcsModal").then((m) => ({
+    default: m.VcsModal,
+  })),
+);
 import { CloseDialogs } from "./components/CloseDialogs";
 import { WorkspaceSurface } from "./components/WorkspaceSurface";
 import { showMainWindow } from "./lib/hideToTray";
@@ -148,7 +164,11 @@ export default function App() {
   useEffect(() => subscribeDesktopWindowFocus(), []);
   const [installStamp, setInstallStamp] = useState<string | null>(null);
   const [vcsModalOpen, setVcsModalOpen] = useState(false);
+  const [vcsModalVisited, setVcsModalVisited] = useState(false);
   const [vcsModalRoot, setVcsModalRoot] = useState<string | null>(null);
+  useEffect(() => {
+    if (vcsModalOpen) setVcsModalVisited(true);
+  }, [vcsModalOpen]);
   const notepadEnabled = usePluginStore(
     (state) => state.enabled[NOTEPAD_PLUGIN_ID],
   );
@@ -456,12 +476,21 @@ export default function App() {
     initialSidebarCollapsed,
     persistSidebarCollapsed,
     toggleSidebar,
+    expandSidebar,
     persistSidebarWidth,
     toggleExplorerFocus,
   } = useSidebarPanel(explorerRef);
 
   const [newEditorOpen, setNewEditorOpen] = useState(false);
+  const [newEditorVisited, setNewEditorVisited] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandPaletteVisited, setCommandPaletteVisited] = useState(false);
+  useEffect(() => {
+    if (newEditorOpen) setNewEditorVisited(true);
+  }, [newEditorOpen]);
+  useEffect(() => {
+    if (commandPaletteOpen) setCommandPaletteVisited(true);
+  }, [commandPaletteOpen]);
   const [paletteInitialMode, setPaletteInitialMode] = useState<
     "commands" | "content"
   >("commands");
@@ -690,6 +719,16 @@ export default function App() {
     reorderRoot,
     setActiveRoot,
   } = useWorkspaceRoots();
+
+  const handleAddWorkspaceRootFromTool = useCallback(
+    (path: string) => {
+      expandSidebar();
+      void addRoot(path).then(() => {
+        explorerRef.current?.revealRoot(path);
+      });
+    },
+    [addRoot, expandSidebar],
+  );
 
   const { explorerRoot, inheritedCwdForNewTab } = useWorkspaceCwd(
     activeTab,
@@ -1704,7 +1743,7 @@ export default function App() {
                             }}
                             workspaceRoots={workspaceRoots}
                             activeRoot={activeRoot}
-                            onAddWorkspaceRoot={(path) => void addRoot(path)}
+                            onAddWorkspaceRoot={handleAddWorkspaceRootFromTool}
                           />
                         </div>
                       )}
@@ -1759,38 +1798,48 @@ export default function App() {
             <TabSwitcherHud tabs={tabs} state={switcherState} />
           )}
 
-          <CommandPalette
-            open={commandPaletteOpen}
-            onOpenChange={setCommandPaletteOpen}
-            initialMode={paletteInitialMode}
-            commandItems={commandPaletteItems}
-            workspaceRoots={workspaceRoots}
-            onOpenContentHit={openContentHit}
-            insertCommand={insertHistoryCommand}
-          />
+          {(commandPaletteVisited || commandPaletteOpen) && (
+            <Suspense fallback={null}>
+              <CommandPalette
+                open={commandPaletteOpen}
+                onOpenChange={setCommandPaletteOpen}
+                initialMode={paletteInitialMode}
+                commandItems={commandPaletteItems}
+                workspaceRoots={workspaceRoots}
+                onOpenContentHit={openContentHit}
+                insertCommand={insertHistoryCommand}
+              />
+            </Suspense>
+          )}
 
-          <NewEditorDialog
-            open={newEditorOpen}
-            onOpenChange={setNewEditorOpen}
-            rootPath={explorerRoot ?? home}
-            onCreated={(path) => handleOpenFile(path)}
-          />
+          {(newEditorVisited || newEditorOpen) && (
+            <Suspense fallback={null}>
+              <NewEditorDialog
+                open={newEditorOpen}
+                onOpenChange={setNewEditorOpen}
+                rootPath={explorerRoot ?? home}
+                onCreated={(path) => handleOpenFile(path)}
+              />
+            </Suspense>
+          )}
 
-          {gitUiEnabled && (
-            <VcsModal
-              open={vcsModalOpen}
-              onOpenChange={setVcsModalOpen}
-              workspaceRoots={workspaceRoots}
-              initialRoot={vcsModalRoot ?? activeRoot}
-              onOpenDiff={(input) => openGitDiffTab(input)}
-              onOpenHistory={({ repoRoot, commits }) =>
-                openGitHistoryTab({ repoRoot, commits })
-              }
-              onSwitchWorkspaceRoot={(cwd) => {
-                void addRoot(cwd);
-                void setActiveRoot(cwd);
-              }}
-            />
+          {gitUiEnabled && (vcsModalVisited || vcsModalOpen) && (
+            <Suspense fallback={null}>
+              <VcsModal
+                open={vcsModalOpen}
+                onOpenChange={setVcsModalOpen}
+                workspaceRoots={workspaceRoots}
+                initialRoot={vcsModalRoot ?? activeRoot}
+                onOpenDiff={(input) => openGitDiffTab(input)}
+                onOpenHistory={({ repoRoot, commits }) =>
+                  openGitHistoryTab({ repoRoot, commits })
+                }
+                onSwitchWorkspaceRoot={(cwd) => {
+                  void addRoot(cwd);
+                  void setActiveRoot(cwd);
+                }}
+              />
+            </Suspense>
           )}
 
           {notepadEnabled && (

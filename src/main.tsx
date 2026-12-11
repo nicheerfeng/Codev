@@ -40,12 +40,13 @@ function blockHtml5DragStart(event: DragEvent) {
 }
 document.addEventListener("dragstart", blockHtml5DragStart);
 
-// Reap PTY sessions orphaned by a prior webview load before any tab spawns.
-await invoke("pty_close_all").catch(() => {});
-
-// Seed before first paint so default tab mounts at target cwd (no flicker).
-await initLaunchDir();
-await initUiState().catch((error) => console.error("读取界面状态失败", error));
+// Reap orphaned PTYs and seed boot directory & persisted UI state in parallel
+// before mounting React so startup avoids serial IPC latency.
+await Promise.all([
+  invoke("pty_close_all").catch(() => {}),
+  initLaunchDir(),
+  initUiState().catch((error) => console.error("读取界面状态失败", error)),
+]);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <App />,

@@ -20,16 +20,14 @@ import {
   type VcsWorktree,
 } from "@/modules/vcs/types";
 import { VcsDoctorModal } from "@/modules/vcs/VcsDoctorModal";
-import {
-  Alert02Icon,
-  ArrowDown01Icon,
-  ArrowLeft01Icon,
-  ArrowUp01Icon,
-  CheckmarkCircle02Icon,
-  GitBranchIcon,
-  Refresh01Icon,
-  SparklesIcon,
-} from "@hugeicons/core-free-icons";
+import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
+import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
+import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";

@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { openExternalUrl } from "@/lib/external-link";
+import { useT } from "@/lib/i18n";
 
 export type VersionChannelState = {
   installed: string | null;
@@ -43,10 +44,13 @@ export function VersionChannelCard(props: {
   onCheck: () => void;
   plain?: boolean;
 }) {
+  const t = useT();
   const message =
     props.channel.error ||
     props.channel.status ||
-    (props.channel.latest ? `GitHub 最新 ${props.channel.latest}` : "");
+    (props.channel.latest
+      ? `${t("GitHub latest")} ${props.channel.latest}`
+      : "");
   const published = formatPublishedAt(props.channel.publishedAt);
   return (
     <article
@@ -100,7 +104,7 @@ export function VersionChannelCard(props: {
               variant="secondary"
               onClick={() => void openExternalUrl(props.repoUrl)}
             >
-              仓库
+              {t("Repository")}
             </Button>
             <Button
               size="sm"
@@ -114,7 +118,7 @@ export function VersionChannelCard(props: {
               disabled={props.channel.checking}
               onClick={props.onCheck}
             >
-              {props.channel.checking ? "检测中…" : "检测更新"}
+              {props.channel.checking ? t("Checking…") : t("Check updates")}
             </Button>
           </div>
         </div>
@@ -133,7 +137,9 @@ export function VersionChannelCard(props: {
         <div className="mt-3 border-t border-border/70 pt-3">
           <p className="text-[11px] font-medium">
             {props.channel.name ||
-              (props.channel.latest ? `v${props.channel.latest}` : "最近更新")}
+              (props.channel.latest
+                ? `v${props.channel.latest}`
+                : t("Recent updates"))}
           </p>
           {published ? (
             <p className="mt-0.5 text-[10px] text-muted-foreground">

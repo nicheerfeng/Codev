@@ -21,11 +21,16 @@
         } catch (e) {}
       })();
     </script>
+    <link rel="stylesheet" href="/boot-splash.css" />
   </head>
 
   <body>
     <div id="root">
       <div id="terminal"></div>
+      <div id="codev-boot-splash" aria-busy="true">
+        <div class="spinner"></div>
+        <span>正在启动 Codev…</span>
+      </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -24,12 +24,10 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  ArrowUp01Icon,
-  Cancel01Icon,
-  Delete02Icon,
-  PencilEdit01Icon,
-} from "@hugeicons/core-free-icons";
+import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
+import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
 import {
   canAcceptViewportSlot,
   MAX_AGENT_VIEWPORTS,

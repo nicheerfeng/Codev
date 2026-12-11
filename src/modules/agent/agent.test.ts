@@ -897,6 +897,12 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect(cssSource).toContain(
       ".agent-chat-heading:hover .agent-project-actions,.agent-chat-heading:focus-within .agent-project-actions{opacity:1;visibility:visible}",
     );
+    expect(cssSource).toContain(
+      ".agent-project-heading>.agent-project-actions,.agent-chat-heading>.agent-project-actions{position:absolute;",
+    );
+    expect(cssSource).toContain(
+      ".agent-project-heading:hover>.agent-project-actions,.agent-project-heading:focus-within>.agent-project-actions,.agent-chat-heading:hover>.agent-project-actions,.agent-chat-heading:focus-within>.agent-project-actions{opacity:1;visibility:visible;pointer-events:auto}",
+    );
 
     expect(paneSource).toContain('activeChatMode ? "聊天" : activeWorkspace?.title');
     expect(paneSource).toContain("`${titleName} (聊天)`");
