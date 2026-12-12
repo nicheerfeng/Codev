@@ -9,80 +9,16 @@ pub struct MetadataStore {
 }
 impl MetadataStore {
     pub fn open(directory: &Path) -> Result<Self, String> {
-        std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-        let connection =
-            Connection::open(directory.join("codev.sqlite3")).map_err(|e| e.to_string())?;
-        connection
-            .busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(|e| e.to_string())?;
-        connection
-            .execute_batch(
-                "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-                 CREATE TABLE IF NOT EXISTS host_workspaces(
-                     id TEXT PRIMARY KEY,
-                     body TEXT NOT NULL,
-                     cwd TEXT NOT NULL DEFAULT '',
-                     title TEXT NOT NULL DEFAULT '',
-                     manual INTEGER NOT NULL DEFAULT 1,
-                     updated_at INTEGER NOT NULL DEFAULT 0
-                 );
-                 CREATE TABLE IF NOT EXISTS host_sessions(
-                     id TEXT PRIMARY KEY,
-                     body TEXT NOT NULL,
-                     workspace_id TEXT NOT NULL DEFAULT '',
-                     harness_id TEXT NOT NULL DEFAULT '',
-                     title TEXT NOT NULL DEFAULT '',
-                     pinned INTEGER NOT NULL DEFAULT 0,
-                     archived INTEGER NOT NULL DEFAULT 0,
-                     imported INTEGER NOT NULL DEFAULT 0,
-                     updated_at INTEGER NOT NULL DEFAULT 0
-                 );
-                 CREATE TABLE IF NOT EXISTS host_preferences(key TEXT PRIMARY KEY, body TEXT NOT NULL);
-                 CREATE TABLE IF NOT EXISTS host_devices(id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, paired_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);",
-            )
-            .map_err(|e| e.to_string())?;
-
-        connection
-            .execute_batch(
-                "CREATE INDEX IF NOT EXISTS idx_host_workspaces_manual ON host_workspaces(manual, updated_at DESC);
-                 CREATE INDEX IF NOT EXISTS idx_host_sessions_ws ON host_sessions(workspace_id, updated_at DESC);",
-            )
-            .map_err(|e| e.to_string())?;
-
+        let connection = crate::modules::db::open_connection(directory)?;
         Ok(Self { connection })
     }
 
-    fn bodies(&self, table: &str) -> Result<Vec<String>, String> {
-        let mut statement = self
-            .connection
-            .prepare(&format!("SELECT body FROM {table}"))
-            .map_err(|e| e.to_string())?;
-        let rows = statement
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())
-    }
     pub fn workspaces(&self) -> Result<Vec<Workspace>, String> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT body FROM host_workspaces WHERE manual != 0")
-            .map_err(|e| e.to_string())?;
-        let rows = statement
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        let raw = rows
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        raw.iter()
-            .map(|s| serde_json::from_str(s).map_err(|e| e.to_string()))
-            .collect()
+        workspaces_on(&self.connection)
     }
+
     pub fn sessions(&self) -> Result<Vec<SessionBinding>, String> {
-        self.bodies("host_sessions")?
-            .iter()
-            .map(|s| serde_json::from_str(s).map_err(|e| e.to_string()))
-            .collect()
+        sessions_on(&self.connection)
     }
     pub fn save_workspace(&self, workspace: &Workspace) -> Result<(), String> {
         let body = serde_json::to_string(workspace).map_err(|e| e.to_string())?;
@@ -206,6 +142,36 @@ impl MetadataStore {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
+}
+
+pub(crate) fn workspaces_on(connection: &Connection) -> Result<Vec<Workspace>, String> {
+    let mut statement = connection
+        .prepare("SELECT body FROM host_workspaces WHERE manual != 0")
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let raw = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    raw.iter()
+        .map(|s| serde_json::from_str(s).map_err(|e| e.to_string()))
+        .collect()
+}
+
+pub(crate) fn sessions_on(connection: &Connection) -> Result<Vec<SessionBinding>, String> {
+    let mut statement = connection
+        .prepare("SELECT body FROM host_sessions")
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let raw = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    raw.iter()
+        .map(|s| serde_json::from_str(s).map_err(|e| e.to_string()))
+        .collect()
 }
 
 pub fn canonical_workspace(path: &str) -> Result<PathBuf, String> {

@@ -2,6 +2,7 @@ import * as React from "react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { OverlayLockGuard } from "@/shared/overlay-lock"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon"
@@ -56,6 +57,7 @@ function SheetContent({
 }) {
   return (
     <SheetPortal>
+      <OverlayLockGuard reason="sheet" />
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"

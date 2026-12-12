@@ -2,6 +2,7 @@ import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { OverlayLockGuard } from "@/shared/overlay-lock"
 import { HugeiconsIcon } from "@hugeicons/react"
 import UnfoldMoreIcon from "@hugeicons/core-free-icons/UnfoldMoreIcon"
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon"
@@ -68,6 +69,7 @@ function SelectContent({
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
     <SelectPrimitive.Portal>
+      <OverlayLockGuard reason="select" />
       <SelectPrimitive.Content
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}

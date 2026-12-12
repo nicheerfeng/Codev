@@ -2,6 +2,7 @@ import * as React from "react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { OverlayLockGuard } from "@/shared/overlay-lock"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon"
@@ -56,6 +57,7 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
+      <OverlayLockGuard reason="dialog" />
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"

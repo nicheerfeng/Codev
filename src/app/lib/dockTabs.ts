@@ -1,8 +1,10 @@
-export type DockTab = "terminal" | "json" | "diff" | "agent" | "git-inbox";
+import { DOCK_PANEL_IDS, type DockTabId } from "@/modules/plugins";
+
+export type DockTab = DockTabId;
 
 /** 恢复标签顺序，去掉无效重复项并补齐新加入的插件。 */
 export function normalizeDockOrder(value: unknown): DockTab[] {
-  const defaults: DockTab[] = ["terminal", "json", "diff", "agent", "git-inbox"];
+  const defaults: DockTab[] = [...DOCK_PANEL_IDS];
   const saved = Array.isArray(value)
     ? value
         .map((tab) =>

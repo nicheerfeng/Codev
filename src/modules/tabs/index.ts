@@ -24,5 +24,28 @@ export { useTabSwitcher } from "./lib/useTabSwitcher";
 export { useWindowTitle } from "./lib/useWindowTitle";
 export { useWorkspaceCwd } from "./lib/useWorkspaceCwd";
 export { useWorkspaceRoots } from "./lib/useWorkspaceRoots";
+export {
+  canReplaceInTab,
+  type EditableDocumentTab,
+  type EditorGroupTab,
+  type FileBackedTab,
+  getTabDescriptor,
+  getTabSubtitle,
+  getTabSurfaceFlags,
+  getTabTooltip,
+  hasTabUnsavedChanges,
+  isActiveWebTab,
+  isEditableDocumentTab,
+  isEditorGroupTab,
+  isFileBackedTab,
+  isSerializableTabKind,
+  isTerminalTab,
+  matchesDocumentPath,
+  TAB_REGISTRY,
+  type TabCategory,
+  type TabKind,
+  type TabSurfaceFlags,
+  type TabTypeDescriptor,
+} from "./tabRegistry";
 export { TabBar, TabIcon } from "./TabBar";
 export { TabSwitcherHud } from "./TabSwitcherHud";

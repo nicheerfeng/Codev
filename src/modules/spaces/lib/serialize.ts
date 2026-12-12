@@ -5,16 +5,7 @@ import {
 } from "@/shared/terminal-panes";
 import { isHtmlPath, isMarkdownPath } from "@/lib/utils";
 import { normalizeWebUrl, webTabTitle } from "@/shared/web-url";
-import type {
-  EditorTab,
-  HtmlTab,
-  HtmlViewMode,
-  MarkdownTab,
-  MarkdownViewMode,
-  Tab,
-  TerminalTab,
-  WebTab,
-} from "@/modules/tabs";
+import { isSerializableTabKind, type EditorTab, type HtmlTab, type HtmlViewMode, type MarkdownTab, type MarkdownViewMode, type Tab, type TerminalTab, type WebTab } from "@/modules/tabs";
 
 type SerializedNode =
   | { kind: "leaf"; cwd?: string; active?: boolean }
@@ -52,16 +43,7 @@ function serializeNode(node: PaneNode, activeLeafId: number): SerializedNode {
 }
 
 export function isSerializableTab(tab: Tab): boolean {
-  switch (tab.kind) {
-    case "terminal":
-    case "editor":
-    case "markdown":
-    case "html":
-    case "web":
-      return true;
-    default:
-      return false;
-  }
+  return isSerializableTabKind(tab.kind);
 }
 
 function serializeTab(tab: Tab): SerializedTab | null {

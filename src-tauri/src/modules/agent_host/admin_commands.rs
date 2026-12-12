@@ -248,7 +248,11 @@ impl Host {
             }
             "usage.prices.save" => {
                 principal.require_desktop()?;
-                super::usage::save_price(&self.directory, payload)
+                let directory = self.directory.clone();
+                let payload = payload.clone();
+                tokio::task::spawn_blocking(move || super::usage::save_price(&directory, &payload))
+                    .await
+                    .map_err(|e| e.to_string())?
             }
             "pi.models.read" => {
                 principal.require_desktop()?;

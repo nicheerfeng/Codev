@@ -1,7 +1,8 @@
 import { PanelErrorBoundary } from "@/components/PanelErrorBoundary";
 import { AgentPane } from "@/modules/agent";
 import { ForgeInboxPanel } from "@/modules/forge";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { TOOL_PANEL_DESCRIPTORS, type ToolId } from "./dockRegistry";
 import { AGENT_HOST_PLUGIN_ID, usePluginStore } from "./store";
 
 const JsonFormatterPane = lazy(() =>
@@ -14,8 +15,6 @@ const TextDiffPane = lazy(() =>
     default: module.TextDiffPane,
   })),
 );
-
-export type ToolId = "json" | "diff" | "agent" | "git-inbox";
 
 function JsonFormatterTool() {
   const [ids, setIds] = useState([1]);
@@ -42,6 +41,46 @@ function JsonFormatterTool() {
   );
 }
 
+type ToolRenderContext = {
+  active: boolean;
+  dockSide: "left" | "right";
+  agentEnabled: boolean;
+  onOpenFile?: (path: string) => void;
+  onOpenDiff?: (
+    path: string,
+    diff: string,
+    options?: { activate?: boolean },
+  ) => void;
+  workspaceRoots: string[];
+  activeRoot?: string | null;
+  onAddWorkspaceRoot?: (path: string) => void;
+};
+
+const TOOL_PANEL_RENDERERS: Record<
+  ToolId,
+  (ctx: ToolRenderContext) => ReactNode
+> = {
+  json: () => <JsonFormatterTool />,
+  diff: () => <TextDiffPane />,
+  "git-inbox": (ctx) => (
+    <ForgeInboxPanel
+      workspaceRoots={ctx.workspaceRoots}
+      activeRoot={ctx.activeRoot}
+    />
+  ),
+  agent: (ctx) =>
+    ctx.agentEnabled ? (
+      <AgentPane
+        active={ctx.active}
+        dockSide={ctx.dockSide}
+        onOpenFile={ctx.onOpenFile}
+        onOpenDiff={ctx.onOpenDiff}
+        workspaceRoots={ctx.workspaceRoots}
+        onAddWorkspaceRoot={ctx.onAddWorkspaceRoot}
+      />
+    ) : null,
+};
+
 export function ToolPanel({
   tool = "agent",
   active = true,
@@ -65,13 +104,15 @@ export function ToolPanel({
   activeRoot?: string | null;
   onAddWorkspaceRoot?: (path: string) => void;
 }) {
-  const enabled = usePluginStore((s) => s.enabled[AGENT_HOST_PLUGIN_ID]);
-  const [visited, setVisited] = useState<Record<ToolId, boolean>>(() => ({
-    json: active && tool === "json",
-    diff: active && tool === "diff",
-    agent: active && tool === "agent",
-    "git-inbox": active && tool === "git-inbox",
-  }));
+  const agentEnabled = usePluginStore((s) => s.enabled[AGENT_HOST_PLUGIN_ID]);
+  const [visited, setVisited] = useState<Record<ToolId, boolean>>(() =>
+    Object.fromEntries(
+      TOOL_PANEL_DESCRIPTORS.map((descriptor) => [
+        descriptor.id,
+        active && tool === descriptor.id,
+      ]),
+    ) as Record<ToolId, boolean>,
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -82,70 +123,56 @@ export function ToolPanel({
 
   return (
     <div className="relative h-full min-h-0 min-w-0 overflow-hidden bg-card">
-      <div
-        className={
-          tool === "json" ? "absolute inset-0" : "hidden absolute inset-0"
-        }
-      >
-        {(visited.json || (active && tool === "json")) && (
-          <Suspense fallback={null}>
-            <JsonFormatterTool />
-          </Suspense>
-        )}
-      </div>
-      <div
-        className={
-          tool === "diff" ? "absolute inset-0" : "hidden absolute inset-0"
-        }
-      >
-        {(visited.diff || (active && tool === "diff")) && (
-          <Suspense fallback={null}>
-            <TextDiffPane />
-          </Suspense>
-        )}
-      </div>
-      <div
-        className={
-          tool === "git-inbox" ? "absolute inset-0" : "hidden absolute inset-0"
-        }
-      >
-        {(visited["git-inbox"] || (active && tool === "git-inbox")) && (
-          <PanelErrorBoundary title="Git 收件箱">
-            <Suspense fallback={null}>
-              <ForgeInboxPanel
-                workspaceRoots={workspaceRoots}
-                activeRoot={activeRoot}
-              />
-            </Suspense>
-          </PanelErrorBoundary>
-        )}
-      </div>
-      <div
-        className={
-          tool === "agent" ? "absolute inset-0" : "hidden absolute inset-0"
-        }
-      >
-        {(visited.agent || (active && tool === "agent")) && enabled && (
-          <PanelErrorBoundary title="Agent">
-            <Suspense
-              fallback={
-                <div className="p-4 text-xs text-muted-foreground">
-                  正在连接 Agent 主机…
-                </div>
+      {TOOL_PANEL_DESCRIPTORS.map((descriptor) => {
+        const isCurrent = tool === descriptor.id;
+        const shouldMount = visited[descriptor.id] || (active && isCurrent);
+        if (descriptor.id === "agent" && shouldMount && !agentEnabled) {
+          return (
+            <div
+              key={descriptor.id}
+              className={
+                isCurrent ? "absolute inset-0" : "hidden absolute inset-0"
               }
-            >
-              <AgentPane
-                active={active && tool === "agent"}
-                dockSide={dockSide}
-                onOpenFile={onOpenFile}
-                onOpenDiff={onOpenDiff}
-                workspaceRoots={workspaceRoots}
-                onAddWorkspaceRoot={onAddWorkspaceRoot}
-              />
-            </Suspense>
-          </PanelErrorBoundary>
-        )}
-      </div>
+            />
+          );
+        }
+        const fallback = descriptor.loadingText ? (
+          <div className="p-4 text-xs text-muted-foreground">
+            {descriptor.loadingText}
+          </div>
+        ) : null;
+        const content = shouldMount ? (
+          <Suspense fallback={fallback}>
+            {TOOL_PANEL_RENDERERS[descriptor.id]({
+              active: active && isCurrent,
+              dockSide,
+              agentEnabled,
+              onOpenFile,
+              onOpenDiff,
+              workspaceRoots,
+              activeRoot,
+              onAddWorkspaceRoot,
+            })}
+          </Suspense>
+        ) : null;
+
+        return (
+          <div
+            key={descriptor.id}
+            className={
+              isCurrent ? "absolute inset-0" : "hidden absolute inset-0"
+            }
+          >
+            {descriptor.errorBoundaryTitle && content ? (
+              <PanelErrorBoundary title={descriptor.errorBoundaryTitle}>
+                {content}
+              </PanelErrorBoundary>
+            ) : (
+              content
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

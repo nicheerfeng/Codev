@@ -4,6 +4,7 @@ import * as React from "react"
 import { Popover as PopoverPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { OverlayLockGuard } from "@/shared/overlay-lock"
 
 function Popover({
   ...props
@@ -25,6 +26,7 @@ function PopoverContent({
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
     <PopoverPrimitive.Portal>
+      <OverlayLockGuard reason="popover" />
       <PopoverPrimitive.Content
         data-slot="popover-content"
         align={align}

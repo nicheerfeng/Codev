@@ -1,5 +1,6 @@
 pub mod agent_host;
 pub mod app_db;
+pub mod db;
 pub mod forge;
 pub mod fs;
 pub mod github;

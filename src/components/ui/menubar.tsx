@@ -2,6 +2,7 @@ import * as React from "react"
 import { Menubar as MenubarPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { OverlayLockGuard } from "@/shared/overlay-lock"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon"
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon"
@@ -70,6 +71,7 @@ function MenubarContent({
 }: React.ComponentProps<typeof MenubarPrimitive.Content>) {
   return (
     <MenubarPortal>
+      <OverlayLockGuard reason="menubar" />
       <MenubarPrimitive.Content
         data-slot="menubar-content"
         align={align}

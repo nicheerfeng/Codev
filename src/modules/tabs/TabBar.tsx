@@ -37,20 +37,11 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { labelFor } from "./lib/tabLabel";
 import { tabWheelDelta } from "./lib/tabScroll";
 import type { EditorTab, Tab } from "./lib/useTabs";
-
-type FileTab = Exclude<
-  Tab,
-  { kind: "terminal" } | { kind: "git-history" } | { kind: "web" }
->;
-
-/** 判断标签是否承载工作区文件。 */
-function isFileTab(tab: Tab): tab is FileTab {
-  return (
-    tab.kind !== "terminal" &&
-    tab.kind !== "git-history" &&
-    tab.kind !== "web"
-  );
-}
+import {
+  getTabTooltip,
+  hasTabUnsavedChanges,
+  isFileBackedTab as isFileTab,
+} from "./tabRegistry";
 
 type Props = {
   tabs: Tab[];
@@ -363,7 +354,7 @@ export function TabBar({
                     value={String(t.id)}
                     data-tab-id={t.id}
                     data-tab-active={isActive ? "true" : undefined}
-                    title={t.kind === "web" ? t.url : undefined}
+                    title={getTabTooltip(t)}
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
                       if ((e.target as HTMLElement).closest("[data-no-drag]"))
@@ -582,11 +573,7 @@ export function TabBar({
                           </span>
                         )}
                       </span>
-                      {t.kind !== "terminal" &&
-                      t.kind !== "git-diff" &&
-                      t.kind !== "git-history" &&
-                      t.kind !== "web" &&
-                      t.dirty ? (
+                      {hasTabUnsavedChanges(t) ? (
                         <span
                           aria-label={translate("Unsaved changes")}
                           className="size-1.5 shrink-0 rounded-full bg-foreground/70"

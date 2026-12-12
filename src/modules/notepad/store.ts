@@ -54,6 +54,9 @@ function persist(pad: NotePad) {
 
 type NotePadState = NotePad & {
   ready: boolean;
+  panelOpen: boolean;
+  setPanelOpen: (open: boolean) => void;
+  togglePanelOpen: () => void;
   load: () => Promise<void>;
   addInbox: (text?: string) => string | null;
   addProject: (name: string) => string | null;
@@ -137,6 +140,9 @@ function mapItems(
 export const useNotePad = create<NotePadState>((set, get) => ({
   ...emptyNotePad(),
   ready: false,
+  panelOpen: false,
+  setPanelOpen: (panelOpen) => set({ panelOpen }),
+  togglePanelOpen: () => set((state) => ({ panelOpen: !state.panelOpen })),
   load: async () => {
     if (get().ready) return;
     if (isTauriRuntime()) {

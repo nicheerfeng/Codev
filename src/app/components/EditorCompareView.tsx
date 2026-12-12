@@ -9,7 +9,11 @@ import { MarkdownStack } from "@/modules/markdown";
 import { HtmlStack } from "@/modules/html";
 import { WebStack } from "@/modules/web";
 import { type OpenVcsDiffInput, VcsDiffView, VcsHistoryView } from "@/modules/vcs";
-import { TabBar, type Tab } from "@/modules/tabs";
+import {
+  getTabSurfaceFlags,
+  TabBar,
+  type Tab,
+} from "@/modules/tabs";
 import { Suspense, useCallback, useRef } from "react";
 
 type EditorGroupId = "primary" | "secondary";
@@ -71,17 +75,14 @@ function EditorGroup({
   onOpenGitDiff,
 }: EditorGroupProps) {
   const activeTab = tabs.find((tab) => tab.id === activeId);
-  const showEditorStack =
-    activeTab?.kind === "editor" ||
-    ((activeTab?.kind === "markdown" || activeTab?.kind === "html") &&
-      activeTab.viewMode === "raw");
-  const showMarkdownStack =
-    activeTab?.kind === "markdown" && activeTab.viewMode === "rendered";
-  const showHtmlStack =
-    activeTab?.kind === "html" && activeTab.viewMode === "rendered";
-  const showWebStack = activeTab?.kind === "web";
-  const showGitDiff = activeTab?.kind === "git-diff";
-  const showGitHistory = activeTab?.kind === "git-history";
+  const {
+    editorStack: showEditorStack,
+    markdownStack: showMarkdownStack,
+    htmlStack: showHtmlStack,
+    webStack: showWebStack,
+    gitDiff: showGitDiff,
+    gitHistory: showGitHistory,
+  } = getTabSurfaceFlags(activeTab);
   const htmlHandles = useRef(new Map<number, EditorPaneHandle>());
   const registerGroupHandle = useCallback(
     (

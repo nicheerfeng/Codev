@@ -1,4 +1,5 @@
 import { agentClient } from "@/shared/host-rpc";
+import { useOverlayLock } from "@/shared/overlay-lock";
 import { useAgentProjectRequest } from "@/shared/workspace-org";
 import {
   ResizableHandle,
@@ -49,6 +50,7 @@ import { usePreferencesStore } from "@/modules/settings";
 import {
   NOTEPAD_PLUGIN_ID,
   ToolPanel,
+  useDockVisibility,
   usePluginStore,
 } from "@/modules/plugins";
 import { useAgentReminderPreferences } from "@/modules/agent";
@@ -81,7 +83,6 @@ import {
 import {
   TabSwitcherHud,
   type CloseTabsPlan,
-  type Tab,
   useTabSwitcher,
   useTabs,
   useWindowTitle,
@@ -126,6 +127,19 @@ import { onAction } from "@tauri-apps/plugin-notification";
 import { useDockTabReorder } from "./hooks/useDockTabReorder";
 import { useTabCloseGuards } from "./hooks/useTabCloseGuards";
 import { useWorkspaceSwitcher } from "./hooks/useWorkspaceSwitcher";
+import {
+  canReplaceInTab,
+  DOCK_DESCRIPTOR_BY_ID,
+  getAvailableDockTabs,
+  hasAnyToolDockEnabled,
+  isActiveWebTab,
+  isEditableDocumentTab,
+  isEditorGroupTab,
+  isTerminalTab as isTerminalTabKind,
+  matchesDocumentPath,
+  resolveFallbackDockSelection,
+  type ToolId,
+} from "./registries";
 import { normalizeDockOrder, type DockTab } from "./lib/dockTabs";
 import { uiState } from "@/lib/uiState";
 import {
@@ -136,17 +150,9 @@ import {
 } from "./lib/firstWorkspaceLayout";
 const codevInstallStamp = () => invoke<string | null>("codev_install_stamp");
 
-/** 判断文件标签是否对应同一个规范化路径。 */
-function tabPathMatches(tab: Tab, path: string): boolean {
-  if (tab.kind !== "editor" && tab.kind !== "markdown" && tab.kind !== "html")
-    return false;
-  return tab.path.replace(/\\/g, "/") === path.replace(/\\/g, "/");
-}
-
 export default function App() {
-  const agentPluginEnabled = usePluginStore(
-    (state) => state.enabled["agent-host"],
-  );
+  const dockVisibility = useDockVisibility();
+  const agentPluginEnabled = dockVisibility.agent;
   const reminderPrefs = useAgentReminderPreferences();
   useTaskbarUnreadBadge(agentPluginEnabled && reminderPrefs.badge);
   useEffect(() => subscribeDesktopWindowFocus(), []);
@@ -161,7 +167,6 @@ export default function App() {
     (state) => state.enabled[NOTEPAD_PLUGIN_ID],
   );
   const gitUiEnabled = usePreferencesStore((state) => state.gitUiEnabled);
-  const gitInboxEnabled = usePreferencesStore((state) => state.gitInboxEnabled);
   useEffect(() => {
     void useAgentStore
       .getState()
@@ -228,7 +233,7 @@ export default function App() {
 
   const activeTerminalTab = useMemo(() => {
     const t = tabs.find((x) => x.id === activeId);
-    return t && t.kind === "terminal" ? t : null;
+    return isTerminalTabKind(t) ? t : null;
   }, [tabs, activeId]);
   const activeLeafId = activeTerminalTab?.activeLeafId ?? null;
 
@@ -269,25 +274,15 @@ export default function App() {
   const markdownDefaultView = usePreferencesStore(
     (state) => state.markdownDefaultView,
   );
-  const pluginEnabled = usePluginStore(
-    (state) =>
-      state.enabled["json-formatter"] ||
-      state.enabled["text-diff"] ||
-      state.enabled["agent-host"] ||
-      gitInboxEnabled,
+  const pluginEnabled = useMemo(
+    () => hasAnyToolDockEnabled(dockVisibility),
+    [dockVisibility],
   );
-  const jsonFormatterEnabled = usePluginStore(
-    (state) => state.enabled["json-formatter"],
-  );
-  const textDiffEnabled = usePluginStore((state) => state.enabled["text-diff"]);
-  const agentEnabled = usePluginStore((state) => state.enabled["agent-host"]);
   const initPlugins = usePluginStore((state) => state.init);
   const [rightDockView, setRightDockView] = useState<"terminal" | "tools">(
     "terminal",
   );
-  const [toolView, setToolView] = useState<
-    "json" | "diff" | "agent" | "git-inbox"
-  >("agent");
+  const [toolView, setToolView] = useState<ToolId>("agent");
   const [dockOrder, setDockOrder] = useState<DockTab[]>(() => {
     try {
       return normalizeDockOrder(
@@ -309,15 +304,9 @@ export default function App() {
 
   const totalForgeUnread = useForgeStore((state) => state.totalForgeUnread);
   const agentUnreadCount = useAgentStore((state) => state.unread.length);
-  const availableDockTabs = useMemo<DockTab[]>(
-    () => [
-      "terminal",
-      ...(jsonFormatterEnabled ? ["json" as const] : []),
-      ...(textDiffEnabled ? ["diff" as const] : []),
-      ...(agentEnabled ? ["agent" as const] : []),
-      ...(gitInboxEnabled ? ["git-inbox" as const] : []),
-    ],
-    [jsonFormatterEnabled, agentEnabled, textDiffEnabled, gitInboxEnabled],
+  const availableDockTabs = useMemo(
+    () => getAvailableDockTabs(dockVisibility),
+    [dockVisibility],
   );
   const dockTabs = useMemo(
     () => dockOrder.filter((tab) => availableDockTabs.includes(tab)),
@@ -348,25 +337,14 @@ export default function App() {
   }, [pluginEnabled]);
 
   useEffect(() => {
-    if (toolView === "json" && !jsonFormatterEnabled && textDiffEnabled) {
-      setToolView("diff");
+    const resolved = resolveFallbackDockSelection(toolView, dockVisibility);
+    if (resolved.nextTool !== toolView) {
+      setToolView(resolved.nextTool);
     }
-    if (toolView === "diff" && !textDiffEnabled && jsonFormatterEnabled) {
-      setToolView("json");
-    }
-    if (toolView === "agent" && !agentEnabled) {
+    if (resolved.closeToolsView) {
       setRightDockView("terminal");
     }
-    if (toolView === "git-inbox" && !gitInboxEnabled) {
-      setRightDockView("terminal");
-    }
-  }, [
-    jsonFormatterEnabled,
-    agentEnabled,
-    textDiffEnabled,
-    gitInboxEnabled,
-    toolView,
-  ]);
+  }, [dockVisibility, toolView]);
 
   // Drives session disposal off the pane tree, not React lifecycles —
   // split/unsplit re-mount components but the leaf is still live.
@@ -494,25 +472,24 @@ export default function App() {
   // Terminal tabs live in the right-side dock panel; file tabs are assigned to
   // one of the two fixed editor groups in the central workspace.
   const fileTabs = useMemo(
-    () => workspaceTabs.filter((t) => t.kind !== "terminal"),
+    () => workspaceTabs.filter(isEditorGroupTab),
     [workspaceTabs],
   );
   const terminalTabs = useMemo(
-    () => workspaceTabs.filter((t) => t.kind === "terminal"),
+    () => workspaceTabs.filter(isTerminalTabKind),
     [workspaceTabs],
   );
   const lastTerminalTabIdRef = useRef<number | null>(null);
   useEffect(() => {
-    if (activeTab?.kind === "terminal") {
+    if (isTerminalTabKind(activeTab)) {
       lastTerminalTabIdRef.current = activeId;
     }
   }, [activeTab, activeId]);
-  const terminalActiveId =
-    activeTab?.kind === "terminal"
-      ? activeId
-      : (lastTerminalTabIdRef.current ??
-        terminalTabs[terminalTabs.length - 1]?.id ??
-        -1);
+  const terminalActiveId = isTerminalTabKind(activeTab)
+    ? activeId
+    : (lastTerminalTabIdRef.current ??
+      terminalTabs[terminalTabs.length - 1]?.id ??
+      -1);
 
   const secondaryEditorIdSet = useMemo(
     () => new Set(secondaryEditorIds),
@@ -538,14 +515,13 @@ export default function App() {
     : (secondaryEditorTabs[secondaryEditorTabs.length - 1]?.id ?? -1);
 
   // 仅当原生嵌入网页视口处于可见状态时，把记事本入口收靠到顶栏文件树图标旁，避免与网页视图冲突。
-  const [headerNotepadHost, setHeaderNotepadHost] =
-    useState<HTMLDivElement | null>(null);
   const [zenMode, setZenMode] = useState(false);
+  useOverlayLock(showWelcome, "welcome");
   const hasActiveWebTab =
     !zenMode &&
     isTauriWebRuntime() &&
     [primaryActiveId, secondaryActiveId].some((id) =>
-      fileTabs.some((tab) => tab.id === id && tab.kind === "web" && !tab.cold),
+      fileTabs.some((tab) => tab.id === id && isActiveWebTab(tab)),
     );
 
   useEffect(() => {
@@ -649,12 +625,12 @@ export default function App() {
   }, [agentProjectRequest, expandTerminalPanel]);
   useEffect(() => {
     setAgentPanelVisible(
-      agentEnabled &&
+      agentPluginEnabled &&
         !terminalPanelCollapsed &&
         rightDockView === "tools" &&
         toolView === "agent",
     );
-  }, [agentEnabled, terminalPanelCollapsed, rightDockView, toolView]);
+  }, [agentPluginEnabled, terminalPanelCollapsed, rightDockView, toolView]);
 
   if (needsInitialLayout && !seededFirstLayout.current) {
     seededFirstLayout.current = true;
@@ -689,11 +665,8 @@ export default function App() {
         setShowWelcome(shouldShowWelcome(null));
       });
   }, []);
-  const isTerminalTab = activeTab?.kind === "terminal";
-  const isSearchableDocumentTab =
-    activeTab?.kind === "editor" ||
-    activeTab?.kind === "markdown" ||
-    activeTab?.kind === "html";
+  const isTerminalTab = isTerminalTabKind(activeTab);
+  const isSearchableDocumentTab = isEditableDocumentTab(activeTab);
 
   useEditorFileSync({ tabs, tabsRef, editorRefs });
   useThemeFileEditing({ tabsRef, openFileTab });
@@ -833,7 +806,7 @@ export default function App() {
   }, [tabs]);
 
   const liveWebIdsKey = tabs
-    .filter((t) => t.kind === "web" && !t.cold)
+    .filter(isActiveWebTab)
     .map((t) => t.id)
     .sort((a, b) => a - b)
     .join(",");
@@ -942,7 +915,7 @@ export default function App() {
   const handleOpenFileToSide = useCallback(
     (path: string) => {
       const existing = secondaryEditorTabs.find((tab) =>
-        tabPathMatches(tab, path),
+        matchesDocumentPath(tab, path),
       );
       const id =
         existing?.id ??
@@ -1106,12 +1079,9 @@ export default function App() {
     [rebasePaths],
   );
 
-  const explorerActiveFilePath =
-    activeTab?.kind === "editor" ||
-    activeTab?.kind === "markdown" ||
-    activeTab?.kind === "html"
-      ? activeTab.path
-      : null;
+  const explorerActiveFilePath = isEditableDocumentTab(activeTab)
+    ? activeTab.path
+    : null;
 
   const splitActivePaneInActiveTab = useCallback(
     (dir: "row" | "col") => {
@@ -1283,13 +1253,7 @@ export default function App() {
     [updateTab],
   );
 
-  const activeDocumentCanReplace =
-    (activeTab?.kind !== "html" || activeTab.viewMode === "raw") &&
-    !(
-      activeTab?.kind === "editor" &&
-      (activeTab.path.toLowerCase().endsWith(".pdf") ||
-        activeTab.path.toLowerCase().endsWith(".parquet"))
-    );
+  const activeDocumentCanReplace = canReplaceInTab(activeTab);
 
   const searchTarget = useMemo<SearchTarget>(() => {
     if (isTerminalTab && activeLeafId !== null && activeSearchAddon)
@@ -1430,7 +1394,7 @@ export default function App() {
           {!zenMode && (
             <Header
               onToggleSidebar={toggleSidebar}
-              notepadSlotRef={setHeaderNotepadHost}
+              dockNotepad={notepadEnabled && hasActiveWebTab}
               onOpenSettings={() => void openSettingsWindow()}
               terminalPanelCollapsed={terminalPanelCollapsed}
               onToggleTerminalPanel={() => {
@@ -1578,20 +1542,21 @@ export default function App() {
                         className="flex h-8 shrink-0 items-center gap-1 border-b border-border/60 px-2"
                       >
                         {dockTabs.map((tab, index) => {
+                          const descriptor = DOCK_DESCRIPTOR_BY_ID[tab];
                           const active =
                             tab === "terminal"
                               ? rightDockView === "terminal"
                               : rightDockView === "tools" && toolView === tab;
-                          const label =
-                            tab === "terminal"
-                              ? "终端"
-                              : tab === "json"
-                                ? "JSON格式化"
-                                : tab === "diff"
-                                  ? "文本对照"
-                                  : tab === "git-inbox"
-                                    ? "Git 收件箱"
-                                    : "Agent";
+                          const badgeCount =
+                            descriptor.badge === "agentUnread"
+                              ? agentUnreadCount
+                              : descriptor.badge === "forgeUnread"
+                                ? totalForgeUnread
+                                : 0;
+                          const badgeDisplay =
+                            descriptor.badge === "agentUnread" && badgeCount > 9
+                              ? "9+"
+                              : badgeCount;
                           return (
                             <Fragment key={tab}>
                               {dockReorder.dropIndex === index && (
@@ -1610,20 +1575,12 @@ export default function App() {
                                 onClick={() => selectDockTab(tab)}
                                 {...dockReorder.tabProps(tab)}
                               >
-                                <span>{label}</span>
-                                {tab === "agent" && agentUnreadCount > 0 && (
+                                <span>{descriptor.label}</span>
+                                {badgeCount > 0 && (
                                   <span className="rounded-full bg-primary/20 px-1 text-[9.5px] font-semibold text-primary">
-                                    {agentUnreadCount > 9
-                                      ? "9+"
-                                      : agentUnreadCount}
+                                    {badgeDisplay}
                                   </span>
                                 )}
-                                {tab === "git-inbox" &&
-                                  totalForgeUnread > 0 && (
-                                    <span className="rounded-full bg-primary/20 px-1 text-[9.5px] font-semibold text-primary">
-                                      {totalForgeUnread}
-                                    </span>
-                                  )}
                               </button>
                             </Fragment>
                           );
@@ -1831,9 +1788,7 @@ export default function App() {
           )}
 
           {notepadEnabled && (
-            <NotepadPopover
-              dockHost={hasActiveWebTab ? headerNotepadHost : null}
-            />
+            <NotepadPopover dockedToHeader={hasActiveWebTab} />
           )}
           <GlobalTitleTooltip />
           <ImageLightbox />

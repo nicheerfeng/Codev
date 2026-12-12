@@ -1,1 +1,1 @@
-export { NotepadPopover } from "./NotepadPopover";
+export { NotepadHeaderButton, NotepadPopover } from "./NotepadPopover";

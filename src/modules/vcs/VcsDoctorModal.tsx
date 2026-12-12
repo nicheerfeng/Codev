@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useOverlayLock } from "@/shared/overlay-lock";
 import { useVcsStore } from "@/modules/vcs/store";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
@@ -27,6 +28,8 @@ export function VcsDoctorModal({
   const [userName, setUserName] = useState("");
   const [userEmail, setUserEmail] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useOverlayLock(open, "vcs-doctor-modal");
 
   useEffect(() => {
     if (!open) return;

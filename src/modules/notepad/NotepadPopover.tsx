@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
@@ -29,6 +28,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { uiState } from "@/lib/uiState";
+import { useOverlayLock } from "@/shared/overlay-lock";
 import { copyToClipboard } from "@/shared/ui-primitives";
 import {
   isActiveItem,
@@ -650,12 +650,65 @@ function resizePanel(origin: PanelBox, edge: Edge, dx: number, dy: number) {
   return clampPanel(next);
 }
 
+function countPendingNotes(projects: NoteProject[]): number {
+  let pending = 0;
+  for (const project of projects) {
+    if (!isActiveProject(project)) continue;
+    for (const item of project.items) {
+      if (isActiveItem(item) && !item.done) {
+        pending += 1;
+      }
+    }
+  }
+  return pending;
+}
+
+function NotepadTriggerIcon({ pending }: { pending: number }) {
+  return (
+    <>
+      <HugeiconsIcon icon={CheckListIcon} size={14} />
+      {pending > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-3 rounded-sm bg-muted px-0.5 text-center text-[9px] leading-3 text-muted-foreground">
+          {pending > 99 ? "99+" : pending}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** 顶栏收靠记事本按钮：网页展示期间替代悬浮气泡触发记事本面板。 */
+export function NotepadHeaderButton() {
+  const open = useNotePad((state) => state.panelOpen);
+  const togglePanelOpen = useNotePad((state) => state.togglePanelOpen);
+  const projects = useNotePad((state) => state.projects);
+  const pending = useMemo(() => countPendingNotes(projects), [projects]);
+
+  return (
+    <button
+      type="button"
+      data-no-drag
+      data-note-trigger="true"
+      aria-label="记事本"
+      title={
+        "记事本（已暂靠顶栏）\n网页展示期间自动收靠至此以防遮挡，切回文件后恢复悬浮。"
+      }
+      aria-expanded={open}
+      className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+      onClick={togglePanelOpen}
+    >
+      <NotepadTriggerIcon pending={pending} />
+    </button>
+  );
+}
+
 export function NotepadPopover({
-  dockHost = null,
+  dockedToHeader = false,
 }: {
-  dockHost?: HTMLElement | null;
+  dockedToHeader?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const open = useNotePad((state) => state.panelOpen);
+  const setOpen = useNotePad((state) => state.setPanelOpen);
+  useOverlayLock(open, "notepad");
   const [viewMode, setViewMode] = useState<ViewMode>("todo");
   const [draft, setDraft] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -766,7 +819,13 @@ export function NotepadPopover({
     if (!open) return;
     const close = (event: PointerEvent) => {
       const target = event.target as Element;
-      if (target.closest?.("[data-note-preview], [data-note-panel]")) return;
+      if (
+        target.closest?.(
+          "[data-note-preview], [data-note-panel], [data-note-trigger]",
+        )
+      ) {
+        return;
+      }
       if (!triggerRef.current?.contains(target)) {
         finishEditing(null);
         if (viewMode === "markdown" && markdownDirty) {
@@ -797,6 +856,7 @@ export function NotepadPopover({
     };
   }, [
     open,
+    setOpen,
     editingId,
     viewMode,
     markdownDirty,
@@ -918,34 +978,7 @@ export function NotepadPopover({
   const edgeClass = (cursor: string, extra: string) =>
     `pointer-events-auto absolute z-10 border-0 bg-transparent p-0 ${cursor} ${extra}`;
 
-  const triggerIcon = (
-    <>
-      <HugeiconsIcon icon={CheckListIcon} size={14} />
-      {stats.pending > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-3 rounded-sm bg-muted px-0.5 text-center text-[9px] leading-3 text-muted-foreground">
-          {stats.pending > 99 ? "99+" : stats.pending}
-        </span>
-      )}
-    </>
-  );
-
-  const trigger = dockHost
-    ? createPortal(
-        <button
-          ref={triggerRef}
-          type="button"
-          data-no-drag
-          aria-label="记事本"
-          title={"记事本（已暂靠顶栏）\n网页展示期间自动收靠至此以防遮挡，切回文件后恢复悬浮。"}
-          aria-expanded={open}
-          className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
-          onClick={() => setOpen((value) => !value)}
-        >
-          {triggerIcon}
-        </button>,
-        dockHost,
-      )
-    : (
+  const trigger = dockedToHeader ? null : (
       <div
         className="pointer-events-none fixed z-40"
         style={{ left: position.x, top: position.y }}
@@ -953,6 +986,7 @@ export function NotepadPopover({
         <button
           ref={triggerRef}
           type="button"
+          data-note-trigger="true"
           aria-label="记事本"
           title="记事本"
           aria-expanded={open}
@@ -991,7 +1025,7 @@ export function NotepadPopover({
               setPosition(next);
               uiState.setItem(POSITION_KEY, JSON.stringify(next));
             } else {
-              setOpen((value) => !value);
+              setOpen(!open);
             }
             drag.current = null;
           }}
@@ -1025,7 +1059,7 @@ export function NotepadPopover({
               strokeDasharray="16 74"
             />
           </svg>
-          {triggerIcon}
+          <NotepadTriggerIcon pending={stats.pending} />
         </button>
       </div>
     );

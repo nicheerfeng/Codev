@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
 import { LazyStore } from "@tauri-apps/plugin-store";
+import { useMemo } from "react";
+import { usePreferencesStore } from "@/modules/settings";
+import type { DockVisibilityMap } from "./dockRegistry";
 
 export const JSON_FORMATTER_PLUGIN_ID = "json-formatter" as const;
 export const TEXT_DIFF_PLUGIN_ID = "text-diff" as const;
@@ -63,6 +66,23 @@ export const usePluginStore = create<State>((set) => ({
     return initialization;
   },
 }));
+export function useDockVisibility(): DockVisibilityMap {
+  const json = usePluginStore((s) => s.enabled[JSON_FORMATTER_PLUGIN_ID]);
+  const diff = usePluginStore((s) => s.enabled[TEXT_DIFF_PLUGIN_ID]);
+  const agent = usePluginStore((s) => s.enabled[AGENT_HOST_PLUGIN_ID]);
+  const gitInbox = usePreferencesStore((s) => s.gitInboxEnabled);
+  return useMemo(
+    () => ({
+      terminal: true,
+      json,
+      diff,
+      agent,
+      "git-inbox": gitInbox,
+    }),
+    [json, diff, agent, gitInbox],
+  );
+}
+
 export async function setPluginEnabled(
   id: PluginId,
   enabled: boolean,

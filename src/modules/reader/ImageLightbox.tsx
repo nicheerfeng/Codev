@@ -1,3 +1,4 @@
+import { useOverlayLock } from "@/shared/overlay-lock";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
@@ -23,6 +24,7 @@ function useImageLightboxState() {
 /** 全屏图片阅读：与主界面共用滚轮定点缩放和拖动平移。 */
 export function ImageLightbox() {
   const item = useImageLightboxState();
+  useOverlayLock(!!item, "image-lightbox");
 
   useEffect(() => {
     if (!item) return;

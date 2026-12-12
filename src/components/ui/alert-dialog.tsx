@@ -2,6 +2,7 @@ import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { OverlayLockGuard } from "@/shared/overlay-lock"
 import { Button } from "@/components/ui/button"
 
 function AlertDialog({
@@ -51,6 +52,7 @@ function AlertDialogContent({
 }) {
   return (
     <AlertDialogPortal>
+      <OverlayLockGuard reason="alert-dialog" />
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"

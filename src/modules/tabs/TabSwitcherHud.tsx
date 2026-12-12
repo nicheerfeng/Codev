@@ -1,21 +1,11 @@
-import { webHostLabel } from "@/shared/web-url";
 import { cn } from "@/lib/utils";
+import { useOverlayLock } from "@/shared/overlay-lock";
 import { useMemo } from "react";
 import { labelFor } from "./lib/tabLabel";
 import type { TabSwitcherState } from "./lib/useTabSwitcher";
 import type { Tab } from "./lib/useTabs";
+import { getTabSubtitle } from "./tabRegistry";
 import { TabIcon } from "./TabBar";
-
-function subtitleFor(tab: Tab): string | null {
-  if (tab.kind === "terminal")
-    return tab.cwd
-      ? (tab.cwd.split(/[\\/]/).filter(Boolean).slice(-2).join("/") || tab.cwd)
-      : null;
-  if (tab.kind === "editor" || tab.kind === "markdown" || tab.kind === "html")
-    return tab.path.split(/[\\/]/).filter(Boolean).slice(-2, -1)[0] ?? null;
-  if (tab.kind === "web") return webHostLabel(tab.url);
-  return null;
-}
 
 export function TabSwitcherHud({
   tabs,
@@ -29,6 +19,7 @@ export function TabSwitcherHud({
     .map((id) => byId.get(id))
     .filter((t): t is Tab => t !== undefined);
   const selectedId = state.order[state.index];
+  useOverlayLock(rows.length > 0, "tab-switcher");
 
   return (
     <div
@@ -38,7 +29,7 @@ export function TabSwitcherHud({
     >
       <div className="flex max-h-[60vh] w-72 flex-col gap-0.5 overflow-y-auto rounded-2xl border border-border bg-popover/95 p-1.5 shadow-2xl ring-1 ring-foreground/5 backdrop-blur-md">
         {rows.map((t) => {
-          const subtitle = subtitleFor(t);
+          const subtitle = getTabSubtitle(t);
           return (
             <div
               key={t.id}

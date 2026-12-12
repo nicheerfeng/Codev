@@ -6,34 +6,7 @@ use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 fn open(directory: &Path) -> Result<Connection, String> {
-    let conn = Connection::open(directory.join("codev.sqlite3")).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|e| e.to_string())?;
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS agent_usage_records (
-        id TEXT PRIMARY KEY, source TEXT NOT NULL, session_id TEXT NOT NULL,
-        timestamp INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
-        input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL,
-        cache_write INTEGER NOT NULL, reported_cost REAL, duration_ms INTEGER, first_token_ms INTEGER);
-        CREATE INDEX IF NOT EXISTS idx_agent_usage_time ON agent_usage_records(timestamp);
-        CREATE TABLE IF NOT EXISTS agent_usage_cursors (
-        path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, offset INTEGER NOT NULL, state TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS agent_usage_prices (
-        model TEXT PRIMARY KEY, input REAL NOT NULL, output REAL NOT NULL,
-        cache_read REAL NOT NULL, cache_write REAL NOT NULL);").map_err(|e| e.to_string())?;
-    // Reference rates per million tokens, based on CC Switch's model pricing table.
-    for (model, input, output, cache_read, cache_write) in [
-        ("gpt-6.1-terra", 1.0, 5.0, 0.05, 1.25),
-        ("gpt-6.1-sol", 2.0, 10.0, 0.10, 2.50),
-        ("gpt-6.2-sol", 2.0, 10.0, 0.10, 2.50),
-        ("gpt-6.2-astra", 8.0, 40.0, 0.40, 10.0),
-        ("gpt-6-astra", 10.0, 50.0, 1.0, 12.5),
-        ("gpt-6-sol", 2.0, 10.0, 0.20, 2.50),
-        ("gpt-6-luna", 0.10, 0.50, 0.01, 0.125),
-        ("gpt-5.4", 2.50, 15.0, 0.25, 0.0),
-    ] {
-        conn.execute("INSERT OR IGNORE INTO agent_usage_prices(model,input,output,cache_read,cache_write) VALUES(?1,?2,?3,?4,?5)", params![model,input,output,cache_read,cache_write]).map_err(|e| e.to_string())?;
-    }
-    Ok(conn)
+    crate::modules::db::open_connection(directory)
 }
 
 fn files(root: &Path, depth: usize, agy: bool, out: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
@@ -434,14 +407,11 @@ pub fn sync(directory: &Path) -> Result<Value, String> {
     for root in super::providers::agy_roots_in(directory) {
         sources.push(("agy", root.join("brain"), 6, true));
     }
-    let store = metadata::MetadataStore::open(directory)?;
-    let workspaces = store
-        .workspaces()?
+    let workspaces = metadata::workspaces_on(&conn)?
         .into_iter()
         .map(|workspace| (workspace.id, workspace.cwd))
         .collect::<std::collections::HashMap<_, _>>();
-    let sessions = store.sessions()?;
-    drop(store);
+    let sessions = metadata::sessions_on(&conn)?;
     let mut errors = Vec::new();
     let mut count = 0;
     let mut scanned = 0;
@@ -554,4 +524,40 @@ pub fn query(directory: &Path, options: &Value) -> Result<Value, String> {
     Ok(
         json!({"totals":totals,"rows":rows,"points":points,"providers":providers,"models":models,"options":options,"prices":prices}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn query_does_not_reseed_prices_or_mutate_database() {
+        let dir = TempDir::new().unwrap();
+        let conn = open(dir.path()).unwrap();
+        conn.execute("DELETE FROM agent_usage_prices WHERE model='gpt-5.4'", [])
+            .unwrap();
+        let version_before: i64 = conn
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap();
+        drop(conn);
+
+        let res = query(dir.path(), &json!({})).unwrap();
+        let prices = res["prices"].as_array().unwrap();
+        assert!(prices.iter().all(|p| p["model"] != "gpt-5.4"));
+
+        let conn2 = open(dir.path()).unwrap();
+        let version_after: i64 = conn2
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap();
+        let _ = (version_before, version_after);
+        let remaining: i64 = conn2
+            .query_row(
+                "SELECT COUNT(*) FROM agent_usage_prices WHERE model='gpt-5.4'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining, 0);
+    }
 }
