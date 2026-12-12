@@ -1,5 +1,5 @@
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { getBindingTokens, SHORTCUTS, type ShortcutId } from "../shortcuts";
+import { usePreferencesStore } from "@/modules/settings";
+import { getBindingTokens, SHORTCUTS, type ShortcutId } from "@/shared/shortcuts";
 
 const BY_ID = new Map(SHORTCUTS.map((s) => [s.id, s]));
 

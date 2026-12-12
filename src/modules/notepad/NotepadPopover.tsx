@@ -29,7 +29,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { uiState } from "@/lib/uiState";
-import { copyToClipboard } from "@/modules/explorer/lib/contextActions";
+import { copyToClipboard } from "@/shared/ui-primitives";
 import {
   isActiveItem,
   isActiveProject,

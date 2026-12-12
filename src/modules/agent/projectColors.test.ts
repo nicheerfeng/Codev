@@ -3,14 +3,12 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { STORAGE_KEYS, removeKey } from "@/lib/clientStorage";
 import {
-  ROOT_COLORS,
-  getOrderedDisplayRoots,
-  rootColor,
-} from "@/modules/explorer/lib/rootColors";
-import {
   EMPTY_WORKSPACE_ORGANIZATION,
+  getOrderedDisplayRoots,
+  ROOT_COLORS,
+  rootColor,
   type WorkspaceOrganization,
-} from "@/modules/explorer/lib/workspaceOrganization";
+} from "@/shared/workspace-org";
 import {
   isAgentProjectColorSyncEnabled,
   matchAgentProjectColors,

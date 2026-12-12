@@ -1,8 +1,8 @@
 import { openExternalUrl } from "@/lib/external-link";
 import { resolveFontFamily } from "@/lib/fonts";
 import { IS_WINDOWS } from "@/lib/platform";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import type { TerminalCursorStyle } from "@/modules/settings/store";
+import { usePreferencesStore } from "@/modules/settings";
+import type { TerminalCursorStyle } from "@/modules/settings";
 import { buildTerminalTheme } from "@/styles/terminalTheme";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";

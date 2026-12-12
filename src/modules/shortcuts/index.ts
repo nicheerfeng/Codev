@@ -3,7 +3,7 @@ export {
   getBindingTokens,
   type ShortcutId,
   type KeyBinding,
-} from "./shortcuts";
+} from "@/shared/shortcuts";
 export {
   useGlobalShortcuts,
   type ShortcutHandlers,

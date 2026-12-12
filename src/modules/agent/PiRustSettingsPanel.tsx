@@ -13,7 +13,7 @@ import {
   SettingNote,
   SettingRow,
   SettingSectionHeader,
-} from "./SettingPrimitives";
+} from "@/shared/ui-primitives";
 import { useAgentStore } from "./store";
 import type { PiRustStatus } from "./types";
 

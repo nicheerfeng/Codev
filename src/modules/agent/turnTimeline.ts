@@ -1,4 +1,4 @@
-import type { VcsTurnDiffSummary } from "@/modules/vcs/types";
+import type { VcsTurnDiffSummary } from "@/shared/host-rpc";
 import { splitInlineThinking } from "./inlineThinking";
 import {
   agentPathKey,

@@ -42,10 +42,13 @@ import {
   sortSessionsNaturally,
   type SessionManualAnchors,
 } from "@/modules/agent/sidebarOrder";
-import { useWorkspaceOrganization } from "@/modules/explorer/lib/workspaceOrganization";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { normalizeWorkspaceRoot } from "@/modules/settings/store";
-import { useAgentProjectRequest } from "./agentProjectRequest";
+import {
+  useAgentProjectRequest,
+  useWorkspaceOrganization,
+} from "@/shared/workspace-org";
+import type { HostOperation } from "@/shared/host-rpc";
+import { usePreferencesStore } from "@/modules/settings";
+import { normalizeWorkspaceRoot } from "@/modules/settings";
 import {
   matchAgentProjectColors,
   useAgentProjectColorSyncEnabled,
@@ -333,7 +336,7 @@ export function AgentSidebar({
       .catch(report)
       .finally(() => setRefreshing(false));
   };
-  const command = (op: string, value: unknown, id: string) =>
+  const command = (op: HostOperation, value: unknown, id: string) =>
     void useAgentStore.getState().command(op, value, id).catch(report);
 
   const removeWorkspace = (workspaceId: string, title: string) => {

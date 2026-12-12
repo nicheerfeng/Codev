@@ -1,9 +1,4 @@
-import {
-  listenFsChanged,
-  parentDir,
-  watchAdd,
-  watchRemove,
-} from "@/modules/explorer/lib/watch";
+import { listenFsChanged, parentDir, watchAdd, watchRemove } from "@/modules/workspace";
 import type { EditorTab, HtmlTab, MarkdownTab, Tab } from "@/modules/tabs";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { type RefObject, useEffect, useRef } from "react";

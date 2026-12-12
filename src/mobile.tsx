@@ -1,6 +1,6 @@
 import "./styles/globals.css";
 import ReactDOM from "react-dom/client";
-import { MobileApp } from "./modules/agent/MobileApp";
+import { MobileApp } from "./mobile/MobileApp";
 import { TooltipProvider } from "./components/ui/tooltip";
 
 if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.classList.add("dark");

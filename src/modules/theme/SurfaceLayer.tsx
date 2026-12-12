@@ -1,8 +1,8 @@
 import {
   readBgFastPath,
   usePreferencesStore,
-} from "@/modules/settings/preferences";
-import { BG_OPACITY_RENDER_FACTOR } from "@/modules/settings/store";
+} from "@/modules/settings";
+import { BG_OPACITY_RENDER_FACTOR } from "@/modules/settings";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 

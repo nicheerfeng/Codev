@@ -1,3 +1,4 @@
+import type { HostOperation } from "@/shared/host-rpc";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,9 +9,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { VoiceInputButton } from "@/modules/voice/VoiceInputButton";
+import { VoiceInputButton } from "@/modules/voice";
 import { SkillMentionInput } from "@/modules/agent/SkillMentionInput";
-import { ZoomableImage } from "@/modules/reader/ZoomableImage";
+import { ZoomableImage } from "@/modules/reader";
 import {
   base64ImageSrc,
   draftHasPayload,
@@ -37,7 +38,7 @@ import {
   type Draft,
 } from "./store";
 import { ContextViz } from "./ContextViz";
-import { BranchDropdown } from "@/modules/vcs/BranchDropdown";
+import { BranchDropdown } from "@/modules/vcs";
 import { describeToolCall } from "./toolFormat";
 import { findAwaitingBackgroundTools } from "./turnTimeline";
 import {
@@ -325,7 +326,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const update = (patch: Partial<typeof draft>) =>
     useAgentStore.getState().setDraft(session.id, patch);
   const report = useAgentStore.getState().report;
-  const action = (operation: string, payload: unknown = {}) =>
+  const action = (operation: HostOperation, payload: unknown = {}) =>
     useAgentStore
       .getState()
       .command(operation, payload, session.id)

@@ -19,6 +19,7 @@
     "test:watch": "vitest --exclude .reference-cache/** --exclude docs/**",
     "test:changed": "vitest run --changed --exclude .reference-cache/** --exclude docs/**",
     "check-types": "tsc --noEmit",
+    "check-boundaries": "node scripts/check-boundaries.mjs",
     "lint": "biome lint ./src",
     "lint:fix": "biome lint --write ./src",
     "format": "biome format --write ./src",

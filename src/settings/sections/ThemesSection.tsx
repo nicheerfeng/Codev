@@ -1,7 +1,7 @@
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/modules/theme";
-import { listBuiltinThemes } from "@/modules/theme/themes";
+import { listBuiltinThemes } from "@/modules/theme";
 import BlurIcon from "@hugeicons/core-free-icons/BlurIcon";
 import CodeIcon from "@hugeicons/core-free-icons/CodeIcon";
 import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";

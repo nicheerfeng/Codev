@@ -14,7 +14,7 @@ import {
   setTheme as persistTheme,
   setThemeId as persistThemeId,
   type ThemePref,
-} from "@/modules/settings/store";
+} from "@/modules/settings";
 import { applyTheme, clearTheme } from "./applyTheme";
 import { listCustomThemes, onCustomThemesChange } from "./customThemes";
 import { SurfaceLayer } from "./SurfaceLayer";

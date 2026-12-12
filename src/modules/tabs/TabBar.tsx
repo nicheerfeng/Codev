@@ -18,10 +18,10 @@ import { cn } from "@/lib/utils";
 import {
   ALL_LANGUAGES,
   EXPOSED_LANGUAGES,
-} from "@/modules/editor/lib/languageDefinitions";
-import { resolveDisplayName } from "@/modules/editor/lib/languageResolver";
-import { fileIconUrl } from "@/modules/explorer/lib/iconResolver";
-import { copyToClipboard } from "@/modules/explorer/lib/contextActions";
+} from "@/shared/language";
+import { resolveDisplayName } from "@/shared/language";
+import { fileIconUrl } from "@/shared/file-icons";
+import { copyToClipboard } from "@/shared/ui-primitives";
 import { openExternalUrl } from "@/lib/external-link";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";

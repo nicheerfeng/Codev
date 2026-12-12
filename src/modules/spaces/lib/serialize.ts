@@ -2,9 +2,9 @@ import {
   isLeaf,
   type PaneNode,
   type SplitDir,
-} from "@/modules/terminal/lib/panes";
+} from "@/shared/terminal-panes";
 import { isHtmlPath, isMarkdownPath } from "@/lib/utils";
-import { normalizeWebUrl, webTabTitle } from "@/modules/web/url";
+import { normalizeWebUrl, webTabTitle } from "@/shared/web-url";
 import type {
   EditorTab,
   HtmlTab,
@@ -14,7 +14,7 @@ import type {
   Tab,
   TerminalTab,
   WebTab,
-} from "@/modules/tabs/lib/useTabs";
+} from "@/modules/tabs";
 
 type SerializedNode =
   | { kind: "leaf"; cwd?: string; active?: boolean }

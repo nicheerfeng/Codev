@@ -3,7 +3,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import {
   workspaceAuthorize,
   workspaceCurrentDir,
-} from "@/modules/workspace/native";
+} from "@/modules/workspace";
 import type { Tab } from "@/modules/tabs";
 import {
   getWslHome,

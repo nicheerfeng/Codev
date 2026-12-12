@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import { uiState } from "@/lib/uiState";
-import { agentClient } from "@/modules/agent/client";
-import { onHostEvent } from "@/modules/agent/hostEvents";
 import {
-  normalizeVcsPath,
+  agentClient,
   type ForgeAuthStatus,
   type ForgeCheckRun,
   type ForgeComment,
@@ -13,7 +11,9 @@ import {
   type ForgeRepoOption,
   type ForgeTarget,
   type ForgeUploadedImage,
-} from "@/modules/vcs/types";
+  normalizeVcsPath,
+  onHostEvent,
+} from "@/shared/host-rpc";
 
 const FORGE_ACTIVE_REPO_KEY = "codev.forge.activeRepo";
 const FORGE_REPOS_CACHE_KEY = "codev.forge.repos";

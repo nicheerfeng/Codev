@@ -1,4 +1,4 @@
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { resolveTerminalFont, useTheme } from "@/modules/theme";
 import { useMemo } from "react";
 

@@ -1,4 +1,5 @@
-import { useAgentProjectRequest } from "@/modules/agent/agentProjectRequest";
+import { agentClient } from "@/shared/host-rpc";
+import { useAgentProjectRequest } from "@/shared/workspace-org";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -18,12 +19,16 @@ import {
   type OpenTargetPayload,
 } from "@/lib/launchDir";
 import { isHtmlPath, isMarkdownPath } from "@/lib/utils";
-import { useZoom } from "@/lib/useZoom";
-import { ImageLightbox } from "@/modules/reader/ImageLightbox";
+import { useZoom } from "@/modules/settings";
+import { ImageLightbox } from "@/modules/reader";
 import { quoteShellArg } from "@/lib/shellQuote";
-import { createCommandItems } from "@/modules/command-palette/commands";
+import {
+  CommandPalette,
+  createCommandItems,
+} from "@/modules/command-palette";
 import {
   type EditorPaneHandle,
+  NewEditorDialog,
   type ReaderFileDropKind,
   useReaderFileDrop,
   useApplyEditorFontSize,
@@ -31,32 +36,31 @@ import {
 } from "@/modules/editor";
 import { PanelErrorBoundary } from "@/components/PanelErrorBoundary";
 import { FileExplorer, type FileExplorerHandle } from "@/modules/explorer";
-import { useForgeStore } from "@/modules/forge/store";
-import { agentClient } from "@/modules/agent/client";
-import { useAgentStore } from "@/modules/agent/store";
-import { NotepadPopover } from "@/modules/notepad/NotepadPopover";
+import { useForgeStore } from "@/modules/forge";
+import { useAgentStore } from "@/modules/agent";
+import { NotepadPopover } from "@/modules/notepad";
 import {
   Header,
   type SearchInlineHandle,
   type SearchTarget,
 } from "@/modules/header";
-import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { openSettingsWindow } from "@/modules/settings";
+import { usePreferencesStore } from "@/modules/settings";
 import {
   NOTEPAD_PLUGIN_ID,
   ToolPanel,
   usePluginStore,
 } from "@/modules/plugins";
-import { useAgentReminderPreferences } from "@/modules/agent/reminders/preferences";
-import { useTaskbarUnreadBadge } from "@/modules/agent/reminders/useTaskbarUnreadBadge";
+import { useAgentReminderPreferences } from "@/modules/agent";
+import { useTaskbarUnreadBadge } from "@/modules/agent";
 import {
   setAgentPanelVisible,
   subscribeDesktopWindowFocus,
-} from "@/modules/agent/reminders/visibility";
+} from "@/modules/agent";
 import {
   composeExplorerPathDropTargets,
   createAgentComposerPathDropTarget,
-} from "@/modules/agent/drop";
+} from "@/modules/agent";
 import {
   isTauriWebRuntime,
   pruneChildWebviews,
@@ -84,7 +88,7 @@ import {
   useWorkspaceCwd,
   useWorkspaceRoots,
 } from "@/modules/tabs";
-import { DEFAULT_SPACE_ID } from "@/modules/tabs/lib/useTabs";
+import { DEFAULT_SPACE_ID } from "@/modules/tabs";
 import {
   clearFocusedTerminal,
   disposeSession,
@@ -103,9 +107,9 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import type { SearchAddon } from "@xterm/addon-search";
+import { VcsModal } from "@/modules/vcs";
 import {
   Fragment,
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -114,22 +118,6 @@ import {
   useRef,
   useState,
 } from "react";
-
-const CommandPalette = lazy(() =>
-  import("@/modules/command-palette/CommandPalette").then((m) => ({
-    default: m.CommandPalette,
-  })),
-);
-const NewEditorDialog = lazy(() =>
-  import("@/modules/editor/NewEditorDialog").then((m) => ({
-    default: m.NewEditorDialog,
-  })),
-);
-const VcsModal = lazy(() =>
-  import("@/modules/vcs/VcsModal").then((m) => ({
-    default: m.VcsModal,
-  })),
-);
 import { CloseDialogs } from "./components/CloseDialogs";
 import { WorkspaceSurface } from "./components/WorkspaceSurface";
 import { showMainWindow } from "./lib/hideToTray";

@@ -1,5 +1,6 @@
 import { ensureMonoFontsLoaded } from "@/lib/fonts";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { registerTerminalLeafDisposer } from "@/shared/terminal-panes";
+import { usePreferencesStore } from "@/modules/settings";
 import { invoke } from "@tauri-apps/api/core";
 import type { SearchAddon } from "@xterm/addon-search";
 import {
@@ -875,3 +876,5 @@ const ANSI_RE =
 function stripAnsi(s: string): string {
   return s.replace(ANSI_RE, "");
 }
+
+registerTerminalLeafDisposer(disposeSession);

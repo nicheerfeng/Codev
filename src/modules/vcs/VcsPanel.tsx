@@ -1,14 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { useAgentStore } from "@/modules/agent/store";
-import { buildCommitGraphLayout } from "@/modules/vcs/CommitGraph";
-import { CommitGraphRailCell, RefBadgeList } from "@/modules/vcs/CommitGraphSvg";
-import {
-  entryIndicator,
-  findSnapshotForPath,
-  useVcsStore,
-} from "@/modules/vcs/store";
+import { useHostConnected } from "@/shared/host-rpc";
+import { buildCommitGraphLayout } from "./CommitGraph";
+import { CommitGraphRailCell, RefBadgeList } from "./CommitGraphSvg";
+import { entryIndicator, findSnapshotForPath, useVcsStore } from "./store";
 import {
   normalizeVcsPath,
   parseVcsError,
@@ -18,8 +14,8 @@ import {
   type VcsEntry,
   type VcsStashEntry,
   type VcsWorktree,
-} from "@/modules/vcs/types";
-import { VcsDoctorModal } from "@/modules/vcs/VcsDoctorModal";
+} from "./types";
+import { VcsDoctorModal } from "./VcsDoctorModal";
 import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
@@ -149,7 +145,7 @@ export function VcsPanel({
     [],
   );
 
-  const agentConnected = useAgentStore((s) => s.connection === "connected");
+  const agentConnected = useHostConnected();
 
   useEffect(() => {
     if (!root || !agentConnected) return;

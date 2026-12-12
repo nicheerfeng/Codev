@@ -1,4 +1,4 @@
-import { webHostLabel } from "@/modules/web/url";
+import { webHostLabel } from "@/shared/web-url";
 import { cn } from "@/lib/utils";
 import { useMemo } from "react";
 import { labelFor } from "./lib/tabLabel";

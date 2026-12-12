@@ -6,13 +6,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { EditorPaneHandle } from "@/modules/editor/EditorPane";
-import { formatPreviewBytes, selectedLineIndexes } from "@/modules/editor/lib/textLinePreview";
+import type { EditorPaneHandle } from "@/shared/text-search";
+import { formatPreviewBytes, selectedLineIndexes } from "@/shared/text-search";
 import {
   findLiteralMatches,
   type TextSearchOptions,
   type TextSearchStatus,
-} from "@/modules/editor/lib/textSearch";
+} from "@/shared/text-search";
 import { openInDefaultApp } from "@/modules/reader/defaultApp";
 import { bindFileScroll } from "@/modules/reader/fileScroll";
 import { currentWorkspaceEnv } from "@/modules/workspace";

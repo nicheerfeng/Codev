@@ -12,7 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import ExternalLinkIcon from "@hugeicons/core-free-icons/ExternalLinkIcon";
 import FitToScreenIcon from "@hugeicons/core-free-icons/FitToScreenIcon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
-import type { EditorPaneHandle } from "@/modules/editor/EditorPane";
+import type { EditorPaneHandle } from "@/shared/text-search";
 import { bindFileScroll } from "../fileScroll";
 import { createPdfSearchSession } from "./pdfSearch";
 import { mountPdf, type PdfRuntime } from "./pdfRuntime";

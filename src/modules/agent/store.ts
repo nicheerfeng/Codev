@@ -6,20 +6,25 @@ import {
 } from "@/lib/clientStorage";
 import { toast } from "sonner";
 import { create } from "zustand";
-import { agentClient, type ConnectionOptions } from "./client";
-import { emitHostEvent } from "./hostEvents";
 import {
-  isBusy,
-  isChatWorkspace,
+  agentClient,
   type AgentImage,
   type AgentMessage,
+  type ConnectionOptions,
+  emitHostEvent,
   type Frame,
   type Harness,
+  HOST_OPS,
+  type HostOperation,
   type HostSnapshot,
+  isBusy,
+  isChatWorkspace,
+  onHostEvent,
+  type PiPathAttachment,
   type SessionSummary,
   type SessionView,
   type Workspace,
-} from "./types";
+} from "@/shared/host-rpc";
 import {
   clearUnreadIds,
   markTaskRead,
@@ -30,8 +35,6 @@ import {
   isSessionVisibleOnDesktop,
   onAgentForegroundGained,
 } from "./reminders/visibility";
-
-import type { PiPathAttachment } from "./attachments";
 
 export type Draft = {
   text: string;
@@ -79,7 +82,7 @@ type State = {
   setSlots: (slots: Array<string | null>) => void;
   focusViewport: (index: number) => void;
   command: <T = unknown>(
-    operation: string,
+    operation: HostOperation,
     payload?: unknown,
     id?: string,
   ) => Promise<T>;
@@ -784,7 +787,7 @@ function handleSessionReminders(input: {
       input.lastAssistantText &&
       input.lastAssistantId
     ) {
-      void import("@/modules/voice/output")
+      void import("@/modules/voice")
         .then((module) =>
           module.speakFinalIfEnabled(
             input.lastAssistantText as string,
@@ -832,7 +835,7 @@ function consume(frame: Frame) {
   const event = frame.event;
   if (event.kind === "vcs.changed") {
     const snap = (
-      event.payload as { snapshot?: import("@/modules/vcs/types").VcsSnapshot }
+      event.payload as { snapshot?: import("@/shared/host-rpc").VcsSnapshot }
     )?.snapshot;
     if (snap) {
       emitHostEvent("vcs.changed", { snapshot: snap });
@@ -842,7 +845,7 @@ function consume(frame: Frame) {
   if (event.kind === "forge.updated") {
     const inbox = (
       event.payload as {
-        inbox?: import("@/modules/vcs/types").ForgeInboxSnapshot;
+        inbox?: import("@/shared/host-rpc").ForgeInboxSnapshot;
       }
     )?.inbox;
     if (inbox) {
@@ -1327,7 +1330,7 @@ export const useAgentStore = create<State>((set, get) => ({
     }
   },
   setQuickHarnesses: async (harnessIds) => {
-    await get().command("host.quick_harnesses.set", { harnessIds });
+    await get().command(HOST_OPS.hostQuickHarnessesSet, { harnessIds });
     set({ quickHarnesses: harnessIds });
   },
   setProjectHarnesses: async (workspaceId, harnessIds) => {
@@ -1429,11 +1432,12 @@ export const useAgentStore = create<State>((set, get) => ({
       set({ selected: null, activeViewport: index });
     }
   },
-  command: async <T>(operation: string, payload: unknown = {}, id?: string) => {
+  command: async <T>(operation: HostOperation, payload: unknown = {}, id?: string) => {
     const session = id ? get().views[id] : undefined;
     if (
       id &&
-      (operation === "session.prompt" || operation === "session.queue.steer")
+      (operation === HOST_OPS.sessionPrompt ||
+        operation === HOST_OPS.sessionQueueSteer)
     ) {
       get().bumpSend(id);
     }
@@ -1473,3 +1477,11 @@ export const useAgentStore = create<State>((set, get) => ({
     notifyAgent(message, level ?? classifyAgentNotice(message));
   },
 }));
+
+onHostEvent("agent.focusSession", ({ cwd, sessionId }) => {
+  const store = useAgentStore.getState();
+  void store
+    .addWorkspace(cwd)
+    .then(() => store.select(sessionId))
+    .catch(store.report);
+});

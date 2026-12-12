@@ -1,5 +1,5 @@
 import type { MarkdownTab, Tab } from "@/modules/tabs";
-import type { EditorPaneHandle } from "@/modules/editor";
+import type { EditorPaneHandle } from "@/shared/text-search";
 import { useCallback } from "react";
 import { MarkdownPreviewPane } from "./MarkdownPreviewPane";
 

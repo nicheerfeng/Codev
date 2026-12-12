@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { KeyBinding } from "../shortcuts";
+import type { KeyBinding } from "@/shared/shortcuts";
 
 const prefsMock = vi.hoisted(() => ({
   shortcuts: {} as Record<string, KeyBinding[]>,

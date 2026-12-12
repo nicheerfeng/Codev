@@ -1,4 +1,4 @@
-import type { EditorPaneHandle } from "@/modules/editor";
+import type { EditorPaneHandle } from "@/shared/text-search";
 import type { HtmlTab, Tab } from "@/modules/tabs";
 import { useCallback, useEffect, useState } from "react";
 import { HtmlPreviewPane } from "./HtmlPreviewPane";

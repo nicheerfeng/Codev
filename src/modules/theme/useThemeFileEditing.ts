@@ -1,7 +1,7 @@
 import { type RefObject, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { setThemeId as persistThemeId } from "@/modules/settings/store";
+import { setThemeId as persistThemeId } from "@/modules/settings";
 import type { Tab } from "@/modules/tabs";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { listCustomThemes, saveCustomTheme } from "./customThemes";

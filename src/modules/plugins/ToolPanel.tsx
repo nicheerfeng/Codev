@@ -1,17 +1,9 @@
 import { PanelErrorBoundary } from "@/components/PanelErrorBoundary";
+import { AgentPane } from "@/modules/agent";
+import { ForgeInboxPanel } from "@/modules/forge";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { AGENT_HOST_PLUGIN_ID, usePluginStore } from "./store";
 
-const AgentPane = lazy(() =>
-  import("@/modules/agent/AgentPane").then((module) => ({
-    default: module.AgentPane,
-  })),
-);
-const ForgeInboxPanel = lazy(() =>
-  import("@/modules/forge/ForgeInboxPanel").then((module) => ({
-    default: module.ForgeInboxPanel,
-  })),
-);
 const JsonFormatterPane = lazy(() =>
   import("./json-formatter/JsonFormatterPane").then((module) => ({
     default: module.JsonFormatterPane,

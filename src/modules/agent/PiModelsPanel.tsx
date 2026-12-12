@@ -12,7 +12,7 @@ import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
-import { useEditorThemeExt } from "@/modules/editor/lib/useEditorThemeExt";
+import { useEditorThemeExt } from "@/modules/editor";
 import { ModelRemoveButton, PiModelCard } from "./PiModelCard";
 import {
   MODEL_EXAMPLE,
@@ -27,7 +27,7 @@ import {
   type ProviderDraft,
 } from "./modelDashboard";
 import { useAgentStore } from "./store";
-import { SettingNote, SettingSectionHeader } from "./SettingPrimitives";
+import { SettingNote, SettingSectionHeader } from "@/shared/ui-primitives";
 
 type ModelFile = { path: string; content: string | null };
 

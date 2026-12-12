@@ -1,7 +1,7 @@
-import { bindFileScroll } from "@/modules/reader/fileScroll";
-import { ImageViewport } from "@/modules/reader/ImageViewport";
-import { ParquetPreview } from "@/modules/reader/parquet/ParquetPreview";
-import { PdfPreview } from "@/modules/reader/pdf/PdfPreview";
+import { bindFileScroll } from "@/modules/reader";
+import { ImageViewport } from "@/modules/reader";
+import { ParquetPreview } from "@/modules/reader";
+import { PdfPreview } from "@/modules/reader";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -21,13 +21,13 @@ import {
   collectLineOffsets,
   formatPreviewBytes,
   selectedLineIndexes,
-} from "./lib/textLinePreview";
+} from "@/shared/text-search";
 import type {
   TextSearchHandle,
   TextSearchOptions,
   TextSearchStatus,
-} from "./lib/textSearch";
-import { findLiteralMatches } from "./lib/textSearch";
+} from "@/shared/text-search";
+import { findLiteralMatches } from "@/shared/text-search";
 
 type Props = {
   path: string;

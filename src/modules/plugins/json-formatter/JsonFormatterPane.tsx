@@ -1,11 +1,11 @@
 import { Input } from "@/components/ui/input";
-import { useEditorThemeExt } from "@/modules/editor/lib/useEditorThemeExt";
+import { useEditorThemeExt } from "@/modules/editor";
 import {
   buildSharedExtensions,
   setEditorSearchSession,
   wordWrapExtension,
-} from "@/modules/editor/lib/extensions";
-import { findLiteralMatches } from "@/modules/editor/lib/textSearch";
+} from "@/modules/editor";
+import { findLiteralMatches } from "@/shared/text-search";
 import { json } from "@codemirror/lang-json";
 import { EditorView } from "@codemirror/view";
 import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";

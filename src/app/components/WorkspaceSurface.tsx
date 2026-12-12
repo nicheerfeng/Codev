@@ -1,6 +1,6 @@
 import type { EditorPaneHandle } from "@/modules/editor";
 import type { Tab } from "@/modules/tabs";
-import type { OpenVcsDiffInput } from "@/modules/vcs/VcsPanel";
+import type { OpenVcsDiffInput } from "@/modules/vcs";
 import { EditorCompareView } from "./EditorCompareView";
 
 type Props = {

@@ -1,4 +1,4 @@
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";

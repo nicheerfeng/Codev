@@ -1,10 +1,10 @@
-import { workspaceAuthorize } from "@/modules/workspace/native";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { clearStaleWorkspaceHistory } from "@/modules/settings/store";
-import { clearMru } from "@/modules/command-palette/lib/mru";
+import { workspaceAuthorize } from "@/modules/workspace";
+import { usePreferencesStore } from "@/modules/settings";
+import { clearStaleWorkspaceHistory } from "@/modules/settings";
+import { clearMru } from "@/modules/command-palette";
 import type { Tab } from "@/modules/tabs";
-import { DEFAULT_SPACE_ID } from "@/modules/tabs/lib/useTabs";
-import { isLeaf, type PaneNode } from "@/modules/terminal/lib/panes";
+import { DEFAULT_SPACE_ID } from "@/modules/tabs";
+import { isLeaf, type PaneNode } from "@/shared/terminal-panes";
 import { parseWorkspaceScopeKey, type WorkspaceEnv } from "@/modules/workspace";
 import { useEffect, useRef } from "react";
 import { activeSpaceEnv, freshTabCwd } from "./activeSpace";

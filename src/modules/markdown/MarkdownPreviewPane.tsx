@@ -1,11 +1,11 @@
 import { cn } from "@/lib/utils";
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import type { EditorPaneHandle } from "@/modules/editor";
 import {
+  type EditorPaneHandle,
   findLiteralMatches,
   type TextSearchOptions,
   type TextSearchStatus,
-} from "@/modules/editor/lib/textSearch";
+} from "@/shared/text-search";
 import { invoke } from "@tauri-apps/api/core";
 import {
   forwardRef,
@@ -19,7 +19,7 @@ import {
   useState,
 } from "react";
 import { Streamdown } from "streamdown";
-import { ZoomableImage } from "@/modules/reader/ZoomableImage";
+import { ZoomableImage } from "@/modules/reader";
 import { MarkdownLink } from "./MarkdownLink";
 import { MarkdownTable } from "./MarkdownTable";
 import { MarkdownToc } from "./MarkdownToc";

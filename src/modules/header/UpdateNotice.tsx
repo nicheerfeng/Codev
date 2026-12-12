@@ -3,7 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Refresh03Icon from "@hugeicons/core-free-icons/Refresh03Icon";
 import { useT } from "@/lib/i18n";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import {
   CODEV_RELEASES_URL,
   compareDottedVersions,

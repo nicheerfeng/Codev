@@ -13,7 +13,7 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { LANGUAGES } from "./languageDefinitions";
+import { LANGUAGES } from "@/shared/language";
 
 // Fence-info strings (```ts, ```python) resolve against the same lazy
 // loaders as file extensions; nothing loads until a fence names it. Lives

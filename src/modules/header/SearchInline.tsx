@@ -7,8 +7,8 @@ import type {
   TextSearchOptions,
   TextSearchStatus,
 } from "@/modules/editor";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { getBindingTokens, SHORTCUTS } from "@/modules/shortcuts/shortcuts";
+import { usePreferencesStore } from "@/modules/settings";
+import { getBindingTokens, SHORTCUTS } from "@/shared/shortcuts";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";

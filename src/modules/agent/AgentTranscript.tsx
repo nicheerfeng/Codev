@@ -42,9 +42,9 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { MarkdownLink } from "@/modules/markdown/MarkdownLink";
-import { MarkdownTable } from "@/modules/markdown/MarkdownTable";
-import { ZoomableImage } from "@/modules/reader/ZoomableImage";
+import { MarkdownLink } from "@/modules/markdown";
+import { MarkdownTable } from "@/modules/markdown";
+import { ZoomableImage } from "@/modules/reader";
 import {
   base64ImageSrc,
   createThumbnailBase64,
@@ -55,10 +55,10 @@ import {
   stopVoiceOutput,
   useVoiceOutput,
   useVoiceScopeConfig,
-} from "@/modules/voice/output";
+} from "@/modules/voice";
 import { splitInlineThinking } from "./inlineThinking";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import type { VcsTurnDiffSummary } from "@/modules/vcs/types";
+import { usePreferencesStore } from "@/modules/settings";
+import type { VcsTurnDiffSummary } from "@/shared/host-rpc";
 import {
   EditDiffView,
   PlanCard,
@@ -76,7 +76,7 @@ import {
   type TurnProcessBlock,
   type TurnStep,
 } from "./turnTimeline";
-import { onHostEvent } from "./hostEvents";
+import { onHostEvent } from "@/shared/host-rpc";
 import { useAgentStore } from "./store";
 import {
   isBusy,

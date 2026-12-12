@@ -6,15 +6,15 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { useAgentStore } from "@/modules/agent/store";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { findSnapshotForPath, useVcsStore } from "@/modules/vcs/store";
 import {
-  normalizeVcsPath,
-  parseVcsError,
+  emitHostEvent,
+  useHostConnected,
   type VcsBranch,
   type VcsWorktree,
-} from "@/modules/vcs/types";
+} from "@/shared/host-rpc";
+import { usePreferencesStore } from "@/modules/settings";
+import { findSnapshotForPath, useVcsStore } from "./store";
+import { normalizeVcsPath, parseVcsError } from "./types";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
 import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
@@ -60,7 +60,7 @@ export function BranchDropdown({
   const [branchInput, setBranchInput] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const agentConnected = useAgentStore((s) => s.connection === "connected");
+  const agentConnected = useHostConnected();
 
   useEffect(() => {
     if (!gitUiEnabled || !cwd || !agentConnected) return;
@@ -202,9 +202,10 @@ export function BranchDropdown({
                     });
                     setBranchInput("");
                     setOpen(false);
-                    const store = useAgentStore.getState();
-                    await store.addWorkspace(res.workspace.cwd);
-                    await store.select(res.session.id);
+                    emitHostEvent("agent.focusSession", {
+                      cwd: res.workspace.cwd,
+                      sessionId: res.session.id,
+                    });
                   }, "已创建独立 Worktree 并开启新线程")
                 }
               >

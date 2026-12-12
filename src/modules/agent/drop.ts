@@ -1,5 +1,5 @@
 import { addPathAttachments, isImagePath, readPathImage } from "./attachments";
-import type { ExplorerPathDropTarget } from "@/modules/explorer/lib/useExplorerDnd";
+import type { ExplorerPathDropTarget } from "@/shared/workspace-org";
 import { useEffect } from "react";
 import { notifyAgent, resolveAgentImageSupport, useAgentStore } from "./store";
 

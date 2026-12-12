@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
-import { MarkdownLink } from "@/modules/markdown/MarkdownLink";
-import { MarkdownTable } from "@/modules/markdown/MarkdownTable";
-import { ZoomableImage } from "@/modules/reader/ZoomableImage";
+import { MarkdownLink } from "@/modules/markdown";
+import { MarkdownTable } from "@/modules/markdown";
+import { ZoomableImage } from "@/modules/reader";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   createContext,

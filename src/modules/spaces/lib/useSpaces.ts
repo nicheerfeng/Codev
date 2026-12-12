@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import {
   parseWorkspaceScopeKey,
   type WorkspaceEnv,

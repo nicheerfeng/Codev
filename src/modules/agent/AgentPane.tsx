@@ -35,7 +35,7 @@ import {
 import {
   finishAgentProjectRequest,
   useAgentProjectRequest,
-} from "./agentProjectRequest";
+} from "@/shared/workspace-org";
 import { useNativeAgentDrop } from "./drop";
 import { isBusy, isChatWorkspace, type SessionView } from "./types";
 import "./agent.css";

@@ -9,7 +9,7 @@ import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import FloppyDiskIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { Button } from "@/components/ui/button";
-import { useEditorThemeExt } from "@/modules/editor/lib/useEditorThemeExt";
+import { useEditorThemeExt } from "@/modules/editor";
 
 /** 按钮二次点击确认删除，移开焦点即取消确认。 */
 export function ModelRemoveButton({

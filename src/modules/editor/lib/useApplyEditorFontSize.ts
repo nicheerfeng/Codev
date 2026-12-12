@@ -1,4 +1,4 @@
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { useEffect } from "react";
 
 const CSS_VAR = "--editor-font-size";

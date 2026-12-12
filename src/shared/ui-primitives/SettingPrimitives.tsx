@@ -2,8 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * 统一设置分组卡片（参考 Codeg `SettingCard` / CC-Switch 卡片表面规范）：
- * 相关设置项放进同一圆角容器，组内以细分隔线连接，避免裸线漂浮在弹窗里。
+ * 统一设置分组卡片：相关设置项放进同一圆角容器，组内以细分隔线连接。
  */
 export function SettingCard({
   className,
@@ -25,8 +24,7 @@ export function SettingCard({
 }
 
 /**
- * 卡片内单行设置项（参考 Codeg `SettingRow`）：
- * 左侧标题与说明，右侧固定操作控件，下方可选展开全宽表单区域。
+ * 卡片内单行设置项：左侧标题与说明，右侧固定操作控件，下方可选展开全宽表单区域。
  */
 export function SettingRow({
   title,

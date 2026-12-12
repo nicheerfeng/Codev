@@ -4,26 +4,13 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { cn } from "@/lib/utils";
-import { EditorStack, type EditorPaneHandle } from "@/modules/editor";
+import { EditorStack, type EditorPaneHandle, ReaderContextMenu } from "@/modules/editor";
 import { MarkdownStack } from "@/modules/markdown";
 import { HtmlStack } from "@/modules/html";
 import { WebStack } from "@/modules/web";
-import type { OpenVcsDiffInput } from "@/modules/vcs/VcsPanel";
-import { ReaderContextMenu } from "@/modules/editor/ReaderContextMenu";
-import { TabBar } from "@/modules/tabs";
-import type { Tab } from "@/modules/tabs";
-import { lazy, Suspense, useCallback, useRef } from "react";
-
-const VcsDiffView = lazy(() =>
-  import("@/modules/vcs/VcsDiffView").then((m) => ({
-    default: m.VcsDiffView,
-  })),
-);
-const VcsHistoryView = lazy(() =>
-  import("@/modules/vcs/VcsHistoryView").then((m) => ({
-    default: m.VcsHistoryView,
-  })),
-);
+import { type OpenVcsDiffInput, VcsDiffView, VcsHistoryView } from "@/modules/vcs";
+import { TabBar, type Tab } from "@/modules/tabs";
+import { Suspense, useCallback, useRef } from "react";
 
 type EditorGroupId = "primary" | "secondary";
 

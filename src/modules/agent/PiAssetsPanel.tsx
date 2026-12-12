@@ -12,7 +12,7 @@ import {
   SettingNote,
   SettingRow,
   SettingSectionHeader,
-} from "./SettingPrimitives";
+} from "@/shared/ui-primitives";
 import { useAgentStore } from "./store";
 
 type Asset = { name: string; path: string; source: string };

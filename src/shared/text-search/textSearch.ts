@@ -1,26 +1,11 @@
-export type TextSearchOptions = {
-  caseSensitive: boolean;
-};
+import type { TextSearchOptions } from "./types";
 
-export type TextSearchStatus = {
-  count: number;
-  index: number;
-  truncated?: boolean;
-  busy?: boolean;
-};
-
-export type TextSearchHandle = {
-  setQuery: (query: string, options?: TextSearchOptions) => void;
-  findNext: () => void;
-  findPrevious: () => void;
-  clearQuery: () => void;
-  getSearchStatus: () => TextSearchStatus;
-  subscribeSearchStatus: (
-    listener: (status: TextSearchStatus) => void,
-  ) => () => void;
-  replaceCurrent: (replacement: string) => Promise<number>;
-  replaceAll: (replacement: string) => Promise<number>;
-};
+export type {
+  EditorPaneHandle,
+  TextSearchHandle,
+  TextSearchOptions,
+  TextSearchStatus,
+} from "./types";
 
 /** 返回文本中所有非重叠字面量命中的 UTF-16 偏移。 */
 export function findLiteralMatches(

@@ -30,7 +30,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useT } from "@/lib/i18n";
 import { replacePathPrefix } from "@/lib/pathPrefix";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { useGlobalShortcuts } from "@/modules/shortcuts";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
@@ -66,15 +66,15 @@ import {
   selectExplorerClipboard,
 } from "./lib/clipboardPriority";
 import { copyToClipboard } from "./lib/contextActions";
-import { folderIconUrl } from "./lib/iconResolver";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "./lib/menuItemClass";
-import { rootBasename as basename, rootColor } from "./lib/rootColors";
+import { folderIconUrl } from "@/shared/file-icons";
+import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+import { rootBasename as basename, rootColor } from "@/shared/workspace-org";
 import {
   mergeNewCollapsedRoots,
   readFileTreeRootCollapsed,
   rootCollapseKey,
   writeFileTreeRootCollapsed,
-} from "./lib/rootCollapse";
+} from "@/shared/workspace-org";
 import { useExplorerDnd } from "./lib/useExplorerDnd";
 import { useFileTransfer } from "./lib/useFileTransfer";
 import { cacheRenamedExpansion } from "./lib/useFileTree";
@@ -102,7 +102,7 @@ import {
   type WorkspaceOrganization,
   type WorkspaceProjectGroup,
   writeWorkspaceOrganization,
-} from "./lib/workspaceOrganization";
+} from "@/shared/workspace-org";
 import { RootTree, type RootTreeHandle, type RootTreeProps } from "./RootTree";
 
 export type FileExplorerHandle = {

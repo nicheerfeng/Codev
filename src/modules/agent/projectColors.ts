@@ -4,8 +4,8 @@ import {
   getOrderedDisplayRoots,
   rootBasename,
   rootColor,
-} from "@/modules/explorer/lib/rootColors";
-import type { WorkspaceOrganization } from "@/modules/explorer/lib/workspaceOrganization";
+  type WorkspaceOrganization,
+} from "@/shared/workspace-org";
 import { isChatWorkspace, type Workspace } from "./types";
 
 export type AgentProjectColorMap = Record<string, string>;

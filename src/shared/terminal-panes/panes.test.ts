@@ -4,7 +4,7 @@ import {
   leafIds,
   swapLeafInDirection,
   type PaneNode,
-} from "@/modules/terminal/lib/panes";
+} from "./panes";
 
 function row(...ids: number[]): PaneNode {
   return {

@@ -1,10 +1,13 @@
 /**
  * Lightweight typed event bus bridging `agent_host` WebSocket push events to domain stores
- * (`vcs`, `forge`, etc.) so `agent/store.ts` never imports sibling domain stores directly.
+ * (`vcs`, `forge`, `agent`, etc.) without direct store-to-store imports.
  */
 
-import type { ForgeInboxSnapshot, VcsSnapshot } from "@/modules/vcs/types";
-import type { PairedDevices } from "./AgentSettingsPanels";
+import type {
+  ForgeInboxSnapshot,
+  PairedDevices,
+  VcsSnapshot,
+} from "./types";
 
 type HostEventMap = {
   "host.snapshot": {
@@ -15,6 +18,7 @@ type HostEventMap = {
   "forge.updated": { inbox: ForgeInboxSnapshot };
   "host.devices.changed": PairedDevices;
   "views.evicted": { sessionIds: string[] };
+  "agent.focusSession": { cwd: string; sessionId: string };
 };
 
 type Listener<K extends keyof HostEventMap> = (
@@ -29,6 +33,7 @@ const listeners: {
   "forge.updated": new Set(),
   "host.devices.changed": new Set(),
   "views.evicted": new Set(),
+  "agent.focusSession": new Set(),
 };
 
 export function onHostEvent<K extends keyof HostEventMap>(

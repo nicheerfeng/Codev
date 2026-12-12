@@ -6,7 +6,7 @@ import {
 import type { SearchAddon } from "@xterm/addon-search";
 import { Fragment } from "react";
 import { useTerminalDropStore } from "./lib/dropStore";
-import { firstLeafSlotId, type PaneNode } from "./lib/panes";
+import { firstLeafSlotId, type PaneNode } from "@/shared/terminal-panes";
 import { TerminalPane, type TerminalPaneHandle } from "./TerminalPane";
 
 type LeafBundle = {

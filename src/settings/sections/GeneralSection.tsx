@@ -10,13 +10,13 @@ import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n/types";
 import { cn } from "@/lib/utils";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import type { ThemePref } from "@/modules/settings/store";
+import { usePreferencesStore } from "@/modules/settings";
+import type { ThemePref } from "@/modules/settings";
 import {
   setLocale,
   setShowHidden,
   setZoomLevel,
-} from "@/modules/settings/store";
+} from "@/modules/settings";
 import { useTheme } from "@/modules/theme";
 import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";

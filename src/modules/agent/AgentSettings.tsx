@@ -7,14 +7,14 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { useWorkspaceOrganization } from "@/modules/explorer/lib/workspaceOrganization";
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { VoiceSettingsPanel } from "@/modules/voice/VoiceSettingsPanel";
+import { onHostEvent, type HostOperation } from "@/shared/host-rpc";
+import { useWorkspaceOrganization } from "@/shared/workspace-org";
+import { usePreferencesStore } from "@/modules/settings";
+import { VoiceSettingsPanel } from "@/modules/voice";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { onHostEvent } from "./hostEvents";
 import {
   type PairedDevices as Devices,
   type Diagnosis,
@@ -41,7 +41,7 @@ import {
   SettingCard,
   SettingRow,
   SettingSectionHeader,
-} from "./SettingPrimitives";
+} from "@/shared/ui-primitives";
 import {
   matchAgentProjectColors,
   setAgentProjectColorSyncEnabled,
@@ -268,7 +268,7 @@ export function AgentSettings({
     };
   }, [pair, address, showError]);
 
-  const act = async (operation: string, payload: unknown = {}) => {
+  const act = async (operation: HostOperation, payload: unknown = {}) => {
     try {
       await useAgentStore.getState().command(operation, payload);
       if (

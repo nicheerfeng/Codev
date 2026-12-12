@@ -1,7 +1,7 @@
 import {
   openInDefaultApp,
   shouldOpenExternally,
-} from "@/modules/reader/defaultApp";
+} from "@/modules/reader";
 import { AgentProjectMenuItems } from "./AgentProjectMenuItems";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,19 +39,19 @@ import {
   relativePath,
   revealInFinder,
 } from "./lib/contextActions";
-import { fileIconUrl, folderIconUrl } from "./lib/iconResolver";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "./lib/menuItemClass";
+import { fileIconUrl, folderIconUrl } from "@/shared/file-icons";
+import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
 import { useExplorerDnd } from "./lib/useExplorerDnd";
 import { useExplorerFileDrop } from "./lib/useExplorerFileDrop";
 import { useFileTree } from "./lib/useFileTree";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { useGlobalShortcuts } from "@/modules/shortcuts";
 import {
   buildRepoBadgeIndex,
   findSnapshotForPath,
   useVcsStore,
-} from "@/modules/vcs/store";
-import { normalizeVcsPath } from "@/modules/vcs/types";
+} from "@/modules/vcs";
+import { normalizeVcsPath } from "@/modules/vcs";
 import { toast } from "sonner";
 import type { ExplorerPathDropTarget } from "./lib/useExplorerDnd";
 

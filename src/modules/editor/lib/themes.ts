@@ -1,4 +1,4 @@
-import type { EditorThemeId } from "@/modules/settings/store";
+import type { EditorThemeId } from "@/modules/settings";
 import type { Extension } from "@codemirror/state";
 import {
   catppuccinLatte,

@@ -1,9 +1,9 @@
 import { useT } from "@/lib/i18n";
-import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
   setAutoCheckUpdates,
   setUpdateCheckHours,
-} from "@/modules/settings/store";
+  usePreferencesStore,
+} from "@/modules/settings";
 import { useCallback, useEffect, useState } from "react";
 import { getIdentifier, getVersion } from "@tauri-apps/api/app";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { SettingCard, SettingRow } from "@/modules/agent/SettingPrimitives";
+import { SettingCard, SettingRow } from "@/shared/ui-primitives";
 import {
   EMPTY_VERSION_CHANNEL,
   VersionChannelCard,

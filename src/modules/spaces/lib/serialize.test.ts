@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PaneNode } from "@/modules/terminal/lib/panes";
+import type { PaneNode } from "@/shared/terminal-panes";
 import type { Tab } from "@/modules/tabs/lib/useTabs";
 import { hydrateTabs, serializeTabs, type SerializedTab } from "./serialize";
 

@@ -1,3 +1,4 @@
+import { setI18nLocale } from "@/lib/i18n";
 import { create } from "zustand";
 import {
   DEFAULT_PREFERENCES,
@@ -52,10 +53,15 @@ export const usePreferencesStore = create<State>((set) => ({
     if (initPromise) return initPromise;
     initPromise = (async () => {
       try {
+        setI18nLocale(DEFAULT_PREFERENCES.locale);
         const prefs = await loadPreferences();
+        setI18nLocale(prefs.locale);
         set({ ...prefs, hydrated: true });
         mirrorBgFastPath(prefs.backgroundKind, prefs.backgroundImageId);
         void onPreferencesChange((key, value) => {
+          if (key === "locale" && (value === "zh" || value === "en")) {
+            setI18nLocale(value);
+          }
           set({ [key]: value } as Partial<State>);
           if (key === "backgroundKind" || key === "backgroundImageId") {
             const s = usePreferencesStore.getState();

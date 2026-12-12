@@ -1,9 +1,9 @@
 import { create } from "zustand";
-import { agentClient } from "@/modules/agent/client";
-import { onHostEvent } from "@/modules/agent/hostEvents";
-import type { SessionView, Workspace } from "@/modules/agent/types";
 import {
+  agentClient,
   normalizeVcsPath,
+  onHostEvent,
+  type SessionView,
   type VcsBranch,
   type VcsCommit,
   type VcsCommitDetail,
@@ -14,7 +14,8 @@ import {
   type VcsSnapshot,
   type VcsStashEntry,
   type VcsWorktree,
-} from "./types";
+  type Workspace,
+} from "@/shared/host-rpc";
 
 export type VcsBadgeTone =
   | "modified"

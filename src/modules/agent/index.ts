@@ -1,0 +1,6 @@
+export { AgentPane } from "./AgentPaneLazy";
+export { composeExplorerPathDropTargets, createAgentComposerPathDropTarget, useNativeAgentDrop } from "./drop";
+export { useAgentReminderPreferences } from "./reminders/preferences";
+export { useTaskbarUnreadBadge } from "./reminders/useTaskbarUnreadBadge";
+export { setAgentPanelVisible, subscribeDesktopWindowFocus } from "./reminders/visibility";
+export { useAgentStore } from "./store";

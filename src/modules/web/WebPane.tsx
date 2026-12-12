@@ -29,7 +29,7 @@ import {
   reloadChildWebview,
   syncChildWebview,
 } from "./childWebview";
-import { normalizeWebUrl } from "./url";
+import { normalizeWebUrl } from "@/shared/web-url";
 import { useWebOverlayBlocked } from "./useWebOverlayBlocked";
 
 export type WebProbeResult = {

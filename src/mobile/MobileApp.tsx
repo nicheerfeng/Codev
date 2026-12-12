@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { AgentPane } from "./AgentPane";
-import { agentClient } from "./client";
-import { useAgentStore } from "./store";
-import { useVcsStore } from "@/modules/vcs/store";
-import { useForgeStore } from "@/modules/forge/store";
+import { agentClient } from "@/shared/host-rpc";
+import { AgentPane, useAgentStore } from "@/modules/agent";
+import { useVcsStore } from "@/modules/vcs";
+import { useForgeStore } from "@/modules/forge";
 
 const TOKEN_KEY = "codev.agent.deviceToken";
 const nonceFromLink = () =>
@@ -216,7 +215,9 @@ export function MobileApp() {
         </nav>
         <div className="min-h-0 flex-1 overflow-hidden">
           {mobileTab === "agent" ? (
-            <AgentPane mobile />
+            <Suspense fallback={null}>
+              <AgentPane mobile />
+            </Suspense>
           ) : (
             <div className="h-full space-y-4 overflow-y-auto p-3 text-xs">
               <section className="space-y-2">

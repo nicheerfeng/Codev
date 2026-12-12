@@ -1,12 +1,12 @@
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
-import { agentClient } from "@/modules/agent/client";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { agentClient, HOST_OPS } from "@/shared/host-rpc";
 import {
   setGitInboxEnabled,
   setGitTreeBadges,
   setGitUiEnabled,
-} from "@/modules/settings/store";
+  usePreferencesStore,
+} from "@/modules/settings";
 import { SettingRow } from "../components/SettingRow";
 
 /** 渲染独立的 Git 与收件箱开关块，位于编辑器设置上方。 */
@@ -30,7 +30,7 @@ export function GitSection() {
           onCheckedChange={(value) => {
             void setGitUiEnabled(value);
             void agentClient
-              .request("host.policy.set", { gitUiEnabled: value })
+              .request(HOST_OPS.hostPolicySet, { gitUiEnabled: value })
               .catch(() => undefined);
           }}
         />

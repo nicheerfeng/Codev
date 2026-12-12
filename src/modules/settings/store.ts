@@ -1,4 +1,5 @@
-import type { KeyBinding, ShortcutId } from "@/modules/shortcuts/shortcuts";
+import type { KeyBinding, ShortcutId } from "@/shared/shortcuts";
+import { setI18nLocale } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n/types";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { LazyStore } from "@tauri-apps/plugin-store";
@@ -380,7 +381,9 @@ export function coerceLocale(value: unknown): Locale {
 
 /** 持久化界面语言并同步到其他窗口。 */
 export async function setLocale(value: Locale): Promise<void> {
-  await writePref(KEY_LOCALE, coerceLocale(value));
+  const coerced = coerceLocale(value);
+  setI18nLocale(coerced);
+  await writePref(KEY_LOCALE, coerced);
 }
 
 export async function setTheme(value: ThemePref): Promise<void> {

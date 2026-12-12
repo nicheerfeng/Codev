@@ -1,9 +1,9 @@
 import { ContextMenuItem } from "@/components/ui/context-menu";
-import { usePluginStore } from "@/modules/plugins/store";
-import { requestAgentProject } from "@/modules/agent/agentProjectRequest";
-import { useAgentStore } from "@/modules/agent/store";
+import { usePluginStore } from "@/modules/plugins";
+import { agentClient, HOST_OPS, type Workspace } from "@/shared/host-rpc";
+import { COMPACT_ITEM } from "@/shared/ui-primitives";
+import { requestAgentProject } from "@/shared/workspace-org";
 import { toast } from "sonner";
-import { COMPACT_ITEM } from "./lib/menuItemClass";
 
 export function AgentProjectMenuItems({
   cwd,
@@ -15,11 +15,10 @@ export function AgentProjectMenuItems({
   const enabled = usePluginStore((state) => state.enabled["agent-host"]);
   const handleSelect = () => {
     requestAgentProject(cwd);
-    const store = useAgentStore.getState();
-    void store
-      .addWorkspace(cwd)
+    void agentClient
+      .request<Workspace>(HOST_OPS.workspaceAdd, { path: cwd })
       .then((workspace) => {
-        requestAgentProject(workspace.cwd);
+        if (workspace?.cwd) requestAgentProject(workspace.cwd);
       })
       .catch((error) => {
         toast.error("添加到 Agent 工作区失败", {

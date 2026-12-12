@@ -15,9 +15,9 @@ import {
 import { WindowControls } from "@/components/WindowControls";
 import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
-import { fileIconUrl } from "@/modules/explorer/lib/iconResolver";
+import { fileIconUrl } from "@/shared/file-icons";
 import type { Tab } from "@/modules/tabs";
-import { labelFor } from "@/modules/tabs/lib/tabLabel";
+import { labelFor } from "@/modules/tabs";
 import Files01Icon from "@hugeicons/core-free-icons/Files01Icon";
 import FolderTreeIcon from "@hugeicons/core-free-icons/FolderTreeIcon";
 import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";

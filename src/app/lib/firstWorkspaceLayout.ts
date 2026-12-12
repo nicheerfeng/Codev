@@ -1,7 +1,7 @@
-import { FILE_TREE_ROOTS_KEY } from "@/modules/explorer/lib/rootCollapse";
+import { FILE_TREE_ROOTS_KEY } from "@/shared/workspace-org";
 import { uiState } from "@/lib/uiState";
-import { SIDEBAR_MIN_WIDTH } from "@/modules/sidebar/useSidebarPanel";
-import { TERMINAL_MIN_WIDTH } from "@/modules/terminal/lib/useTerminalPanelLayout";
+import { SIDEBAR_MIN_WIDTH } from "@/modules/sidebar";
+import { TERMINAL_MIN_WIDTH } from "@/modules/terminal";
 
 export const WELCOME_KEY = "codev.welcome.completed";
 export const WELCOME_STAMP_KEY = "codev.welcome.stamp";

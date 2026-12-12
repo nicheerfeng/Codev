@@ -2,11 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { uiState } from "@/lib/uiState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { replacePathPrefix } from "@/lib/pathPrefix";
-import { workspaceAuthorize } from "@/modules/workspace/native";
+import { workspaceAuthorize } from "@/modules/workspace";
 import { changedTreeDirectories } from "./treePath";
-import { listenFsChanged, watchAdd, watchRemove } from "./watch";
+import { listenFsChanged, watchAdd, watchRemove } from "@/modules/workspace";
 
 export type DirEntry = {
   name: string;

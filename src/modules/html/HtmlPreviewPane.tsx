@@ -2,7 +2,7 @@ import type {
   EditorPaneHandle,
   TextSearchOptions,
   TextSearchStatus,
-} from "@/modules/editor";
+} from "@/shared/text-search";
 import { MarkdownViewToggle } from "@/modules/markdown";
 import {
   htmlNeedsAssetDocument,
@@ -14,7 +14,7 @@ import {
   endFileScrollRestore,
   recallFileScroll,
   rememberFileScroll,
-} from "@/modules/reader/fileScroll";
+} from "@/modules/reader";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import {

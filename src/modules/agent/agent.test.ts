@@ -17,9 +17,8 @@ import {
   moveDisplayedItem,
   promoteLiveOrder,
 } from "@/modules/agent/sidebarOrder";
-import { AgentHostClient } from "./client";
+import { AgentHostClient, onHostEvent } from "@/shared/host-rpc";
 import { resolveContextPercent } from "./ContextViz";
-import { onHostEvent } from "./hostEvents";
 import { splitInlineThinking } from "./inlineThinking";
 import { parsePlanEntries } from "./PlanAndRequest";
 import {

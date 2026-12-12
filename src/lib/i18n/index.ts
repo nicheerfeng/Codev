@@ -1,6 +1,23 @@
-import { usePreferencesStore } from "@/modules/settings/preferences";
-import { useCallback } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import type { Locale } from "./types";
+
+let currentLocale: Locale = "zh";
+const localeListeners = new Set<() => void>();
+
+export function setI18nLocale(next: Locale): void {
+  if (currentLocale === next) return;
+  currentLocale = next;
+  for (const listener of localeListeners) listener();
+}
+
+function subscribeI18nLocale(listener: () => void): () => void {
+  localeListeners.add(listener);
+  return () => {
+    localeListeners.delete(listener);
+  };
+}
+
+const getI18nLocale = (): Locale => currentLocale;
 
 const ZH: Record<string, string> = {
   About: "关于",
@@ -408,6 +425,10 @@ function translate(locale: Locale, text: string): string {
 
 /** 返回响应语言偏好的轻量翻译函数。 */
 export function useT(): (text: string) => string {
-  const locale = usePreferencesStore((s) => s.locale);
+  const locale = useSyncExternalStore(
+    subscribeI18nLocale,
+    getI18nLocale,
+    getI18nLocale,
+  );
   return useCallback((text: string) => translate(locale, text), [locale]);
 }

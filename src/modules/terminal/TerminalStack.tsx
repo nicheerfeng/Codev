@@ -15,7 +15,7 @@ import Minimize01Icon from "@hugeicons/core-free-icons/Minimize01Icon";
 import { ViewportSlotActions } from "@/components/ViewportCount";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { selectLiveTerminals } from "./lib/liveTerminals";
-import { leafIds, findLeafCwd } from "./lib/panes";
+import { leafIds, findLeafCwd } from "@/shared/terminal-panes";
 import { PaneTreeView } from "./PaneTreeView";
 import type { TerminalPaneHandle } from "./TerminalPane";
 import { labelFor } from "@/modules/tabs";

@@ -7,14 +7,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { useAgentStore } from "@/modules/agent/store";
-import { copyToClipboard } from "@/modules/explorer/lib/contextActions";
-import { findSnapshotForPath, useVcsStore } from "@/modules/vcs/store";
-import { ForgeMarkdown, parseGithubRepoFromRemote } from "./ForgeMarkdown";
-import { ForgeMarkdownEditor } from "./ForgeMarkdownEditor";
-import { forgeCommentsCacheKey, useForgeStore } from "./store";
 import {
-  normalizeVcsPath,
   type ForgeCheckRun,
   type ForgeComment,
   type ForgeIssue,
@@ -22,7 +15,15 @@ import {
   type ForgePullRequest,
   type ForgeRepoOption,
   type ForgeTarget,
-} from "@/modules/vcs/types";
+  isHostConnected,
+  normalizeVcsPath,
+  useHostConnected,
+} from "@/shared/host-rpc";
+import { copyToClipboard } from "@/shared/ui-primitives";
+import { findSnapshotForPath, useVcsStore } from "@/modules/vcs";
+import { ForgeMarkdown, parseGithubRepoFromRemote } from "./ForgeMarkdown";
+import { ForgeMarkdownEditor } from "./ForgeMarkdownEditor";
+import { forgeCommentsCacheKey, useForgeStore } from "./store";
 import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
@@ -236,10 +237,10 @@ export function ForgeInboxPanel({
   }, [inboxes, selectedRepoFullName, activeSnapRepoName]);
 
   const rootsKey = workspaceRoots.join("\n");
-  const agentConnected = useAgentStore((s) => s.connection === "connected");
+  const agentConnected = useHostConnected();
 
   const refreshReposList = useCallback(async () => {
-    if (useAgentStore.getState().connection !== "connected") return;
+    if (!isHostConnected()) return;
     setReposLoading(true);
     try {
       await loadForgeRepos(workspaceRoots);
@@ -252,7 +253,7 @@ export function ForgeInboxPanel({
 
   const reload = useCallback(
     async (force = false) => {
-      if (!force && useAgentStore.getState().connection !== "connected") return;
+      if (!force && !isHostConnected()) return;
       setSyncing(true);
       try {
         if (targetRoot) {

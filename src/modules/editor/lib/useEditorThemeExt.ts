@@ -1,4 +1,4 @@
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { resolveEditorThemeId, useTheme } from "@/modules/theme";
 import type { Extension } from "@codemirror/state";
 import { useMemo } from "react";

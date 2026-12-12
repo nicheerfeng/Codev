@@ -1,4 +1,5 @@
 import {
+  disposeTerminalLeaf,
   findLeafCwd,
   hasLeaf,
   leafIds,
@@ -12,8 +13,7 @@ import {
   siblingLeafOf,
   splitLeaf,
   swapLeafInDirection,
-} from "@/modules/terminal/lib/panes";
-import { disposeSession } from "@/modules/terminal/lib/useTerminalSession";
+} from "@/shared/terminal-panes";
 import {
   useCallback,
   useEffect,
@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 import { replacePathPrefix } from "@/lib/pathPrefix";
-import { normalizeWebUrl, webTabTitle } from "@/modules/web/url";
+import { normalizeWebUrl, webTabTitle } from "@/shared/web-url";
 
 // Matches the renderer slot pool size — over this we'd evict an active leaf.
 export const MAX_PANES_PER_TAB = 4;
@@ -99,7 +99,7 @@ export type GitHistoryTab = TabBase & {
   kind: "git-history";
   title: string;
   repoRoot: string;
-  commits: import("@/modules/vcs/types").VcsCommit[];
+  commits: import("@/shared/host-rpc").VcsCommit[];
 };
 
 export type WebTab = TabBase & {
@@ -804,7 +804,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
         setActiveId(plan.activeId);
         return plan.tabs;
       });
-      for (const lid of toDispose) disposeSession(lid);
+      for (const lid of toDispose) disposeTerminalLeaf(lid);
     },
     [],
   );
@@ -1102,7 +1102,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
       setActiveId((active) => (id === active ? nextId : active));
       return next;
     });
-    for (const lid of toDispose) disposeSession(lid);
+    for (const lid of toDispose) disposeTerminalLeaf(lid);
   }, []);
 
   const closeTabs = useCallback(
@@ -1113,7 +1113,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
       activeIdRef.current = result.nextActiveId;
       setTabs(result.tabs);
       setActiveId(result.nextActiveId);
-      for (const leafId of result.disposeLeafIds) disposeSession(leafId);
+      for (const leafId of result.disposeLeafIds) disposeTerminalLeaf(leafId);
       return result.closeIds;
     },
     [],
@@ -1324,7 +1324,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
           : x,
       );
     });
-    if (didRemove) disposeSession(leafId);
+    if (didRemove) disposeTerminalLeaf(leafId);
   }, []);
 
   const closeActivePane = useCallback((tabId: number): boolean => {
@@ -1354,7 +1354,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
           : x,
       );
     });
-    if (removedLeaf !== null) disposeSession(removedLeaf);
+    if (removedLeaf !== null) disposeTerminalLeaf(removedLeaf);
     return closedTab;
   }, []);
 
@@ -1379,7 +1379,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
       ];
     });
     setActiveId(tabId);
-    for (const lid of toDispose) disposeSession(lid);
+    for (const lid of toDispose) disposeTerminalLeaf(lid);
   }, []);
 
   const reorderTabByGap = useCallback((fromId: number, toGapIndex: number) => {

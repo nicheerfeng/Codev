@@ -21,7 +21,7 @@ import {
   SettingCard,
   SettingRow,
   SettingSectionHeader,
-} from "@/modules/agent/SettingPrimitives";
+} from "@/shared/ui-primitives";
 import { listVoiceConfig, readVoiceSecret, saveVoiceConfig } from "./native";
 import { notifyVoiceScopeConfigChanged } from "./output";
 import {

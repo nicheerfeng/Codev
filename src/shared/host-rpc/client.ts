@@ -1,8 +1,10 @@
-import type { Frame, HostSnapshot } from "./types";
+import { useSyncExternalStore } from "react";
+import { HOST_OPS, type HostOperation } from "./protocolOps";
+import type { ConnectionOptions, Frame, HostSnapshot } from "./types";
 
 type WireCommand = {
   requestId: string;
-  operation: string;
+  operation: HostOperation;
   sessionId?: string;
   instanceId?: string | null;
   payload: unknown;
@@ -14,7 +16,39 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>;
   serverId: string | null;
 };
-export type ConnectionOptions = { endpoint: string; token: string };
+
+let hostConnectionState = "disconnected";
+const connectionListeners = new Set<() => void>();
+
+function setHostConnectionState(next: string) {
+  if (hostConnectionState === next) return;
+  hostConnectionState = next;
+  for (const listener of connectionListeners) listener();
+}
+
+export function getHostConnectionState(): string {
+  return hostConnectionState;
+}
+
+export function isHostConnected(): boolean {
+  return hostConnectionState === "connected";
+}
+
+function subscribeHostConnection(listener: () => void): () => void {
+  connectionListeners.add(listener);
+  return () => {
+    connectionListeners.delete(listener);
+  };
+}
+
+export function useHostConnected(): boolean {
+  return useSyncExternalStore(
+    subscribeHostConnection,
+    isHostConnected,
+    isHostConnected,
+  );
+}
+
 // crypto.randomUUID requires a secure context; LAN HTTP still provides getRandomValues.
 const requestId = () =>
   typeof crypto.randomUUID === "function"
@@ -39,14 +73,19 @@ export class AgentHostClient {
   private status: (state: string, error?: string) => void = () => {};
   private listeners = new Set<() => void>();
 
+  private updateStatus(state: string, error?: string) {
+    if (this === agentClient) setHostConnectionState(state);
+    this.status(state, error);
+  }
+
   private requestResync(socket: WebSocket) {
     if (this.resyncing || socket.readyState !== WebSocket.OPEN) {
       socket.close();
       return;
     }
     this.resyncing = true;
-    this.status("reconnecting", "正在同步会话快照");
-    void this.request<HostSnapshot>("host.resync")
+    this.updateStatus("reconnecting", "正在同步会话快照");
+    void this.request<HostSnapshot>(HOST_OPS.hostResync)
       .then((snapshot) => {
         if (
           this.socket !== socket ||
@@ -57,7 +96,7 @@ export class AgentHostClient {
         this.sequence = snapshot.sequence;
         this.serverId = snapshot.serverId;
         this.frame({ type: "resync", snapshot });
-        this.status("connected");
+        this.updateStatus("connected");
         for (const listener of this.listeners) listener();
       })
       .catch(() => {
@@ -83,12 +122,12 @@ export class AgentHostClient {
     if (sameTarget && this.socket && this.socket.readyState < WebSocket.CLOSING) {
       if (this.socket.readyState === WebSocket.OPEN && this.ready) {
         if (this.resyncing) {
-          this.status("reconnecting", "正在同步会话快照");
+          this.updateStatus("reconnecting", "正在同步会话快照");
         } else {
           this.requestResync(this.socket);
         }
       } else {
-        this.status(this.attempts ? "reconnecting" : "connecting");
+        this.updateStatus(this.attempts ? "reconnecting" : "connecting");
       }
       return;
     }
@@ -102,7 +141,7 @@ export class AgentHostClient {
   }
   private open() {
     if (!this.options || this.stopped) return;
-    this.status(this.attempts ? "reconnecting" : "connecting");
+    this.updateStatus(this.attempts ? "reconnecting" : "connecting");
     const socket = new WebSocket(this.options.endpoint, [
       "codev-events",
       `codev-token.${this.options.token}`,
@@ -132,7 +171,7 @@ export class AgentHostClient {
           { type: "snapshot" | "resync" }
         >;
         if (typed.snapshot.protocolVersion !== 1) {
-          this.status("failed", "主机协议版本不兼容，请同步更新客户端");
+          this.updateStatus("failed", "主机协议版本不兼容，请同步更新客户端");
           this.disconnect();
           return;
         }
@@ -142,7 +181,7 @@ export class AgentHostClient {
         this.ready = true;
         this.attempts = 0;
         this.frame(typed);
-        this.status("connected");
+        this.updateStatus("connected");
         for (const [id, request] of this.pending) {
           if (
             request.serverId &&
@@ -176,19 +215,19 @@ export class AgentHostClient {
       this.ready = false;
       this.socket = null;
       if (this.stopped) return;
-      this.status("reconnecting", "与代理主机连接中断，正在重连");
+      this.updateStatus("reconnecting", "与代理主机连接中断，正在重连");
       const delay = Math.min(15000, 600 * 2 ** Math.min(this.attempts++, 5));
       this.reconnect = setTimeout(() => this.open(), delay);
     };
     socket.onerror = () =>
-      this.status("reconnecting", "无法连接主机，请检查服务、地址和设备授权");
+      this.updateStatus("reconnecting", "无法连接主机，请检查服务、地址和设备授权");
   }
   onReady(listener: () => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
   async request<T = unknown>(
-    operation: string,
+    operation: HostOperation,
     payload: unknown = {},
     sessionId?: string,
     instanceId?: string | null,
@@ -221,10 +260,10 @@ export class AgentHostClient {
           this.pending.delete(command.requestId);
           reject(new Error(`${operation} 响应超时，请检查会话状态`));
         },
-        operation === "session.compact" || operation === "usage.sync"
+        operation === HOST_OPS.sessionCompact || operation === HOST_OPS.usageSync
           ? 3600000
-          : operation === "pi.plugins.install" ||
-              operation === "harness.pi_rust.install"
+          : operation === HOST_OPS.piPluginsInstall ||
+              operation === HOST_OPS.piRustInstall
             ? 190000
             : 150000,
       );
@@ -245,6 +284,7 @@ export class AgentHostClient {
     if (this.reconnect) clearTimeout(this.reconnect);
     this.socket?.close();
     this.socket = null;
+    if (this === agentClient) setHostConnectionState("disconnected");
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(new Error("客户端已断开"));

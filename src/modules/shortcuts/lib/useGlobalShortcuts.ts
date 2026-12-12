@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import {
   SHORTCUTS,
   matchBinding,
   type ShortcutId,
-} from "../shortcuts";
+} from "@/shared/shortcuts";
 
 type ShortcutHandler = (e: KeyboardEvent) => void;
 export type ShortcutHandlers = Partial<Record<ShortcutId, ShortcutHandler>>;

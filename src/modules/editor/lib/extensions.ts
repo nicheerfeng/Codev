@@ -16,7 +16,7 @@ import {
 } from "@codemirror/view";
 import { chromeTheme } from "./chromeTheme";
 import { registerCmViewFinder } from "./cmDomFinder";
-import { findLiteralMatches } from "./textSearch";
+import { findLiteralMatches } from "@/shared/text-search";
 
 registerCmViewFinder((dom) => EditorView.findFromDOM(dom));
 

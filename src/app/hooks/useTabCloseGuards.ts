@@ -6,7 +6,7 @@ import {
   hasCloseManyHazards,
   hasNewCloseManyHazards,
 } from "@/app/hooks/tabCloseGuards";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import {
   type CloseTabsPlan,
   nextActiveInSpace,

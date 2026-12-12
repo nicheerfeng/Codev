@@ -21,13 +21,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { fileIconUrl } from "./lib/iconResolver";
+import { fileIconUrl } from "@/shared/file-icons";
 import {
   openInDefaultApp,
   shouldOpenExternally,
-} from "@/modules/reader/defaultApp";
+} from "@/modules/reader";
 import { copyToClipboard, revealInFinder } from "./lib/contextActions";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "./lib/menuItemClass";
+import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 

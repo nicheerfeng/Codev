@@ -1,12 +1,7 @@
+import { copyToClipboard } from "@/shared/ui-primitives";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
-export async function copyToClipboard(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // Best-effort; ignore in environments without clipboard permission.
-  }
-}
+export { copyToClipboard };
 
 export function relativePath(rootPath: string, path: string): string {
   if (path === rootPath) return ".";

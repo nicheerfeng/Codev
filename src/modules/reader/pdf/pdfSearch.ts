@@ -2,7 +2,7 @@ import type {
   TextSearchHandle,
   TextSearchOptions,
   TextSearchStatus,
-} from "@/modules/editor/lib/textSearch";
+} from "@/shared/text-search";
 
 export type PdfFindEvent = {
   source?: unknown;

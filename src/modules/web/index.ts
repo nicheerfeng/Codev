@@ -11,4 +11,4 @@ export {
   rememberRecentWebUrl,
   webHostLabel,
   webTabTitle,
-} from "./url";
+} from "@/shared/web-url";

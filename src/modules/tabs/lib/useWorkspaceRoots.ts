@@ -1,13 +1,13 @@
 import { useCallback } from "react";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import {
   normalizeWorkspaceRoot,
   normalizeWorkspaceRoots,
   setActiveWorkspaceRoot,
   setWorkspaceRoots,
-} from "@/modules/settings/store";
-import { workspaceAuthorize } from "@/modules/workspace/native";
-import { reorderRoots } from "@/modules/explorer/lib/reorderRoots";
+} from "@/modules/settings";
+import { workspaceAuthorize } from "@/modules/workspace";
+import { reorderRoots } from "@/shared/workspace-org";
 
 /**
  * Multi-root workspace state. Roots are imported folders (forward-slash

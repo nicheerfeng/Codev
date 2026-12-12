@@ -1,10 +1,11 @@
 import { cn } from "@/lib/utils";
 import {
+  type ForgeTarget,
   isImagePath,
   prepareAgentImageFromFile,
   readPathImage,
-} from "@/modules/agent/attachments";
-import type { ForgeTarget } from "@/modules/vcs/types";
+} from "@/shared/host-rpc";
+import { currentWorkspaceEnv } from "@/modules/workspace";
 import ImageAdd01Icon from "@hugeicons/core-free-icons/ImageAdd01Icon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -218,7 +219,7 @@ export function ForgeMarkdownEditor({
       const prepared: Array<{ data: string; mimeType: string }> = [];
       for (const path of imagePaths) {
         try {
-          const img = await readPathImage(path);
+          const img = await readPathImage(path, currentWorkspaceEnv());
           prepared.push({ data: img.data, mimeType: img.mimeType });
         } catch (err) {
           toast.error(err instanceof Error ? err.message : String(err));

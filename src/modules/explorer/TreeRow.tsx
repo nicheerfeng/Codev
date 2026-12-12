@@ -3,8 +3,8 @@ import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo } from "react";
 import { InlineInput } from "./InlineInput";
-import { fileIconUrl, folderIconUrl } from "./lib/iconResolver";
-import type { FileVcsIndicator, VcsBadgeTone } from "@/modules/vcs/store";
+import { fileIconUrl, folderIconUrl } from "@/shared/file-icons";
+import type { FileVcsIndicator, VcsBadgeTone } from "@/modules/vcs";
 
 const TREE_BASE_INDENT = 12;
 const TREE_DEPTH_INDENT = 12;

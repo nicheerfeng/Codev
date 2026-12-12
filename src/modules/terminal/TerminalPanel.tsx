@@ -22,8 +22,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { TerminalStack } from "./TerminalStack";
 import type { TerminalPaneHandle } from "./TerminalPane";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "../explorer/lib/menuItemClass";
-import { leafIds, findLeafCwd } from "./lib/panes";
+import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+import { leafIds, findLeafCwd } from "@/shared/terminal-panes";
 import {
   fillTerminalViewport,
   placeTerminalInViewport,

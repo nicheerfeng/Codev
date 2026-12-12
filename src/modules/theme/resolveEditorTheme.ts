@@ -3,7 +3,7 @@ import {
   isEditorThemeId,
   type EditorThemeId,
   type EditorThemePref,
-} from "@/modules/settings/store";
+} from "@/modules/settings";
 import { getBuiltinTheme, getDefaultTheme } from "./themes";
 import type { Theme } from "./types";
 

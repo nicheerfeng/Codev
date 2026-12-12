@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import {
   AUTO_SAVE_DELAY_MAX,
   AUTO_SAVE_DELAY_MIN,
@@ -23,7 +23,7 @@ import {
   setEditorWordWrap,
   setEditorWordWrapColumn,
   setMarkdownDefaultView,
-} from "@/modules/settings/store";
+} from "@/modules/settings";
 import { useEffect, useState } from "react";
 import { SettingRow } from "../components/SettingRow";
 

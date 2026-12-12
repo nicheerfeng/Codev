@@ -1,16 +1,16 @@
 import {
   openInDefaultApp,
   rememberFilePreview,
-} from "@/modules/reader/defaultApp";
+} from "@/modules/reader";
 import { isMarkdownPath } from "@/lib/utils";
-import { usePreferencesStore } from "@/modules/settings/preferences";
+import { usePreferencesStore } from "@/modules/settings";
 import { redo, undo } from "@codemirror/commands";
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { gotoLine } from "@codemirror/search";
 import { EditorView, keymap } from "@codemirror/view";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
-import { bindFileScroll } from "@/modules/reader/fileScroll";
+import { bindFileScroll } from "@/modules/reader";
 import {
   forwardRef,
   memo,
@@ -36,14 +36,14 @@ import {
   wrapCompartment,
 } from "./lib/extensions";
 import { detectIndentUnit } from "./lib/indent";
-import { type LanguageResult, resolveLanguage } from "./lib/languageResolver";
+import { type LanguageResult, resolveLanguage } from "@/shared/language";
 import { FORCE_READ_LIMIT, useDocument } from "./lib/useDocument";
 import {
+  type EditorPaneHandle,
   findLiteralMatches,
-  type TextSearchHandle,
   type TextSearchOptions,
   type TextSearchStatus,
-} from "./lib/textSearch";
+} from "@/shared/text-search";
 import { useEditorThemeExt } from "./lib/useEditorThemeExt";
 import {
   AssetPreview,
@@ -52,20 +52,7 @@ import {
 } from "./FilePreviewPane";
 import { shouldUseLargeStructuredTextPreview } from "./lib/largeStructuredText";
 
-export type EditorPaneHandle = TextSearchHandle & {
-  focus: () => void;
-  getSelection: () => string | null;
-  getPath: () => string;
-  /** 立即保存当前编辑缓冲区，返回是否写入成功。 */
-  save: () => Promise<boolean>;
-  /** Re-read the file from disk. Skips silently if the buffer is dirty. */
-  reload: () => boolean;
-  /** Move the cursor to a 1-based line and center it, once content is ready. */
-  gotoLine: (line: number, options?: { focus?: boolean }) => void;
-  /** Apply CodeMirror's undo/redo commands. */
-  undo: () => void;
-  redo: () => void;
-};
+export type { EditorPaneHandle };
 
 type Props = {
   path: string;

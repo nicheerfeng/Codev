@@ -16,7 +16,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/lib/i18n";
-import { setConfirmCloseRunningTerminal } from "@/modules/settings/store";
+import { setConfirmCloseRunningTerminal } from "@/modules/settings";
 import type { Tab } from "@/modules/tabs";
 import { useId, useState } from "react";
 

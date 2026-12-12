@@ -21,8 +21,8 @@ import {
   SettingNote,
   SettingRow,
   SettingSectionHeader,
-} from "./SettingPrimitives";
-import type { Harness } from "./types";
+} from "@/shared/ui-primitives";
+import type { Harness, HostOperation, PairedDevices } from "@/shared/host-rpc";
 
 export type Diagnosis = {
   id: string;
@@ -61,17 +61,7 @@ export type PairingInfo = {
   port: number;
 };
 
-export type PairedDevices = {
-  devices: Array<{
-    id: string;
-    name: string;
-    pairedAt: number;
-    revoked: boolean;
-  }>;
-  remoteWriteDevices?: string[];
-  pending: Array<{ id: string; name: string; expiresAt: number }>;
-  hasActiveChallenge?: boolean;
-};
+export type { PairedDevices };
 
 export function verdictMeta(diagnosis?: Diagnosis) {
   switch (diagnosis?.verdict) {
@@ -372,7 +362,7 @@ export function RemoteSettingsPanel({
   onStartPair: () => void;
   onRefreshStatus: () => void;
   onReset: () => void;
-  onAct: (op: string, payload?: Record<string, unknown>) => Promise<unknown>;
+  onAct: (op: HostOperation, payload?: Record<string, unknown>) => Promise<unknown>;
 }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const tsIp = remote.tailscaleIp ?? null;
