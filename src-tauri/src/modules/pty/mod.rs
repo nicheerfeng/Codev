@@ -34,6 +34,27 @@ impl PtyState {
     pub(super) fn take(&self, id: u32) -> Option<Arc<Session>> {
         self.sessions.write().unwrap().remove(&id)
     }
+
+    pub fn shutdown(&self) -> usize {
+        let drained: Vec<(u32, Arc<Session>)> = {
+            let mut sessions = self.sessions.write().unwrap();
+            sessions.drain().collect()
+        };
+        let count = drained.len();
+        for (id, s) in drained {
+            if let Err(e) = s.killer.lock().unwrap().kill() {
+                log::debug!("pty_shutdown: kill id={id} returned {e}");
+            }
+            thread::Builder::new()
+                .name(format!("codev-pty-drop-{id}"))
+                .spawn(move || session::drop_session(s))
+                .expect("spawn pty drop thread");
+        }
+        if count > 0 {
+            log::info!("pty_shutdown: reaped {count} active session(s)");
+        }
+        count
+    }
 }
 
 #[tauri::command]
@@ -323,24 +344,7 @@ fn shell_has_children(shell_pid: u32) -> bool {
 // running process; reap them on boot before any new tab spawns.
 #[tauri::command]
 pub fn pty_close_all(state: tauri::State<PtyState>) -> Result<usize, String> {
-    let drained: Vec<(u32, Arc<Session>)> = {
-        let mut sessions = state.sessions.write().unwrap();
-        sessions.drain().collect()
-    };
-    let count = drained.len();
-    for (id, s) in drained {
-        if let Err(e) = s.killer.lock().unwrap().kill() {
-            log::debug!("pty_close_all: kill id={id} returned {e}");
-        }
-        thread::Builder::new()
-            .name(format!("codev-pty-drop-{id}"))
-            .spawn(move || session::drop_session(s))
-            .expect("spawn pty drop thread");
-    }
-    if count > 0 {
-        log::info!("pty_close_all: reaped {count} orphaned session(s)");
-    }
-    Ok(count)
+    Ok(state.shutdown())
 }
 
 #[tauri::command]

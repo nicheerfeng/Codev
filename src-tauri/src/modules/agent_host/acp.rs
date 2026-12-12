@@ -2234,7 +2234,7 @@ impl Host {
                 let run = runtime.clone();
                 tokio::spawn(async move {
                     let reply = host
-                        .agent_file(&sid, &params, method == "fs/write_text_file")
+                        .agent_file(&sid, &params, method == "fs/write_text_file", true)
                         .await;
                     let result = match reply {
                         Ok(value) => json!({"jsonrpc":"2.0","id":request_id,"result":value}),
@@ -2385,6 +2385,7 @@ impl Host {
         id: &str,
         params: &Value,
         write: bool,
+        allow_outside_policy: bool,
     ) -> Result<Value, String> {
         let view = self.view(id)?;
         let policy = self.host_tools_policy(&view.binding.harness_id);
@@ -2417,9 +2418,10 @@ impl Host {
                 .map_err(std::io::Error::other)
         }
         .map_err(|e| e.to_string())?;
-        let outside_allowed = policy.allow_outside_workspace
-            || policy.permission == "allow_all"
-            || (!write && policy.permission == "allow_read");
+        let outside_allowed = allow_outside_policy
+            && (policy.allow_outside_workspace
+                || policy.permission == "allow_all"
+                || (!write && policy.permission == "allow_read"));
         if !outside_allowed && !canonical.starts_with(&root) {
             return Err("代理文件请求超出绑定工作区".into());
         }

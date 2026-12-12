@@ -94,6 +94,14 @@ pub struct FsWatchState {
     inner: Mutex<Option<WatchInner>>,
 }
 
+impl FsWatchState {
+    pub fn shutdown(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.take();
+        }
+    }
+}
+
 struct WatchInner {
     watcher: RecommendedWatcher,
     // Explorer (expanded dirs) and editor (dirs of open files) can request the

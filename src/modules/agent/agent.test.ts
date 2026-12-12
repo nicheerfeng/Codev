@@ -25,6 +25,7 @@ import { parsePlanEntries } from "./PlanAndRequest";
 import {
   MAX_WARM_BG_VIEWS,
   consumeFrameForTest,
+  flushPendingDraftSave,
   mergeView,
   resolveAgentImageSupport,
   shareMessage,
@@ -1777,5 +1778,39 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       "(!session.capabilities.supportsImages && !piRust)",
     );
     expect(composerSource).toContain("if (!images.length || session.readOnly) return;");
+  });
+
+  it("debounces draft persistence and strips binary image blobs from localStorage", () => {
+    const storeMap = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storeMap.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storeMap.delete(k);
+      },
+    });
+    try {
+      useAgentStore.setState({ drafts: {} });
+      useAgentStore.getState().setDraft("s-draft", {
+        text: "hello",
+        images: [{ type: "image", data: "base64blob", mimeType: "image/png" }],
+        files: [{ kind: "file", path: "README.md", name: "README.md" }],
+      });
+      expect(useAgentStore.getState().drafts["s-draft"]?.images).toHaveLength(1);
+      // Not flushed synchronously on keystroke
+      expect(storeMap.get("codev.agent.drafts")).toBeUndefined();
+
+      flushPendingDraftSave();
+      const persisted = JSON.parse(storeMap.get("codev.agent.drafts") ?? "{}");
+      expect(persisted["s-draft"]).toEqual({
+        text: "hello",
+        images: [],
+        files: [{ kind: "file", path: "README.md", name: "README.md" }],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

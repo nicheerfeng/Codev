@@ -56,8 +56,14 @@ impl Host {
                     .map(|v| v.binding.id.clone())
                     .collect();
                 for sid in &ids {
-                    let _ = self.stop_runtime(sid);
+                    let _ = self.stop_runtime_async(sid, false).await;
                     let _ = lock(&self.store).remove_session(sid);
+                }
+                {
+                    let mut opening = self.opening.lock().await;
+                    for sid in &ids {
+                        opening.remove(sid);
+                    }
                 }
                 lock(&self.store).remove_workspace(&wid)?;
                 let mut st = lock(&self.state);

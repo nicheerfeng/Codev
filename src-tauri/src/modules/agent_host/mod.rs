@@ -70,19 +70,6 @@ pub async fn agent_host_bootstrap(
 }
 
 #[tauri::command]
-pub async fn pi_rust_open_login(
-    _app: tauri::AppHandle,
-    _state: tauri::State<'_, AgentHostState>,
-    _terminals: tauri::State<'_, crate::modules::pty::PtyState>,
-    _cols: u16,
-    _rows: u16,
-    _on_data: tauri::ipc::Channel<tauri::ipc::Response>,
-    _on_exit: tauri::ipc::Channel<i32>,
-) -> Result<u32, String> {
-    Err("Pi Rust 登录入口已禁用，避免与原版 Pi 认证冲突".into())
-}
-
-#[tauri::command]
 pub fn codev_install_stamp() -> Option<String> {
     dirs::data_local_dir()
         .map(|path| path.join("Codev/install-stamp"))

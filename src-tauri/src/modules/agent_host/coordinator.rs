@@ -146,7 +146,7 @@ pub struct Host {
     pub remote_enabled: std::sync::atomic::AtomicBool,
     pub web_directory: PathBuf,
     pub directory: PathBuf,
-    pub shutdown: tokio::sync::Notify,
+    pub shutdown: Arc<tokio::sync::Notify>,
     native_history: Mutex<NativeHistory>,
     pub(super) native_refresh: tokio::sync::Mutex<()>,
     pub(super) usage_sync: tokio::sync::Mutex<()>,
@@ -294,7 +294,7 @@ impl Host {
             remote_enabled: std::sync::atomic::AtomicBool::new(false),
             web_directory,
             directory,
-            shutdown: tokio::sync::Notify::new(),
+            shutdown: Arc::new(tokio::sync::Notify::new()),
             native_history: Mutex::new(NativeHistory::default()),
             native_refresh: tokio::sync::Mutex::new(()),
             usage_sync: tokio::sync::Mutex::new(()),
@@ -378,11 +378,15 @@ impl Host {
     pub fn start_background(self: &Arc<Self>) {
         self.start_vcs_and_forge();
         let weak = Arc::downgrade(self);
+        let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(Duration::from_secs(600));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                ticker.tick().await;
+                tokio::select! {
+                    _ = shutdown.notified() => break,
+                    _ = ticker.tick() => {}
+                }
                 let Some(host) = weak.upgrade() else { break };
                 let _guard = host.usage_sync.lock().await;
                 let directory = host.directory.clone();
@@ -404,10 +408,14 @@ impl Host {
             }
         });
         let weak = Arc::downgrade(self);
+        let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(Duration::from_millis(60));
             loop {
-                ticker.tick().await;
+                tokio::select! {
+                    _ = shutdown.notified() => break,
+                    _ = ticker.tick() => {}
+                }
                 let Some(host) = weak.upgrade() else { break };
                 host.flush();
             }
@@ -432,6 +440,7 @@ impl Host {
 
         // Initial snapshot & forge background poller (120s)
         let weak = Arc::downgrade(self);
+        let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
             let cwds: Vec<String> = {
                 let Some(host) = weak.upgrade() else { return };
@@ -453,7 +462,10 @@ impl Host {
             let mut ticker = tokio::time::interval(Duration::from_secs(120));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                ticker.tick().await;
+                tokio::select! {
+                    _ = shutdown.notified() => break,
+                    _ = ticker.tick() => {}
+                }
                 let Some(host) = weak.upgrade() else { break };
                 host.sync_watched_forge_repos().await;
             }
@@ -604,7 +616,7 @@ impl Host {
         Ok(list)
     }
     pub fn flush(&self) {
-        let outgoing = {
+        let (mut outgoing, global_payload) = {
             let mut state = lock(&self.state);
             let mut events_to_send = Vec::new();
             let ids = state.dirty.drain().collect::<Vec<_>>();
@@ -656,29 +668,40 @@ impl Host {
                     }),
                 });
             }
-            if state.global_dirty {
+            let global_payload = if state.global_dirty {
                 state.global_dirty = false;
                 state.sequence += 1;
-                events_to_send.push(Event {
-                    protocol_version: PROTOCOL_VERSION,
-                    sequence: state.sequence,
-                    kind: "host.changed".into(),
-                    session_id: None,
-                    instance_id: None,
-                    payload: json!({
-                        "workspaces": state.workspaces.values().collect::<Vec<_>>(),
-                        "sessions": state.sessions.values().map(summary).collect::<Vec<_>>(),
-                        "harnesses": self.harnesses(),
-                    }),
-                });
-            }
-            events_to_send
+                Some((
+                    state.sequence,
+                    state.workspaces.values().cloned().collect::<Vec<_>>(),
+                    state.sessions.values().map(summary).collect::<Vec<_>>(),
+                ))
+            } else {
+                None
+            };
+            (events_to_send, global_payload)
         };
+        if let Some((seq, workspaces, sessions)) = global_payload {
+            let harnesses = self.harnesses();
+            outgoing.push(Event {
+                protocol_version: PROTOCOL_VERSION,
+                sequence: seq,
+                kind: "host.changed".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({
+                    "workspaces": workspaces,
+                    "sessions": sessions,
+                    "harnesses": harnesses,
+                }),
+            });
+        }
         for event in outgoing {
             let _ = self.events.send(event);
         }
     }
     pub fn snapshot(&self) -> Value {
+        let harnesses = self.harnesses();
         let state = lock(&self.state);
         json!({
             "protocolVersion": PROTOCOL_VERSION,
@@ -686,7 +709,7 @@ impl Host {
             "sequence": state.sequence,
             "workspaces": state.workspaces.values().collect::<Vec<_>>(),
             "sessions": state.sessions.values().map(summary).collect::<Vec<_>>(),
-            "harnesses": self.harnesses(),
+            "harnesses": harnesses,
             "vcsSnapshots": self.vcs.cached_snapshots(),
             "forgeInboxes": self.forge.all_cached(),
         })
@@ -697,6 +720,7 @@ impl Host {
         if desktop {
             return self.snapshot();
         }
+        let harnesses = self.harnesses().iter().map(remote_harness).collect::<Vec<_>>();
         let state = lock(&self.state);
         json!({
             "protocolVersion": PROTOCOL_VERSION,
@@ -704,7 +728,7 @@ impl Host {
             "sequence": state.sequence,
             "workspaces": state.workspaces.values().collect::<Vec<_>>(),
             "sessions": state.sessions.values().map(summary).collect::<Vec<_>>(),
-            "harnesses": self.harnesses().iter().map(remote_harness).collect::<Vec<_>>(),
+            "harnesses": harnesses,
             "vcsSnapshots": self.vcs.cached_snapshots(),
             "forgeInboxes": self.forge.all_cached(),
         })
@@ -1781,7 +1805,12 @@ impl Host {
         for (_, tx) in lock(&runtime.fs_approvals).drain() {
             let _ = tx.send(false);
         }
-        runtime.bridge.close();
+        let bridge = runtime.bridge.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || bridge.close());
+        } else {
+            bridge.close();
+        }
         {
             let mut runtimes = lock(&self.runtimes);
             if runtimes
@@ -1806,22 +1835,20 @@ impl Host {
         self.stop_runtime_with_queue(id, false)
     }
 
-    pub(super) fn stop_runtime_with_queue(&self, id: &str, preserve_queue: bool) -> Result<(), String> {
-        let runtime = lock(&self.runtimes).remove(id);
-        if let Some(runtime) = runtime {
-            runtime.closing.store(true, Ordering::Release);
-            runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
-            runtime.active_prompts.store(0, Ordering::Release);
-            for (_, tx) in lock(&runtime.fs_approvals).drain() {
-                let _ = tx.send(false);
-            }
-            if self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID) {
-                runtime.bridge.close_gracefully();
-                let _ = self.recover_pi_rust_binding(id);
-            } else {
-                runtime.bridge.close();
-            }
+    fn prepare_stop_runtime(&self, id: &str) -> Option<(Arc<Runtime>, bool)> {
+        let runtime = lock(&self.runtimes).remove(id)?;
+        runtime.closing.store(true, Ordering::Release);
+        runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
+        runtime.active_prompts.store(0, Ordering::Release);
+        for (_, tx) in lock(&runtime.fs_approvals).drain() {
+            let _ = tx.send(false);
         }
+        let is_pi_rust =
+            self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID);
+        Some((runtime, is_pi_rust))
+    }
+
+    fn finish_stop_runtime(&self, id: &str, preserve_queue: bool) {
         self.update(id, None, |v| {
             v.state = "stopped".into();
             v.instance_id = None;
@@ -1834,6 +1861,38 @@ impl Host {
                 m.streaming = false;
             }
         });
+    }
+
+    pub(super) fn stop_runtime_with_queue(&self, id: &str, preserve_queue: bool) -> Result<(), String> {
+        if let Some((runtime, is_pi_rust)) = self.prepare_stop_runtime(id) {
+            if is_pi_rust {
+                runtime.bridge.close_gracefully();
+                let _ = self.recover_pi_rust_binding(id);
+            } else {
+                runtime.bridge.close();
+            }
+        }
+        self.finish_stop_runtime(id, preserve_queue);
+        Ok(())
+    }
+
+    pub(super) async fn stop_runtime_async(&self, id: &str, preserve_queue: bool) -> Result<(), String> {
+        if let Some((runtime, is_pi_rust)) = self.prepare_stop_runtime(id) {
+            let bridge = runtime.bridge.clone();
+            tokio::task::spawn_blocking(move || {
+                if is_pi_rust {
+                    bridge.close_gracefully();
+                } else {
+                    bridge.close();
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            if is_pi_rust {
+                let _ = self.recover_pi_rust_binding(id);
+            }
+        }
+        self.finish_stop_runtime(id, preserve_queue);
         Ok(())
     }
     pub fn close_all(&self) {

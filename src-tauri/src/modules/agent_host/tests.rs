@@ -2073,6 +2073,79 @@ async fn antigravity_supports_whole_session_fork_and_rejects_partial_entry_or_em
     );
 }
 
+#[tokio::test]
+async fn remote_session_file_read_cannot_escape_workspace_even_with_permissive_policy() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("ws");
+    let outside_file = dir.path().join("secret.txt");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    std::fs::write(ws_dir.join("inside.txt"), "inside-ok").unwrap();
+    std::fs::write(&outside_file, "top-secret").unwrap();
+
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "pi", "demo").unwrap();
+    let remote = Principal {
+        id: "phone-1".into(),
+        desktop: false,
+    };
+    let desktop = Principal {
+        id: "desktop".into(),
+        desktop: true,
+    };
+
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "policy-set".into(),
+            operation: "host.policy.set".into(),
+            session_id: None,
+            instance_id: None,
+            payload: json!({
+                "harnessId": "pi",
+                "policy": {
+                    "permission": "allow_all",
+                    "read": "allow",
+                    "write": "ask",
+                    "allowOutsideWorkspace": true
+                }
+            }),
+        },
+    )
+    .await
+    .unwrap();
+
+    let ok = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "read-in".into(),
+                operation: "session.file.read".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({ "path": "inside.txt" }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok["content"], "inside-ok");
+
+    let err = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "read-out".into(),
+                operation: "session.file.read".into(),
+                session_id: Some(sid),
+                instance_id: None,
+                payload: json!({ "path": outside_file.to_string_lossy() }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("超出绑定工作区"), "unexpected err: {err}");
+}
+
 
 
 

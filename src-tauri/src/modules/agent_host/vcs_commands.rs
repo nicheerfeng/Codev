@@ -25,9 +25,27 @@ fn resolve_forge_repo_with(
 }
 
 impl Host {
-    pub(super) fn resolve_vcs_root(&self, payload: &Value, session_id: Option<&str>) -> Result<String, String> {
+    pub(super) fn resolve_vcs_root(
+        &self,
+        principal: &Principal,
+        payload: &Value,
+        session_id: Option<&str>,
+    ) -> Result<String, String> {
         let root = text(payload, "root");
         if !root.trim().is_empty() {
+            if !principal.desktop {
+                let canon_root = std::fs::canonicalize(&root)
+                    .map_err(|_| "远程设备无权访问未注册工作区之外的仓库".to_string())?;
+                let st = lock(&self.state);
+                let allowed = st.workspaces.values().any(|w| {
+                    std::fs::canonicalize(&w.cwd)
+                        .ok()
+                        .is_some_and(|ws_root| canon_root.starts_with(&ws_root))
+                });
+                if !allowed {
+                    return Err("远程设备无权访问未注册工作区之外的仓库".into());
+                }
+            }
             return Ok(root);
         }
         let wid = text(payload, "workspaceId");
@@ -45,6 +63,18 @@ impl Host {
         Err("缺少仓库路径或工作区标识".into())
     }
 
+    pub(super) fn resolve_optional_vcs_root(
+        &self,
+        principal: &Principal,
+        payload: &Value,
+        session_id: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        if !text(payload, "root").trim().is_empty() {
+            return self.resolve_vcs_root(principal, payload, session_id).map(Some);
+        }
+        Ok(self.resolve_vcs_root(principal, payload, session_id).ok())
+    }
+
     pub(super) async fn execute_vcs_or_forge(
         self: &Arc<Self>,
         principal: &Principal,
@@ -56,7 +86,7 @@ impl Host {
 
         match op {
             "vcs.snapshot" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let vcs = self.vcs.clone();
                 let snapshot = tokio::task::spawn_blocking(move || vcs.snapshot(&root))
                     .await
@@ -64,7 +94,7 @@ impl Host {
                 Ok(json!({ "snapshot": snapshot }))
             }
             "vcs.diff" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let path = text(payload, "path");
                 let staged = payload.get("staged").and_then(Value::as_bool).unwrap_or(false);
                 let vcs = self.vcs.clone();
@@ -74,7 +104,7 @@ impl Host {
                 Ok(json!(diff))
             }
             "vcs.branches" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let vcs = self.vcs.clone();
                 let branches = tokio::task::spawn_blocking(move || vcs.branches(&root))
                     .await
@@ -82,7 +112,7 @@ impl Host {
                 Ok(json!({ "branches": branches }))
             }
             "vcs.log" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let all = payload.get("all").and_then(Value::as_bool).unwrap_or(false);
                 let limit = payload.get("limit").and_then(Value::as_u64).unwrap_or(80) as usize;
                 let search = payload.get("search").and_then(Value::as_str).map(str::to_string);
@@ -94,7 +124,7 @@ impl Host {
                 Ok(json!({ "commits": commits }))
             }
             "vcs.commit.detail" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let hash = text(payload, "hash");
                 let vcs = self.vcs.clone();
                 let detail = tokio::task::spawn_blocking(move || vcs.commit_detail(&root, &hash))
@@ -103,7 +133,7 @@ impl Host {
                 Ok(json!(detail))
             }
             "vcs.commit.diff" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let hash = text(payload, "hash");
                 let path = text(payload, "path");
                 let vcs = self.vcs.clone();
@@ -114,7 +144,7 @@ impl Host {
                 Ok(json!(diff))
             }
             "vcs.stash.list" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let vcs = self.vcs.clone();
                 let stashes = tokio::task::spawn_blocking(move || vcs.stash_list(&root))
                     .await
@@ -122,7 +152,7 @@ impl Host {
                 Ok(json!({ "stashes": stashes }))
             }
             "vcs.worktree.list" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let (sessions, ws_cwds) = {
                     let st = lock(&self.state);
                     let sessions: Vec<(String, String)> = st
@@ -146,7 +176,7 @@ impl Host {
                 Ok(json!({ "worktrees": worktrees }))
             }
             "vcs.conflict.versions" => {
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let path = text(payload, "path");
                 let vcs = self.vcs.clone();
                 let conflict =
@@ -156,11 +186,7 @@ impl Host {
                 Ok(json!(conflict))
             }
             "vcs.doctor.check" => {
-                let root = payload
-                    .get("root")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .or_else(|| self.resolve_vcs_root(payload, sid_opt).ok());
+                let root = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let vcs = self.vcs.clone();
                 let report =
                     tokio::task::spawn_blocking(move || vcs.doctor_check(root.as_deref()))
@@ -181,7 +207,7 @@ impl Host {
             }
             "vcs.init" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let default_branch = payload
                     .get("defaultBranch")
                     .and_then(Value::as_str)
@@ -193,7 +219,7 @@ impl Host {
             }
             "vcs.stage" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let paths: Vec<String> = payload
                     .get("paths")
                     .and_then(Value::as_array)
@@ -206,7 +232,7 @@ impl Host {
             }
             "vcs.stage_all" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let staged = payload.get("staged").and_then(Value::as_bool).unwrap_or(true);
                 self.vcs.stage_all(&root, staged).await?;
                 self.refresh_vcs_snapshot(&root).await;
@@ -214,7 +240,7 @@ impl Host {
             }
             "vcs.hunk" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let patch = text(payload, "patch");
                 let cached = payload.get("cached").and_then(Value::as_bool).unwrap_or(false);
                 let reverse = payload.get("reverse").and_then(Value::as_bool).unwrap_or(false);
@@ -224,7 +250,7 @@ impl Host {
             }
             "vcs.discard" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let paths: Vec<String> = payload
                     .get("paths")
                     .and_then(Value::as_array)
@@ -236,7 +262,7 @@ impl Host {
             }
             "vcs.commit" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let message = text(payload, "message");
                 let amend = payload.get("amend").and_then(Value::as_bool).unwrap_or(false);
                 let also_push = payload.get("push").and_then(Value::as_bool).unwrap_or(false);
@@ -253,20 +279,20 @@ impl Host {
             }
             "vcs.ai_commit" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let msg = crate::modules::vcs::ai_commit::generate_commit_message(&root).await?;
                 Ok(json!({ "message": msg }))
             }
             "vcs.rule_commit" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let msg =
                     crate::modules::vcs::ai_commit::generate_rule_commit_message(&root).await?;
                 Ok(json!({ "message": msg }))
             }
             "vcs.checkout" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let target = text(payload, "target");
                 self.vcs.checkout(&root, target).await?;
                 self.refresh_vcs_snapshot(&root).await;
@@ -274,7 +300,7 @@ impl Host {
             }
             "vcs.branch.create" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let name = text(payload, "name");
                 let start_point = payload
                     .get("startPoint")
@@ -289,7 +315,7 @@ impl Host {
             }
             "vcs.branch.delete" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let name = text(payload, "name");
                 let force = payload.get("force").and_then(Value::as_bool).unwrap_or(false);
                 let delete_remote = payload
@@ -304,7 +330,7 @@ impl Host {
             }
             "vcs.merge" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let source = text(payload, "source");
                 let res = self.vcs.merge(&root, source).await;
                 self.refresh_vcs_snapshot(&root).await;
@@ -312,7 +338,7 @@ impl Host {
             }
             "vcs.rebase" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let upstream = text(payload, "upstream");
                 let res = self.vcs.rebase(&root, upstream).await;
                 self.refresh_vcs_snapshot(&root).await;
@@ -320,7 +346,7 @@ impl Host {
             }
             "vcs.cherry_pick" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let hash = text(payload, "hash");
                 let res = self.vcs.cherry_pick(&root, hash).await;
                 self.refresh_vcs_snapshot(&root).await;
@@ -328,7 +354,7 @@ impl Host {
             }
             "vcs.revert" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let hash = text(payload, "hash");
                 let res = self.vcs.revert_commit(&root, hash).await;
                 self.refresh_vcs_snapshot(&root).await;
@@ -336,7 +362,7 @@ impl Host {
             }
             "vcs.op.continue" | "vcs.op.abort" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 self.vcs
                     .continue_or_abort(&root, op == "vcs.op.abort")
                     .await?;
@@ -345,7 +371,7 @@ impl Host {
             }
             "vcs.conflict.resolve" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let path = text(payload, "path");
                 let strategy = text(payload, "strategy");
                 let content = payload
@@ -360,7 +386,7 @@ impl Host {
             }
             "vcs.stash.push" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let message = payload
                     .get("message")
                     .and_then(Value::as_str)
@@ -377,7 +403,7 @@ impl Host {
             }
             "vcs.stash.apply" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let index = payload.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let pop = payload.get("pop").and_then(Value::as_bool).unwrap_or(false);
                 self.vcs.stash_apply(&root, index, pop).await?;
@@ -386,14 +412,14 @@ impl Host {
             }
             "vcs.stash.drop" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let index = payload.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                 self.vcs.stash_drop(&root, index).await?;
                 Ok(json!({ "ok": true }))
             }
             "vcs.worktree.add" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let branch = text(payload, "branch");
                 let create_branch = payload
                     .get("createBranch")
@@ -418,7 +444,7 @@ impl Host {
             }
             "vcs.worktree.remove" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let wt_path = text(payload, "path");
                 let force = payload.get("force").and_then(Value::as_bool).unwrap_or(false);
                 self.vcs.worktree_remove(&root, wt_path.clone(), force).await?;
@@ -446,7 +472,7 @@ impl Host {
             }
             "vcs.worktree.session" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let branch = text(payload, "branch");
                 let create_branch = payload
                     .get("createBranch")
@@ -484,7 +510,7 @@ impl Host {
             }
             "vcs.fetch" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let prune = payload.get("prune").and_then(Value::as_bool).unwrap_or(true);
                 self.vcs.fetch(&root, prune).await?;
                 self.refresh_vcs_snapshot(&root).await;
@@ -492,7 +518,7 @@ impl Host {
             }
             "vcs.pull" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let rebase = payload.get("rebase").and_then(Value::as_bool);
                 self.vcs.pull(&root, rebase).await?;
                 self.refresh_vcs_snapshot(&root).await;
@@ -500,7 +526,7 @@ impl Host {
             }
             "vcs.push" => {
                 self.require_vcs_write(principal)?;
-                let root = self.resolve_vcs_root(payload, sid_opt)?;
+                let root = self.resolve_vcs_root(principal, payload, sid_opt)?;
                 let set_upstream = payload
                     .get("setUpstream")
                     .and_then(Value::as_bool)
@@ -606,7 +632,7 @@ impl Host {
                 Ok(json!({ "repos": repos, "auth": auth }))
             }
             "forge.inbox" | "forge.sync" => {
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -689,7 +715,7 @@ impl Host {
                 Ok(json!(auth))
             }
             "forge.issue.get" => {
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -720,7 +746,7 @@ impl Host {
                 Ok(json!({ "issue": issue }))
             }
             "forge.comments" => {
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -744,7 +770,7 @@ impl Host {
                 Ok(json!({ "comments": comments }))
             }
             "forge.pr.checks" => {
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -768,7 +794,7 @@ impl Host {
                 Ok(json!({ "checks": checks }))
             }
             "forge.pr.files" => {
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -816,7 +842,7 @@ impl Host {
             operation @ ("forge.comment.create" | "forge.comment.update") => {
                 let editing = operation == "forge.comment.update";
                 self.require_vcs_write(principal)?;
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -846,7 +872,7 @@ impl Host {
             }
             "forge.issue.create" => {
                 self.require_vcs_write(principal)?;
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -876,7 +902,7 @@ impl Host {
             }
             "forge.issue.update" => {
                 self.require_vcs_write(principal)?;
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -916,7 +942,7 @@ impl Host {
             }
             "forge.image.upload" => {
                 self.require_vcs_write(principal)?;
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -973,7 +999,7 @@ impl Host {
             }
             "forge.issue.state" => {
                 self.require_vcs_write(principal)?;
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -1000,7 +1026,7 @@ impl Host {
             }
             "forge.pr.merge" => {
                 self.require_vcs_write(principal)?;
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -1032,7 +1058,7 @@ impl Host {
             "forge.notification.read" => {
                 self.require_vcs_write(principal)?;
                 let id = text(payload, "id");
-                let root_opt = self.resolve_vcs_root(payload, sid_opt).ok();
+                let root_opt = self.resolve_optional_vcs_root(principal, payload, sid_opt)?;
                 let repo_full_name = payload
                     .get("repoFullName")
                     .and_then(Value::as_str)
@@ -1066,5 +1092,40 @@ impl Host {
             }
             _ => Err(format!("不支持的 VCS/Forge 操作：{op}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn remote_principal_cannot_access_unregistered_vcs_root() {
+        let dir = TempDir::new().unwrap();
+        let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+        let ws_dir = dir.path().join("ws");
+        let sub_dir = ws_dir.join("nested");
+        let outside_dir = dir.path().join("outside");
+        std::fs::create_dir_all(&sub_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        host.workspace(&ws_dir.to_string_lossy()).unwrap();
+
+        let desktop = Principal {
+            id: "desktop".into(),
+            desktop: true,
+        };
+        let remote = Principal {
+            id: "dev-1".into(),
+            desktop: false,
+        };
+
+        let outside_payload = json!({ "root": outside_dir.to_string_lossy() });
+        assert!(host.resolve_vcs_root(&desktop, &outside_payload, None).is_ok());
+        assert!(host.resolve_vcs_root(&remote, &outside_payload, None).is_err());
+        assert!(host.resolve_optional_vcs_root(&remote, &outside_payload, None).is_err());
+
+        let inside_payload = json!({ "root": sub_dir.to_string_lossy() });
+        assert!(host.resolve_vcs_root(&remote, &inside_payload, None).is_ok());
     }
 }

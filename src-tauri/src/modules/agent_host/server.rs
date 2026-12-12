@@ -76,7 +76,11 @@ fn same_origin(headers: &HeaderMap) -> bool {
     if origin == format!("http://{host}") || origin == format!("https://{host}") {
         return true;
     }
-    origin == "http://localhost:1420" || origin == "http://127.0.0.1:1420"
+    #[cfg(debug_assertions)]
+    if origin == "http://localhost:1420" || origin == "http://127.0.0.1:1420" {
+        return true;
+    }
+    false
 }
 fn router(host: Arc<Host>) -> Router {
     let static_files = ServeDir::new(&host.web_directory);
@@ -163,6 +167,16 @@ async fn socket(
         .max_frame_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| connection(host, principal, socket))
 }
+async fn ws_send(
+    send: &mut futures_util::stream::SplitSink<WebSocket, WsMessage>,
+    msg: WsMessage,
+) -> bool {
+    tokio::time::timeout(Duration::from_secs(10), send.send(msg))
+        .await
+        .map(|r| r.is_ok())
+        .unwrap_or(false)
+}
+
 async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
     let (mut send, mut receive) = socket.split();
     let mut events = host.events.subscribe();
@@ -172,14 +186,15 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
     let mut tick = tokio::time::interval(Duration::from_secs(15));
     let snapshot = host.snapshot_for(principal.desktop);
     let mut sequence = snapshot["sequence"].as_u64().unwrap_or(0);
-    if send
-        .send(WsMessage::Text(
+    if !ws_send(
+        &mut send,
+        WsMessage::Text(
             json!({"type":"snapshot","snapshot":snapshot})
                 .to_string()
                 .into(),
-        ))
-        .await
-        .is_err()
+        ),
+    )
+    .await
     {
         return;
     }
@@ -189,7 +204,15 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
             message=receive.next()=>{
                 match message{
                     Some(Ok(WsMessage::Text(raw)))=>{
-                        let command=match serde_json::from_str::<Command>(&raw){Ok(c)=>c,Err(e)=>{let _=send.send(WsMessage::Text(json!({"type":"protocol.error","error":e.to_string()}).to_string().into())).await;continue;}};
+                        let command=match serde_json::from_str::<Command>(&raw){
+                            Ok(c)=>c,
+                            Err(e)=>{
+                                if !ws_send(&mut send, WsMessage::Text(json!({"type":"protocol.error","error":e.to_string()}).to_string().into())).await {
+                                    break;
+                                }
+                                continue;
+                            }
+                        };
                         if !host.principal_active(&principal){break;}
                         if matches!(
                             command.operation.as_str(),
@@ -199,17 +222,28 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
                                 subscribed.insert(id.clone());
                             }
                         }
-                        if command.operation=="runtime.unsubscribe"{if let Some(id)=&command.session_id{subscribed.remove(id);}let _=send.send(WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":true,"data":{}}).to_string().into())).await;continue;}
-                        let Ok(permit)=capacity.clone().try_acquire_owned()else{let _=send.send(WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":false,"error":"并发请求过多"}).to_string().into())).await;continue;};
+                        if command.operation=="runtime.unsubscribe"{
+                            if let Some(id)=&command.session_id{subscribed.remove(id);}
+                            if !ws_send(&mut send, WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":true,"data":{}}).to_string().into())).await {
+                                break;
+                            }
+                            continue;
+                        }
+                        let Ok(permit)=capacity.clone().try_acquire_owned()else{
+                            if !ws_send(&mut send, WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":false,"error":"并发请求过多"}).to_string().into())).await {
+                                break;
+                            }
+                            continue;
+                        };
                         let host=host.clone();let principal=principal.clone();let replies=replies.clone();
                         tokio::spawn(async move{let request_id=command.request_id.clone();let result=host.dispatch(&principal,command).await;let value=match result{Ok(data)=>json!({"type":"response","requestId":request_id,"ok":true,"data":data}),Err(error)=>json!({"type":"response","requestId":request_id,"ok":false,"error":error})};let _=replies.send(value).await;drop(permit);});
                     },
                     Some(Ok(WsMessage::Close(_)))|None|Some(Err(_))=>break,
-                    Some(Ok(WsMessage::Ping(bytes)))=>{if send.send(WsMessage::Pong(bytes)).await.is_err(){break;}},
+                    Some(Ok(WsMessage::Ping(bytes)))=>{if !ws_send(&mut send, WsMessage::Pong(bytes)).await {break;}},
                     _=>{}
                 }
             },
-            Some(reply)=response.recv()=>{if send.send(WsMessage::Text(reply.to_string().into())).await.is_err(){break;}},
+            Some(reply)=response.recv()=>{if !ws_send(&mut send, WsMessage::Text(reply.to_string().into())).await {break;}},
             event=events.recv()=>{
                 let event=match event{
                     Ok(mut event)=>{if event.sequence<=sequence{continue;}sequence=event.sequence;
@@ -220,12 +254,12 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{let snapshot=host.snapshot_for(principal.desktop);sequence=snapshot["sequence"].as_u64().unwrap_or(0);json!({"type":"resync","snapshot":snapshot})},
                     Err(_)=>break,
                 };
-                if tokio::time::timeout(Duration::from_secs(10),send.send(WsMessage::Text(event.to_string().into()))).await.map(|r|r.is_err()).unwrap_or(true){break;}
+                if !ws_send(&mut send, WsMessage::Text(event.to_string().into())).await {break;}
             },
             _=tick.tick()=>{
                 if !host.principal_active(&principal){break;}
                 if !principal.desktop && !host.remote_active(){break;}
-                if send.send(WsMessage::Ping(Vec::new().into())).await.is_err(){break;}
+                if !ws_send(&mut send, WsMessage::Ping(Vec::new().into())).await {break;}
             }
         }
     }
@@ -472,4 +506,26 @@ pub async fn run_standalone() -> Result<(), String> {
     .await;
     host.close_all();
     result.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_origin;
+    use axum::http::{HeaderMap, HeaderValue};
+
+    #[test]
+    fn same_origin_checks_tauri_and_host_headers() {
+        let mut headers = HeaderMap::new();
+        assert!(same_origin(&headers));
+
+        headers.insert("origin", HeaderValue::from_static("tauri://localhost"));
+        assert!(same_origin(&headers));
+
+        headers.insert("origin", HeaderValue::from_static("https://evil.example"));
+        headers.insert("host", HeaderValue::from_static("192.168.1.10:3080"));
+        assert!(!same_origin(&headers));
+
+        headers.insert("origin", HeaderValue::from_static("http://192.168.1.10:3080"));
+        assert!(same_origin(&headers));
+    }
 }

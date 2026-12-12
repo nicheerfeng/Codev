@@ -88,24 +88,25 @@ pub(super) fn count_untracked_lines(path: &Path) -> usize {
     String::from_utf8_lossy(&bytes).lines().count()
 }
 
+#[derive(Clone)]
 pub struct VcsService {
-    snapshot_seq: AtomicU64,
-    snapshots: Mutex<HashMap<String, VcsSnapshot>>,
-    repo_meta_cache: Mutex<HashMap<String, CachedRepoMeta>>,
-    write_slots: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    pub(super) turn_baselines: Mutex<HashMap<String, TurnBaselineRecord>>,
-    pub(super) suppressed_turns: Mutex<HashMap<String, String>>,
+    snapshot_seq: Arc<AtomicU64>,
+    snapshots: Arc<Mutex<HashMap<String, VcsSnapshot>>>,
+    repo_meta_cache: Arc<Mutex<HashMap<String, CachedRepoMeta>>>,
+    write_slots: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    pub(super) turn_baselines: Arc<Mutex<HashMap<String, TurnBaselineRecord>>>,
+    pub(super) suppressed_turns: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl Default for VcsService {
     fn default() -> Self {
         Self {
-            snapshot_seq: AtomicU64::new(1),
-            snapshots: Mutex::new(HashMap::new()),
-            repo_meta_cache: Mutex::new(HashMap::new()),
-            write_slots: Mutex::new(HashMap::new()),
-            turn_baselines: Mutex::new(HashMap::new()),
-            suppressed_turns: Mutex::new(HashMap::new()),
+            snapshot_seq: Arc::new(AtomicU64::new(1)),
+            snapshots: Arc::new(Mutex::new(HashMap::new())),
+            repo_meta_cache: Arc::new(Mutex::new(HashMap::new())),
+            write_slots: Arc::new(Mutex::new(HashMap::new())),
+            turn_baselines: Arc::new(Mutex::new(HashMap::new())),
+            suppressed_turns: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -213,6 +214,20 @@ pub fn ensure_repo_context(input: &Path) -> Result<VcsRepoContext, String> {
         )
         .to_wire()
     })
+}
+
+fn validate_git_ref(value: &str, label: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{label}不能为空"));
+    }
+    if trimmed.starts_with('-') {
+        return Err(format!("{label}不能以 '-' 开头"));
+    }
+    if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) || trimmed.chars().any(char::is_whitespace) {
+        return Err(format!("{label}包含非法空白或控制字符"));
+    }
+    Ok(trimmed.to_string())
 }
 
 fn validate_rel_path(rel: &str) -> Result<String, String> {
@@ -1081,10 +1096,7 @@ impl VcsService {
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
-        let branch = target.trim().to_string();
-        if branch.is_empty() {
-            return Err("目标分支不能为空".into());
-        }
+        let branch = validate_git_ref(&target, "目标分支")?;
         tokio::task::spawn_blocking(move || {
             git(&repo, &["checkout", &branch], PromptPolicy::SilentRead, WRITE_TIMEOUT)?;
             Ok::<(), String>(())
@@ -1104,18 +1116,20 @@ impl VcsService {
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
-        let branch = name.trim().to_string();
-        if branch.is_empty() {
-            return Err("新分支名称不能为空".into());
-        }
+        let branch = validate_git_ref(&name, "新分支名称")?;
+        let start = start_point
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| validate_git_ref(s, "起点引用"))
+            .transpose()?;
         tokio::task::spawn_blocking(move || {
             let mut args = if checkout {
                 vec!["checkout", "-b", &branch]
             } else {
                 vec!["branch", &branch]
             };
-            let sp = start_point.as_deref().map(str::trim).filter(|s| !s.is_empty());
-            if let Some(s) = sp {
+            if let Some(ref s) = start {
                 args.push(s);
             }
             git(&repo, &args, PromptPolicy::SilentRead, WRITE_TIMEOUT)?;
@@ -1136,13 +1150,15 @@ impl VcsService {
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
-        let branch = name.trim().to_string();
+        let branch = validate_git_ref(&name, "分支名称")?;
         tokio::task::spawn_blocking(move || {
             if delete_remote {
                 if let Some((remote, rbranch)) = branch.split_once('/') {
+                    let remote = validate_git_ref(remote, "远程仓库名")?;
+                    let rbranch = validate_git_ref(rbranch, "远程分支名")?;
                     git(
                         &repo,
-                        &["push", remote, "--delete", rbranch],
+                        &["push", &remote, "--delete", &rbranch],
                         PromptPolicy::InteractiveRemote,
                         REMOTE_TIMEOUT,
                     )?;
@@ -1162,8 +1178,9 @@ impl VcsService {
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
+        let source = validate_git_ref(&source, "合并源分支")?;
         tokio::task::spawn_blocking(move || {
-            git(&repo, &["merge", source.trim()], PromptPolicy::SilentRead, WRITE_TIMEOUT)
+            git(&repo, &["merge", &source], PromptPolicy::SilentRead, WRITE_TIMEOUT)
         })
         .await
         .map_err(|e| e.to_string())?
@@ -1174,8 +1191,9 @@ impl VcsService {
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
+        let upstream = validate_git_ref(&upstream, "变基目标分支")?;
         tokio::task::spawn_blocking(move || {
-            git(&repo, &["rebase", upstream.trim()], PromptPolicy::SilentRead, WRITE_TIMEOUT)
+            git(&repo, &["rebase", &upstream], PromptPolicy::SilentRead, WRITE_TIMEOUT)
         })
         .await
         .map_err(|e| e.to_string())?
@@ -1186,8 +1204,9 @@ impl VcsService {
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
+        let hash = validate_git_ref(&hash, "提交哈希")?;
         tokio::task::spawn_blocking(move || {
-            git(&repo, &["cherry-pick", hash.trim()], PromptPolicy::SilentRead, WRITE_TIMEOUT)
+            git(&repo, &["cherry-pick", &hash], PromptPolicy::SilentRead, WRITE_TIMEOUT)
         })
         .await
         .map_err(|e| e.to_string())?
@@ -1198,10 +1217,11 @@ impl VcsService {
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
+        let hash = validate_git_ref(&hash, "提交哈希")?;
         tokio::task::spawn_blocking(move || {
             git(
                 &repo,
-                &["revert", "--no-edit", hash.trim()],
+                &["revert", "--no-edit", &hash],
                 PromptPolicy::SilentRead,
                 WRITE_TIMEOUT,
             )
@@ -1493,10 +1513,13 @@ impl VcsService {
             .unwrap_or(0);
         let wt_container = parent_dir.join(".codev-worktrees");
         let target_dir = wt_container.join(format!("{}-{}-{}", slugify_branch_segment(&ctx.repo_name), slug, stamp));
-        let branch_clean = branch.trim().to_string();
-        if branch_clean.is_empty() {
-            return Err("Worktree 分支名不能为空".into());
-        }
+        let branch_clean = validate_git_ref(&branch, "Worktree 分支名")?;
+        let start = start_point
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| validate_git_ref(s, "起点引用"))
+            .transpose()?;
         let reason_text = reason
             .filter(|r| !r.trim().is_empty())
             .unwrap_or_else(|| format!("Codev worktree for {branch_clean}"));
@@ -1517,8 +1540,8 @@ impl VcsService {
             }
             args.push(target_str.clone());
             if create_branch {
-                if let Some(sp) = start_point.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    args.push(sp.into());
+                if let Some(sp) = start {
+                    args.push(sp);
                 }
             } else {
                 args.push(branch_clean.clone());
@@ -1533,7 +1556,12 @@ impl VcsService {
         .await
         .map_err(|e| e.to_string())??;
 
-        let new_snap = self.snapshot(&display_path(&created_path))?.ok_or("Worktree 创建后读取失败")?;
+        let svc = self.clone();
+        let snap_root = display_path(&created_path);
+        let new_snap = tokio::task::spawn_blocking(move || svc.snapshot(&snap_root))
+            .await
+            .map_err(|e| e.to_string())??
+            .ok_or("Worktree 创建后读取失败")?;
         Ok(VcsWorktree {
             path: new_snap.worktree_root,
             head_oid: new_snap.head_oid,
@@ -1648,6 +1676,7 @@ impl VcsService {
     pub fn commit_detail(&self, root: &str, hash: &str) -> Result<VcsCommitDetail, String> {
         let ctx = ensure_repo_context(Path::new(root))?;
         let repo = PathBuf::from(&ctx.worktree_root);
+        let hash = validate_git_ref(hash, "提交哈希")?;
         let head_branch = git(
             &repo,
             &["branch", "--show-current"],
@@ -1663,7 +1692,7 @@ impl VcsService {
                 "-s",
                 "--date=relative",
                 "--format=%H%x1f%h%x1f%P%x1f%s%x1f%b%x1f%an%x1f%ae%x1f%at%x1f%cr%x1f%D",
-                hash.trim(),
+                &hash,
             ],
             PromptPolicy::SilentRead,
             READ_TIMEOUT,
@@ -1686,13 +1715,13 @@ impl VcsService {
         };
         let stat_raw = git(
             &repo,
-            &["show", "--numstat", "--format=", hash.trim()],
+            &["show", "--numstat", "--format=", &hash],
             PromptPolicy::SilentRead,
             READ_TIMEOUT,
         )?;
         let ns_raw = git(
             &repo,
-            &["show", "--name-status", "--format=", hash.trim()],
+            &["show", "--name-status", "--format=", &hash],
             PromptPolicy::SilentRead,
             READ_TIMEOUT,
         )?;
@@ -1735,9 +1764,10 @@ impl VcsService {
     pub fn commit_file_diff(&self, root: &str, hash: &str, rel_path: &str) -> Result<VcsDiffPayload, String> {
         let ctx = ensure_repo_context(Path::new(root))?;
         let repo = PathBuf::from(&ctx.worktree_root);
+        let hash = validate_git_ref(hash, "提交哈希")?;
         let rel = validate_rel_path(rel_path)?;
-        let parent_spec = format!("{}^:{rel}", hash.trim());
-        let cur_spec = format!("{}:{rel}", hash.trim());
+        let parent_spec = format!("{hash}^:{rel}");
+        let cur_spec = format!("{hash}:{rel}");
         let orig_bytes = git_bytes(&repo, &["show", &parent_spec], PromptPolicy::SilentRead, READ_TIMEOUT)
             .unwrap_or_default();
         let mod_bytes = git_bytes(&repo, &["show", &cur_spec], PromptPolicy::SilentRead, READ_TIMEOUT)
@@ -1749,7 +1779,7 @@ impl VcsService {
         } else {
             git(
                 &repo,
-                &["show", "--format=", hash.trim(), "--", &rel],
+                &["show", "--format=", &hash, "--", &rel],
                 PromptPolicy::SilentRead,
                 READ_TIMEOUT,
             )
@@ -1757,8 +1787,8 @@ impl VcsService {
         };
         Ok(VcsDiffPayload {
             path: rel,
-            original_label: format!("{}^", hash.trim().chars().take(7).collect::<String>()),
-            modified_label: hash.trim().chars().take(7).collect(),
+            original_label: format!("{}^", hash.chars().take(7).collect::<String>()),
+            modified_label: hash.chars().take(7).collect(),
             original,
             modified,
             unified,
@@ -1849,12 +1879,14 @@ impl VcsService {
         if !target.is_dir() {
             return Err("目标目录不存在".into());
         }
-        let branch = default_branch
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("main")
-            .to_string();
+        let branch = validate_git_ref(
+            default_branch
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("main"),
+            "默认分支名称",
+        )?;
         let target_clone = target.clone();
         tokio::task::spawn_blocking(move || {
             let mut cmd = std::process::Command::new(git_binary());
@@ -1870,7 +1902,12 @@ impl VcsService {
         })
         .await
         .map_err(|e| e.to_string())??;
-        self.snapshot(&display_path(&target))?.ok_or_else(|| "初始化 Git 仓库失败".into())
+        let svc = self.clone();
+        let snap_root = display_path(&target);
+        tokio::task::spawn_blocking(move || svc.snapshot(&snap_root))
+            .await
+            .map_err(|e| e.to_string())??
+            .ok_or_else(|| "初始化 Git 仓库失败".into())
     }
 }
 
@@ -2001,5 +2038,26 @@ mod tests {
         svc.suppress_turn_baseline("sess-race", "turn-fast");
         svc.record_turn_baseline_from_snapshot("sess-race", "turn-fast", snap);
         assert!(svc.compute_turn_diff("sess-race", &root).is_none());
+    }
+
+    #[test]
+    fn validate_git_ref_blocks_flags_and_whitespace() {
+        for bad in ["--exec=calc", "-c", "--force", "foo bar", "foo\nbar", ""] {
+            assert!(validate_git_ref(bad, "分支").is_err(), "expected err for {bad:?}");
+        }
+        for ok in ["main", "origin/feat/foo-bar", "v1.2.5", "HEAD~1", "stash@{0}"] {
+            assert_eq!(validate_git_ref(ok, "分支").unwrap(), ok);
+        }
+    }
+
+    #[tokio::test]
+    async fn vcs_write_ops_reject_flag_injection() {
+        let dir = init_sample_repo();
+        let root = dir.path().to_string_lossy().into_owned();
+        let svc = VcsService::default();
+        assert!(svc.rebase(&root, "--exec=echo_pwn".into()).await.is_err());
+        assert!(svc.checkout(&root, "--orphan=evil".into()).await.is_err());
+        assert!(svc.merge(&root, "--strategy=evil".into()).await.is_err());
+        assert!(svc.create_branch(&root, "-evil".into(), None, true).await.is_err());
     }
 }

@@ -447,11 +447,9 @@ impl Host {
                 let managed = self.view(id)?.binding.harness_id == super::pi_rust_install::ID;
                 if managed {
                     let _profile = self.pi_rust_profile.lock().await;
-                    let host = self.clone();
-                    let id = id.to_owned();
-                    tokio::task::spawn_blocking(move || host.stop_runtime(&id)).await.map_err(|error| error.to_string())??;
+                    self.stop_runtime_async(id, false).await?;
                 } else {
-                    self.stop_runtime(id)?;
+                    self.stop_runtime_async(id, false).await?;
                 }
                 Ok(json!({}))
             }
@@ -527,7 +525,7 @@ impl Host {
             }
             "session.file.read" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                self.agent_file(id, payload, false).await
+                self.agent_file(id, payload, false, principal.desktop).await
             }
             "session.image.read" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -687,7 +685,8 @@ impl Host {
         hide_native: bool,
     ) -> Result<(), String> {
         let _refresh = self.native_refresh.lock().await;
-        self.stop_runtime(id)?;
+        self.stop_runtime_async(id, false).await?;
+        self.opening.lock().await.remove(id);
         {
             let store = lock(&self.store);
             if hide_native

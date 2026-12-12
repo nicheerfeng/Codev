@@ -10,13 +10,7 @@
       "src/**/*.ts",
       "src/**/*.tsx",
       "!src/components/ui",
-      "!src/components/ai-elements",
-      "!src/modules/plugins/pi-agent",
-      "!src/modules/plugins/codex-agent",
-      "!src/modules/plugins/antigravity-agent",
-      "!src/modules/plugins/workbench",
-      "!src/modules/plugins/browser",
-      "!src/modules/plugins/turnNotification.test.ts"
+      "!src/components/ai-elements"
     ]
   },
   "formatter": {

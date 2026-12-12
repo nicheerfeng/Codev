@@ -32,7 +32,7 @@ export async function openPty(
 }
 
 async function openTerminal(
-  command: "pty_open" | "pi_rust_open_login",
+  command: "pty_open",
   cols: number,
   rows: number,
   handlers: PtyHandlers,

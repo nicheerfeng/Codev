@@ -98,7 +98,9 @@ export function useWebOverlayBlocked(
         const target = mutation.target;
         if (
           target instanceof Element &&
-          target.closest(".cm-editor, .xterm, [data-terminal-pane]")
+          target.closest(
+            ".cm-editor, .xterm, [data-terminal-pane], [data-agent-viewport-index], [data-agent-virtual-row], [data-agent-message-id]",
+          )
         ) {
           continue;
         }

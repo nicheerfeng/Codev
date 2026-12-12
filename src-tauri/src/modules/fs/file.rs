@@ -189,8 +189,12 @@ pub async fn fs_read_file(
     workspace: Option<WorkspaceEnv>,
     force: Option<bool>,
 ) -> Result<ReadResult, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    read_file_sync(&resolve_path(&path, &workspace), force.unwrap_or(false))
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        read_file_sync(&resolve_path(&path, &workspace), force.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 读取有限大小的图片字节，绕过 WebView 外部 asset URL 的路径解析差异。
@@ -199,16 +203,20 @@ pub async fn fs_read_asset_bytes(
     path: String,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<Vec<u8>, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let target = resolve_path(&path, &workspace);
-    let size = fs::metadata(&target).map_err(|e| e.to_string())?.len();
-    if size > ASSET_MAX_READ_BYTES {
-        return Err(format!(
-            "图片超过 {} MB，暂不读取",
-            ASSET_MAX_READ_BYTES / 1024 / 1024
-        ));
-    }
-    fs::read(&target).map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let target = resolve_path(&path, &workspace);
+        let size = fs::metadata(&target).map_err(|e| e.to_string())?.len();
+        if size > ASSET_MAX_READ_BYTES {
+            return Err(format!(
+                "图片超过 {} MB，暂不读取",
+                ASSET_MAX_READ_BYTES / 1024 / 1024
+            ));
+        }
+        fs::read(&target).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 扫描换行位置，供大文本按行虚拟滚动，不把文件内容载入内存。
@@ -462,14 +470,18 @@ pub async fn fs_read_text_line_previews(
     preview_chars: Option<u64>,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<TextLinePreviewWindow, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    read_text_line_previews_sync(
-        &resolve_path(&path, &workspace),
-        start_line,
-        start_offset,
-        max_lines,
-        preview_chars.unwrap_or(LINE_PREVIEW_CHARS as u64) as usize,
-    )
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        read_text_line_previews_sync(
+            &resolve_path(&path, &workspace),
+            start_line,
+            start_offset,
+            max_lines,
+            preview_chars.unwrap_or(LINE_PREVIEW_CHARS as u64) as usize,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 按行起点读取完整行，供复制选中记录。
@@ -479,8 +491,12 @@ pub async fn fs_read_full_text_lines(
     offsets: Vec<u64>,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<String, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    read_full_text_lines_sync(&resolve_path(&path, &workspace), &offsets)
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        read_full_text_lines_sync(&resolve_path(&path, &workspace), &offsets)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 返回大文本换行索引，供前端按行滚动。
@@ -489,8 +505,12 @@ pub async fn fs_index_text_lines(
     path: String,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<TextLineIndex, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    index_text_lines_sync(&resolve_path(&path, &workspace))
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        index_text_lines_sync(&resolve_path(&path, &workspace))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 按行号窗口返回完整行，避免把整份 JSONL 载入 WebView。
@@ -503,14 +523,18 @@ pub async fn fs_read_text_lines(
     max_lines: u64,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<TextLineWindow, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    read_text_lines_sync(
-        &resolve_path(&path, &workspace),
-        start_line,
-        start_offset,
-        end_offset,
-        max_lines,
-    )
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        read_text_lines_sync(
+            &resolve_path(&path, &workspace),
+            start_line,
+            start_offset,
+            end_offset,
+            max_lines,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 按页返回大文本的局部内容，供日志和 JSONL 预览使用。
@@ -522,13 +546,17 @@ pub async fn fs_read_text_window(
     max_lines: u64,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<TextWindow, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    read_text_window_sync(
-        &resolve_path(&path, &workspace),
-        offset,
-        max_bytes,
-        max_lines,
-    )
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        read_text_window_sync(
+            &resolve_path(&path, &workspace),
+            offset,
+            max_bytes,
+            max_lines,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 返回单个文本文件的字面量命中位置，按行流式读取以限制内存占用。
@@ -550,13 +578,17 @@ pub async fn fs_find_text(
     if query.contains(['\n', '\r']) {
         return Err("跨行搜索暂不支持".to_string());
     }
-    let workspace = WorkspaceEnv::from_option(workspace);
-    find_text_sync(
-        &resolve_path(&path, &workspace),
-        &query,
-        case_sensitive.unwrap_or(false),
-        max_matches.unwrap_or(SEARCH_MAX_MATCHES).clamp(1, SEARCH_MAX_MATCHES),
-    )
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        find_text_sync(
+            &resolve_path(&path, &workspace),
+            &query,
+            case_sensitive.unwrap_or(false),
+            max_matches.unwrap_or(SEARCH_MAX_MATCHES).clamp(1, SEARCH_MAX_MATCHES),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 对单个文本文件执行字面量替换，使用临时文件完成原子更新。
@@ -578,16 +610,21 @@ pub async fn fs_replace_text(
     if query.contains(['\n', '\r']) {
         return Err("跨行替换暂不支持".to_string());
     }
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let target_path = resolve_path(&path, &workspace);
-    let replaced = replace_text_sync(
-        &target_path,
-        &query,
-        &replacement,
-        case_sensitive.unwrap_or(false),
-        match_offset,
-        replace_all.unwrap_or(false),
-    )?;
+    let path_for_io = path.clone();
+    let replaced = tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let target_path = resolve_path(&path_for_io, &workspace);
+        replace_text_sync(
+            &target_path,
+            &query,
+            &replacement,
+            case_sensitive.unwrap_or(false),
+            match_offset,
+            replace_all.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     if replaced == 0 {
         return Ok(0);
     }
@@ -823,24 +860,31 @@ pub async fn fs_write_file(
     source: Option<String>,
     app: tauri::AppHandle,
 ) -> Result<u64, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let target = resolve_path(&path, &workspace);
-    let original_permissions = fs::metadata(&target).ok().map(|m| m.permissions());
-    write_atomic(&target, content.as_bytes()).map_err(|e| {
-        log::warn!("fs_write_file({}) failed: {e}", target.display());
-        e.to_string()
-    })?;
+    let path_for_io = path.clone();
+    let mtime = tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let target = resolve_path(&path_for_io, &workspace);
+        let original_permissions = fs::metadata(&target).ok().map(|m| m.permissions());
+        write_atomic(&target, content.as_bytes()).map_err(|e| {
+            log::warn!("fs_write_file({}) failed: {e}", target.display());
+            e.to_string()
+        })?;
 
-    if let Some(perms) = original_permissions {
-        let _ = fs::set_permissions(&target, perms);
-    }
-    let mtime = fs::metadata(&target)
-        .map(|m| mtime_millis(&m))
-        .unwrap_or(0);
+        if let Some(perms) = original_permissions {
+            let _ = fs::set_permissions(&target, perms);
+        }
+        Ok::<u64, String>(
+            fs::metadata(&target)
+                .map(|m| mtime_millis(&m))
+                .unwrap_or(0),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let _ = app.emit(
         "fs:file-written",
         FileWrittenEvent {
-            path: path.clone(),
+            path,
             source,
         },
     );
@@ -853,33 +897,41 @@ pub async fn fs_canonicalize(
     path: String,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<String, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let p = resolve_path(&path, &workspace);
-    let canon = std::fs::canonicalize(&p).map_err(|e| e.to_string())?;
-    Ok(super::to_canon(&canon))
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let p = resolve_path(&path, &workspace);
+        let canon = std::fs::canonicalize(&p).map_err(|e| e.to_string())?;
+        Ok(super::to_canon(&canon))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn fs_stat(path: String, workspace: Option<WorkspaceEnv>) -> Result<FileStat, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let p = resolve_path(&path, &workspace);
-    let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
-    // fs::metadata follows symlinks, so the link check needs symlink_metadata.
-    let kind = if std::fs::symlink_metadata(&p)
-        .map(|m| m.file_type().is_symlink())
-        .unwrap_or(false)
-    {
-        StatKind::Symlink
-    } else if meta.is_dir() {
-        StatKind::Dir
-    } else {
-        StatKind::File
-    };
-    Ok(FileStat {
-        size: meta.len(),
-        mtime: mtime_millis(&meta),
-        kind,
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let p = resolve_path(&path, &workspace);
+        let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+        // fs::metadata follows symlinks, so the link check needs symlink_metadata.
+        let kind = if std::fs::symlink_metadata(&p)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            StatKind::Symlink
+        } else if meta.is_dir() {
+            StatKind::Dir
+        } else {
+            StatKind::File
+        };
+        Ok(FileStat {
+            size: meta.len(),
+            mtime: mtime_millis(&meta),
+            kind,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

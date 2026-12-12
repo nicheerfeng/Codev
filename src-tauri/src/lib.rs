@@ -544,10 +544,20 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-fn quit_app(app: &tauri::AppHandle) {
+fn shutdown_app_states(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<agent_host::AgentHostState>() {
         state.shutdown();
     }
+    if let Some(state) = app.try_state::<pty::PtyState>() {
+        state.shutdown();
+    }
+    if let Some(state) = app.try_state::<fs::watch::FsWatchState>() {
+        state.shutdown();
+    }
+}
+
+fn quit_app(app: &tauri::AppHandle) {
+    shutdown_app_states(app);
     app.exit(0);
 }
 
@@ -828,7 +838,6 @@ pub fn run() {
             app_db::app_db_ui_load_all,
             app_db::app_db_ui_set,
             agent_host::agent_host_bootstrap,
-            agent_host::pi_rust_open_login,
             agent_host::codev_install_stamp,
             voice::voice_config_list,
             voice::voice_config_read_secret,
@@ -874,9 +883,7 @@ pub fn run() {
                     queue_open_target(_app, target);
                 }
                 tauri::RunEvent::Exit => {
-                    if let Some(state) = _app.try_state::<agent_host::AgentHostState>() {
-                        state.shutdown();
-                    }
+                    shutdown_app_states(_app);
                 }
                 _ => {}
             }
