@@ -332,7 +332,7 @@ pub async fn voice_asr_start(app: AppHandle, scope: VoiceScope, audio: Vec<u8>) 
             "role": "user",
             "content": [{
                 "type": "input_audio",
-                "input_audio": { "data": format!("data:audio/wav;base64,{}", base64_encode(&wav)) }
+                "input_audio": { "data": format!("data:audio/wav;base64,{}", codev_host::util::base64_encode(&wav)) }
             }]
         }],
         "asr_options": { "language": language }
@@ -425,24 +425,6 @@ fn wav_16k(input: &[u8]) -> Result<Vec<u8>, String> {
     Ok(wav)
 }
 
-pub(crate) fn base64_encode(bytes: &[u8]) -> String {
-    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut output = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let (value, padding) = match chunk {
-            [a, b, c] => ((*a as u32) << 16 | (*b as u32) << 8 | *c as u32, 0),
-            [a, b] => ((*a as u32) << 16 | (*b as u32) << 8, 1),
-            [a] => ((*a as u32) << 16, 2),
-            _ => (0, 0),
-        };
-        output.push(TABLE[((value >> 18) & 63) as usize] as char);
-        output.push(TABLE[((value >> 12) & 63) as usize] as char);
-        output.push(if padding == 2 { '=' } else { TABLE[((value >> 6) & 63) as usize] as char });
-        output.push(if padding > 0 { '=' } else { TABLE[(value & 63) as usize] as char });
-    }
-    output
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,13 +436,5 @@ mod tests {
         assert_eq!(file.pi.tts.mode, "manual");
         assert_eq!(file.pi.tts.voice, "mimo_default");
         assert!(file.pi.key.is_empty());
-    }
-
-    #[test]
-    fn base64_matches_standard_vectors() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foo"), "Zm9v");
     }
 }

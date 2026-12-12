@@ -1,0 +1,58 @@
+//! Thin Tauri desktop adapter delegating agent host lifecycle & HTTP/WS server to `codev-host`.
+use codev_host::agent_host::{protocol, server, Host};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tauri::Manager;
+
+pub struct HostService {
+    pub host: Arc<Host>,
+    pub port: u16,
+}
+
+#[derive(Default)]
+pub struct AgentHostState {
+    service: tokio::sync::OnceCell<HostService>,
+}
+
+impl AgentHostState {
+    pub fn shutdown(&self) {
+        if let Some(service) = self.service.get() {
+            service.host.close_all();
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn agent_host_bootstrap(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AgentHostState>,
+) -> Result<Value, String> {
+    let service = state
+        .service
+        .get_or_try_init(|| async {
+            let directory = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| e.to_string())?;
+            let host = Host::open(directory, server::find_web_directory())?;
+            host.start_background();
+            let port = server::start_local(host.clone()).await?;
+            Ok::<_, String>(HostService { host, port })
+        })
+        .await?;
+    Ok(json!({
+        "protocolVersion": protocol::PROTOCOL_VERSION,
+        "endpoint": format!("ws://127.0.0.1:{}/v1/ws", service.port),
+        "token": service.host.desktop_token,
+        "serverId": service.host.id,
+    }))
+}
+
+#[tauri::command]
+pub fn codev_install_stamp() -> Option<String> {
+    dirs::data_local_dir()
+        .map(|path| path.join("Codev/install-stamp"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}

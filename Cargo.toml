@@ -1,0 +1,26 @@
+[workspace]
+members = ["crates/codev-db", "crates/codev-host", "src-tauri"]
+default-members = ["crates/codev-db", "crates/codev-host", "src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "1.2.5"
+edition = "2021"
+license = "Apache-2.0"
+
+[profile.dev]
+incremental = true
+# Keep line information for readable backtraces without the full type graph in DWARF/PDB.
+debug = "line-tables-only"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# rust-lang/rust#110536: stripping proc-macro dylibs breaks the dlopen rustc does
+# at compile time on macOS, reported as a bogus E0463. Never shipped, so nothing to strip.
+[profile.release.build-override]
+strip = false

@@ -87,7 +87,7 @@ pub struct AppDb {
 
 impl AppDb {
     pub fn open(directory: &Path) -> Result<Self, String> {
-        let connection = super::db::open_connection(directory)?;
+        let connection = codev_db::open_connection(directory)?;
         Ok(Self {
             connection,
             data_dir: directory.to_path_buf(),

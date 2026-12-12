@@ -1,13 +1,9 @@
 pub mod agent_host;
 pub mod app_db;
-pub mod db;
-pub mod forge;
 pub mod fs;
 pub mod github;
 pub mod history;
-pub mod proc;
 pub mod pty;
-pub mod vcs;
 pub mod voice;
 pub mod web;
 pub mod workspace;

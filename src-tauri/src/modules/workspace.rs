@@ -475,7 +475,7 @@ fn looks_utf16le(bytes: &[u8]) -> bool {
 fn run_wsl(args: &[&str]) -> Result<String, String> {
     let mut cmd = std::process::Command::new("wsl.exe");
     cmd.args(args);
-    crate::modules::proc::hide_console(&mut cmd);
+    codev_host::proc::hide_console(&mut cmd);
     let out = cmd.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         let stderr = decode_command_output(&out.stderr);
@@ -497,7 +497,7 @@ pub(crate) fn wsl_exec_capture(
         .arg("--exec")
         .arg(program)
         .args(args);
-    crate::modules::proc::hide_console(&mut cmd);
+    codev_host::proc::hide_console(&mut cmd);
     let out = cmd.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         let stderr = decode_command_output(&out.stderr);

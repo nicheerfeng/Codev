@@ -43,12 +43,17 @@ function resolveCargoCache() {
 
 const target = resolveCargoCache();
 const env = { ...process.env, CARGO_TARGET_DIR: target };
-const configDir = path.join(root, "src-tauri", ".cargo");
-mkdirSync(configDir, { recursive: true });
-writeFileSync(
-  path.join(configDir, "config.toml"),
-  "# 本机自动生成，不进 Git。由 scripts/with-cargo-cache.mjs 自动解析缓存目录。\n[build]\ntarget-dir = " + JSON.stringify(target) + "\n",
-);
+const cargoConfigBody =
+  "# 本机自动生成，不进 Git。由 scripts/with-cargo-cache.mjs 自动解析缓存目录。\n[build]\ntarget-dir = " +
+  JSON.stringify(target) +
+  "\n";
+for (const configDir of [
+  path.join(root, ".cargo"),
+  path.join(root, "src-tauri", ".cargo"),
+]) {
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(path.join(configDir, "config.toml"), cargoConfigBody);
+}
 console.log("[Codev] CARGO_TARGET_DIR=" + target);
 
 const require = createRequire(import.meta.url);
@@ -57,7 +62,7 @@ const commandArgs = tool === "tauri"
   ? [path.join(path.dirname(require.resolve("@tauri-apps/cli")), "tauri.js"), ...args]
   : args;
 const child = spawn(command, commandArgs, {
-  cwd: tool === "cargo" ? path.join(root, "src-tauri") : root,
+  cwd: root,
   env,
   stdio: "inherit",
 });

@@ -1,21 +1,11 @@
 [package]
 name = "codev"
-version = "1.2.5"
+version.workspace = true
 description = "Codev — a minimal code and document reader with an integrated terminal"
 authors = ["teague"]
-license = "Apache-2.0"
-edition = "2021"
+license.workspace = true
+edition.workspace = true
 default-run = "codev"
-
-[workspace]
-members = []
-default-members = ["."]
-resolver = "2"
-
-[workspace.package]
-version = "1.2.5"
-edition = "2021"
-license = "Apache-2.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -38,6 +28,8 @@ tauri-build = { version = "2", features = [] }
 serde_json = "1"
 
 [dependencies]
+codev-db = { path = "../crates/codev-db" }
+codev-host = { path = "../crates/codev-host" }
 tauri = { version = "2", features = [
   "protocol-asset",
   "tray-icon",
@@ -49,11 +41,8 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
-toml = "0.9"
-toml_edit = "0.25"
 serde_json = "1"
 portable-pty = "0.9"
-serde_yaml = "0.9"
 dirs = "6"
 log = "0.4"
 ignore = "0.4"
@@ -71,22 +60,13 @@ notify = "8.2.0"
 trash = "5"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 url = "2"
-sha2 = "0.10"
 parquet = "60.2"
 arrow-array = "60.2"
 arrow-cast = "60.2"
 arrow-json = "60.2"
 arrow-schema = "60.2"
-# Shared desktop / remote agent host. The host itself has no WebView dependency.
-axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
-futures-util = "0.3"
-tower-http = { version = "0.6", features = ["fs", "limit"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
-uuid = { version = "1", features = ["v4"] }
-rand = "0.8"
-subtle = "2"
-zip = { version = "4.6", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 proptest = "1"
@@ -112,9 +92,6 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security",
   "Win32_Security_Credentials",
   "Win32_Security_Cryptography",
-  "Win32_System_Console",
-  "Win32_System_JobObjects",
-  "Win32_System_ProcessStatus",
   "Win32_System_Threading",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_DataExchange",
@@ -122,20 +99,3 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Ole",
   "Win32_UI_Shell",
 ] }
-
-[profile.dev]
-incremental = true
-# Keep line information for readable backtraces without the full type graph in DWARF/PDB.
-debug = "line-tables-only"
-
-[profile.release]
-codegen-units = 1
-lto = "fat"
-opt-level = "s"
-panic = "abort"
-strip = true
-
-# rust-lang/rust#110536: stripping proc-macro dylibs breaks the dlopen rustc does
-# at compile time on macOS, reported as a bogus E0463. Never shipped, so nothing to strip.
-[profile.release.build-override]
-strip = false

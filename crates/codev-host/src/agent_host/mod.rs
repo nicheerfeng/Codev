@@ -1,0 +1,28 @@
+//! Shared Rust agent host: desktop and remote clients use the same service.
+mod acp;
+mod adapter;
+mod admin_commands;
+mod antigravity_history;
+mod asset_inventory;
+mod auth;
+mod bridge;
+mod commands;
+mod coordinator;
+mod history;
+mod metadata;
+mod native_history;
+mod native_pi;
+mod pi_models;
+mod pi_rust;
+mod pi_rust_install;
+mod pi_settings;
+pub mod protocol;
+mod providers;
+mod registry;
+#[cfg(test)]
+mod tests;
+mod usage;
+mod vcs_commands;
+pub mod server;
+
+pub use coordinator::Host;

@@ -30,6 +30,8 @@ stats.html
 
 # Target-suffixed Tauri sidecars generated during local builds
 src-tauri/binaries/
+target
+.cargo/config.toml
 src-tauri/target
 src-tauri/.cargo/config.toml
 
