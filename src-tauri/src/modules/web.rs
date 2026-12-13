@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 use tauri::{Emitter, Manager, State, WebviewUrl};
 use tokio::sync::Mutex as AsyncMutex;
@@ -215,10 +217,68 @@ fn validate_http_url(raw_url: &str) -> Result<Url, String> {
     }
 }
 
-/// 串行化主窗口内嵌子 WebView 的创建、显隐与销毁，避免并发竞态导致重复挂载。
+#[derive(Debug, Clone, Copy)]
+struct TrackedChildView {
+    bounds: WebChildBounds,
+    visible: bool,
+}
+
+/// 串行化主窗口内嵌子 WebView 的创建、显隐与销毁，并记住期望的可见几何状态，
+/// 以便主窗口从最小化或 Alt+Tab 切回后立即恢复原生子视图与 Z-order。
 #[derive(Default)]
 pub struct WebChildState {
     op_lock: AsyncMutex<()>,
+    tracked: StdMutex<HashMap<String, TrackedChildView>>,
+}
+
+impl WebChildState {
+    fn record_sync(&self, label: &str, bounds: Option<WebChildBounds>, visible: bool) {
+        let mut map = self.tracked.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(valid_bounds) = bounds.filter(|b| b.is_valid()) {
+            map.insert(
+                label.to_string(),
+                TrackedChildView {
+                    bounds: valid_bounds,
+                    visible,
+                },
+            );
+        } else if let Some(entry) = map.get_mut(label) {
+            entry.visible = visible;
+        }
+    }
+
+    fn remove_label(&self, label: &str) {
+        let mut map = self.tracked.lock().unwrap_or_else(|e| e.into_inner());
+        map.remove(label);
+    }
+
+    fn retain_labels(&self, live_labels: &std::collections::HashSet<String>) {
+        let mut map = self.tracked.lock().unwrap_or_else(|e| e.into_inner());
+        map.retain(|label, _| live_labels.contains(label));
+    }
+
+    /// 主窗口重新获焦、移动、缩放或从最小化恢复后，重申所有应显示的子 WebView 的边界与可见性，
+    /// 避免 Windows 下主 WebView `set_bounds` 或最小化 `hide()` 导致子视图停留在隐藏态/被遮压。
+    pub(crate) fn restore_visible_children(&self, app: &tauri::AppHandle) {
+        let visible_entries: Vec<(String, WebChildBounds)> = {
+            let map = self.tracked.lock().unwrap_or_else(|e| e.into_inner());
+            map.iter()
+                .filter(|(_, entry)| entry.visible && entry.bounds.is_valid())
+                .map(|(label, entry)| (label.clone(), entry.bounds))
+                .collect()
+        };
+
+        for (label, rect) in visible_entries {
+            let Some(webview) = app.get_webview(&label) else {
+                continue;
+            };
+            let _ = webview.set_bounds(tauri::Rect {
+                position: tauri::LogicalPosition::new(rect.x, rect.y).into(),
+                size: tauri::LogicalSize::new(rect.width, rect.height).into(),
+            });
+            let _ = webview.show();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -283,6 +343,8 @@ pub async fn web_child_sync(
     let minimized = main_window.is_minimized().unwrap_or(false);
     let bounds_valid = bounds.is_some_and(WebChildBounds::is_valid);
     let should_show = visible && bounds_valid && !minimized;
+
+    state.record_sync(&label, bounds, visible && bounds_valid);
 
     if let Some(webview) = app.get_webview(&label) {
         if let Some(rect) = bounds.filter(|b| b.is_valid()) {
@@ -420,6 +482,7 @@ pub async fn web_child_close(
 ) -> Result<(), String> {
     let _guard = state.op_lock.lock().await;
     let label = child_webview_label(tab_id);
+    state.remove_label(&label);
     if let Some(webview) = app.get_webview(&label) {
         let _ = webview.close();
     }
@@ -438,6 +501,7 @@ pub async fn web_child_prune(
         .into_iter()
         .map(child_webview_label)
         .collect();
+    state.retain_labels(&live_labels);
     let stale: Vec<_> = app
         .webviews()
         .into_iter()

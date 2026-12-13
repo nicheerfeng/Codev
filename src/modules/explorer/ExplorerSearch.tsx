@@ -146,7 +146,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
     ref,
   ) {
     const t = useT();
-    useFileIconsReady();
+    const iconsReady = useFileIconsReady();
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<SearchHit[]>([]);
     const [selectedIndex, setSelectedIndex] = useState(0);
@@ -436,7 +436,9 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
                 </div>
               ) : (
                 visible.map((hit, index) => {
-                  const url = hit.is_dir ? null : fileIconUrl(hit.name);
+                  const url = hit.is_dir
+                    ? null
+                    : fileIconUrl(hit.name, iconsReady);
                   const isSelected = selectedPaths.includes(hit.path);
                   const isActive = index === selectedIndex;
                   const menuPaths = isSelected ? selectedPaths : [hit.path];

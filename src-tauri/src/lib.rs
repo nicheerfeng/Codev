@@ -143,83 +143,98 @@ fn keep_main_webview_on_minimize(
         let _ = restore_collapsed_main_window(main, size, true);
     }
     let window = main.clone();
-    main.on_window_event(move |event| match event {
-        tauri::WindowEvent::Resized(size) => {
-            let minimized = window.is_minimized().unwrap_or(false);
-            let too_small = main_window_below_min_size(&window, *size);
-            log::info!(
-                "[Codev] main webview resize {}x{} scale={:.2} minimized={minimized} skip={}",
-                size.width,
-                size.height,
-                window.scale_factor().unwrap_or(1.0),
-                minimized || too_small
-            );
-            if minimized {
-                for (child_label, child_webview) in window.app_handle().webviews() {
-                    if child_label.starts_with("web-child-") {
-                        let _ = child_webview.hide();
+    main.on_window_event(move |event| {
+        let restore_web_children = |emit_event: bool| {
+            let app_handle = window.app_handle();
+            app_handle
+                .state::<web::WebChildState>()
+                .restore_visible_children(app_handle);
+            if emit_event {
+                let _ = app_handle.emit_to("main", "codev:main-window-restored", ());
+            }
+        };
+        match event {
+            tauri::WindowEvent::Resized(size) => {
+                let minimized = window.is_minimized().unwrap_or(false);
+                let too_small = main_window_below_min_size(&window, *size);
+                log::info!(
+                    "[Codev] main webview resize {}x{} scale={:.2} minimized={minimized} skip={}",
+                    size.width,
+                    size.height,
+                    window.scale_factor().unwrap_or(1.0),
+                    minimized || too_small
+                );
+                if minimized {
+                    for (child_label, child_webview) in window.app_handle().webviews() {
+                        if child_label.starts_with("web-child-") {
+                            let _ = child_webview.hide();
+                        }
+                    }
+                    return;
+                }
+                if too_small {
+                    let _ = restore_collapsed_main_window(&window, *size, false);
+                    return;
+                }
+                let _ = webview.set_bounds(tauri::Rect {
+                    position: tauri::PhysicalPosition::new(0, 0).into(),
+                    size: (*size).into(),
+                });
+                restore_web_children(true);
+            }
+            tauri::WindowEvent::ScaleFactorChanged {
+                scale_factor,
+                new_inner_size,
+                ..
+            } => {
+                let minimized = window.is_minimized().unwrap_or(false);
+                let too_small = main_window_below_min_size(&window, *new_inner_size);
+                log::info!(
+                    "[Codev] main webview scale changed {}x{} scale={:.2} minimized={minimized} skip={}",
+                    new_inner_size.width,
+                    new_inner_size.height,
+                    scale_factor,
+                    minimized || too_small
+                );
+                if minimized || too_small {
+                    return;
+                }
+                let _ = webview.set_bounds(tauri::Rect {
+                    position: tauri::PhysicalPosition::new(0, 0).into(),
+                    size: (*new_inner_size).into(),
+                });
+                restore_web_children(true);
+            }
+            tauri::WindowEvent::Moved(_) => {
+                if window.is_minimized().unwrap_or(false) {
+                    return;
+                }
+                if let Ok(size) = window.inner_size() {
+                    if !main_window_below_min_size(&window, size) {
+                        let _ = webview.set_bounds(tauri::Rect {
+                            position: tauri::PhysicalPosition::new(0, 0).into(),
+                            size: size.into(),
+                        });
+                        restore_web_children(false);
                     }
                 }
-                return;
             }
-            if too_small {
-                let _ = restore_collapsed_main_window(&window, *size, false);
-                return;
-            }
-            let _ = webview.set_bounds(tauri::Rect {
-                position: tauri::PhysicalPosition::new(0, 0).into(),
-                size: (*size).into(),
-            });
-        }
-        tauri::WindowEvent::ScaleFactorChanged {
-            scale_factor,
-            new_inner_size,
-            ..
-        } => {
-            let minimized = window.is_minimized().unwrap_or(false);
-            let too_small = main_window_below_min_size(&window, *new_inner_size);
-            log::info!(
-                "[Codev] main webview scale changed {}x{} scale={:.2} minimized={minimized} skip={}",
-                new_inner_size.width,
-                new_inner_size.height,
-                scale_factor,
-                minimized || too_small
-            );
-            if minimized || too_small {
-                return;
-            }
-            let _ = webview.set_bounds(tauri::Rect {
-                position: tauri::PhysicalPosition::new(0, 0).into(),
-                size: (*new_inner_size).into(),
-            });
-        }
-        tauri::WindowEvent::Moved(_) => {
-            if window.is_minimized().unwrap_or(false) {
-                return;
-            }
-            if let Ok(size) = window.inner_size() {
-                if !main_window_below_min_size(&window, size) {
-                    let _ = webview.set_bounds(tauri::Rect {
-                        position: tauri::PhysicalPosition::new(0, 0).into(),
-                        size: size.into(),
-                    });
+            tauri::WindowEvent::Focused(true) => {
+                if window.is_minimized().unwrap_or(false) {
+                    return;
+                }
+                if let Ok(size) = window.inner_size() {
+                    if !restore_collapsed_main_window(&window, size, false) {
+                        let _ = webview.set_bounds(tauri::Rect {
+                            position: tauri::PhysicalPosition::new(0, 0).into(),
+                            size: size.into(),
+                        });
+                        restore_web_children(true);
+                    }
                 }
             }
+            _ => {}
         }
-        tauri::WindowEvent::Focused(true) => {
-            if window.is_minimized().unwrap_or(false) {
-                return;
-            }
-            if let Ok(size) = window.inner_size() {
-                if !restore_collapsed_main_window(&window, size, false) {
-                    let _ = webview.set_bounds(tauri::Rect {
-                        position: tauri::PhysicalPosition::new(0, 0).into(),
-                        size: size.into(),
-                    });
-                }
-            }
-        }
-        _ => {}
     });
 }
 

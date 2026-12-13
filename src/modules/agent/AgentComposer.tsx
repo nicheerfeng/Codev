@@ -1007,6 +1007,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         />
         {trigger && (
           <div
+            data-web-overlay="true"
             className="agent-invocation-menu reader-scrollbar"
             role="listbox"
             aria-label={trigger.prefix === "$" ? "技能" : "命令与技能"}

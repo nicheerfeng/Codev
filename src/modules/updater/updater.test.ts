@@ -16,9 +16,14 @@ const mocks = vi.hoisted(() => ({
   updaterCancelDownload: vi.fn(),
   updaterInstallAndRestart: vi.fn(),
   flushUiState: vi.fn(async () => undefined),
+  flushPendingDraftSave: vi.fn(),
   listen: vi.fn(async () => () => {}),
   toastInfo: vi.fn(),
   toastError: vi.fn(),
+}));
+
+vi.mock("@/modules/agent", () => ({
+  flushPendingDraftSave: mocks.flushPendingDraftSave,
 }));
 
 vi.mock("@/shared/ipc", () => ({
@@ -131,11 +136,44 @@ describe("updater store", () => {
     expect(mocks.toastInfo).toHaveBeenCalledTimes(1);
   });
 
-  it("flushes UI state before invoking updater_install_and_restart", async () => {
-    mocks.updaterInstallAndRestart.mockResolvedValue(undefined);
+  it("clears dismissed version on manual check even when current snapshot has no latestVersion yet", async () => {
+    const store = useUpdaterStore.getState();
+    store.setReadyToastEnabled(true);
+    store.dismissVersion("1.2.6");
+    // Simulate post-restart state where snapshot.latestVersion is still null.
+    expect(useUpdaterStore.getState().snapshot.latestVersion).toBeNull();
 
-    await useUpdaterStore.getState().installAndRestart();
+    mocks.updaterCheck.mockResolvedValue(
+      makeSnapshot({
+        phase: "ready",
+        latestVersion: "1.2.6",
+        sha256Verified: true,
+      }),
+    );
 
+    await store.checkForUpdates({ manual: true, autoDownload: true });
+    expect(useUpdaterStore.getState().dismissedVersion).toBeNull();
+    expect(mocks.toastInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it("flushes drafts and UI state before invoking updater_install_and_restart and deduplicates concurrent calls", async () => {
+    const holder: { resolve: (() => void) | null } = { resolve: null };
+    mocks.updaterInstallAndRestart.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          holder.resolve = resolve;
+        }),
+    );
+
+    const p1 = useUpdaterStore.getState().installAndRestart();
+    const p2 = useUpdaterStore.getState().installAndRestart();
+    await vi.waitFor(() => {
+      expect(holder.resolve).not.toBeNull();
+    });
+    holder.resolve?.();
+    await Promise.all([p1, p2]);
+
+    expect(mocks.flushPendingDraftSave).toHaveBeenCalledTimes(1);
     expect(mocks.flushUiState).toHaveBeenCalledTimes(1);
     expect(mocks.updaterInstallAndRestart).toHaveBeenCalledTimes(1);
     expect(mocks.flushUiState.mock.invocationCallOrder[0]).toBeLessThan(

@@ -7,9 +7,9 @@ use apply::{
     write_manifest, StagedManifest,
 };
 use assets::{
-    detect_current_install_mode, is_newer_version, normalize_version, parse_sha256_checksum,
-    select_release_asset, validate_download_url, MatchedAsset, ReleaseAsset, UpdaterPhase,
-    UpdaterSnapshot,
+    current_exe_prefers_opaque, detect_current_install_mode, is_newer_version, normalize_version,
+    parse_sha256_checksum, select_release_asset_with_variant, validate_download_url, InstallMode,
+    MatchedAsset, ReleaseAsset, UpdaterPhase, UpdaterSnapshot,
 };
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -98,7 +98,7 @@ fn hydrate_idle_from_disk(state: &UpdaterState, identifier: &str) -> UpdaterSnap
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     let mode = detect_current_install_mode(identifier);
     let staged = if mode.can_in_place_update() {
-        load_verified_staged_manifest(&current)
+        load_verified_staged_manifest(&current, mode)
     } else {
         None
     };
@@ -209,17 +209,46 @@ fn fetch_latest_github_release() -> Result<ParsedLatestRelease, String> {
     })
 }
 
+fn get_following_validated_redirects(
+    initial_url: &str,
+    timeout: Duration,
+) -> Result<ureq::Response, String> {
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(timeout)
+        .build();
+    let mut current_url = initial_url.to_string();
+    for _ in 0..8 {
+        validate_download_url(&current_url)?;
+        let response = agent
+            .get(&current_url)
+            .set("User-Agent", "Codev")
+            .call()
+            .map_err(|err| format!("下载请求失败：{err}"))?;
+        let status = response.status();
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let location = response
+                .header("Location")
+                .ok_or_else(|| format!("下载重定向缺少 Location 头（HTTP {status}）"))?;
+            let next = url::Url::parse(&current_url)
+                .and_then(|base| base.join(location))
+                .map_err(|e| format!("解析重定向地址失败：{e}"))?;
+            current_url = next.to_string();
+            continue;
+        }
+        return Ok(response);
+    }
+    Err("更新包下载重定向次数过多".to_string())
+}
+
 fn resolve_checksum_for_asset(matched: &MatchedAsset) -> Option<String> {
     if let Some(ref hex) = matched.expected_sha256 {
         return Some(hex.clone());
     }
     let checksum_asset = matched.checksum_asset.as_ref()?;
-    validate_download_url(&checksum_asset.download_url).ok()?;
-    let response = ureq::get(&checksum_asset.download_url)
-        .set("User-Agent", "Codev")
-        .timeout(Duration::from_secs(12))
-        .call()
-        .ok()?;
+    let response =
+        get_following_validated_redirects(&checksum_asset.download_url, Duration::from_secs(12))
+            .ok()?;
     if response.status() >= 400 {
         return None;
     }
@@ -227,24 +256,31 @@ fn resolve_checksum_for_asset(matched: &MatchedAsset) -> Option<String> {
     parse_sha256_checksum(&body, &matched.asset.name)
 }
 
-fn check_existing_staged_version(version: &str, expected_asset: &str) -> Option<(PathBuf, StagedManifest)> {
+fn check_existing_staged_version(
+    mode: InstallMode,
+    version: &str,
+    expected_asset: &str,
+) -> Option<(PathBuf, StagedManifest)> {
     let cache_root = stage_cache_dir().ok()?;
-    let dir = version_stage_dir(&cache_root, version).ok()?;
+    let dir = version_stage_dir(&cache_root, mode, version).ok()?;
     let manifest_raw = fs::read_to_string(dir.join("manifest.json")).ok()?;
     let manifest = serde_json::from_str::<StagedManifest>(&manifest_raw).ok()?;
-    if manifest.version != version || manifest.asset_name != expected_asset {
+    if manifest.version != version
+        || manifest.install_mode != mode
+        || manifest.asset_name != expected_asset
+        || !manifest.sha256_verified
+    {
         return None;
     }
+    let expected = manifest.sha256.as_ref()?;
     let safe = sanitize_asset_filename(&manifest.file_name).ok()?;
     let staged = dir.join(safe);
     let meta = fs::metadata(&staged).ok()?;
     if !meta.is_file() || meta.len() != manifest.total_bytes || manifest.total_bytes == 0 {
         return None;
     }
-    if let Some(ref expected) = manifest.sha256 {
-        if compute_file_sha256(&staged).ok().as_deref() != Some(expected.as_str()) {
-            return None;
-        }
+    if compute_file_sha256(&staged).ok().as_deref() != Some(expected.as_str()) {
+        return None;
     }
     Some((staged, manifest))
 }
@@ -252,6 +288,7 @@ fn check_existing_staged_version(version: &str, expected_asset: &str) -> Option<
 fn run_download_blocking(
     app: &AppHandle,
     state: &UpdaterState,
+    install_mode: InstallMode,
     version: &str,
     matched: &MatchedAsset,
 ) -> UpdaterSnapshot {
@@ -283,7 +320,15 @@ fn run_download_blocking(
         }
     };
 
-    let expected_sha256 = resolve_checksum_for_asset(matched);
+    let Some(expected_sha256) = resolve_checksum_for_asset(matched) else {
+        return update_and_emit(app, state, |inner| {
+            inner.snapshot.phase = UpdaterPhase::Error;
+            inner.snapshot.error = Some(
+                "未获取到发行包的 SHA-256 校验值，已拒绝原地更新；请前往 Release 页面手动核验下载"
+                    .to_string(),
+            );
+        });
+    };
     let cache_root = match stage_cache_dir() {
         Ok(dir) => dir,
         Err(err) => {
@@ -293,7 +338,7 @@ fn run_download_blocking(
             });
         }
     };
-    let version_dir = match version_stage_dir(&cache_root, version) {
+    let version_dir = match version_stage_dir(&cache_root, install_mode, version) {
         Ok(dir) => dir,
         Err(err) => {
             return update_and_emit(app, state, |inner| {
@@ -305,11 +350,10 @@ fn run_download_blocking(
     let part_path = version_dir.join(format!("{safe_name}.part"));
     let final_path = version_dir.join(&safe_name);
 
-    let response = match ureq::get(&matched.asset.download_url)
-        .set("User-Agent", "Codev")
-        .timeout(Duration::from_secs(300))
-        .call()
-    {
+    let response = match get_following_validated_redirects(
+        &matched.asset.download_url,
+        Duration::from_secs(300),
+    ) {
         Ok(resp) => resp,
         Err(err) => {
             return update_and_emit(app, state, |inner| {
@@ -421,19 +465,13 @@ fn run_download_blocking(
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    let sha256_verified = match expected_sha256.as_ref() {
-        Some(expected) => {
-            if &actual_sha256 != expected {
-                let _ = fs::remove_file(&part_path);
-                return update_and_emit(app, state, |inner| {
-                    inner.snapshot.phase = UpdaterPhase::Error;
-                    inner.snapshot.error = Some("更新包 SHA-256 校验失败，已清理缓存".to_string());
-                });
-            }
-            true
-        }
-        None => false,
-    };
+    if actual_sha256 != expected_sha256 {
+        let _ = fs::remove_file(&part_path);
+        return update_and_emit(app, state, |inner| {
+            inner.snapshot.phase = UpdaterPhase::Error;
+            inner.snapshot.error = Some("更新包 SHA-256 校验失败，已清理缓存".to_string());
+        });
+    }
 
     if final_path.exists() {
         let _ = fs::remove_file(&final_path);
@@ -448,10 +486,11 @@ fn run_download_blocking(
 
     let manifest = StagedManifest {
         version: version.to_string(),
+        install_mode,
         asset_name: matched.asset.name.clone(),
         file_name: safe_name,
         sha256: Some(actual_sha256.clone()),
-        sha256_verified,
+        sha256_verified: true,
         total_bytes: downloaded,
     };
     if let Err(err) = write_manifest(&version_dir, &manifest) {
@@ -461,13 +500,13 @@ fn run_download_blocking(
             inner.snapshot.error = Some(err);
         });
     }
-    prune_old_staged_versions(&cache_root, version);
+    prune_old_staged_versions(&cache_root, install_mode, version);
 
     update_and_emit(app, state, |inner| {
         inner.snapshot.phase = UpdaterPhase::Ready;
         inner.snapshot.downloaded_bytes = downloaded;
         inner.snapshot.total_bytes = Some(downloaded);
-        inner.snapshot.sha256_verified = sha256_verified;
+        inner.snapshot.sha256_verified = true;
         inner.snapshot.staged_path = Some(final_path.to_string_lossy().to_string());
         inner.snapshot.error = None;
         inner.expected_sha256 = Some(actual_sha256);
@@ -536,10 +575,16 @@ pub async fn updater_check(
             });
         }
 
-        let matched = select_release_asset(install_mode, std::env::consts::ARCH, &release.assets);
+        let prefer_opaque = current_exe_prefers_opaque();
+        let matched = select_release_asset_with_variant(
+            install_mode,
+            std::env::consts::ARCH,
+            &release.assets,
+            prefer_opaque,
+        );
         if let Some(ref m) = matched {
             if let Some((staged_path, manifest)) =
-                check_existing_staged_version(&release.version, &m.asset.name)
+                check_existing_staged_version(install_mode, &release.version, &m.asset.name)
             {
                 return update_and_emit(&app, &state_cloned, |inner| {
                     inner.snapshot.phase = UpdaterPhase::Ready;
@@ -578,7 +623,7 @@ pub async fn updater_check(
 
         if auto_download && install_mode.can_in_place_update() {
             if let Some(ref m) = matched {
-                return run_download_blocking(&app, &state_cloned, &release.version, m);
+                return run_download_blocking(&app, &state_cloned, install_mode, &release.version, m);
             }
         }
         snap
@@ -615,7 +660,13 @@ pub async fn updater_download(
             return current_snap;
         }
 
-        run_download_blocking(&app, &state_cloned, &version, &matched)
+        run_download_blocking(
+            &app,
+            &state_cloned,
+            current_snap.install_mode,
+            &version,
+            &matched,
+        )
     })
     .await
     .map_err(|e| e.to_string())
@@ -637,28 +688,32 @@ pub async fn updater_install_and_restart(
     let state_cloned = state.inner().clone();
     let app_for_blocking = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let (phase, mode, staged_path, expected_sha) = {
+        let (phase, mode, staged_path, expected_sha, sha256_verified) = {
             let guard = state_cloned.inner.lock().unwrap_or_else(|e| e.into_inner());
             (
                 guard.snapshot.phase,
                 guard.snapshot.install_mode,
                 guard.snapshot.staged_path.clone(),
                 guard.expected_sha256.clone(),
+                guard.snapshot.sha256_verified,
             )
         };
 
         if phase != UpdaterPhase::Ready {
             return Err("更新尚未下载就绪".to_string());
         }
+        if !sha256_verified {
+            return Err("更新包未通过 SHA-256 校验，禁止原地覆盖安装".to_string());
+        }
+        let expected = expected_sha
+            .ok_or_else(|| "缺少更新包 SHA-256 摘要，请重新下载".to_string())?;
         let staged = staged_path
             .map(PathBuf::from)
             .ok_or_else(|| "找不到已下载的更新安装包".to_string())?;
 
-        if let Some(ref expected) = expected_sha {
-            let actual = compute_file_sha256(&staged)?;
-            if &actual != expected {
-                return Err("本地预下载安装包校验失败，请重新下载".to_string());
-            }
+        let actual = compute_file_sha256(&staged)?;
+        if actual != expected {
+            return Err("本地预下载安装包校验失败，请重新下载".to_string());
         }
         update_and_emit(&app_for_blocking, &state_cloned, |inner| {
             inner.snapshot.phase = UpdaterPhase::Installing;

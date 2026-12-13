@@ -155,7 +155,7 @@ export function TabBar({
   compact,
 }: Props) {
   const translate = useT();
-  useFileIconsReady();
+  const iconsReady = useFileIconsReady();
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -499,7 +499,7 @@ export function TabBar({
                               className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg cursor-default focus:bg-accent focus:text-accent-foreground"
                             >
                               <img
-                                src={fileIconUrl(t.title)}
+                                src={fileIconUrl(t.title, iconsReady)}
                                 className="size-3.5 shrink-0 object-contain"
                                 alt=""
                               />
@@ -543,7 +543,7 @@ export function TabBar({
                                   className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg cursor-default focus:bg-accent focus:text-accent-foreground"
                                 >
                                   <img
-                                    src={fileIconUrl(`dummy.${lang.ext}`)}
+                                    src={fileIconUrl(`dummy.${lang.ext}`, iconsReady)}
                                     className="size-3.5 shrink-0 object-contain"
                                     alt=""
                                   />
@@ -794,7 +794,7 @@ function DropIndicator() {
 }
 
 export function TabIcon({ tab }: { tab: Tab }) {
-  useFileIconsReady();
+  const iconsReady = useFileIconsReady();
   if (tab.kind === "web") {
     return (
       <HugeiconsIcon
@@ -808,8 +808,8 @@ export function TabIcon({ tab }: { tab: Tab }) {
   if (isFileTab(tab)) {
     const url =
       tab.kind === "editor" && tab.overrideLanguage
-        ? fileIconUrl(`dummy.${tab.overrideLanguage}`)
-        : fileIconUrl(tab.title);
+        ? fileIconUrl(`dummy.${tab.overrideLanguage}`, iconsReady)
+        : fileIconUrl(tab.title, iconsReady);
     return url ? (
       <img
         src={url}

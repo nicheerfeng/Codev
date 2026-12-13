@@ -37,6 +37,7 @@ export type RootRevealRequest = {
 
 type UseRootActionsOptions = {
   roots: string[];
+  activeRoot: string | null;
   containerRef: RefObject<HTMLDivElement | null>;
   treeRefs: MutableRefObject<Map<string, RootTreeHandle>>;
   organizationRef: MutableRefObject<WorkspaceOrganization>;
@@ -59,6 +60,7 @@ type UseRootActionsOptions = {
 /** 封装工作区根目录的添加、重命名、移除、定位滚动与文件夹拖入导入逻辑。 */
 export function useRootActions({
   roots,
+  activeRoot,
   containerRef,
   treeRefs,
   organizationRef,
@@ -79,23 +81,67 @@ export function useRootActions({
     useState<RootRevealRequest | null>(null);
   const pendingRevealRootRef = useRef<string | null>(null);
 
-  const addDroppedRoots = useCallback(
-    (paths: string[]) => {
-      for (const rawPath of paths) {
-        const normalized = rawPath.replace(/\\/g, "/");
-        const existing = roots.find(
-          (r) => rootCollapseKey(r) === rootCollapseKey(normalized),
+  const resolveImplicitTargetGroupId = useCallback(
+    (fallbackRoot?: string | null): string | undefined => {
+      const org = organizationRef.current;
+      if (org.groups.length === 0) return undefined;
+      const anchor = fallbackRoot ?? activeRoot;
+      if (anchor) {
+        const anchorGroup = getRootGroupId(org, anchor);
+        if (anchorGroup !== DEFAULT_WORKSPACE_GROUP_ID) {
+          return anchorGroup;
+        }
+      }
+      return undefined;
+    },
+    [activeRoot, organizationRef],
+  );
+
+  const addRootIntoGroup = useCallback(
+    (rawPath: string, targetGroupId?: string) => {
+      const normalized = rawPath.replace(/\\/g, "/");
+      const existing = roots.find(
+        (r) => rootCollapseKey(r) === rootCollapseKey(normalized),
+      );
+      if (targetGroupId !== undefined) {
+        updateOrganization((prev) =>
+          assignRootToGroup(prev, normalized, targetGroupId, true),
         );
-        const ownerGroup = existing
-          ? getRootGroupId(organizationRef.current, existing)
-          : DEFAULT_WORKSPACE_GROUP_ID;
+      } else if (existing) {
+        const ownerGroup = getRootGroupId(organizationRef.current, existing);
         updateOrganization((prev) =>
           setGroupCollapsed(prev, ownerGroup, false),
         );
-        onAddRoot(normalized);
+      } else {
+        const implicitGroupId = resolveImplicitTargetGroupId();
+        if (implicitGroupId !== undefined) {
+          updateOrganization((prev) =>
+            assignRootToGroup(prev, normalized, implicitGroupId, true),
+          );
+        } else {
+          updateOrganization((prev) =>
+            setGroupCollapsed(prev, DEFAULT_WORKSPACE_GROUP_ID, false),
+          );
+        }
+      }
+      onAddRoot(normalized);
+    },
+    [
+      onAddRoot,
+      organizationRef,
+      resolveImplicitTargetGroupId,
+      roots,
+      updateOrganization,
+    ],
+  );
+
+  const addDroppedRoots = useCallback(
+    (paths: string[], targetGroupId?: string) => {
+      for (const rawPath of paths) {
+        addRootIntoGroup(rawPath, targetGroupId);
       }
     },
-    [onAddRoot, organizationRef, roots, updateOrganization],
+    [addRootIntoGroup],
   );
 
   useWorkspaceFolderDrop({ onAddRoot: addDroppedRoots });
@@ -110,29 +156,13 @@ export function useRootActions({
       })
         .then((result) => {
           if (typeof result !== "string") return;
-          const normalized = result.replace(/\\/g, "/");
-          if (targetGroupId !== undefined) {
-            updateOrganization((prev) =>
-              assignRootToGroup(prev, normalized, targetGroupId, true),
-            );
-          } else {
-            const existing = roots.find(
-              (r) => rootCollapseKey(r) === rootCollapseKey(normalized),
-            );
-            const ownerGroup = existing
-              ? getRootGroupId(organizationRef.current, existing)
-              : DEFAULT_WORKSPACE_GROUP_ID;
-            updateOrganization((prev) =>
-              setGroupCollapsed(prev, ownerGroup, false),
-            );
-          }
-          onAddRoot(normalized);
+          addRootIntoGroup(result, targetGroupId);
         })
         .catch((cause) => {
           console.error("[Codev] folder picker failed:", cause);
         });
     },
-    [onAddRoot, organizationRef, roots, t, updateOrganization],
+    [addRootIntoGroup, t],
   );
 
   const removeRoot = useCallback(
@@ -291,6 +321,7 @@ export function useRootActions({
 
   return {
     rootRevealRequest,
+    addRootIntoGroup,
     requestAddFolder,
     removeRoot,
     handleTreePathRenamed,

@@ -180,8 +180,17 @@ impl Host {
                         &text(payload, "title"),
                     )?
                 };
-                let driver = super::driver::driver_for(&harness_id);
+                let harness_kind = self
+                    .harnesses()
+                    .into_iter()
+                    .find(|d| d.id == harness_id)
+                    .map(|d| d.kind)
+                    .unwrap_or_else(|| "acp".to_string());
+                let driver = super::driver::driver_for_kind(&harness_id, &harness_kind);
                 if driver.wire() == Wire::Pi {
+                    self.update(&id, None, |view| {
+                        view.capabilities = driver.baseline_capabilities();
+                    });
                     if lock(&self.pi_model_catalog).revision.is_empty() {
                         let _ = self.refresh_pi_model_catalog();
                     }
@@ -241,7 +250,6 @@ impl Host {
                     self.ensure_runtime(id).await?;
                 }
                 let result = session_view_for(self.view(id)?, principal);
-                self.sync_published_messages(id);
                 Ok(result)
             }
             "session.history" => {
@@ -618,6 +626,66 @@ impl Host {
                 } else { None };
                 if _profile.is_some() {
                     self.check_pi_rust_provider_concurrency(id, Some(&text(payload, "provider")))?;
+                }
+                if operation == "session.compact" {
+                    if runtime.bridge.wire != Wire::Pi {
+                        return Err("该代理没有声明压缩能力".into());
+                    }
+                    {
+                        let _gate = runtime.gate.lock().await;
+                        let view = self.view(id)?;
+                        if view.busy() {
+                            return Err("当前会话正在运行，请稍后压缩上下文".into());
+                        }
+                        if let Some(pi) = runtime.pi_state() {
+                            pi.compacting
+                                .store(true, std::sync::atomic::Ordering::Release);
+                        }
+                        self.update(id, Some(&runtime.instance), |v| {
+                            v.state = SessionPhase::Compacting.as_str().into();
+                            v.error = None;
+                        });
+                    }
+                    self.flush();
+
+                    // 在不持有 runtime.gate 的情况下等待耗时压缩，允许用户在压缩期间正常排队消息。
+                    let rpc_result = runtime
+                        .bridge
+                        .request(
+                            "compact",
+                            json!({"customInstructions": payload.get("instructions")}),
+                            Duration::from_secs(3600),
+                        )
+                        .await;
+                    let refresh_result = if rpc_result.is_ok() {
+                        self.refresh_pi(id, &runtime, true).await
+                    } else {
+                        Ok(())
+                    };
+
+                    let should_drain = {
+                        let _gate = runtime.gate.lock().await;
+                        if let Some(pi) = runtime.pi_state() {
+                            pi.compacting
+                                .store(false, std::sync::atomic::Ordering::Release);
+                        }
+                        let mut became_idle = false;
+                        self.update(id, Some(&runtime.instance), |v| {
+                            if v.state == SessionPhase::Compacting.as_str() {
+                                v.state = SessionPhase::Idle.as_str().into();
+                                became_idle = true;
+                            }
+                        });
+                        became_idle && rpc_result.is_ok() && refresh_result.is_ok()
+                    };
+                    self.flush();
+
+                    let result = rpc_result?;
+                    refresh_result?;
+                    if should_drain {
+                        self.turn_finished(id, &runtime);
+                    }
+                    return Ok(result);
                 }
                 let _gate = runtime.gate.lock().await;
                 let view = self.view(id)?;
@@ -1037,6 +1105,8 @@ impl Host {
                     } else {
                         view.queue.push(item);
                     }
+                    // 用户主动加入新的排队消息，恢复队列自动出队，不再被历史停止状态锁死。
+                    view.queue_paused = false;
                     view.revision += 1;
                     view.binding.updated_at = now();
                     let cleared = clear_temporary(view);
@@ -1050,6 +1120,7 @@ impl Host {
                 }
             } else {
                 view.state = SessionPhase::Working.as_str().into();
+                view.queue_paused = false;
                 view.binding.archived = false;
                 view.error = None;
                 view.binding.updated_at = now();

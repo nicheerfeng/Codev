@@ -1,3 +1,4 @@
+import { flushPendingDraftSave } from "@/modules/agent";
 import {
   readNullableString,
   removeKey,
@@ -80,6 +81,8 @@ type UpdaterStoreState = {
 
 let initPromise: Promise<void> | null = null;
 let unlistenState: UnlistenFn | null = null;
+let downloadInFlight: Promise<UpdaterSnapshot> | null = null;
+let installInFlight: Promise<void> | null = null;
 
 function maybeNotifyReady(
   snapshot: UpdaterSnapshot,
@@ -179,12 +182,15 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     if (current.phase === "checking" || current.phase === "downloading") {
       return current;
     }
-    if (manual && current.latestVersion === get().dismissedVersion) {
+    if (manual && get().dismissedVersion) {
       get().clearDismissedVersion();
     }
     set({ busy: true });
     try {
       const next = await updaterCheck(autoDownload);
+      if (manual && next.latestVersion && next.latestVersion === get().dismissedVersion) {
+        get().clearDismissedVersion();
+      }
       get().applySnapshot(next);
       return next;
     } finally {
@@ -201,20 +207,29 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   downloadUpdate: async () => {
     const current = get().snapshot;
     if (!isTauri() || !current.canInPlaceUpdate) return current;
-    set({ busy: true });
-    try {
-      const next = await updaterDownload();
-      get().applySnapshot(next);
-      return next;
-    } finally {
-      const latestPhase = get().snapshot.phase;
-      set({
-        busy:
-          latestPhase === "checking" ||
-          latestPhase === "downloading" ||
-          latestPhase === "installing",
-      });
+    if (downloadInFlight) return downloadInFlight;
+    if (current.phase === "downloading" || current.phase === "installing") {
+      return current;
     }
+    set({ busy: true });
+    const run = (async () => {
+      try {
+        const next = await updaterDownload();
+        get().applySnapshot(next);
+        return next;
+      } finally {
+        downloadInFlight = null;
+        const latestPhase = get().snapshot.phase;
+        set({
+          busy:
+            latestPhase === "checking" ||
+            latestPhase === "downloading" ||
+            latestPhase === "installing",
+        });
+      }
+    })();
+    downloadInFlight = run;
+    return run;
   },
 
   cancelDownload: async () => {
@@ -224,15 +239,24 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
 
   installAndRestart: async () => {
     if (!isTauri()) return;
-    await flushUiState().catch(() => undefined);
-    try {
-      await updaterInstallAndRestart();
-    } catch (error) {
-      toast.error("原地重启更新失败", {
-        description: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
-    }
+    if (installInFlight) return installInFlight;
+    if (get().snapshot.phase === "installing") return;
+    const run = (async () => {
+      flushPendingDraftSave();
+      await flushUiState().catch(() => undefined);
+      try {
+        await updaterInstallAndRestart();
+      } catch (error) {
+        toast.error("原地重启更新失败", {
+          description: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      } finally {
+        installInFlight = null;
+      }
+    })();
+    installInFlight = run;
+    return run;
   },
 
   dismissVersion: (version) => {
@@ -294,6 +318,8 @@ export function useUpdaterScheduler(options: {
 
 export function resetUpdaterStoreForTest(): void {
   initPromise = null;
+  downloadInFlight = null;
+  installInFlight = null;
   unlistenState?.();
   unlistenState = null;
   useUpdaterStore.setState({

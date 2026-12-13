@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
@@ -8,7 +8,7 @@ const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "github-releases.githubusercontent.com",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InstallMode {
     WindowsPortable,
@@ -20,6 +20,15 @@ pub enum InstallMode {
 impl InstallMode {
     pub fn can_in_place_update(self) -> bool {
         !matches!(self, Self::ExternalManual)
+    }
+
+    pub fn cache_key(self) -> &'static str {
+        match self {
+            Self::WindowsPortable => "windows-portable",
+            Self::WindowsNsis => "windows-nsis",
+            Self::LinuxAppImage => "linux-appimage",
+            Self::ExternalManual => "external-manual",
+        }
     }
 }
 
@@ -280,10 +289,26 @@ fn find_checksum_asset(asset_name: &str, assets: &[ReleaseAsset]) -> Option<Rele
         .cloned()
 }
 
+pub fn current_exe_prefers_opaque() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().and_then(|s| s.to_str()).map(str::to_ascii_lowercase))
+        .is_some_and(|name| name.contains("opaque"))
+}
+
 pub fn select_release_asset(
     mode: InstallMode,
     arch: &str,
     assets: &[ReleaseAsset],
+) -> Option<MatchedAsset> {
+    select_release_asset_with_variant(mode, arch, assets, false)
+}
+
+pub fn select_release_asset_with_variant(
+    mode: InstallMode,
+    arch: &str,
+    assets: &[ReleaseAsset],
+    prefer_opaque: bool,
 ) -> Option<MatchedAsset> {
     if !mode.can_in_place_update() {
         return None;
@@ -311,7 +336,8 @@ pub fn select_release_asset(
         })
         .min_by_key(|asset| {
             let lower = asset.name.to_ascii_lowercase();
-            if lower.contains("opaque") { 1 } else { 0 }
+            let is_opaque = lower.contains("opaque");
+            if is_opaque == prefer_opaque { 0 } else { 1 }
         })?
         .clone();
 
@@ -431,6 +457,18 @@ mod tests {
         assert_eq!(portable.asset.name, "Codev-1.2.6-Windows-x64-Portable.exe");
         assert_eq!(portable.expected_sha256, Some("a".repeat(64)));
         assert!(portable.checksum_asset.is_none());
+
+        let portable_opaque = select_release_asset_with_variant(
+            InstallMode::WindowsPortable,
+            "x86_64",
+            &assets,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            portable_opaque.asset.name,
+            "Codev-1.2.6-Windows-x64-Portable-Opaque.exe"
+        );
 
         let setup = select_release_asset(InstallMode::WindowsNsis, "x86_64", &assets).unwrap();
         assert_eq!(setup.asset.name, "Codev-1.2.6-Windows-x64-Setup.exe");

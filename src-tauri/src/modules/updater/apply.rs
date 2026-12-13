@@ -10,6 +10,7 @@ use super::assets::InstallMode;
 #[serde(rename_all = "camelCase")]
 pub struct StagedManifest {
     pub version: String,
+    pub install_mode: InstallMode,
     pub asset_name: String,
     pub file_name: String,
     pub sha256: Option<String>,
@@ -26,7 +27,17 @@ pub fn stage_cache_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-pub fn version_stage_dir(cache_root: &Path, version: &str) -> Result<PathBuf, String> {
+pub fn mode_stage_dir(cache_root: &Path, mode: InstallMode) -> Result<PathBuf, String> {
+    let dir = cache_root.join(mode.cache_key());
+    fs::create_dir_all(&dir).map_err(|e| format!("创建安装模式缓存目录失败：{e}"))?;
+    Ok(dir)
+}
+
+pub fn version_stage_dir(
+    cache_root: &Path,
+    mode: InstallMode,
+    version: &str,
+) -> Result<PathBuf, String> {
     if version.is_empty()
         || version.contains('/')
         || version.contains('\\')
@@ -34,7 +45,7 @@ pub fn version_stage_dir(cache_root: &Path, version: &str) -> Result<PathBuf, St
     {
         return Err("无效的更新版本号".to_string());
     }
-    let dir = cache_root.join(version);
+    let dir = mode_stage_dir(cache_root, mode)?.join(version);
     fs::create_dir_all(&dir).map_err(|e| format!("创建版本缓存目录失败：{e}"))?;
     Ok(dir)
 }
@@ -73,8 +84,11 @@ pub fn cleanup_previous_swap_backup() {
     }
 }
 
-pub fn prune_old_staged_versions(cache_root: &Path, keep_version: &str) {
-    let Ok(entries) = fs::read_dir(cache_root) else {
+pub fn prune_old_staged_versions(cache_root: &Path, mode: InstallMode, keep_version: &str) {
+    let Ok(mode_root) = mode_stage_dir(cache_root, mode) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(&mode_root) else {
         return;
     };
     for entry in entries.flatten() {
@@ -108,9 +122,13 @@ pub fn compute_file_sha256(path: &Path) -> Result<String, String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-pub fn load_verified_staged_manifest(current_version: &str) -> Option<(StagedManifest, PathBuf)> {
-    let cache_root = stage_cache_dir().ok()?;
-    let entries = fs::read_dir(&cache_root).ok()?;
+pub fn load_verified_staged_manifest_in(
+    cache_root: &Path,
+    current_version: &str,
+    expected_mode: InstallMode,
+) -> Option<(StagedManifest, PathBuf)> {
+    let mode_root = cache_root.join(expected_mode.cache_key());
+    let entries = fs::read_dir(&mode_root).ok()?;
     let mut best: Option<(StagedManifest, PathBuf)> = None;
 
     for entry in entries.flatten() {
@@ -123,6 +141,15 @@ pub fn load_verified_staged_manifest(current_version: &str) -> Option<(StagedMan
             continue;
         };
         let Ok(manifest) = serde_json::from_str::<StagedManifest>(&raw) else {
+            continue;
+        };
+        if manifest.install_mode != expected_mode {
+            continue;
+        }
+        if !manifest.sha256_verified {
+            continue;
+        }
+        let Some(ref expected_sha) = manifest.sha256 else {
             continue;
         };
         if !super::assets::is_newer_version(&manifest.version, current_version) {
@@ -138,6 +165,9 @@ pub fn load_verified_staged_manifest(current_version: &str) -> Option<(StagedMan
         if !meta.is_file() || meta.len() != manifest.total_bytes || manifest.total_bytes == 0 {
             continue;
         }
+        if compute_file_sha256(&staged_file).ok().as_deref() != Some(expected_sha.as_str()) {
+            continue;
+        }
         let replace_best = best
             .as_ref()
             .is_none_or(|(prev, _)| super::assets::is_newer_version(&manifest.version, &prev.version));
@@ -147,6 +177,14 @@ pub fn load_verified_staged_manifest(current_version: &str) -> Option<(StagedMan
     }
 
     best
+}
+
+pub fn load_verified_staged_manifest(
+    current_version: &str,
+    expected_mode: InstallMode,
+) -> Option<(StagedManifest, PathBuf)> {
+    let cache_root = stage_cache_dir().ok()?;
+    load_verified_staged_manifest_in(&cache_root, current_version, expected_mode)
 }
 
 pub fn write_manifest(dir: &Path, manifest: &StagedManifest) -> Result<(), String> {
@@ -168,26 +206,65 @@ const WINDOWS_SWAP_SCRIPT: &str = r#"param(
 
 $ErrorActionPreference = 'Stop'
 $deadline = (Get-Date).AddSeconds(30)
+$exited = $false
 while ((Get-Date) -lt $deadline) {
-  if (-not (Get-Process -Id $CurrentPid -ErrorAction SilentlyContinue)) { break }
+  if (-not (Get-Process -Id $CurrentPid -ErrorAction SilentlyContinue)) {
+    $exited = $true
+    break
+  }
   Start-Sleep -Milliseconds 150
 }
-Start-Sleep -Milliseconds 180
+if (-not $exited) {
+  exit 1
+}
+Start-Sleep -Milliseconds 200
+
+function Invoke-WithRetry {
+  param(
+    [Parameter(Mandatory=$true)][scriptblock]$Action,
+    [int]$Attempts = 20,
+    [int]$DelayMs = 250
+  )
+  for ($i = 1; $i -le $Attempts; $i++) {
+    try {
+      & $Action
+      return
+    } catch {
+      if ($i -eq $Attempts) { throw }
+      Start-Sleep -Milliseconds $DelayMs
+    }
+  }
+}
 
 try {
   if ($Mode -eq 'portable') {
     if (Test-Path -LiteralPath $BackupExe) {
-      Remove-Item -LiteralPath $BackupExe -Force -ErrorAction SilentlyContinue
+      Invoke-WithRetry -Action { Remove-Item -LiteralPath $BackupExe -Force }
     }
+    $targetDir = Split-Path -Parent $TargetExe
+    $tempTarget = Join-Path $targetDir ((Split-Path -Leaf $TargetExe) + '.new')
+    if (Test-Path -LiteralPath $tempTarget) {
+      Remove-Item -LiteralPath $tempTarget -Force -ErrorAction SilentlyContinue
+    }
+    # Copy onto the target volume first so the final swap is a same-volume rename.
+    Copy-Item -LiteralPath $StagedFile -Destination $tempTarget -Force
+
     $movedOld = $false
     try {
       if (Test-Path -LiteralPath $TargetExe) {
-        Move-Item -LiteralPath $TargetExe -Destination $BackupExe -Force
+        Invoke-WithRetry -Action { Move-Item -LiteralPath $TargetExe -Destination $BackupExe -Force }
         $movedOld = $true
       }
-      Move-Item -LiteralPath $StagedFile -Destination $TargetExe -Force
+      Invoke-WithRetry -Action { Move-Item -LiteralPath $tempTarget -Destination $TargetExe -Force }
+      Remove-Item -LiteralPath $StagedFile -Force -ErrorAction SilentlyContinue
     } catch {
-      if ($movedOld -and (Test-Path -LiteralPath $BackupExe) -and -not (Test-Path -LiteralPath $TargetExe)) {
+      if (Test-Path -LiteralPath $tempTarget) {
+        Remove-Item -LiteralPath $tempTarget -Force -ErrorAction SilentlyContinue
+      }
+      if ($movedOld -and (Test-Path -LiteralPath $BackupExe)) {
+        if (Test-Path -LiteralPath $TargetExe) {
+          Remove-Item -LiteralPath $TargetExe -Force -ErrorAction SilentlyContinue
+        }
         Move-Item -LiteralPath $BackupExe -Destination $TargetExe -Force -ErrorAction SilentlyContinue
       }
       throw
@@ -238,6 +315,18 @@ nohup "$TARGET" >/dev/null 2>&1 &
 rm -f "$SELF" || true
 "#;
 
+#[cfg(target_os = "windows")]
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 pub fn spawn_in_place_update(
     mode: InstallMode,
     staged_file: &Path,
@@ -258,12 +347,18 @@ pub fn spawn_in_place_update(
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
+        use std::process::Stdio;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
-        let current_exe =
-            std::env::current_exe().map_err(|e| format!("无法获取当前程序路径：{e}"))?;
+        let current_exe = strip_windows_verbatim_prefix(
+            &std::env::current_exe().map_err(|e| format!("无法获取当前程序路径：{e}"))?,
+        );
+        let staged_clean = strip_windows_verbatim_prefix(staged_file);
         let backup_exe = backup_exe_path(&current_exe);
-        let script_path = cache_root.join("codev-apply-update.ps1");
+        let script_path = strip_windows_verbatim_prefix(&cache_root.join("codev-apply-update.ps1"));
         fs::write(&script_path, WINDOWS_SWAP_SCRIPT)
             .map_err(|e| format!("写入更新脚本失败：{e}"))?;
 
@@ -273,8 +368,10 @@ pub fn spawn_in_place_update(
             _ => return Err("不支持的 Windows 安装模式".to_string()),
         };
 
-        std::process::Command::new("powershell.exe")
-            .args([
+        let base_flags = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+        let build_cmd = |flags: u32| {
+            let mut cmd = std::process::Command::new("powershell.exe");
+            cmd.args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-ExecutionPolicy",
@@ -288,11 +385,19 @@ pub fn spawn_in_place_update(
             .arg("-TargetExe")
             .arg(&current_exe)
             .arg("-StagedFile")
-            .arg(staged_file)
+            .arg(&staged_clean)
             .arg("-BackupExe")
             .arg(&backup_exe)
-            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(flags);
+            cmd
+        };
+
+        build_cmd(base_flags | CREATE_BREAKAWAY_FROM_JOB)
             .spawn()
+            .or_else(|_| build_cmd(base_flags).spawn())
             .map_err(|e| format!("启动更新助手失败：{e}"))?;
 
         Ok(())
@@ -358,5 +463,80 @@ mod tests {
         let digest = compute_file_sha256(&file).unwrap();
         assert_eq!(digest.len(), 64);
         assert_eq!(digest, compute_file_sha256(&file).unwrap());
+    }
+
+    #[test]
+    fn isolates_staged_manifests_by_install_mode_and_rechecks_sha256() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_root = dir.path();
+
+        let nsis_dir = version_stage_dir(cache_root, InstallMode::WindowsNsis, "1.2.6").unwrap();
+        let nsis_bin = nsis_dir.join("Codev-1.2.6-Setup.exe");
+        fs::write(&nsis_bin, b"nsis-installer-payload").unwrap();
+        let nsis_sha = compute_file_sha256(&nsis_bin).unwrap();
+        write_manifest(
+            &nsis_dir,
+            &StagedManifest {
+                version: "1.2.6".to_string(),
+                install_mode: InstallMode::WindowsNsis,
+                asset_name: "Codev-1.2.6-Setup.exe".to_string(),
+                file_name: "Codev-1.2.6-Setup.exe".to_string(),
+                sha256: Some(nsis_sha),
+                sha256_verified: true,
+                total_bytes: fs::metadata(&nsis_bin).unwrap().len(),
+            },
+        )
+        .unwrap();
+
+        // Portable mode must NOT pick up the staged NSIS installer.
+        assert!(load_verified_staged_manifest_in(
+            cache_root,
+            "1.2.5",
+            InstallMode::WindowsPortable
+        )
+        .is_none());
+
+        // NSIS mode picks up its own verified manifest.
+        let loaded =
+            load_verified_staged_manifest_in(cache_root, "1.2.5", InstallMode::WindowsNsis);
+        assert!(loaded.is_some());
+
+        // Tampering with the binary (same byte length, different bytes) must fail verification.
+        fs::write(&nsis_bin, b"NSIS-INSTALLER-PAYLOAD").unwrap();
+        assert!(
+            load_verified_staged_manifest_in(cache_root, "1.2.5", InstallMode::WindowsNsis)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn rejects_unverified_staged_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_root = dir.path();
+        let portable_dir =
+            version_stage_dir(cache_root, InstallMode::WindowsPortable, "1.2.6").unwrap();
+        let bin = portable_dir.join("Codev-1.2.6-Portable.exe");
+        fs::write(&bin, b"portable-payload").unwrap();
+        let sha = compute_file_sha256(&bin).unwrap();
+        write_manifest(
+            &portable_dir,
+            &StagedManifest {
+                version: "1.2.6".to_string(),
+                install_mode: InstallMode::WindowsPortable,
+                asset_name: "Codev-1.2.6-Portable.exe".to_string(),
+                file_name: "Codev-1.2.6-Portable.exe".to_string(),
+                sha256: Some(sha),
+                sha256_verified: false,
+                total_bytes: fs::metadata(&bin).unwrap().len(),
+            },
+        )
+        .unwrap();
+
+        assert!(load_verified_staged_manifest_in(
+            cache_root,
+            "1.2.5",
+            InstallMode::WindowsPortable
+        )
+        .is_none());
     }
 }

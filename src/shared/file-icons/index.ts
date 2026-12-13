@@ -3,4 +3,6 @@ export {
   folderIconUrl,
   preloadFileIcons,
   useFileIconsReady,
+  useFileIconUrl,
+  useFolderIconUrl,
 } from "./iconResolver";

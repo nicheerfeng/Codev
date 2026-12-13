@@ -98,9 +98,22 @@ fn process(conn: &mut Connection, path: &Path, source: &str) -> Result<usize, St
     reader
         .seek(SeekFrom::Start(offset))
         .map_err(|e| e.to_string())?;
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
     let mut position = offset;
-    let mut count = 0;
+    struct ParsedUsageRow {
+        id: String,
+        session: String,
+        timestamp: i64,
+        provider: String,
+        model: String,
+        input: i64,
+        output: i64,
+        cache: i64,
+        write: i64,
+        reported_cost: Option<f64>,
+        duration: Option<i64>,
+        first_token: Option<i64>,
+    }
+    let mut rows: Vec<ParsedUsageRow> = Vec::new();
     loop {
         let mut bytes = Vec::new();
         let n = reader
@@ -382,9 +395,50 @@ fn process(conn: &mut Connection, path: &Path, source: &str) -> Result<usize, St
         if input == 0 && output == 0 && cache == 0 && write == 0 && reported_cost.is_none() {
             continue;
         }
-        tx.execute("INSERT INTO agent_usage_records(id,source,session_id,timestamp,provider,model,input,output,cache_read,cache_write,reported_cost,duration_ms,first_token_ms) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(id) DO UPDATE SET timestamp=excluded.timestamp,provider=excluded.provider,model=excluded.model,input=excluded.input,output=excluded.output,cache_read=excluded.cache_read,cache_write=excluded.cache_write,reported_cost=excluded.reported_cost,duration_ms=excluded.duration_ms,first_token_ms=excluded.first_token_ms",
-            params![id, source, session, timestamp(&v), provider, model, input, output, cache, write, reported_cost, duration, first_token]).map_err(|e| e.to_string())?;
-        count += 1;
+        rows.push(ParsedUsageRow {
+            id,
+            session,
+            timestamp: timestamp(&v),
+            provider,
+            model,
+            input,
+            output,
+            cache,
+            write,
+            reported_cost,
+            duration,
+            first_token,
+        });
+    }
+    drop(reader);
+
+    let count = rows.len();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    {
+        let mut insert_stmt = tx
+            .prepare_cached(
+                "INSERT INTO agent_usage_records(id,source,session_id,timestamp,provider,model,input,output,cache_read,cache_write,reported_cost,duration_ms,first_token_ms) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(id) DO UPDATE SET timestamp=excluded.timestamp,provider=excluded.provider,model=excluded.model,input=excluded.input,output=excluded.output,cache_read=excluded.cache_read,cache_write=excluded.cache_write,reported_cost=excluded.reported_cost,duration_ms=excluded.duration_ms,first_token_ms=excluded.first_token_ms",
+            )
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            insert_stmt
+                .execute(params![
+                    row.id,
+                    source,
+                    row.session,
+                    row.timestamp,
+                    row.provider,
+                    row.model,
+                    row.input,
+                    row.output,
+                    row.cache,
+                    row.write,
+                    row.reported_cost,
+                    row.duration,
+                    row.first_token
+                ])
+                .map_err(|e| e.to_string())?;
+        }
     }
     tx.execute("INSERT INTO agent_usage_cursors(path,size,modified,offset,state) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(path) DO UPDATE SET size=excluded.size,modified=excluded.modified,offset=excluded.offset,state=excluded.state",params![path_text,size,modified,position,state.to_string()]).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;

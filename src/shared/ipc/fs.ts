@@ -8,7 +8,7 @@ export function fsStat<
 
 export function fsReadDir<T = unknown[]>(args: {
   path: string;
-  showHidden?: boolean;
+  showHidden: boolean;
   workspace?: IpcWorkspaceEnv;
 }): Promise<T> {
   return invokeIpc<T>("fs_read_dir", args);
@@ -28,7 +28,6 @@ export function fsWriteFile(args: {
   path: string;
   content: string;
   workspace?: IpcWorkspaceEnv;
-  expectedMtime?: number;
   source?: string;
 }): Promise<number> {
   return invokeIpc<number>("fs_write_file", args);

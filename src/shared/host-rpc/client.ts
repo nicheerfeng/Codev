@@ -100,8 +100,13 @@ export class AgentHostClient {
   }
 
   private requestResync(socket: WebSocket) {
-    if (this.resyncing || socket.readyState !== WebSocket.OPEN) {
+    if (socket.readyState !== WebSocket.OPEN) {
       socket.close();
+      return;
+    }
+    if (this.resyncing) {
+      // Another out-of-order event arrived while a resync snapshot is already in flight.
+      // Drop it and let the pending snapshot reconcile sequence state instead of severing the socket.
       return;
     }
     this.resyncing = true;
@@ -234,6 +239,7 @@ export class AgentHostClient {
       }
       if (data.type === "event") {
         const typed = data as unknown as Extract<Frame, { type: "event" }>;
+        if (this.resyncing) return;
         if (typed.event.sequence <= this.sequence) return;
         if (typed.event.sequence !== this.sequence + 1) {
           this.requestResync(socket);

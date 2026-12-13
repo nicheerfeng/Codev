@@ -79,7 +79,7 @@ function OpenFilePicker({
   onSelect: (id: number) => void;
 }) {
   const t = useT();
-  useFileIconsReady();
+  const iconsReady = useFileIconsReady();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -158,7 +158,7 @@ function OpenFilePicker({
                   />
                 ) : (
                   <img
-                    src={fileIconUrl(tab.title)}
+                    src={fileIconUrl(tab.title, iconsReady)}
                     alt=""
                     className="size-3.5 shrink-0 object-contain"
                   />
@@ -192,7 +192,6 @@ function WebUrlLauncher({
   onOpenUrl: (url: string) => void;
 }) {
   const t = useT();
-  useFileIconsReady();
   const [open, setOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [error, setError] = useState(false);

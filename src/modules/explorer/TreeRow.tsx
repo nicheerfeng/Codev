@@ -72,8 +72,10 @@ function EntryRowImpl(props: EntryRowProps) {
     onSelectPath,
   } = props;
 
-  useFileIconsReady();
-  const iconUrl = isDir ? folderIconUrl(name, isExpanded) : fileIconUrl(name);
+  const iconsReady = useFileIconsReady();
+  const iconUrl = isDir
+    ? folderIconUrl(name, isExpanded, undefined, iconsReady)
+    : fileIconUrl(name, iconsReady);
   const paddingLeft = TREE_BASE_INDENT + depth * TREE_DEPTH_INDENT;
 
   if (isRenaming) {
@@ -190,7 +192,7 @@ export function PendingRow({
   onCommit,
   onCancel,
 }: PendingRowProps) {
-  useFileIconsReady();
+  const iconsReady = useFileIconsReady();
   return (
     <div
       className="flex h-6 w-full min-w-0 items-center gap-2 px-1.5 text-[13px]"
@@ -201,7 +203,9 @@ export function PendingRow({
       <span className="size-3.5 shrink-0" />
       <img
         src={
-          kind === "dir" ? folderIconUrl("", false) : fileIconUrl("untitled")
+          kind === "dir"
+            ? folderIconUrl("", false, undefined, iconsReady)
+            : fileIconUrl("untitled", iconsReady)
         }
         alt=""
         className="size-4 shrink-0 opacity-70"

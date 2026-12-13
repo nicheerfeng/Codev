@@ -59,7 +59,7 @@ export function CommandPalette({
   insertCommand,
 }: Props) {
   const t = useT();
-  useFileIconsReady();
+  const iconsReady = useFileIconsReady();
   const [query, setQuery] = useState("");
   const [value, setValue] = useState("");
   const [page, setPage] = useState<"root" | "themes">("root");
@@ -317,7 +317,7 @@ export function CommandPalette({
                         className="text-[12.5px]"
                       >
                         <img
-                          src={fileIconUrl(basename(hit.rel))}
+                          src={fileIconUrl(basename(hit.rel), iconsReady)}
                           alt=""
                           className="size-4 shrink-0"
                         />

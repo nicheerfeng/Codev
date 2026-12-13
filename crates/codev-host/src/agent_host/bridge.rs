@@ -275,7 +275,7 @@ impl Bridge {
     #[cfg(test)]
     pub fn for_test(wire: Wire) -> (Arc<Self>, std::sync::mpsc::Receiver<Value>) {
         let (tx, rx) = std::sync::mpsc::sync_channel(64);
-        let (events, _incoming) = mpsc::channel(64);
+        let (events, mut incoming) = mpsc::channel(64);
         let bridge = Arc::new(Self {
             wire,
             outbound: Mutex::new(Some(tx)),
@@ -289,6 +289,20 @@ impl Bridge {
             #[cfg(windows)]
             job: Mutex::new(None),
         });
+        let weak = Arc::downgrade(&bridge);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                while let Some(frame) = incoming.recv().await {
+                    if frame.get("type").and_then(Value::as_str) == Some("host_event_barrier") {
+                        if let (Some(b), Some(id)) =
+                            (weak.upgrade(), frame.get("id").and_then(Value::as_str))
+                        {
+                            b.finish_event_barrier(id);
+                        }
+                    }
+                }
+            });
+        }
         (bridge, rx)
     }
     #[cfg(test)]

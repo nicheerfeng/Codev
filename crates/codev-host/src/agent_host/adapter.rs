@@ -170,7 +170,10 @@ impl Host {
             self.update(id, Some(&runtime.instance), |v| {
                 v.state = SessionPhase::Stopping.as_str().into();
                 if adapter == HarnessAdapter::Pi {
-                    v.queue_paused = true;
+                    // 仅当队列中已有待发送消息时暂停自动出队，避免空队列停止留下“永久暂停”暗雷。
+                    if !v.queue.is_empty() {
+                        v.queue_paused = true;
+                    }
                 } else {
                     v.queue.clear();
                 }
@@ -235,12 +238,16 @@ impl Host {
             }
         }
         if !restored.is_empty() {
-            self.update(id, Some(&runtime.instance), |view| view.queue.splice(..0, restored).for_each(drop));
+            self.update(id, Some(&runtime.instance), |view| {
+                view.queue.splice(..0, restored).for_each(drop);
+                view.queue_paused = true;
+            });
         }
         runtime.bridge.request("abort", json!({}), Duration::from_secs(15)).await?;
         runtime.bridge.drain_events().await?;
         if let Some(pi) = runtime.pi_state() {
             pi.running.store(false, std::sync::atomic::Ordering::Release);
+            pi.compacting.store(false, std::sync::atomic::Ordering::Release);
         }
         // An idle process does not emit a settle event for abort.
         if self.view(id)?.state == SessionPhase::Stopping.as_str() {

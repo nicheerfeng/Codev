@@ -24,6 +24,29 @@ const DEFAULT_USAGE_PRICES: &[(&str, f64, f64, f64, f64)] = &[
     ("gpt-5.4", 2.50, 15.0, 0.25, 0.0),
 ];
 
+fn is_sqlite_busy(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
+}
+
+fn configure_connection(connection: &Connection) -> Result<(), String> {
+    connection
+        .busy_timeout(Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    for attempt in 0..8 {
+        match connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;") {
+            Ok(()) => return Ok(()),
+            Err(err) if is_sqlite_busy(&err) && attempt < 7 => {
+                std::thread::sleep(Duration::from_millis(25 * (attempt + 1)));
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Ok(())
+}
+
 /// Open `codev.sqlite3` inside `directory` with WAL, `foreign_keys=ON`, a 5s busy timeout,
 /// and idempotent schema migration up to `SCHEMA_VERSION`.
 ///
@@ -31,28 +54,33 @@ const DEFAULT_USAGE_PRICES: &[(&str, f64, f64, f64, f64)] = &[
 /// and perform zero DDL or seed writes.
 pub fn open_connection(directory: &Path) -> Result<Connection, String> {
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-    let connection = Connection::open(directory.join(DB_FILENAME)).map_err(|e| e.to_string())?;
-    connection
-        .busy_timeout(Duration::from_secs(5))
-        .map_err(|e| e.to_string())?;
-    connection
-        .execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-        .map_err(|e| e.to_string())?;
+    let mut connection = Connection::open(directory.join(DB_FILENAME)).map_err(|e| e.to_string())?;
+    configure_connection(&connection)?;
 
     let current_version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|e| e.to_string())?;
 
     if current_version < SCHEMA_VERSION {
-        migrate(&connection)?;
+        migrate(&mut connection)?;
     }
 
     Ok(connection)
 }
 
-fn migrate(connection: &Connection) -> Result<(), String> {
-    connection
-        .execute_batch(
+fn migrate(connection: &mut Connection) -> Result<(), String> {
+    let tx = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+
+    let current_version: i64 = tx
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if current_version >= SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS notepad_projects(
                  id TEXT PRIMARY KEY,
                  name TEXT NOT NULL,
@@ -174,21 +202,21 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
 
-    ensure_notepad_columns(connection)?;
+    ensure_notepad_columns(&tx)?;
 
     // Reference rates per million tokens, seeded once on migration to SCHEMA_VERSION.
     for &(model, input, output, cache_read, cache_write) in DEFAULT_USAGE_PRICES {
-        connection
-            .execute(
-                "INSERT OR IGNORE INTO agent_usage_prices(model,input,output,cache_read,cache_write) VALUES(?1,?2,?3,?4,?5)",
-                params![model, input, output, cache_read, cache_write],
-            )
-            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR IGNORE INTO agent_usage_prices(model,input,output,cache_read,cache_write) VALUES(?1,?2,?3,?4,?5)",
+            params![model, input, output, cache_read, cache_write],
+        )
+        .map_err(|e| e.to_string())?;
     }
 
-    connection
-        .execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))
+    tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))
         .map_err(|e| e.to_string())?;
+
+    tx.commit().map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -365,5 +393,34 @@ mod tests {
             )
             .unwrap();
         assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn concurrent_legacy_migrations_do_not_collide_on_alter_table() {
+        let dir = TempDir::new().unwrap();
+        {
+            let legacy = Connection::open(dir.path().join(DB_FILENAME)).unwrap();
+            legacy
+                .execute_batch(
+                    "CREATE TABLE notepad_projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+                     CREATE TABLE notepad_items(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, project_name TEXT NOT NULL, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+                     PRAGMA user_version=2;",
+                )
+                .unwrap();
+        }
+
+        let barrier = Arc::new(std::sync::Barrier::new(6));
+        let mut handles = Vec::new();
+        for _ in 0..6 {
+            let path = dir.path().to_path_buf();
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                open_connection(&path).map(|_| ())
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap().expect("concurrent migration must succeed");
+        }
     }
 }

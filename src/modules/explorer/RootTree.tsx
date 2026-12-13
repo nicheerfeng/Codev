@@ -143,7 +143,7 @@ export const RootTree = memo(
     ref,
   ) {
     const t = useT();
-    useFileIconsReady();
+    const iconsReady = useFileIconsReady();
     const tree = useFileTree(rootPath, { onPathRenamed, onPathDeleted });
     const [localSelectedPaths, setLocalSelectedPaths] = useState<string[]>([]);
     const selectedPaths = selectedPathsProp ?? localSelectedPaths;
@@ -711,8 +711,8 @@ export const RootTree = memo(
                     <img
                       src={
                         pendingAtRoot.kind === "dir"
-                          ? folderIconUrl("", false)
-                          : fileIconUrl("untitled")
+                          ? folderIconUrl("", false, undefined, iconsReady)
+                          : fileIconUrl("untitled", iconsReady)
                       }
                       alt=""
                       className="size-4 shrink-0 opacity-70"
@@ -814,6 +814,7 @@ export const RootTree = memo(
         {dnd.dragLabel ? (
           <div
             ref={dnd.ghostRef}
+            data-web-overlay="true"
             className="pointer-events-none fixed left-0 top-0 z-50 flex items-center gap-1.5 rounded-sm border border-border/70 bg-card/95 px-2 py-1 text-[12px] text-foreground shadow-md"
           >
             {dnd.dragLabel}

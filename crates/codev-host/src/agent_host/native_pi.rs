@@ -253,7 +253,11 @@ impl Host {
             if let Some(levels) = levels.ok().and_then(|data| data["levels"].as_array().cloned()) {
                 v.thinking_levels = levels.iter().filter_map(Value::as_str).map(str::to_owned).collect();
             }
-            let base = super::driver::driver_for(&v.binding.harness_id).baseline_capabilities();
+            let base = super::driver::driver_for_wire(
+                super::bridge::Wire::Pi,
+                &v.binding.harness_id,
+            )
+            .baseline_capabilities();
             v.capabilities = Capabilities {
                 supports_resume: true,
                 supports_fork: true,
@@ -752,7 +756,11 @@ impl Host {
                 if let Some(pi) = runtime.pi_state() {
                     pi.running.store(false, std::sync::atomic::Ordering::Release);
                 }
-                finished = v.busy() && v.state != "starting";
+                let still_compacting = v.state == "compacting"
+                    && runtime
+                        .pi_state()
+                        .is_some_and(|pi| pi.compacting.load(std::sync::atomic::Ordering::Acquire));
+                finished = !still_compacting && v.busy() && v.state != "starting";
                 if finished {
                     v.state = "idle".into();
                     if frame["aborted"] == true {
@@ -766,9 +774,15 @@ impl Host {
                 }
             }
             "auto_compaction_start" | "compaction_start" => {
+                if let Some(pi) = runtime.pi_state() {
+                    pi.compacting.store(true, std::sync::atomic::Ordering::Release);
+                }
                 if v.state != "stopping" { v.state = "compacting".into(); }
             }
             "auto_compaction_end" | "compaction_end" => {
+                if let Some(pi) = runtime.pi_state() {
+                    pi.compacting.store(false, std::sync::atomic::Ordering::Release);
+                }
                 if v.state == "compacting" {
                     if runtime.pi_state().is_some_and(|pi| pi.running.load(std::sync::atomic::Ordering::Acquire)) {
                         v.state = "working".into();
@@ -805,7 +819,16 @@ impl Host {
         if finished {
             if managed {
                 if let Err(error) = self.recover_pi_rust_binding(id) {
-                    self.update(id, Some(&runtime.instance), |view| view.error = Some(error));
+                    let has_binding = self
+                        .view(id)
+                        .ok()
+                        .and_then(|view| view.binding.native_session_path)
+                        .is_some();
+                    if has_binding {
+                        log::warn!("[agent_host] pi-rust binding recover warning for {id}: {error}");
+                    } else {
+                        self.update(id, Some(&runtime.instance), |view| view.error = Some(error));
+                    }
                 }
             }
             self.turn_finished(id, runtime);
@@ -831,27 +854,52 @@ impl Host {
                 match host.refresh_pi_runtime_for_send(&id, runtime.clone()).await {
                     Ok(replacement) => Some(replacement),
                     Err(error) => {
-                        host.update(&id, None, |view| { view.error = Some(error); view.queue_paused = true; });
+                        host.update(&id, None, |view| {
+                            view.error = Some(error);
+                            if !view.queue.is_empty() {
+                                view.queue_paused = true;
+                            }
+                        });
                         None
                     }
                 }
             } else { Some(runtime.clone()) };
             if let Some(queue_runtime) = queue_runtime {
-                let _gate = queue_runtime.gate.lock().await;
-                if host.view(&id).is_ok_and(|view| {
-                    view.instance_id.as_deref() == Some(queue_runtime.instance.as_str()) && !view.busy()
-                }) {
-                    if let Err(error) = host.apply_pending_config(&id, &queue_runtime).await {
-                        host.update(&id, Some(&queue_runtime.instance), |view| { view.error = Some(error); view.queue_paused = true; });
-                    } else {
-                        let next = lock(&host.state).sessions.get_mut(&id)
-                            .filter(|view| !view.busy() && !view.queue_paused && !view.queue.is_empty() && view.error.is_none())
-                            .map(|view| {
-                                view.state = "working".into();
-                                view.queue.remove(0)
+                let next = {
+                    let _gate = queue_runtime.gate.lock().await;
+                    if host.view(&id).is_ok_and(|view| {
+                        view.instance_id.as_deref() == Some(queue_runtime.instance.as_str()) && !view.busy()
+                    }) {
+                        if let Err(error) = host.apply_pending_config(&id, &queue_runtime).await {
+                            host.update(&id, Some(&queue_runtime.instance), |view| {
+                                view.error = Some(error);
+                                if !view.queue.is_empty() {
+                                    view.queue_paused = true;
+                                }
                             });
-                        if let Some(next) = next { host.schedule_prompt(id.clone(), next); }
+                            None
+                        } else {
+                            let mut state = lock(&host.state);
+                            let popped = state.sessions.get_mut(&id)
+                                .filter(|view| !view.busy() && !view.queue_paused && !view.queue.is_empty() && view.error.is_none())
+                                .map(|view| {
+                                    view.state = "working".into();
+                                    view.binding.updated_at = now();
+                                    view.revision += 1;
+                                    view.queue.remove(0)
+                                });
+                            if popped.is_some() {
+                                state.dirty.insert(id.clone());
+                            }
+                            popped
+                        }
+                    } else {
+                        None
                     }
+                };
+                if let Some(next) = next {
+                    host.flush();
+                    host.schedule_prompt(id.clone(), next);
                 }
             }
             if let Some(path) = pi_history_path {

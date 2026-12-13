@@ -102,6 +102,8 @@ impl Host {
                     .unwrap_or(false),
                 supports_file_mentions: true,
                 supports_queue: true,
+                supports_model_selection: false,
+                supports_skills: false,
                 ..base
             };
         });

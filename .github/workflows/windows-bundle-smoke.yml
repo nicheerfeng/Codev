@@ -23,7 +23,7 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: ./src-tauri -> target
+          workspaces: . -> target
           key: windows-bundle-smoke
 
       - name: Install frontend dependencies
@@ -35,10 +35,17 @@ jobs:
       - name: Verify installer output
         shell: pwsh
         run: |
-          $bundleDir = "src-tauri/target/release/bundle"
+          $targetRoot = if ($env:CODEV_CARGO_TARGET_DIR) {
+            $env:CODEV_CARGO_TARGET_DIR
+          } elseif ($env:CARGO_TARGET_DIR) {
+            $env:CARGO_TARGET_DIR
+          } else {
+            Join-Path $env:LOCALAPPDATA "codev-cargo-target"
+          }
+          $bundleDir = Join-Path $targetRoot "release\bundle"
           $nsis = Get-ChildItem "$bundleDir/nsis" -Filter "*.exe" | Select-Object -First 1
           $msi = Get-ChildItem "$bundleDir/msi" -Filter "*.msi" | Select-Object -First 1
-          if (-not $nsis) { throw "No NSIS installer produced" }
-          if (-not $msi) { throw "No MSI installer produced" }
+          if (-not $nsis) { throw "No NSIS installer produced in $bundleDir" }
+          if (-not $msi) { throw "No MSI installer produced in $bundleDir" }
           Write-Host "NSIS: $($nsis.FullName)"
           Write-Host "MSI: $($msi.FullName)"

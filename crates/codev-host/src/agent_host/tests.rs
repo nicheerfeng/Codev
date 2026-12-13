@@ -23,6 +23,7 @@ fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std
         super::coordinator::DriverRuntimeState::Pi(super::coordinator::PiRuntimeState {
             steering: Mutex::new(Vec::new()),
             running: AtomicBool::new(false),
+            compacting: AtomicBool::new(false),
             models_at_start: Some(json!({ "providers": {} })),
         })
     } else {
@@ -2182,6 +2183,58 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(!generic_caps.supports_workspace_skills);
     assert!(generic_caps.supports_slash_skill_invocation);
     assert!(!generic_caps.supports_fork);
+
+    // Custom nativePi harness must inherit PiDriver capabilities rather than degrading to GenericAcpDriver.
+    let custom_pi_caps = super::registry::baseline_capabilities("pi-custom", "nativePi");
+    assert!(custom_pi_caps.supports_fork);
+    assert!(custom_pi_caps.supports_thinking);
+    assert!(custom_pi_caps.supports_compaction);
+    assert!(custom_pi_caps.supports_offline_model_config);
+}
+
+#[tokio::test]
+async fn session_open_does_not_drop_unflushed_streaming_deltas_for_other_clients() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "acp:antigravity", "multi-client").unwrap();
+    let (runtime, _rx) = attach_runtime(&host, &sid, Wire::Acp);
+    host.flush();
+    let mut events = host.events.subscribe();
+
+    // Streaming delta arrives before flush.
+    host.handle_acp_frame(
+        &sid,
+        &runtime,
+        json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"delta-1"}}}}),
+    );
+
+    // Another client (e.g. mobile reconnecting) opens the same session before flush runs.
+    let remote = Principal {
+        id: "phone".into(),
+        desktop: false,
+    };
+    let _ = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "open-remote".into(),
+                operation: "session.open".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({ "loadHistory": false }),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Flushing must still publish the streaming delta to connected desktop subscribers.
+    host.flush();
+    let ev = events.try_recv().expect("desktop must still receive session.patch");
+    assert_eq!(ev.kind, "session.patch");
+    assert_eq!(ev.payload["messageUpserts"][0]["text"], json!("delta-1"));
 }
 
 #[tokio::test]
@@ -2206,6 +2259,256 @@ async fn new_session_starts_temporary_and_clears_on_accept_prompt() {
     let saved = lock(&host.store).sessions().unwrap();
     let persisted = saved.iter().find(|s| s.id == sid).unwrap();
     assert!(!persisted.temporary);
+}
+
+#[tokio::test]
+async fn pi_cancel_with_empty_queue_does_not_pause_future_queued_prompts() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "pi", "cancel-empty-queue").unwrap();
+    let (runtime, rx) = attach_runtime(&host, &sid, Wire::Pi);
+
+    let model = json!({"provider": "openai", "id": "gpt-5", "name": "GPT-5"});
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.state = "working".into();
+        v.model = Some(model.clone());
+        v.active_model = Some(model.clone());
+        v.runtime_models = vec![model.clone()];
+        v.models = vec![model.clone()];
+        v.capabilities.supports_queue = true;
+    });
+
+    let responder = runtime.bridge.clone();
+    let (tx_prompt, rx_prompt) = tokio::sync::oneshot::channel::<String>();
+    std::thread::spawn(move || {
+        let mut tx_prompt = Some(tx_prompt);
+        while let Ok(req) = rx.recv() {
+            let req_id = req["id"].as_str().unwrap_or("").to_string();
+            let method = req["type"].as_str().unwrap_or("");
+            match method {
+                "clear_queue" => responder.resolve_test(&req_id, Ok(json!({"steering": [], "followUp": []}))),
+                "abort" => responder.resolve_test(&req_id, Ok(json!({}))),
+                "prompt" => {
+                    let msg = req["message"].as_str().unwrap_or("").to_string();
+                    responder.resolve_test(&req_id, Ok(json!({"disposition": "handled"})));
+                    if msg == "after-cancel-queued" {
+                        if let Some(tx) = tx_prompt.take() {
+                            let _ = tx.send(msg);
+                        }
+                    }
+                }
+                _ => responder.resolve_test(&req_id, Ok(json!({}))),
+            }
+        }
+    });
+
+    // Cancel a turn while queue is empty: must NOT leave queue_paused = true.
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "cancel-empty".into(),
+            operation: "session.cancel".into(),
+            session_id: Some(sid.clone()),
+            instance_id: None,
+            payload: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!host.view(&sid).unwrap().queue_paused);
+
+    // Start a subsequent turn and enqueue a follow-up message.
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_start"}));
+    host.accept_prompt(&sid, json!({"text": "after-cancel-queued", "queue": true}))
+        .unwrap();
+    assert_eq!(host.view(&sid).unwrap().queue.len(), 1);
+    assert!(!host.view(&sid).unwrap().queue_paused);
+
+    // When the turn settles, the queued message must auto-dispatch without manual flush.
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_settled", "aborted": false}));
+    let dispatched = tokio::time::timeout(std::time::Duration::from_secs(3), rx_prompt)
+        .await
+        .expect("queued prompt should auto-dispatch after agent_settled")
+        .expect("prompt text");
+    assert_eq!(dispatched, "after-cancel-queued");
+}
+
+#[tokio::test]
+async fn pi_manual_compact_allows_queuing_without_blocking_and_auto_dispatches_on_finish() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "pi", "compact-queue").unwrap();
+    let (runtime, rx) = attach_runtime(&host, &sid, Wire::Pi);
+
+    let model = json!({"provider": "openai", "id": "gpt-5", "name": "GPT-5"});
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.state = "idle".into();
+        v.model = Some(model.clone());
+        v.active_model = Some(model.clone());
+        v.runtime_models = vec![model.clone()];
+        v.models = vec![model.clone()];
+        v.capabilities.supports_queue = true;
+        v.capabilities.supports_compaction = true;
+    });
+
+    let responder = runtime.bridge.clone();
+    let (tx_compact_started, rx_compact_started) = tokio::sync::oneshot::channel::<String>();
+    let (tx_release_compact, rx_release_compact) = std::sync::mpsc::channel::<()>();
+    let (tx_prompt, rx_prompt) = tokio::sync::oneshot::channel::<String>();
+    std::thread::spawn(move || {
+        let mut tx_compact_started = Some(tx_compact_started);
+        let mut tx_prompt = Some(tx_prompt);
+        while let Ok(req) = rx.recv() {
+            let req_id = req["id"].as_str().unwrap_or("").to_string();
+            let method = req["type"].as_str().unwrap_or("");
+            match method {
+                "compact" => {
+                    if let Some(tx) = tx_compact_started.take() {
+                        let _ = tx.send(req_id.clone());
+                    }
+                    let _ = rx_release_compact.recv();
+                    responder.resolve_test(&req_id, Ok(json!({"compacted": true})));
+                }
+                "get_state" => responder.resolve_test(&req_id, Ok(json!({"isStreaming": false, "isCompacting": false, "model": {"provider": "openai", "id": "gpt-5", "name": "GPT-5"}}))),
+                "get_available_models" => responder.resolve_test(&req_id, Ok(json!({"models": [{"provider": "openai", "id": "gpt-5", "name": "GPT-5"}]}))),
+                "get_available_thinking_levels" => responder.resolve_test(&req_id, Ok(json!({"levels": ["medium"]}))),
+                "get_commands" => responder.resolve_test(&req_id, Ok(json!({"commands": []}))),
+                "get_messages" => responder.resolve_test(&req_id, Ok(json!({"messages": []}))),
+                "prompt" => {
+                    let msg = req["message"].as_str().unwrap_or("").to_string();
+                    responder.resolve_test(&req_id, Ok(json!({"disposition": "handled"})));
+                    if let Some(tx) = tx_prompt.take() {
+                        let _ = tx.send(msg);
+                    }
+                }
+                _ => responder.resolve_test(&req_id, Ok(json!({}))),
+            }
+        }
+    });
+
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+    let host_for_compact = host.clone();
+    let sid_for_compact = sid.clone();
+    let desktop_for_compact = desktop.clone();
+    let compact_task = tokio::spawn(async move {
+        host_for_compact
+            .dispatch(
+                &desktop_for_compact,
+                Command {
+                    request_id: "compact-1".into(),
+                    operation: "session.compact".into(),
+                    session_id: Some(sid_for_compact),
+                    instance_id: None,
+                    payload: json!({"instructions": ""}),
+                },
+            )
+            .await
+    });
+
+    // Wait until compact RPC is actively in-flight.
+    tokio::time::timeout(std::time::Duration::from_secs(3), rx_compact_started)
+        .await
+        .expect("compact RPC should start")
+        .expect("compact req id");
+    assert_eq!(host.view(&sid).unwrap().state, "compacting");
+
+    // Queue a prompt WHILE compacting — must return promptly without blocking on runtime.gate.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        host.dispatch(
+            &desktop,
+            Command {
+                request_id: "prompt-while-compacting".into(),
+                operation: "session.prompt".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({"text": "run-after-compact", "queue": true, "images": []}),
+            },
+        ),
+    )
+    .await
+    .expect("session.prompt must not block while compacting")
+    .expect("queued prompt should be accepted while compacting");
+
+    assert_eq!(host.view(&sid).unwrap().queue.len(), 1);
+    assert!(!host.view(&sid).unwrap().queue_paused);
+
+    // Complete compaction; queued prompt must auto-dispatch immediately.
+    tx_release_compact.send(()).unwrap();
+    compact_task.await.unwrap().expect("compact should succeed");
+
+    let dispatched = tokio::time::timeout(std::time::Duration::from_secs(3), rx_prompt)
+        .await
+        .expect("queued prompt should auto-dispatch after manual compact finishes")
+        .expect("prompt text");
+    assert_eq!(dispatched, "run-after-compact");
+}
+
+#[tokio::test]
+async fn pi_auto_compaction_defers_settlement_until_compaction_end_then_drains_queue() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "pi", "auto-compact-queue").unwrap();
+    let (runtime, rx) = attach_runtime(&host, &sid, Wire::Pi);
+
+    let model = json!({"provider": "openai", "id": "gpt-5", "name": "GPT-5"});
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.state = "working".into();
+        v.model = Some(model.clone());
+        v.active_model = Some(model.clone());
+        v.runtime_models = vec![model.clone()];
+        v.models = vec![model.clone()];
+        v.capabilities.supports_queue = true;
+    });
+
+    let responder = runtime.bridge.clone();
+    let (tx_prompt, rx_prompt) = tokio::sync::oneshot::channel::<String>();
+    std::thread::spawn(move || {
+        let mut tx_prompt = Some(tx_prompt);
+        while let Ok(req) = rx.recv() {
+            let req_id = req["id"].as_str().unwrap_or("").to_string();
+            let method = req["type"].as_str().unwrap_or("");
+            if method == "prompt" {
+                let msg = req["message"].as_str().unwrap_or("").to_string();
+                responder.resolve_test(&req_id, Ok(json!({"disposition": "handled"})));
+                if let Some(tx) = tx_prompt.take() {
+                    let _ = tx.send(msg);
+                }
+            } else {
+                responder.resolve_test(&req_id, Ok(json!({})));
+            }
+        }
+    });
+
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_start"}));
+    host.handle_frame(&sid, &runtime, json!({"type": "auto_compaction_start"}));
+    assert_eq!(host.view(&sid).unwrap().state, "compacting");
+
+    host.accept_prompt(&sid, json!({"text": "after-auto-compact", "queue": true}))
+        .unwrap();
+    assert_eq!(host.view(&sid).unwrap().queue.len(), 1);
+
+    // If agent_settled arrives while compaction is still active, stay in compacting state.
+    host.handle_frame(&sid, &runtime, json!({"type": "agent_settled", "aborted": false}));
+    assert_eq!(host.view(&sid).unwrap().state, "compacting");
+
+    // Once auto_compaction_end arrives, transition to idle and auto-drain the queue.
+    host.handle_frame(&sid, &runtime, json!({"type": "auto_compaction_end"}));
+    let dispatched = tokio::time::timeout(std::time::Duration::from_secs(3), rx_prompt)
+        .await
+        .expect("queued prompt should auto-dispatch after auto_compaction_end")
+        .expect("prompt text");
+    assert_eq!(dispatched, "after-auto-compact");
 }
 
 

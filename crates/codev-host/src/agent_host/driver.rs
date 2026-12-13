@@ -46,7 +46,6 @@ pub fn driver_for(harness_id: &str) -> &'static dyn HarnessDriver {
     }
 }
 
-#[allow(dead_code)]
 pub fn driver_for_wire(wire: Wire, harness_id: &str) -> &'static dyn HarnessDriver {
     match wire {
         Wire::Pi => {
@@ -58,6 +57,15 @@ pub fn driver_for_wire(wire: Wire, harness_id: &str) -> &'static dyn HarnessDriv
         }
         Wire::Acp => driver_for(harness_id),
     }
+}
+
+pub fn driver_for_kind(harness_id: &str, kind: &str) -> &'static dyn HarnessDriver {
+    let wire = if kind == "nativePi" {
+        Wire::Pi
+    } else {
+        Wire::Acp
+    };
+    driver_for_wire(wire, harness_id)
 }
 
 impl HarnessDriver for PiDriver {

@@ -289,7 +289,12 @@ impl Host {
                 Ok::<(), String>(())
             }.await;
             if let Err(error) = result {
-                self.update(id, None, |view| { view.error = Some(error.clone()); view.queue_paused = true; });
+                self.update(id, None, |view| {
+                    view.error = Some(error.clone());
+                    if !view.queue.is_empty() {
+                        view.queue_paused = true;
+                    }
+                });
                 return Err(error);
             }
         }
@@ -358,7 +363,9 @@ impl Host {
                 Ok(replacement) => replacement,
                 Err(error) => {
                     self.update(id, None, |view| {
-                        view.queue_paused = true;
+                        if !view.queue.is_empty() {
+                            view.queue_paused = true;
+                        }
                         view.error = Some(error.clone());
                     });
                     return Err(error);

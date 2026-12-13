@@ -22,11 +22,11 @@ function PopoverContent({
   className,
   align = "center",
   sideOffset = 4,
+  children,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
     <PopoverPrimitive.Portal>
-      <OverlayLockGuard reason="popover" />
       <PopoverPrimitive.Content
         data-slot="popover-content"
         align={align}
@@ -36,7 +36,10 @@ function PopoverContent({
           className
         )}
         {...props}
-      />
+      >
+        <OverlayLockGuard reason="popover" />
+        {children}
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   )
 }

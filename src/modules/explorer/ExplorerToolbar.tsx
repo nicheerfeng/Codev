@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useT } from "@/lib/i18n";
-import { folderIconUrl } from "@/shared/file-icons";
+import { folderIconUrl, useFileIconsReady } from "@/shared/file-icons";
 import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
 import {
   collapseAllWorkspaceGroups,
@@ -332,8 +332,10 @@ export function ExplorerRootDragGhost({
   orderedDisplayRoots: string[];
   draggedTargetGroupName: string | null;
 }) {
+  const iconsReady = useFileIconsReady();
   return (
     <div
+      data-web-overlay="true"
       className="pointer-events-none fixed z-50 flex items-center gap-1.5 rounded-md border border-border bg-popover/95 px-2 py-1 text-xs font-medium text-popover-foreground shadow-md backdrop-blur-xs"
       style={{ left: clientX + 12, top: clientY + 8 }}
     >
@@ -342,6 +344,7 @@ export function ExplorerRootDragGhost({
           basename(source),
           false,
           rootColor(source, orderedDisplayRoots),
+          iconsReady,
         )}
         alt=""
         height={13}

@@ -167,5 +167,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: lcov-report
-          path: src-tauri/lcov.info
+          path: lcov.info
           if-no-files-found: error

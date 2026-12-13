@@ -172,8 +172,8 @@ pub fn validate_descriptor(d: &HarnessDescriptor) -> Result<(), String> {
     Ok(())
 }
 
-pub fn baseline_capabilities(id: &str, _kind: &str) -> Capabilities {
-    super::driver::driver_for(id).baseline_capabilities()
+pub fn baseline_capabilities(id: &str, kind: &str) -> Capabilities {
+    super::driver::driver_for_kind(id, kind).baseline_capabilities()
 }
 
 pub fn defaults() -> Vec<HarnessDescriptor> {
@@ -266,5 +266,5 @@ pub(super) fn codex_config_has_auth(codex_dir: &Path) -> bool {
 }
 
 pub fn diagnose_harness(d: &HarnessDescriptor) -> serde_json::Value {
-    super::driver::driver_for(&d.id).diagnose(d)
+    super::driver::driver_for_kind(&d.id, &d.kind).diagnose(d)
 }

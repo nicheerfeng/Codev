@@ -59,7 +59,12 @@ export function useFileIconsReady(): boolean {
   return ready;
 }
 
-export function fileIconUrl(name: string): string {
+/**
+ * Resolves a file icon URL. Pass the `ready` flag returned by `useFileIconsReady()`
+ * inside React components so React Compiler invalidates its memo cache once the
+ * lazy icon pack finishes loading.
+ */
+export function fileIconUrl(name: string, _ready?: boolean): string {
   if (!pack) {
     void preloadFileIcons();
     return DEFAULT_FILE_URL;
@@ -67,14 +72,36 @@ export function fileIconUrl(name: string): string {
   return pack.resolveFileIconUrl(name);
 }
 
+/**
+ * Resolves a folder icon URL. Pass the `ready` flag returned by `useFileIconsReady()`
+ * inside React components so React Compiler invalidates its memo cache once the
+ * lazy icon pack finishes loading.
+ */
 export function folderIconUrl(
   name: string,
   expanded: boolean,
   tint?: string,
+  _ready?: boolean,
 ): string {
   if (!pack) {
     void preloadFileIcons();
     return fallbackFolderUrl(expanded, tint);
   }
   return pack.resolveFolderIconUrl(name, expanded, tint);
+}
+
+/** Reactive file icon hook safe under React Compiler auto-memoization. */
+export function useFileIconUrl(name: string): string {
+  const ready = useFileIconsReady();
+  return fileIconUrl(name, ready);
+}
+
+/** Reactive folder icon hook safe under React Compiler auto-memoization. */
+export function useFolderIconUrl(
+  name: string,
+  expanded: boolean,
+  tint?: string,
+): string {
+  const ready = useFileIconsReady();
+  return folderIconUrl(name, expanded, tint, ready);
 }

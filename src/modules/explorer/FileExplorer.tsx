@@ -311,6 +311,7 @@ export const FileExplorer = memo(
 
     const {
       rootRevealRequest,
+      addRootIntoGroup,
       requestAddFolder,
       removeRoot,
       handleTreePathRenamed,
@@ -320,6 +321,7 @@ export const FileExplorer = memo(
       scheduleRevealRoot,
     } = useRootActions({
       roots,
+      activeRoot,
       containerRef,
       treeRefs,
       organizationRef,
@@ -473,7 +475,7 @@ export const FileExplorer = memo(
             else treeRefs.current.delete(root);
           }}
           rootPath={root}
-          onAddAsRoot={onAddRoot}
+          onAddAsRoot={(targetPath) => addRootIntoGroup(targetPath, groupId)}
           onRequestAddRoot={() => requestAddFolder(root, groupId)}
           selectedPaths={selectedPaths}
           onSelectPath={selectPath}
@@ -568,7 +570,12 @@ export const FileExplorer = memo(
             onRequestClose={() => setSearchOpen(false)}
             onActiveChange={setSearchActive}
             onRevealInTerminal={treeProps.onRevealInTerminal}
-            onAddAsRoot={onAddRoot}
+            onAddAsRoot={(targetPath) => {
+              const ownerGroupId = searchRoot
+                ? getRootGroupId(organizationRef.current, searchRoot)
+                : undefined;
+              addRootIntoGroup(targetPath, ownerGroupId);
+            }}
             onCopyPaths={copyPaths}
             onCutPaths={cutPaths}
             clipboardAvailable={pasteAvailable}

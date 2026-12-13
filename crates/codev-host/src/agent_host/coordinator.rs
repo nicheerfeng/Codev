@@ -90,6 +90,7 @@ impl PendingRuntimeConfig {
 pub struct PiRuntimeState {
     pub steering: Mutex<Vec<Value>>,
     pub running: AtomicBool,
+    pub compacting: AtomicBool,
     pub models_at_start: Option<super::pi_settings::ModelConfig>,
 }
 
@@ -778,19 +779,6 @@ impl Host {
             .get(id)
             .cloned()
             .ok_or_else(|| "会话不存在".into())
-    }
-    pub(super) fn sync_published_messages(&self, id: &str) {
-        let mut state = lock(&self.state);
-        let Some(messages) = state.sessions.get(id).map(|s| s.messages.clone()) else {
-            return;
-        };
-        let published = state.published_messages.entry(id.to_string()).or_default();
-        published.clear();
-        for m in messages {
-            published.insert(m.id.clone(), m);
-        }
-        state.dirty.remove(id);
-        state.dirty_messages.remove(id);
     }
     pub fn update(&self, id: &str, instance: Option<&str>, f: impl FnOnce(&mut SessionView)) {
         let mut state = lock(&self.state);
@@ -1669,6 +1657,7 @@ impl Host {
             DriverRuntimeState::Pi(PiRuntimeState {
                 steering: Mutex::new(Vec::new()),
                 running: AtomicBool::new(false),
+                compacting: AtomicBool::new(false),
                 models_at_start: pi_models_at_start,
             })
         } else {

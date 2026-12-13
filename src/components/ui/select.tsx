@@ -2,7 +2,7 @@ import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
-import { OverlayLockGuard } from "@/shared/overlay-lock"
+import { useOverlayLock } from "@/shared/overlay-lock"
 import { HugeiconsIcon } from "@hugeicons/react"
 import UnfoldMoreIcon from "@hugeicons/core-free-icons/UnfoldMoreIcon"
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon"
@@ -10,9 +10,34 @@ import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon"
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon"
 
 function Select({
+  open: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
+  const isOpen = controlledOpen ?? uncontrolledOpen
+  useOverlayLock(isOpen, "select")
+
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (controlledOpen === undefined) {
+        setUncontrolledOpen(nextOpen)
+      }
+      onOpenChange?.(nextOpen)
+    },
+    [controlledOpen, onOpenChange]
+  )
+
+  return (
+    <SelectPrimitive.Root
+      data-slot="select"
+      open={controlledOpen}
+      defaultOpen={defaultOpen}
+      onOpenChange={handleOpenChange}
+      {...props}
+    />
+  )
 }
 
 function SelectGroup({
@@ -69,7 +94,6 @@ function SelectContent({
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
     <SelectPrimitive.Portal>
-      <OverlayLockGuard reason="select" />
       <SelectPrimitive.Content
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}

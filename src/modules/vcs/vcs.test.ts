@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { filterLocalBranches } from "./BranchDropdown";
 import { buildCommitGraphLayout } from "./CommitGraph";
 import { mergeConflictAcceptBoth, parseUnifiedHunks } from "./hunks";
 import { uiState } from "@/lib/uiState";
@@ -205,5 +206,36 @@ describe("VCS frontend utilities", () => {
       useForgeStore.getState().inboxes["nicheerfeng/trade-pharma"]?.repo
         ?.fullName,
     ).toBe("nicheerfeng/trade-pharma");
+  });
+
+  it("filters local branches case-insensitively with multi-token matching and prefix priority", () => {
+    const makeBranch = (name: string, isCurrent = false) => ({
+      name,
+      fullName: `refs/heads/${name}`,
+      isRemote: false,
+      isCurrent,
+      ahead: 0,
+      behind: 0,
+      commitOid: "a1",
+      subject: "",
+    });
+    const branches = [
+      makeBranch("review/martialbing-pi-contrast"),
+      makeBranch("Twork"),
+      makeBranch("Twork-rebuild", true),
+      makeBranch("feat/twork-ui"),
+    ];
+
+    expect(filterLocalBranches(branches, "")).toEqual(branches);
+    expect(filterLocalBranches(branches, "  ")).toEqual(branches);
+    expect(filterLocalBranches(branches, "twork").map((b) => b.name)).toEqual([
+      "Twork-rebuild",
+      "Twork",
+      "feat/twork-ui",
+    ]);
+    expect(
+      filterLocalBranches(branches, "review contrast").map((b) => b.name),
+    ).toEqual(["review/martialbing-pi-contrast"]);
+    expect(filterLocalBranches(branches, "nonexistent")).toEqual([]);
   });
 });

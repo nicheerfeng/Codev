@@ -57,7 +57,6 @@ function SheetContent({
 }) {
   return (
     <SheetPortal>
-      <OverlayLockGuard reason="sheet" />
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"
@@ -68,6 +67,7 @@ function SheetContent({
         )}
         {...props}
       >
+        <OverlayLockGuard reason="sheet" />
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close data-slot="sheet-close" asChild>

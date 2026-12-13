@@ -130,7 +130,7 @@ export function RootSection({
   const t = useT();
   const [renaming, setRenaming] = useState(false);
   const [rootHeaderHovered, setRootHeaderHovered] = useState(false);
-  useFileIconsReady();
+  const iconsReady = useFileIconsReady();
   const color = rootColor(root, roots);
   const canRename = root !== "/" && !/^[A-Za-z]:\/$/.test(root);
   const rootDnd = useExplorerDnd({
@@ -208,7 +208,7 @@ export function RootSection({
               </span>
             </button>
             <img
-              src={folderIconUrl(basename(root), false, color)}
+              src={folderIconUrl(basename(root), false, color, iconsReady)}
               alt=""
               height={14}
               width={14}

@@ -3,4 +3,4 @@ export { composeExplorerPathDropTargets, createAgentComposerPathDropTarget, useN
 export { useAgentReminderPreferences } from "./reminders/preferences";
 export { useTaskbarUnreadBadge } from "./reminders/useTaskbarUnreadBadge";
 export { setAgentPanelVisible, subscribeDesktopWindowFocus } from "./reminders/visibility";
-export { useAgentStore } from "./store";
+export { flushPendingDraftSave, useAgentStore } from "./store";

@@ -44,6 +44,7 @@ import {
 } from "@/modules/tabs";
 import { useTerminalFileDrop } from "@/modules/terminal";
 import { ThemeProvider, useThemeFileEditing } from "@/modules/theme";
+import { useUpdaterScheduler } from "@/modules/updater";
 import { VcsModal } from "@/modules/vcs";
 import { useWorkspaceEnvStore } from "@/modules/workspace";
 import { agentClient } from "@/shared/host-rpc";
@@ -109,6 +110,17 @@ export default function App() {
       .catch(() => undefined);
   }, []);
   const prefsHydrated = usePreferencesStore((state) => state.hydrated);
+  const autoCheckUpdates = usePreferencesStore((state) => state.autoCheckUpdates);
+  const autoDownloadUpdates = usePreferencesStore(
+    (state) => state.autoDownloadUpdates,
+  );
+  const updateCheckHours = usePreferencesStore((state) => state.updateCheckHours);
+  useUpdaterScheduler({
+    hydrated: prefsHydrated,
+    enabled: autoCheckUpdates,
+    autoDownload: autoDownloadUpdates,
+    hours: updateCheckHours,
+  });
   const agentConnected = useAgentStore(
     (state) => state.connection === "connected",
   );

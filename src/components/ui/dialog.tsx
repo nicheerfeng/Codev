@@ -57,7 +57,6 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
-      <OverlayLockGuard reason="dialog" />
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
@@ -67,6 +66,7 @@ function DialogContent({
         )}
         {...props}
       >
+        <OverlayLockGuard reason="dialog" />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>

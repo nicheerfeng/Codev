@@ -155,9 +155,29 @@ function openSession(id: string) {
 }
 
 export async function resolveAgentImageSupport(id: string): Promise<boolean> {
-  const view = useAgentStore.getState().views[id];
+  const state = useAgentStore.getState();
+  const view = state.views[id];
   if (!view || view.readOnly) return false;
   if (view.capabilities.supportsImages) return true;
+  if (!view.instanceId || view.state === "starting") {
+    const modelInput = view.model?.input;
+    if (Array.isArray(modelInput)) {
+      return modelInput.includes("image");
+    }
+    if (view.capabilities.isDesktopOnlyManaged) {
+      if (state.mobile) return false;
+      const connected = await state.command<SessionView>(
+        "session.connect",
+        {},
+        id,
+      );
+      return connected.capabilities.supportsImages;
+    }
+    const harness = state.harnesses.find((h) => h.id === view.harnessId);
+    if (harness?.capabilities.supportsImages) {
+      return true;
+    }
+  }
   return Array.isArray(view.model?.input) && view.model.input.includes("image");
 }
 

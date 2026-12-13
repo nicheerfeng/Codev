@@ -46,13 +46,13 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
+  children,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
 }) {
   return (
     <AlertDialogPortal>
-      <OverlayLockGuard reason="alert-dialog" />
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
@@ -62,7 +62,10 @@ function AlertDialogContent({
           className
         )}
         {...props}
-      />
+      >
+        <OverlayLockGuard reason="alert-dialog" />
+        {children}
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   )
 }

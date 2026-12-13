@@ -11,7 +11,6 @@ import { usePreferencesStore } from "@/modules/settings";
 import {
   downloadProgressPercent,
   formatUpdateBytes,
-  useUpdaterScheduler,
   useUpdaterStore,
 } from "@/modules/updater";
 import Refresh03Icon from "@hugeicons/core-free-icons/Refresh03Icon";
@@ -28,12 +27,7 @@ function formatPublishedAt(value: string | null): string | null {
 /** 顶栏后台更新感知与原地重启更新入口：定时检查、静默预下载并弹出就绪提示。 */
 export function UpdateNotice() {
   const t = useT();
-  const enabled = usePreferencesStore((state) => state.autoCheckUpdates);
   const autoDownload = usePreferencesStore((state) => state.autoDownloadUpdates);
-  const hours = usePreferencesStore((state) => state.updateCheckHours);
-  const hydrated = usePreferencesStore((state) => state.hydrated);
-
-  useUpdaterScheduler({ hydrated, enabled, autoDownload, hours });
 
   const snapshot = useUpdaterStore((state) => state.snapshot);
   const busy = useUpdaterStore((state) => state.busy);

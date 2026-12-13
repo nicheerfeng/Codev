@@ -1,5 +1,6 @@
 import { GlobalTitleTooltip } from "@/components/GlobalTitleTooltip";
 import { WindowControls } from "@/components/WindowControls";
+import { Toaster } from "@/components/ui/sonner";
 import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { usePreferencesStore } from "@/modules/settings";
@@ -78,6 +79,7 @@ export function SettingsApp() {
           </TabsContent>
         </Tabs>
       </main>
+      <Toaster position="bottom-right" />
       <GlobalTitleTooltip />
     </div>
   );
