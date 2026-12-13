@@ -213,7 +213,7 @@ pub fn save_codex_native(host: &Host, payload: &Value) -> Result<Value, String> 
 
 #[cfg(test)]
 mod codex_config_tests {
-    use super::{codex_native_config, parse_codex_native_config, patch_codex_config};
+    use super::{parse_codex_native_config, patch_codex_config};
     use serde_json::json;
 
     #[test]

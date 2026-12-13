@@ -1,13 +1,3 @@
-import { useT } from "@/lib/i18n";
-import {
-  setAutoCheckUpdates,
-  setUpdateCheckHours,
-  usePreferencesStore,
-} from "@/modules/settings";
-import { useCallback, useEffect, useState } from "react";
-import { getIdentifier, getVersion } from "@tauri-apps/api/app";
-import { HugeiconsIcon } from "@hugeicons/react";
-import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -17,77 +7,168 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { SettingCard, SettingRow } from "@/shared/ui-primitives";
 import {
   EMPTY_VERSION_CHANNEL,
   VersionChannelCard,
   type VersionChannelState,
 } from "@/components/VersionChannelCard";
+import { useT } from "@/lib/i18n";
 import {
   CODEV_RELEASES_URL,
   CODEV_REPO_URL,
-  fetchLatestRelease,
   parseDottedVersion,
   updateReleaseStatus,
 } from "@/lib/releaseChannel";
+import {
+  setAutoCheckUpdates,
+  setAutoDownloadUpdates,
+  setUpdateCheckHours,
+  usePreferencesStore,
+} from "@/modules/settings";
+import {
+  downloadProgressPercent,
+  formatUpdateBytes,
+  useUpdaterStore,
+} from "@/modules/updater";
+import { SettingCard, SettingRow } from "@/shared/ui-primitives";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { getIdentifier, getVersion } from "@tauri-apps/api/app";
+import { useCallback, useEffect, useState } from "react";
 
-/** 主设置只负责 Codev 本机版本和 GitHub 发行检测。 */
+/** 主设置负责 Codev 本机版本、更新策略以及后台预下载和原地重启更新控制。 */
 export function VersionSection() {
   const t = useT();
   const enabled = usePreferencesStore((state) => state.autoCheckUpdates);
+  const autoDownload = usePreferencesStore((state) => state.autoDownloadUpdates);
   const hours = usePreferencesStore((state) => state.updateCheckHours);
-  const [channel, setChannel] = useState<VersionChannelState>({
-    ...EMPTY_VERSION_CHANNEL,
-    releaseUrl: CODEV_RELEASES_URL,
-  });
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    setBusy(true);
-    setChannel((current) => ({ ...current, error: "", status: "" }));
+
+  const snapshot = useUpdaterStore((state) => state.snapshot);
+  const updaterBusy = useUpdaterStore((state) => state.busy);
+  const initUpdater = useUpdaterStore((state) => state.init);
+  const checkForUpdates = useUpdaterStore((state) => state.checkForUpdates);
+  const downloadUpdate = useUpdaterStore((state) => state.downloadUpdate);
+  const cancelDownload = useUpdaterStore((state) => state.cancelDownload);
+  const installAndRestart = useUpdaterStore((state) => state.installAndRestart);
+
+  const [installed, setInstalled] = useState<string | null>(null);
+  const [identifier, setIdentifier] = useState<string | null>(null);
+  const [metaBusy, setMetaBusy] = useState(false);
+  const [metaError, setMetaError] = useState("");
+
+  const loadLocalMeta = useCallback(async () => {
+    setMetaBusy(true);
+    setMetaError("");
     try {
-      const [version, identifier] = await Promise.all([
+      const [version, id] = await Promise.all([
         getVersion(),
         getIdentifier().catch(() => null),
       ]);
-      setChannel((current) => ({
-        ...current,
-        installed: parseDottedVersion(version) ?? version,
-        detail: identifier,
-        error: "",
-      }));
+      setInstalled(parseDottedVersion(version) ?? version);
+      setIdentifier(id);
+      await initUpdater().catch(() => undefined);
     } catch (value) {
-      setChannel((current) => ({ ...current, error: String(value) }));
+      setMetaError(String(value));
     } finally {
-      setBusy(false);
+      setMetaBusy(false);
     }
-  }, []);
+  }, [initUpdater]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
-  const check = async () => {
-    setChannel((current) => ({
-      ...current,
-      checking: true,
-      error: "",
-      status: "",
-    }));
-    try {
-      const result = await fetchLatestRelease("codev");
-      setChannel((current) => ({
-        ...current,
-        latest: result.latest,
-        name: result.name,
-        publishedAt: result.publishedAt,
-        notes: result.notes,
-        releaseUrl: result.releaseUrl ?? current.releaseUrl,
-        status: updateReleaseStatus(current.installed, result.latest),
-      }));
-    } catch (value) {
-      setChannel((current) => ({ ...current, error: String(value) }));
-    } finally {
-      setChannel((current) => ({ ...current, checking: false }));
+    void loadLocalMeta();
+  }, [loadLocalMeta]);
+
+  const progress = downloadProgressPercent(snapshot);
+  const localVersion = snapshot.currentVersion || installed;
+
+  const statusText = (() => {
+    if (snapshot.phase === "ready" && snapshot.latestVersion) {
+      return `${t("Update ready")}：v${snapshot.latestVersion}`;
     }
+    if (snapshot.phase === "downloading") {
+      return progress !== null
+        ? `${t("Downloading update")} (${progress}%)`
+        : t("Downloading update");
+    }
+    if (snapshot.phase === "installing") {
+      return `${t("Restart to update")}…`;
+    }
+    if (snapshot.latestVersion || snapshot.phase === "upToDate") {
+      return updateReleaseStatus(localVersion, snapshot.latestVersion);
+    }
+    return "";
+  })();
+
+  const channel: VersionChannelState = {
+    ...EMPTY_VERSION_CHANNEL,
+    installed: localVersion,
+    detail: identifier,
+    latest: snapshot.latestVersion,
+    name: snapshot.releaseName,
+    publishedAt: snapshot.publishedAt,
+    notes: snapshot.notes,
+    releaseUrl: snapshot.releaseUrl ?? CODEV_RELEASES_URL,
+    checking: updaterBusy,
+    status: statusText,
+    error: snapshot.error ?? metaError,
   };
+
+  const extraActions = (() => {
+    if (snapshot.phase === "ready") {
+      return (
+        <Button size="sm" onClick={() => void installAndRestart()}>
+          {t("Restart and apply")}
+        </Button>
+      );
+    }
+    if (snapshot.phase === "available" && snapshot.canInPlaceUpdate) {
+      return (
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => void downloadUpdate()}
+        >
+          {t("Download update in background")}
+        </Button>
+      );
+    }
+    if (snapshot.phase === "downloading") {
+      return (
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => void cancelDownload()}
+        >
+          {t("Cancel download")}
+        </Button>
+      );
+    }
+    return null;
+  })();
+
+  const progressSection =
+    snapshot.phase === "downloading" ? (
+      <div className="mt-2.5 max-w-sm space-y-1">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full bg-primary transition-all duration-150"
+            style={{ width: `${progress ?? 20}%` }}
+          />
+        </div>
+        <p className="text-[10px] text-muted-foreground">
+          {formatUpdateBytes(snapshot.downloadedBytes)}
+          {snapshot.totalBytes ? ` / ${formatUpdateBytes(snapshot.totalBytes)}` : ""}
+          {progress !== null ? ` (${progress}%)` : ""}
+        </p>
+      </div>
+    ) : snapshot.phase === "ready" ? (
+      <p className="mt-2 text-[11px] text-[#425e4f] dark:text-[#a2bdaa]">
+        {snapshot.sha256Verified
+          ? t("Update downloaded and ready to install on restart")
+          : t("In-place update is ready")}
+      </p>
+    ) : null;
+
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
@@ -99,12 +180,12 @@ export function VersionSection() {
           size="icon-sm"
           title={t("Refresh local version")}
           aria-label={t("Refresh local version")}
-          disabled={busy}
-          onClick={() => void load()}
+          disabled={metaBusy}
+          onClick={() => void loadLocalMeta()}
         >
           <HugeiconsIcon
             icon={Refresh01Icon}
-            className={busy ? "animate-spin" : ""}
+            className={metaBusy ? "animate-spin" : ""}
             size={14}
           />
         </Button>
@@ -119,6 +200,23 @@ export function VersionSection() {
               id="settings-auto-check-updates"
               checked={enabled}
               onCheckedChange={(checked) => void setAutoCheckUpdates(checked)}
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="settings-auto-download-updates"
+          title={t("Auto pre-download updates")}
+          description={t(
+            "Download verified installers silently in the background so you can update with one click.",
+          )}
+          control={
+            <Switch
+              id="settings-auto-download-updates"
+              checked={autoDownload}
+              disabled={!enabled}
+              onCheckedChange={(checked) =>
+                void setAutoDownloadUpdates(checked)
+              }
             />
           }
         />
@@ -154,7 +252,11 @@ export function VersionSection() {
         fallback={t("Not detected")}
         repoUrl={CODEV_REPO_URL}
         channel={channel}
-        onCheck={() => void check()}
+        extraActions={extraActions}
+        progressSection={progressSection}
+        onCheck={() =>
+          void checkForUpdates({ manual: true, autoDownload }).catch(() => undefined)
+        }
       />
     </section>
   );

@@ -405,6 +405,23 @@ const ZH: Record<string, string> = {
   "Could not check for updates": "暂时无法检查，请稍后重试",
   "Version not recognized. Try again later.": "暂未识别到版本，请稍后重试",
   "Update available": "有新版本可用",
+  "Auto pre-download updates": "自动后台预下载更新",
+  "Download verified installers silently in the background so you can update with one click.":
+    "发现新版本后自动在后台静默下载并校验安装包，就绪后可一键原地重启更新。",
+  "Update ready": "更新已就绪",
+  "Restart to update": "重启并更新",
+  "Restart and apply": "立即重启更新",
+  "Downloading update": "正在预下载更新",
+  "Download update in background": "后台预下载更新",
+  "Cancel download": "取消下载",
+  "Ignore this version": "忽略此版本",
+  "Verified with SHA-256": "已完成 SHA-256 完整性校验",
+  "Open release page": "打开 Release 页面",
+  "Update downloaded and ready to install on restart":
+    "新版本已预下载并校验完成，可一键原地更新",
+  "In-place update is ready": "原地热更新包已准备就绪",
+  "Click to view release details or restart to apply":
+    "点击查看更新日志并一键原地重启更新",
   "No release notes": "暂无更新说明",
   "Click to open the GitHub release page": "点击可打开 GitHub Release 下载页",
   "Current version": "当前版本",

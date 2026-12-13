@@ -75,6 +75,7 @@ export const EDITOR_THEME_LABELS: Record<EditorThemeId, string> = {
 
 export type Preferences = {
   autoCheckUpdates: boolean;
+  autoDownloadUpdates: boolean;
   updateCheckHours: number;
   locale: Locale;
   theme: ThemePref;
@@ -177,6 +178,7 @@ export const TERMINAL_SCROLLBACK_PRESETS = [
 
 export const DEFAULT_PREFERENCES: Preferences = {
   autoCheckUpdates: true,
+  autoDownloadUpdates: true,
   updateCheckHours: 4,
   locale: "zh",
   theme: "system",
@@ -284,6 +286,7 @@ export async function loadPreferences(): Promise<Preferences> {
   return {
     locale: coerceLocale(get<unknown>(KEY_LOCALE)),
     autoCheckUpdates: get<boolean>("autoCheckUpdates") ?? true,
+    autoDownloadUpdates: get<boolean>("autoDownloadUpdates") ?? true,
     updateCheckHours: get<number>("updateCheckHours") ?? 4,
     theme: get<ThemePref>(KEY_THEME) ?? DEFAULT_PREFERENCES.theme,
     themeId,
@@ -649,6 +652,7 @@ export async function onPreferencesChange(
 ): Promise<UnlistenFn> {
   const map: Record<string, PrefKey> = {
     autoCheckUpdates: "autoCheckUpdates",
+    autoDownloadUpdates: "autoDownloadUpdates",
     updateCheckHours: "updateCheckHours",
     [KEY_LOCALE]: "locale",
     [KEY_THEME]: "theme",
@@ -705,6 +709,11 @@ export async function onPreferencesChange(
 /** 保存自动更新检测开关并同步主窗口。 */
 export async function setAutoCheckUpdates(value: boolean): Promise<void> {
   await writePref("autoCheckUpdates", value);
+}
+
+/** 保存发现新版本时自动后台预下载开关并同步主窗口。 */
+export async function setAutoDownloadUpdates(value: boolean): Promise<void> {
+  await writePref("autoDownloadUpdates", value);
 }
 
 /** 保存以小时为单位的检查间隔。 */

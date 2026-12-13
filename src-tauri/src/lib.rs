@@ -2,7 +2,7 @@ pub mod modules;
 #[cfg(target_os = "windows")]
 mod window_material;
 
-use modules::{agent_host, app_db, fs, github, history, pty, voice, web, workspace};
+use modules::{agent_host, app_db, fs, github, history, pty, updater, voice, web, workspace};
 use std::collections::HashMap;
 use std::path::PathBuf;
 #[cfg(target_os = "windows")]
@@ -544,7 +544,7 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-fn shutdown_app_states(app: &tauri::AppHandle) {
+pub(crate) fn shutdown_app_states(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<agent_host::AgentHostState>() {
         state.shutdown();
     }
@@ -730,6 +730,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .setup(move |_app| {
+            updater::cleanup_startup_artifacts();
             if let Ok(dir) = _app.path().app_data_dir() {
                 let _ = _app.state::<app_db::AppDbState>().init_dir(&dir);
             }
@@ -756,6 +757,7 @@ pub fn run() {
         .manage(history::HistoryState::default())
         .manage(app_db::AppDbState::default())
         .manage(agent_host::AgentHostState::default())
+        .manage(updater::UpdaterState::default())
         .manage(voice::VoiceState::default())
         .manage(web::WebChildState::default())
         .manage(fs::grep::ContentSearchState::default())
@@ -846,6 +848,11 @@ pub fn run() {
             voice::voice_asr_start,
             voice::voice_tts_start,
             github::github_latest_release,
+            updater::updater_get_state,
+            updater::updater_check,
+            updater::updater_download,
+            updater::updater_cancel_download,
+            updater::updater_install_and_restart,
             web::web_probe_url,
             web::web_child_sync,
             web::web_child_navigate,

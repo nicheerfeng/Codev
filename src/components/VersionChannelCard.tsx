@@ -43,6 +43,8 @@ export function VersionChannelCard(props: {
   channel: VersionChannelState;
   onCheck: () => void;
   plain?: boolean;
+  extraActions?: React.ReactNode;
+  progressSection?: React.ReactNode;
 }) {
   const t = useT();
   const message =
@@ -120,7 +122,9 @@ export function VersionChannelCard(props: {
             >
               {props.channel.checking ? t("Checking…") : t("Check updates")}
             </Button>
+            {props.extraActions}
           </div>
+          {props.progressSection}
         </div>
         <div className="flex min-w-[9rem] max-w-[42%] shrink-0 items-center justify-center self-stretch px-1 text-center">
           {message ? (

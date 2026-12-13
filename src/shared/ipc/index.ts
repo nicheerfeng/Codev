@@ -60,6 +60,16 @@ export {
   ptyWrite,
 } from "./pty";
 export {
+  type InstallMode,
+  updaterCancelDownload,
+  updaterCheck,
+  updaterDownload,
+  updaterGetState,
+  updaterInstallAndRestart,
+  type UpdaterPhase,
+  type UpdaterSnapshot,
+} from "./updater";
+export {
   voiceAsrStart,
   voiceConfigCopyToCodex,
   voiceConfigList,

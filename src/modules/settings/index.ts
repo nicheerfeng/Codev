@@ -37,6 +37,7 @@ export {
   type PrefKey,
   setActiveWorkspaceRoot,
   setAutoCheckUpdates,
+  setAutoDownloadUpdates,
   setBackgroundBlur,
   setBackgroundImageId,
   setBackgroundKind,

@@ -4,6 +4,7 @@ pub mod fs;
 pub mod github;
 pub mod history;
 pub mod pty;
+pub mod updater;
 pub mod voice;
 pub mod web;
 pub mod workspace;
