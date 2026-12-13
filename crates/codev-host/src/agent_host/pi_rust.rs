@@ -45,16 +45,18 @@ fn ensure_append_system(data: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn session_dir(data: &Path, id: &str, create: bool) -> Result<PathBuf, String> {
+fn session_dir_in_root(root_data: &Path, id: &str, create: bool) -> Result<PathBuf, String> {
     if uuid::Uuid::parse_str(id).is_err() {
         return Err("Pi Rust 会话标识无效".into());
     }
-    let directory = install::root(data).join("sessions").join(id);
+    let directory = install::root(root_data).join("sessions").join(id);
     if create {
         fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     }
     if directory.exists() {
-        let base = data.canonicalize().map_err(|_| "无法定位主机数据目录")?;
+        let base = root_data
+            .canonicalize()
+            .map_err(|_| "无法定位主机数据目录")?;
         let expected = base
             .join("agent-runtimes")
             .join(install::ID)
@@ -65,6 +67,38 @@ fn session_dir(data: &Path, id: &str, create: bool) -> Result<PathBuf, String> {
         }
     }
     Ok(directory)
+}
+
+fn session_dir(data: &Path, id: &str, create: bool) -> Result<PathBuf, String> {
+    session_dir_in_root(data, id, create)
+}
+
+fn all_app_data_roots(data: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![data.to_path_buf()];
+    roots.extend(super::metadata::sibling_app_data_dirs(data));
+    roots
+}
+
+pub(super) fn session_roots(data: &Path) -> Vec<PathBuf> {
+    all_app_data_roots(data)
+        .into_iter()
+        .map(|root| install::root(&root).join("sessions"))
+        .collect()
+}
+
+fn resolve_session_dir_for_path(
+    data: &Path,
+    id: &str,
+    path: &Path,
+) -> Result<PathBuf, String> {
+    let parent = path.parent().and_then(|p| p.canonicalize().ok());
+    for root in all_app_data_roots(data) {
+        let dir = session_dir_in_root(&root, id, false)?;
+        if dir.exists() && dir.canonicalize().ok() == parent {
+            return Ok(dir);
+        }
+    }
+    Err("Pi Rust 返回的原生会话路径越界".into())
 }
 
 fn validate_file(directory: &Path, path: &Path, id: &str, cwd: &str) -> Result<(), String> {
@@ -266,41 +300,58 @@ pub(super) fn recover(
     binding: &SessionBinding,
     cwd: &str,
 ) -> Result<Option<PathBuf>, String> {
-    let directory = session_dir(data, &binding.id, false)?;
     if let Some(path) = binding.native_session_path.as_deref() {
         let path = PathBuf::from(path);
+        let directory = resolve_session_dir_for_path(data, &binding.id, &path)
+            .map_err(|_| "Pi Rust 存档路径越界".to_string())?;
         validate_file(&directory, &path, &binding.id, cwd)?;
         return Ok(Some(path));
     }
-    if !directory.exists() {
-        return missing_session(data, binding);
-    }
     let suffix = format!("_{}.jsonl", binding.id);
-    let mut paths = fs::read_dir(&directory)
-        .map_err(|_| "无法读取 Pi Rust 专属会话目录")?
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().ends_with(&suffix));
-    let Some(entry) = paths.next() else {
-        return missing_session(data, binding);
-    };
-    if paths.next().is_some() {
-        return Err("Pi Rust 找到多个同标识存档".into());
+    let mut existing_dirs = Vec::new();
+    for root in all_app_data_roots(data) {
+        let directory = session_dir_in_root(&root, &binding.id, false)?;
+        if !directory.exists() {
+            continue;
+        }
+        existing_dirs.push(directory.clone());
+        let mut paths = fs::read_dir(&directory)
+            .map_err(|_| "无法读取 Pi Rust 专属会话目录")?
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(&suffix));
+        let Some(entry) = paths.next() else {
+            continue;
+        };
+        if paths.next().is_some() {
+            return Err("Pi Rust 找到多个同标识存档".into());
+        }
+        let path = entry.path();
+        validate_file(&directory, &path, &binding.id, cwd)?;
+        return Ok(Some(path));
     }
-    let path = entry.path();
-    validate_file(&directory, &path, &binding.id, cwd)?;
-    Ok(Some(path))
+    missing_session(&existing_dirs)
 }
 
-fn missing_session(data: &Path, binding: &SessionBinding) -> Result<Option<PathBuf>, String> {
-    let marker = session_dir(data, &binding.id, false)?.join("has-messages");
-    if marker.exists() {
+fn missing_session(directories: &[PathBuf]) -> Result<Option<PathBuf>, String> {
+    if directories
+        .iter()
+        .any(|directory| directory.join("has-messages").exists())
+    {
         return Err("Pi Rust 原生存档缺失，已保留会话绑定".into());
     }
     Ok(None)
 }
 
 pub(super) fn mark_saved(data: &Path, binding: &SessionBinding) -> Result<(), String> {
-    let directory = session_dir(data, &binding.id, false)?;
+    let directory = match binding
+        .native_session_path
+        .as_deref()
+        .map(Path::new)
+        .and_then(|path| resolve_session_dir_for_path(data, &binding.id, path).ok())
+    {
+        Some(existing) => existing,
+        None => session_dir(data, &binding.id, true)?,
+    };
     fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -318,7 +369,11 @@ pub(super) fn launch_args(
     cwd: &str,
     trusted: bool,
 ) -> Result<LaunchSpec, String> {
-    let directory = session_dir(data, &binding.id, true)?;
+    let recovered = recover(data, binding, cwd)?;
+    let directory = match recovered.as_ref().and_then(|p| p.parent()) {
+        Some(parent) => parent.to_path_buf(),
+        None => session_dir(data, &binding.id, true)?,
+    };
     let profile = install::ensure_profile(data)?;
     let append_system = ensure_append_system(data)?;
     let mut args = vec![if trusted { "--approve" } else { "--no-approve" }.into()];
@@ -338,7 +393,7 @@ pub(super) fn launch_args(
         "--append-system-prompt".into(),
         super::metadata::display_path(&append_system),
     ]);
-    if let Some(path) = recover(data, binding, cwd)? {
+    if let Some(path) = recovered {
         args.extend(["--session".into(), super::metadata::display_path(&path)]);
     } else {
         args.extend(["--session-id".into(), binding.id.clone()]);
@@ -362,10 +417,7 @@ pub(super) fn check_state(
             Err("Pi Rust 未恢复绑定存档".into())
         };
     };
-    let directory = session_dir(data, &binding.id, false)?;
     if !path.is_absolute()
-        || path.parent().and_then(|parent| parent.canonicalize().ok())
-            != directory.canonicalize().ok()
         || !path.file_name().is_some_and(|name| {
             name.to_string_lossy()
                 .ends_with(&format!("_{}.jsonl", binding.id))
@@ -373,6 +425,7 @@ pub(super) fn check_state(
     {
         return Err("Pi Rust 返回的原生会话路径越界".into());
     }
+    let directory = resolve_session_dir_for_path(data, &binding.id, &path)?;
     if let Some(expected) = binding.native_session_path.as_deref() {
         if Path::new(expected).canonicalize().ok() != path.canonicalize().ok() {
             return Err("Pi Rust 返回了不同的存档路径".into());

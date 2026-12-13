@@ -1,20 +1,25 @@
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   readString,
   removeKey,
   STORAGE_KEYS,
   writeString,
 } from "@/lib/clientStorage";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { agentClient } from "@/shared/host-rpc";
 import { AgentPane, useAgentStore } from "@/modules/agent";
-import { useVcsStore } from "@/modules/vcs";
 import { useForgeStore } from "@/modules/forge";
+import { useVcsStore } from "@/modules/vcs";
+import { agentClient } from "@/shared/host-rpc";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 const TOKEN_KEY = STORAGE_KEYS.agentDeviceToken;
 const nonceFromLink = () =>
   new URLSearchParams(window.location.hash.slice(1)).get("nonce") ?? "";
+const defaultDeviceName = () =>
+  typeof navigator !== "undefined" &&
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    ? "我的手机"
+    : "我的电脑";
 const getToken = () => readString(TOKEN_KEY);
 const randomSecret = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
@@ -23,13 +28,16 @@ const randomSecret = () =>
 
 export function MobileApp() {
   const [token, setToken] = useState(getToken);
-  const [nonce, setNonce] = useState(nonceFromLink);
+  const [nonce] = useState(nonceFromLink);
   const [code, setCode] = useState("");
-  const [deviceName, setDeviceName] = useState("我的手机");
+  const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const [serverToken, setServerToken] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
   const [waiting, setWaiting] = useState(false);
+  const [tailscaleSsoAvailable, setTailscaleSsoAvailable] = useState(false);
+  const [ssoBusy, setSsoBusy] = useState(false);
+  const [skipAutoSso, setSkipAutoSso] = useState(false);
   const [request, setRequest] = useState<{
     requestId: string;
     claimSecret: string;
@@ -46,13 +54,15 @@ export function MobileApp() {
   );
   const forgeInboxes = useMemo(() => Object.values(inboxesMap), [inboxesMap]);
   const totalUnread = useForgeStore((s) => s.totalForgeUnread);
-  const save = useCallback((token: string) => {
-    writeString(TOKEN_KEY, token);
-    setToken(token);
+  const save = useCallback((nextToken: string) => {
+    writeString(TOKEN_KEY, nextToken);
+    setToken(nextToken);
+    setSkipAutoSso(false);
     history.replaceState(null, "", location.pathname);
   }, []);
   const logout = useCallback(() => {
     agentClient.disconnect();
+    setSkipAutoSso(true);
     setToken("");
     setRequest(null);
     setError("");
@@ -103,6 +113,7 @@ export function MobileApp() {
         if (!abort.signal.aborted) {
           setError(String(e.message ?? e));
           if (e.revoked) {
+            setSkipAutoSso(true);
             removeKey(TOKEN_KEY);
             setToken("");
           } else {
@@ -159,6 +170,53 @@ export function MobileApp() {
       clearInterval(timer);
     };
   }, [request, save]);
+  const connectViaTailscaleSso = useCallback(
+    async (silent = false) => {
+      setSsoBusy(true);
+      if (!silent) setError("");
+      try {
+        const response = await fetch("/v1/tailscale/sso", {
+          method: "POST",
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error ?? "Tailscale 同账号验证失败");
+        }
+        if (data.status === "approved" && typeof data.token === "string") {
+          save(data.token);
+        }
+      } catch (e) {
+        if (!silent) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        setSsoBusy(false);
+      }
+    },
+    [save],
+  );
+  useEffect(() => {
+    if (token) return;
+    const abort = new AbortController();
+    void fetch("/v1/pair/options", { signal: abort.signal })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json()) as {
+          tailscaleSsoAvailable?: boolean;
+          allowCodeOnly?: boolean;
+        };
+      })
+      .then((options) => {
+        if (!options || abort.signal.aborted) return;
+        const available = Boolean(options.tailscaleSsoAvailable);
+        setTailscaleSsoAvailable(available);
+        if (available && !skipAutoSso && !nonce) {
+          void connectViaTailscaleSso(false);
+        }
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [token, skipAutoSso, nonce, connectViaTailscaleSso]);
   const pair = async () => {
     setError("");
     setWaiting(true);
@@ -324,15 +382,29 @@ export function MobileApp() {
         <p>
           {connecting
             ? "正在连接代理主机…"
-            : waiting
-              ? "请在电脑的“代理与手机设置”中批准这台设备。"
-              : "连接电脑上的代理主机，继续阅读、发送任务和处理审批。"}
+            : ssoBusy
+              ? "正在验证 Tailscale 同账号身份…"
+              : waiting
+                ? "请在电脑的“代理与远程连接设置”中批准这台设备。"
+                : "连接电脑上的代理主机，继续阅读、发送任务和处理审批。"}
         </p>
         {!connecting && (
           <>
+            {tailscaleSsoAvailable && !waiting && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={ssoBusy}
+                onClick={() => void connectViaTailscaleSso(false)}
+              >
+                {ssoBusy
+                  ? "正在验证 Tailscale…"
+                  : "使用 Tailscale 同账号一键连接"}
+              </Button>
+            )}
             {advanced ? (
               <>
-                <label htmlFor="server-token">服务器访问令牌</label>
+                <label htmlFor="server-token">访问令牌</label>
                 <Input
                   id="server-token"
                   type="password"
@@ -340,24 +412,11 @@ export function MobileApp() {
                   required
                   value={serverToken}
                   onChange={(e) => setServerToken(e.target.value)}
-                  placeholder="独立服务器启动时显示的访问令牌"
+                  placeholder="粘贴桌面端颁发的设备令牌或独立服务器令牌"
                 />
               </>
             ) : (
               <>
-                {!nonce && (
-                  <>
-                    <label htmlFor="pair-nonce">配对标识</label>
-                    <Input
-                      id="pair-nonce"
-                      value={nonce}
-                      onChange={(e) => setNonce(e.target.value)}
-                      placeholder="请先扫描电脑上的二维码"
-                      required
-                      disabled={waiting}
-                    />
-                  </>
-                )}
                 <label htmlFor="device-name">设备名称</label>
                 <Input
                   id="device-name"
@@ -365,7 +424,7 @@ export function MobileApp() {
                   onChange={(e) => setDeviceName(e.target.value)}
                   required
                   maxLength={80}
-                  disabled={waiting}
+                  disabled={waiting || ssoBusy}
                 />
                 <label htmlFor="pair-code">电脑显示的六位配对码</label>
                 <Input
@@ -378,20 +437,20 @@ export function MobileApp() {
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                   placeholder="000000"
                   required
-                  disabled={waiting}
+                  disabled={waiting || ssoBusy}
                 />
               </>
             )}
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" disabled={waiting || ssoBusy}>
               {waiting ? "等待桌面批准…" : "连接"}
             </Button>
-            {!waiting && (
+            {!waiting && !ssoBusy && (
               <button
                 type="button"
                 className="text-xs text-muted-foreground"
                 onClick={() => setAdvanced(!advanced)}
               >
-                {advanced ? "使用手机配对" : "使用独立服务器令牌"}
+                {advanced ? "使用 6 位配对码连接" : "使用访问令牌直连"}
               </button>
             )}
           </>

@@ -194,6 +194,28 @@ pub fn display_path(path: &Path) -> String {
         value.trim_start_matches(r"\\?\").replace('\\', "/")
     }
 }
+pub fn sibling_app_data_dirs(data: &Path) -> Vec<PathBuf> {
+    const INSTALLED_ID: &str = "app.teague.codev";
+    const PORTABLE_ID: &str = "app.teague.codev.portable";
+    let Some(name) = data.file_name().and_then(|s| s.to_str()) else {
+        return Vec::new();
+    };
+    let sibling_name = match name {
+        INSTALLED_ID => PORTABLE_ID,
+        PORTABLE_ID => INSTALLED_ID,
+        _ => return Vec::new(),
+    };
+    let Some(parent) = data.parent() else {
+        return Vec::new();
+    };
+    let candidate = parent.join(sibling_name);
+    if candidate.is_dir() {
+        vec![candidate]
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn stable_id(kind: &str, value: &str) -> String {
     use sha2::{Digest, Sha256};
     let normalized = if cfg!(windows) {

@@ -57,7 +57,6 @@ impl Host {
                     .collect();
                 for sid in &ids {
                     let _ = self.stop_runtime_async(sid, false).await;
-                    let _ = lock(&self.store).remove_session(sid);
                 }
                 {
                     let mut opening = self.opening.lock().await;
@@ -65,12 +64,14 @@ impl Host {
                         opening.remove(sid);
                     }
                 }
+                // Removing a workspace only unmounts it from scanning/runtime; keep session metadata and physical files intact.
                 lock(&self.store).remove_workspace(&wid)?;
                 let mut st = lock(&self.state);
                 for sid in &ids {
                     st.sessions.remove(sid);
                     st.published_messages.remove(sid);
                     st.dirty.remove(sid);
+                    st.dirty_messages.remove(sid);
                 }
                 st.workspaces.remove(&wid);
                 st.global_dirty = true;
@@ -797,24 +798,69 @@ impl Host {
             }
             "host.remote.status" => {
                 principal.require_desktop()?;
-                Ok(self.remote_status())
+                Ok(self.remote_status_detailed().await)
             }
             "host.remote.enable" => {
                 principal.require_desktop()?;
-                let port = payload.get("port").and_then(Value::as_u64).unwrap_or(7331);
-                if !(1..=65535).contains(&port) {
-                    return Err("端口必须在 1–65535 之间".into());
-                }
-                self.enable_remote(port as u16).await
+                let port = match payload.get("port").and_then(Value::as_u64) {
+                    Some(p) if (1..=65535).contains(&p) => Some(p as u16),
+                    Some(_) => return Err("端口必须在 1–65535 之间".into()),
+                    None => None,
+                };
+                let bind_mode = payload.get("bindMode").and_then(Value::as_str);
+                self.enable_remote(port, bind_mode).await
             }
             "host.remote.disable" => {
                 principal.require_desktop()?;
                 self.disable_remote();
-                Ok(self.remote_status())
+                Ok(self.remote_status_detailed().await)
+            }
+            "host.remote.config.set" => {
+                principal.require_desktop()?;
+                let prev = self.remote_config();
+                let mut next = prev.clone();
+                if let Some(auto_start) = payload.get("autoStart").and_then(Value::as_bool) {
+                    next.auto_start = auto_start;
+                }
+                if let Some(sso) = payload.get("tailscaleSso").and_then(Value::as_bool) {
+                    next.tailscale_sso = sso;
+                }
+                if let Some(mode) = payload.get("bindMode").and_then(Value::as_str) {
+                    if mode != super::auth::BIND_MODE_TAILSCALE
+                        && mode != super::auth::BIND_MODE_ALL
+                    {
+                        return Err("不支持的监听范围".into());
+                    }
+                    next.bind_mode = mode.to_string();
+                }
+                if let Some(p) = payload.get("port").and_then(Value::as_u64) {
+                    if !(1..=65535).contains(&p) {
+                        return Err("端口必须在 1–65535 之间".into());
+                    }
+                    next.port = p as u16;
+                }
+                let need_rebind = lock(&self.remote).is_some()
+                    && (next.port != prev.port || next.bind_mode != prev.bind_mode);
+                if need_rebind {
+                    self.save_remote_config(&next)?;
+                    self.disable_remote();
+                    if let Err(err) = self.enable_remote(Some(next.port), Some(&next.bind_mode)).await {
+                        // Roll back previous listener & config if the new bind target failed.
+                        let _ = self.save_remote_config(&prev);
+                        let _ = self
+                            .enable_remote(Some(prev.port), Some(&prev.bind_mode))
+                            .await;
+                        return Err(err);
+                    }
+                } else {
+                    self.save_remote_config(&next)?;
+                }
+                Ok(self.remote_status_detailed().await)
             }
             "host.remote.reset" => {
                 principal.require_desktop()?;
                 self.disable_remote();
+                let _ = self.save_remote_config(&super::auth::RemoteConfig::default());
                 {
                     let store = lock(&self.store);
                     let devices = store.devices()?;
@@ -832,7 +878,7 @@ impl Host {
                     let _ = store.set_preference("remoteWriteDevices", &json!([]));
                 }
                 self.emit_devices_changed();
-                Ok(self.remote_status())
+                Ok(self.remote_status_detailed().await)
             }
             "host.pair.start" => {
                 principal.require_desktop()?;
@@ -841,6 +887,10 @@ impl Host {
             "host.devices" => {
                 principal.require_desktop()?;
                 self.device_snapshot()
+            }
+            "host.device.token.create" => {
+                principal.require_desktop()?;
+                self.create_device_token(&text(payload, "deviceName"))
             }
             "host.device.write" => {
                 principal.require_desktop()?;

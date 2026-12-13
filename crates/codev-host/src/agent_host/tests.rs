@@ -2511,6 +2511,273 @@ async fn pi_auto_compaction_defers_settlement_until_compaction_end_then_drains_q
     assert_eq!(dispatched, "after-auto-compact");
 }
 
+#[test]
+fn code_only_pairing_and_manual_device_token_work_without_nonce() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let mut events = host.events.subscribe();
+
+    // 1. Code-only pairing (empty nonce) succeeds when desktop approval is granted,
+    // while mismatched non-empty nonce is still rejected.
+    lock(&host.auth).challenge = Some(super::auth::PairingChallenge {
+        nonce: "secret-nonce".into(),
+        code: "123456".into(),
+        expires: super::protocol::now() + 300,
+        attempts: 0,
+    });
+    let claim_secret = "b".repeat(32);
+    assert!(host
+        .request_device(
+            "100.66.153.29",
+            json!({
+                "nonce": "wrong-nonce",
+                "code": "123456",
+                "claimSecret": claim_secret,
+                "deviceName": "家里电脑",
+            }),
+        )
+        .is_err());
+
+    let requested = host
+        .request_device(
+            "100.66.153.29",
+            json!({
+                "nonce": "",
+                "code": "123456",
+                "claimSecret": claim_secret,
+                "deviceName": "家里电脑",
+            }),
+        )
+        .unwrap();
+    let request_id = requested["requestId"].as_str().unwrap().to_string();
+    host.decide_device(&request_id, true).unwrap();
+    let claimed = host
+        .claim_device(
+            "100.66.153.29",
+            json!({
+                "requestId": request_id,
+                "claimSecret": claim_secret,
+            }),
+        )
+        .unwrap();
+    let paired_token = claimed["token"].as_str().unwrap().to_string();
+    assert!(host.authenticate(&paired_token).is_some());
+
+    // 2. Manual token creation issues a valid device token and emits host.devices.changed.
+    while events.try_recv().is_ok() {}
+    let issued = host.create_device_token("应用台工作站").unwrap();
+    let manual_id = issued["deviceId"].as_str().unwrap().to_string();
+    let manual_token = issued["token"].as_str().unwrap().to_string();
+    assert_eq!(issued["name"], "应用台工作站");
+    assert!(host.authenticate(&manual_token).is_some());
+
+    let ev = events.try_recv().unwrap();
+    assert_eq!(ev.kind, "host.devices.changed");
+
+    lock(&host.store).revoke_device(&manual_id).unwrap();
+    assert!(host.authenticate(&manual_token).is_none());
+}
+
+#[tokio::test]
+async fn remote_config_persists_across_host_reopen_and_resets_via_command() {
+    let dir = TempDir::new().unwrap();
+    let desktop = Principal {
+        id: "desktop".into(),
+        desktop: true,
+    };
+    {
+        let host = test_host(&dir);
+        let status = host
+            .dispatch(
+                &desktop,
+                Command {
+                    request_id: "cfg-set".into(),
+                    operation: "host.remote.config.set".into(),
+                    session_id: None,
+                    instance_id: None,
+                    payload: json!({
+                        "autoStart": true,
+                        "port": 7444,
+                        "bindMode": "all",
+                        "tailscaleSso": true,
+                    }),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(status["autoStart"], true);
+        assert_eq!(status["configuredPort"], 7444);
+        assert_eq!(status["bindMode"], "all");
+        assert_eq!(status["tailscaleSso"], true);
+    }
+
+    // Reopen Host against the same sqlite directory and verify config persists.
+    let reopened = test_host(&dir);
+    let loaded = reopened.remote_config();
+    assert!(loaded.auto_start);
+    assert_eq!(loaded.port, 7444);
+    assert_eq!(loaded.bind_mode, "all");
+    assert!(loaded.tailscale_sso);
+
+    // Reset restores defaults.
+    let reset_status = reopened
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "cfg-reset".into(),
+                operation: "host.remote.reset".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset_status["enabled"], false);
+    assert_eq!(reset_status["autoStart"], false);
+    assert_eq!(reset_status["configuredPort"], 7331);
+    assert_eq!(reset_status["bindMode"], "tailscale");
+    assert_eq!(reset_status["tailscaleSso"], false);
+}
+
+#[tokio::test]
+async fn workspace_remove_preserves_metadata_recovers_pi_rust_across_deployments_and_delete_hides_uniformly() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("teague-life-dev");
+    std::fs::create_dir_all(&repo).unwrap();
+
+    let installed_dir = tmp.path().join("app.teague.codev");
+    let portable_dir = tmp.path().join("app.teague.codev.portable");
+    std::fs::create_dir_all(&installed_dir).unwrap();
+    std::fs::create_dir_all(&portable_dir).unwrap();
+
+    let desktop = Principal {
+        id: "desktop".into(),
+        desktop: true,
+    };
+
+    // 1. Create a pi-rust session with physical archive + custom metadata in installed deployment.
+    let sid = uuid::Uuid::new_v4().to_string();
+    let jsonl_path;
+    {
+        let installed = Host::open(installed_dir.clone(), tmp.path().join("web")).unwrap();
+        let ws = installed.workspace(&repo.to_string_lossy()).unwrap();
+
+        let sdir = installed_dir
+            .join("agent-runtimes/pi-rust/sessions")
+            .join(&sid);
+        std::fs::create_dir_all(&sdir).unwrap();
+        jsonl_path = sdir.join(format!("2026-12-05T16-04-46-000Z_{sid}.jsonl"));
+        let lines = [
+            json!({"type":"session","id":sid,"cwd":repo}),
+            json!({"type":"message","message":{"role":"user","content":"长程对话","timestamp":1_700_000_000_000_u64}}),
+            json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"收到"}],"timestamp":1_700_000_010_000_u64}}),
+        ];
+        std::fs::write(
+            &jsonl_path,
+            lines.iter().map(serde_json::Value::to_string).collect::<Vec<_>>().join("\n"),
+        )
+        .unwrap();
+
+        let binding = SessionBinding {
+            id: sid.clone(),
+            workspace_id: ws.id.clone(),
+            harness_id: super::pi_rust_install::ID.into(),
+            title: "长程 Pi-Rust 对话".into(),
+            title_is_placeholder: false,
+            updated_at: 1_700_000_010,
+            archived: false,
+            pinned: true,
+            read_only: false,
+            imported: false,
+            temporary: false,
+            native_session_id: Some(sid.clone()),
+            native_session_path: Some(super::metadata::display_path(&jsonl_path)),
+            preferences: SessionPreferences::default(),
+        };
+        lock(&installed.store).save_session(&binding).unwrap();
+        lock(&installed.state)
+            .sessions
+            .insert(sid.clone(), SessionView::new(binding));
+
+        // Removing the workspace unmounts it from snapshot & memory without deleting metadata or files.
+        installed
+            .dispatch(
+                &desktop,
+                Command {
+                    request_id: "ws-rm".into(),
+                    operation: "workspace.remove".into(),
+                    session_id: None,
+                    instance_id: None,
+                    payload: json!({ "workspaceId": ws.id }),
+                },
+            )
+            .await
+            .unwrap();
+        assert!(installed.snapshot()["sessions"].as_array().unwrap().is_empty());
+        assert!(jsonl_path.is_file(), "physical session file must never be deleted");
+    }
+
+    // Reopening after workspace.remove must NOT resurrect orphaned sessions while unmounted.
+    {
+        let reopened = Host::open(installed_dir.clone(), tmp.path().join("web")).unwrap();
+        assert!(reopened.snapshot()["sessions"].as_array().unwrap().is_empty());
+
+        // Re-adding the workspace restores preserved custom title, pin, and binding immediately.
+        reopened
+            .dispatch(
+                &desktop,
+                Command {
+                    request_id: "ws-add".into(),
+                    operation: "workspace.add".into(),
+                    session_id: None,
+                    instance_id: None,
+                    payload: json!({ "cwd": repo.to_string_lossy() }),
+                },
+            )
+            .await
+            .unwrap();
+        let restored = reopened.view(&sid).expect("pi-rust session restored");
+        assert_eq!(restored.binding.title, "长程 Pi-Rust 对话");
+        assert!(restored.binding.pinned);
+    }
+
+    // 2. Portable/dev deployment shares native discovery with installed deployment.
+    let portable = Host::open(portable_dir.clone(), tmp.path().join("web")).unwrap();
+    let portable_ws = portable.workspace(&repo.to_string_lossy()).unwrap();
+    portable.refresh_native_history().await.unwrap();
+    let discovered = portable
+        .view(&sid)
+        .expect("portable deployment should see installed pi-rust session");
+    assert_eq!(discovered.binding.workspace_id, portable_ws.id);
+    assert_eq!(discovered.binding.harness_id, "pi-rust");
+    let recovered = super::pi_rust::recover(
+        &portable_dir,
+        &discovered.binding,
+        &repo.to_string_lossy(),
+    )
+    .unwrap();
+    assert!(recovered.is_some());
+
+    // 3. Explicitly deleting a single non-imported session hides it uniformly without touching files.
+    portable
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "sess-del".into(),
+                operation: "session.delete".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(jsonl_path.is_file());
+    portable.refresh_native_history().await.unwrap();
+    assert!(portable.view(&sid).is_err());
+}
+
 
 
 

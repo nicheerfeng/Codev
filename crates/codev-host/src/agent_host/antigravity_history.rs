@@ -55,6 +55,42 @@ fn workspace_path(uris: &str) -> Option<PathBuf> {
     })
 }
 
+fn fallback_user_title_from_transcript(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    for line in BufReader::new(file).lines().take(200) {
+        let Ok(line) = line else { break };
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if value.get("type").and_then(Value::as_str) != Some("USER_INPUT") {
+            continue;
+        }
+        let raw = value.get("content").and_then(Value::as_str).unwrap_or_default();
+        let text = unwrap_user_request(raw);
+        if !text.is_empty() {
+            return Some(super::coordinator::truncate_prompt_title(text));
+        }
+    }
+    None
+}
+
+fn fallback_user_title_from_fts(db: &Connection, native_id: &str) -> Option<String> {
+    let body: String = db
+        .query_row(
+            "SELECT user_body FROM conversations_fts WHERE conversation_id = ?1 \
+             AND length(user_body) > 0 ORDER BY chunk_index LIMIT 1",
+            [native_id],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(super::coordinator::truncate_prompt_title(trimmed))
+    }
+}
+
 fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, SessionBinding)>, String> {
     if !index_path(app_root).is_file() {
         return Ok(vec![]);
@@ -65,27 +101,40 @@ fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, Ses
     }
     let has_fts = table_exists(&db, "conversations_fts");
     let mut query = db.prepare(
-        "SELECT s.conversation_id, s.title, s.workspace_uris, \
+        "SELECT s.conversation_id, COALESCE(s.title, ''), s.workspace_uris, \
          COALESCE(CAST(strftime('%s', s.last_modified_time) AS INTEGER), 0) \
-         FROM conversation_summaries s WHERE s.title <> ''",
+         FROM conversation_summaries s",
     ).map_err(|e| format!("无法读取 Antigravity CLI 会话（{}）：{e}", app_root.display()))?;
     let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, u64>(3)?)))
         .map_err(|e| e.to_string())?;
     let mut found = Vec::new();
     for row in rows {
-        let (native_id, title, uris, updated_at) = row.map_err(|e| e.to_string())?;
+        let (native_id, raw_title, uris, updated_at) = row.map_err(|e| e.to_string())?;
         let Some(cwd) = workspace_path(&uris) else { continue };
         let path = app_root.join("conversations").join(format!("{native_id}.db"));
         if !path.is_file() { continue; }
+        let transcript = transcript_path(app_root, &native_id);
         let has_history =
-            transcript_path(app_root, &native_id).is_some() || (has_fts && fts_has_body(&db, &native_id));
+            transcript.is_some() || (has_fts && fts_has_body(&db, &native_id));
         if !has_history { continue; }
+        let trimmed_title = raw_title.trim();
+        let (title, title_is_placeholder) = if !trimmed_title.is_empty() {
+            (trimmed_title.to_string(), false)
+        } else if let Some(fallback) = transcript
+            .as_deref()
+            .and_then(fallback_user_title_from_transcript)
+            .or_else(|| has_fts.then(|| fallback_user_title_from_fts(&db, &native_id)).flatten())
+        {
+            (fallback, true)
+        } else {
+            ("新会话".to_string(), true)
+        };
         found.push((cwd, SessionBinding {
             id: metadata::stable_id(id_prefix, &native_id),
             workspace_id: String::new(),
             harness_id: "acp:antigravity".into(),
             title,
-            title_is_placeholder: false,
+            title_is_placeholder,
             native_session_id: Some(native_id),
             native_session_path: Some(metadata::display_path(&path)),
             archived: false,
@@ -618,5 +667,50 @@ mod tests {
         assert_eq!(msgs[0].images[1]["mimeType"], json!("image/jpeg"));
         assert_eq!(msgs[0].images[1]["unavailable"], json!(true));
         assert_eq!(msgs[1].images.len(), 1);
+    }
+
+    #[test]
+    fn discovers_sessions_with_empty_summary_title_using_transcript_fallback() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let app_root = tmp.path().join("host/agent-providers/agy/p1/antigravity-cli");
+        let conv_dir = app_root.join("conversations");
+        let logs_dir = app_root.join("brain/conv-untitled/.system_generated/logs");
+        std::fs::create_dir_all(&conv_dir).unwrap();
+        std::fs::create_dir_all(&logs_dir).unwrap();
+        std::fs::write(conv_dir.join("conv-untitled.db"), b"").unwrap();
+        std::fs::write(
+            logs_dir.join("transcript.jsonl"),
+            serde_json::json!({
+                "step_index": 0,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-13T07:00:00Z",
+                "content": "<USER_REQUEST>\n帮我定位这个扫描漏掉的问题\n</USER_REQUEST>"
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let idx = Connection::open(app_root.join("conversation_summaries.db")).unwrap();
+        idx.execute_batch(
+            "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, last_modified_time TEXT);",
+        )
+        .unwrap();
+        let uri =
+            serde_json::to_string(&vec![url::Url::from_directory_path(&repo).unwrap().to_string()])
+                .unwrap();
+        idx.execute(
+            "INSERT INTO conversation_summaries VALUES (?1, ?2, ?3, ?4)",
+            params!["conv-untitled", "", uri, "2026-12-13T07:00:00Z"],
+        )
+        .unwrap();
+        drop(idx);
+
+        let found = discover_in_roots(&[app_root]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.native_session_id.as_deref(), Some("conv-untitled"));
+        assert!(found[0].1.title_is_placeholder);
+        assert_eq!(found[0].1.title, "帮我定位这个扫描…");
     }
 }

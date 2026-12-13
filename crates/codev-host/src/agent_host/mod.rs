@@ -22,6 +22,7 @@ mod pi_settings;
 pub mod protocol;
 mod providers;
 mod registry;
+mod tailscale;
 #[cfg(test)]
 mod tests;
 mod usage;

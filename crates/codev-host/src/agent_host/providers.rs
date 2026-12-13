@@ -446,16 +446,37 @@ pub fn agy_roots_in(directory: &std::path::Path) -> Vec<PathBuf> {
 }
 
 pub fn agy_roots(host: &Host) -> Vec<PathBuf> {
-    agy_roots_in(&host.directory)
+    let mut dirs = agy_roots_in(&host.directory);
+    for sibling in super::metadata::sibling_app_data_dirs(&host.directory) {
+        for dir in agy_roots_in(&sibling) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+    dirs
 }
 
 fn agy_provider_id_from_session_path(host: &Host, path: &std::path::Path) -> Option<String> {
-    let base = host.directory.join("agent-providers").join("agy");
-    let rel = path.strip_prefix(&base).ok()?;
-    let mut components = rel.components();
-    let provider_id = components.next()?.as_os_str().to_str()?.to_string();
-    let app_dir = components.next()?.as_os_str().to_str()?;
-    (app_dir == "antigravity-cli" && !provider_id.is_empty()).then_some(provider_id)
+    let mut roots = vec![host.directory.clone()];
+    roots.extend(super::metadata::sibling_app_data_dirs(&host.directory));
+    for root in roots {
+        let base = root.join("agent-providers").join("agy");
+        let Ok(rel) = path.strip_prefix(&base) else {
+            continue;
+        };
+        let mut components = rel.components();
+        let Some(provider_id) = components.next().and_then(|c| c.as_os_str().to_str()) else {
+            continue;
+        };
+        let Some(app_dir) = components.next().and_then(|c| c.as_os_str().to_str()) else {
+            continue;
+        };
+        if app_dir == "antigravity-cli" && !provider_id.is_empty() {
+            return Some(provider_id.to_string());
+        }
+    }
+    None
 }
 
 pub fn agy_session_app_dir(host: &Host, session_id: &str) -> Option<PathBuf> {

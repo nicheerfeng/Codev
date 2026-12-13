@@ -1,8 +1,15 @@
-use super::{bridge::lock, coordinator::Host, error::HostError, protocol::*};
+use super::{
+    auth::{BIND_MODE_ALL, BIND_MODE_TAILSCALE},
+    bridge::lock,
+    coordinator::Host,
+    error::HostError,
+    protocol::*,
+    tailscale::{self, TailscaleSelf},
+};
 use axum::{
     extract::{
         ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
-        ConnectInfo, State,
+        ConnectInfo, Extension, State,
     },
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
@@ -24,9 +31,18 @@ use tokio::{
 };
 use tower_http::services::ServeDir;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListenerSource {
+    Tailscale,
+    Loopback,
+    All,
+}
+
 pub struct RemoteListener {
     pub port: u16,
-    pub stop: oneshot::Sender<()>,
+    pub bind_mode: String,
+    pub tailscale_ip: Option<Ipv4Addr>,
+    pub stops: Vec<oneshot::Sender<()>>,
 }
 fn token(headers: &HeaderMap) -> Option<String> {
     headers
@@ -82,7 +98,7 @@ fn same_origin(headers: &HeaderMap) -> bool {
     }
     false
 }
-fn router(host: Arc<Host>) -> Router {
+fn router(host: Arc<Host>, source: ListenerSource) -> Router {
     let static_files = ServeDir::new(&host.web_directory);
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/mobile.html") }))
@@ -94,8 +110,11 @@ fn router(host: Arc<Host>) -> Router {
         .route("/v1/ws", get(socket))
         .route("/v1/sessions", get(sessions))
         .route("/v1/workspaces", get(workspaces))
+        .route("/v1/pair/options", get(pair_options))
         .route("/v1/pair/request", post(pair_request))
         .route("/v1/pair/claim", post(pair_claim))
+        .route("/v1/tailscale/sso", post(tailscale_sso))
+        .layer(Extension(source))
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
         .fallback_service(static_files)
         .with_state(host)
@@ -120,6 +139,58 @@ async fn workspaces(State(host): State<Arc<Host>>, headers: HeaderMap) -> Respon
             Json(host.snapshot_for(principal.desktop)["workspaces"].clone()).into_response()
         }
         Err(e) => e,
+    }
+}
+async fn pair_options(
+    State(host): State<Arc<Host>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Extension(source): Extension<ListenerSource>,
+) -> Response {
+    let tailscale_sso_available = source != ListenerSource::Loopback
+        && host.tailscale_sso_enabled()
+        && tailscale::is_tailscale_ip(peer.ip());
+    Json(json!({
+        "tailscaleSsoAvailable": tailscale_sso_available,
+        "allowCodeOnly": true,
+    }))
+    .into_response()
+}
+async fn tailscale_sso(
+    State(host): State<Arc<Host>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Extension(source): Extension<ListenerSource>,
+    headers: HeaderMap,
+) -> Response {
+    if !same_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if source == ListenerSource::Loopback {
+        return error_response("请通过 Tailscale 地址访问以使用同账号直连".into());
+    }
+    if !host.tailscale_sso_enabled() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error":"桌面端未开启同账号 Tailscale 免配对接入"})),
+        )
+            .into_response();
+    }
+    if let Err(err) = lock(&host.auth).limit(&peer.ip().to_string()) {
+        return error_response(err);
+    }
+    let peer_info = match tailscale::verify_same_account_peer(peer.ip()).await {
+        Ok(info) => info,
+        Err(err) => return error_response(err),
+    };
+    let device_name = tailscale::format_tailscale_device_name(&peer_info.node_name);
+    match host.issue_device_token(&device_name) {
+        Ok((device_id, token)) => Json(json!({
+            "status": "approved",
+            "deviceId": device_id,
+            "deviceName": device_name,
+            "token": token,
+        }))
+        .into_response(),
+        Err(err) => error_response(err),
     }
 }
 async fn pair_request(
@@ -288,7 +359,8 @@ pub async fn start_local(host: Arc<Host>) -> Result<u16, String> {
         let cloned = host.clone();
         let result = axum::serve(
             listener,
-            router(cloned).into_make_service_with_connect_info::<SocketAddr>(),
+            router(cloned, ListenerSource::Loopback)
+                .into_make_service_with_connect_info::<SocketAddr>(),
         )
         .with_graceful_shutdown(async move { host.shutdown.notified().await })
         .await;
@@ -299,71 +371,151 @@ pub async fn start_local(host: Arc<Host>) -> Result<u16, String> {
     Ok(port)
 }
 impl Host {
-    pub async fn enable_remote(self: &Arc<Self>, port: u16) -> Result<Value, String> {
-        if port == 0 {
-            return Err("请输入 1–65535 的端口".into());
+    pub async fn enable_remote(
+        self: &Arc<Self>,
+        port_override: Option<u16>,
+        bind_mode_override: Option<&str>,
+    ) -> Result<Value, String> {
+        let mut cfg = self.remote_config();
+        if let Some(p) = port_override {
+            if p == 0 {
+                return Err("请输入 1–65535 的端口".into());
+            }
+            cfg.port = p;
         }
+        if let Some(mode) = bind_mode_override {
+            if mode != BIND_MODE_TAILSCALE && mode != BIND_MODE_ALL {
+                return Err("不支持的监听范围".into());
+            }
+            cfg.bind_mode = mode.to_string();
+        }
+        let port = cfg.port;
         if lock(&self.remote).is_some() {
-            return Ok(self.remote_status());
+            return Ok(self.remote_status_detailed().await);
         }
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
-            .await
-            .map_err(|e| format!("无法监听手机连接端口：{e}"))?;
-        let (stop, mut stopped) = oneshot::channel();
-        {
+
+        let identity = tailscale::query_local_identity().await;
+        let detected_ts = identity
+            .as_ref()
+            .and_then(|id| id.ip)
+            .or_else(tailscale::detect_tailscale_ip);
+
+        let mut bound: Vec<(TcpListener, ListenerSource)> = Vec::new();
+        if cfg.bind_mode == BIND_MODE_TAILSCALE {
+            let ts_ip = detected_ts.ok_or_else(|| {
+                "未检测到在线的 Tailscale 网卡，请先登录 Tailscale 或将监听范围切换为“所有网络接口”"
+                    .to_string()
+            })?;
+            let ts_listener = TcpListener::bind((ts_ip, port))
+                .await
+                .map_err(|e| format!("无法监听 Tailscale 地址 {ts_ip}:{port}：{e}"))?;
+            bound.push((ts_listener, ListenerSource::Tailscale));
+            let local_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+                .await
+                .map_err(|e| format!("无法监听本机地址 127.0.0.1:{port}：{e}"))?;
+            bound.push((local_listener, ListenerSource::Loopback));
+        } else {
+            let any_listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
+                .await
+                .map_err(|e| format!("无法监听手机连接端口：{e}"))?;
+            bound.push((any_listener, ListenerSource::All));
+        }
+
+        self.save_remote_config(&cfg)?;
+
+        let mut stops = Vec::with_capacity(bound.len());
+        let mut tasks = Vec::with_capacity(bound.len());
+        for (listener, source) in bound {
+            let (stop_tx, stop_rx) = oneshot::channel();
+            stops.push(stop_tx);
+            tasks.push((listener, source, stop_rx));
+        }
+
+        let inserted = {
             let mut remote = lock(&self.remote);
             if remote.is_some() {
-                return Ok(json!({"enabled":true,"port":port}));
+                false
+            } else {
+                *remote = Some(RemoteListener {
+                    port,
+                    bind_mode: cfg.bind_mode.clone(),
+                    tailscale_ip: detected_ts,
+                    stops,
+                });
+                true
             }
-            *remote = Some(RemoteListener { port, stop });
+        };
+        if !inserted {
+            drop(tasks);
+            return Ok(self.remote_status_detailed().await);
         }
-        let host = self.clone();
-        tokio::spawn(async move {
-            let state = host.clone();
-            let _ = axum::serve(
-                listener,
-                router(state).into_make_service_with_connect_info::<SocketAddr>(),
-            )
-            .with_graceful_shutdown(async move {
-                tokio::select! {_=host.shutdown.notified()=>{},_=&mut stopped=>{}}
-            })
-            .await;
-        });
+
+        for (listener, source, mut stopped) in tasks {
+            let host = self.clone();
+            tokio::spawn(async move {
+                let state = host.clone();
+                let _ = axum::serve(
+                    listener,
+                    router(state, source).into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .with_graceful_shutdown(async move {
+                    tokio::select! {_=host.shutdown.notified()=>{},_=&mut stopped=>{}}
+                })
+                .await;
+            });
+        }
         self.remote_enabled
             .store(true, std::sync::atomic::Ordering::Release);
-        Ok(self.remote_status())
+        Ok(self.remote_status_with(identity.as_ref()))
     }
     pub fn disable_remote(&self) {
         self.remote_enabled
             .store(false, std::sync::atomic::Ordering::Release);
         if let Some(listener) = lock(&self.remote).take() {
-            let _ = listener.stop.send(());
+            for stop in listener.stops {
+                let _ = stop.send(());
+            }
         }
         let mut auth = lock(&self.auth);
         auth.challenge = None;
         auth.pending.clear();
     }
+    pub async fn remote_status_detailed(&self) -> Value {
+        let identity = tailscale::query_local_identity().await;
+        self.remote_status_with(identity.as_ref())
+    }
     pub fn remote_status(&self) -> Value {
-        let tailscale_ip = detect_tailscale_ip();
+        self.remote_status_with(None)
+    }
+    fn remote_status_with(&self, identity: Option<&TailscaleSelf>) -> Value {
+        let cfg = self.remote_config();
+        let tailscale_ip = identity
+            .and_then(|id| id.ip)
+            .or_else(tailscale::detect_tailscale_ip);
         let tailscale_ip_str = tailscale_ip.map(|ip| ip.to_string());
+        let tailscale_account = identity.and_then(|id| id.login_name.clone());
         if let Some(listener) = lock(&self.remote).as_ref() {
             let port = listener.port;
+            let bind_mode = listener.bind_mode.clone();
+            let active_ts_ip = tailscale_ip.or(listener.tailscale_ip);
             let mut addresses: Vec<String> = Vec::new();
-            if let Some(v4) = tailscale_ip {
+            if let Some(v4) = active_ts_ip {
                 addresses.push(format!("http://{v4}:{port}"));
             }
-            // Discover the route's LAN address without opening an outbound connection.
-            if let Ok(socket) = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) {
-                if socket.connect("192.0.2.1:80").is_ok() {
-                    if let Ok(addr) = socket.local_addr() {
-                        let ip = addr.ip();
-                        if !ip.is_loopback()
-                            && ip != IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-                            && !is_proxy_tun_ip(ip)
-                        {
-                            let lan_url = format!("http://{ip}:{port}");
-                            if !addresses.contains(&lan_url) {
-                                addresses.push(lan_url);
+            if bind_mode == BIND_MODE_ALL {
+                // Discover the route's LAN address without opening an outbound connection.
+                if let Ok(socket) = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) {
+                    if socket.connect("192.0.2.1:80").is_ok() {
+                        if let Ok(addr) = socket.local_addr() {
+                            let ip = addr.ip();
+                            if !ip.is_loopback()
+                                && ip != IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+                                && !is_proxy_tun_ip(ip)
+                            {
+                                let lan_url = format!("http://{ip}:{port}");
+                                if !addresses.contains(&lan_url) {
+                                    addresses.push(lan_url);
+                                }
                             }
                         }
                     }
@@ -373,30 +525,27 @@ impl Host {
             json!({
                 "enabled": true,
                 "port": port,
+                "configuredPort": cfg.port,
+                "bindMode": bind_mode,
+                "autoStart": cfg.auto_start,
+                "tailscaleSso": cfg.tailscale_sso,
                 "addresses": addresses,
-                "encrypted": tailscale_ip.is_some(),
-                "tailscaleIp": tailscale_ip_str,
+                "encrypted": bind_mode == BIND_MODE_TAILSCALE && active_ts_ip.is_some(),
+                "tailscaleIp": active_ts_ip.map(|ip| ip.to_string()),
+                "tailscaleAccount": tailscale_account,
             })
         } else {
             json!({
                 "enabled": false,
+                "configuredPort": cfg.port,
+                "bindMode": cfg.bind_mode,
+                "autoStart": cfg.auto_start,
+                "tailscaleSso": cfg.tailscale_sso,
                 "tailscaleIp": tailscale_ip_str,
+                "tailscaleAccount": tailscale_account,
             })
         }
     }
-}
-
-fn detect_tailscale_ip() -> Option<Ipv4Addr> {
-    let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect("100.100.100.100:80").ok()?;
-    let addr = socket.local_addr().ok()?;
-    if let IpAddr::V4(v4) = addr.ip() {
-        let octets = v4.octets();
-        if octets[0] == 100 && (octets[1] & 0xC0) == 64 {
-            return Some(v4);
-        }
-    }
-    None
 }
 
 fn is_proxy_tun_ip(ip: IpAddr) -> bool {
@@ -508,9 +657,14 @@ pub async fn run_standalone() -> Result<(), String> {
     );
     let cloned = host.clone();
     let stopping = host.clone();
+    let source = if bind == "127.0.0.1" || bind == "localhost" {
+        ListenerSource::Loopback
+    } else {
+        ListenerSource::All
+    };
     let result = axum::serve(
         listener,
-        router(cloned).into_make_service_with_connect_info::<SocketAddr>(),
+        router(cloned, source).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         let _ = tokio::signal::ctrl_c().await;
@@ -523,8 +677,16 @@ pub async fn run_standalone() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::same_origin;
-    use axum::http::{HeaderMap, HeaderValue};
+    use super::{pair_options, same_origin, tailscale_sso, ListenerSource};
+    use crate::agent_host::{auth::RemoteConfig, Host};
+    use axum::{
+        body::to_bytes,
+        extract::{ConnectInfo, Extension, State},
+        http::{HeaderMap, HeaderValue, StatusCode},
+    };
+    use serde_json::Value;
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+    use tempfile::TempDir;
 
     #[test]
     fn same_origin_checks_tauri_and_host_headers() {
@@ -540,5 +702,90 @@ mod tests {
 
         headers.insert("origin", HeaderValue::from_static("http://192.168.1.10:3080"));
         assert!(same_origin(&headers));
+    }
+
+    #[tokio::test]
+    async fn pair_options_and_tailscale_sso_enforce_source_and_config_gates() {
+        let dir = TempDir::new().unwrap();
+        let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+        host.save_remote_config(&RemoteConfig {
+            auto_start: false,
+            port: 7331,
+            bind_mode: "tailscale".into(),
+            tailscale_sso: true,
+        })
+        .unwrap();
+
+        let ts_peer = ConnectInfo(SocketAddr::V4(SocketAddrV4::new(
+            Ipv4Addr::new(100, 66, 153, 29),
+            44123,
+        )));
+        let lan_peer = ConnectInfo(SocketAddr::V4(SocketAddrV4::new(
+            Ipv4Addr::new(192, 168, 1, 20),
+            44123,
+        )));
+
+        // Loopback listener never advertises Tailscale SSO even for 100.x peer.
+        let resp = pair_options(
+            State(host.clone()),
+            ts_peer,
+            Extension(ListenerSource::Loopback),
+        )
+        .await;
+        let body = to_bytes(resp.into_body(), 4096).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["tailscaleSsoAvailable"], false);
+        assert_eq!(json["allowCodeOnly"], true);
+
+        // Non-Tailscale LAN peer does not get Tailscale SSO.
+        let resp = pair_options(State(host.clone()), lan_peer, Extension(ListenerSource::All)).await;
+        let body = to_bytes(resp.into_body(), 4096).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["tailscaleSsoAvailable"], false);
+
+        // Tailscale listener + Tailscale peer + enabled flag => advertised.
+        let resp = pair_options(
+            State(host.clone()),
+            ts_peer,
+            Extension(ListenerSource::Tailscale),
+        )
+        .await;
+        let body = to_bytes(resp.into_body(), 4096).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["tailscaleSsoAvailable"], true);
+
+        // Cross-origin request to /v1/tailscale/sso is forbidden.
+        let mut bad_headers = HeaderMap::new();
+        bad_headers.insert("origin", HeaderValue::from_static("https://evil.example"));
+        bad_headers.insert("host", HeaderValue::from_static("100.104.42.89:7331"));
+        let resp = tailscale_sso(
+            State(host.clone()),
+            ts_peer,
+            Extension(ListenerSource::Tailscale),
+            bad_headers,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // Loopback listener rejects /v1/tailscale/sso.
+        let resp = tailscale_sso(
+            State(host.clone()),
+            ts_peer,
+            Extension(ListenerSource::Loopback),
+            HeaderMap::new(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+        // Disabled tailscale_sso returns 403 Forbidden.
+        host.save_remote_config(&RemoteConfig::default()).unwrap();
+        let resp = tailscale_sso(
+            State(host.clone()),
+            ts_peer,
+            Extension(ListenerSource::Tailscale),
+            HeaderMap::new(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     }
 }

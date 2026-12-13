@@ -1,10 +1,59 @@
 //! Per-device pairing. Only SHA-256 token hashes are persisted.
 use super::{bridge::lock, coordinator::Host, protocol::*};
 use rand::RngCore;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use subtle::ConstantTimeEq;
+
+pub const DEFAULT_REMOTE_PORT: u16 = 7331;
+pub const BIND_MODE_TAILSCALE: &str = "tailscale";
+pub const BIND_MODE_ALL: &str = "all";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteConfig {
+    #[serde(default)]
+    pub auto_start: bool,
+    #[serde(default = "default_remote_port")]
+    pub port: u16,
+    #[serde(default = "default_bind_mode")]
+    pub bind_mode: String,
+    #[serde(default)]
+    pub tailscale_sso: bool,
+}
+
+fn default_remote_port() -> u16 {
+    DEFAULT_REMOTE_PORT
+}
+
+fn default_bind_mode() -> String {
+    BIND_MODE_TAILSCALE.to_string()
+}
+
+impl Default for RemoteConfig {
+    fn default() -> Self {
+        Self {
+            auto_start: false,
+            port: DEFAULT_REMOTE_PORT,
+            bind_mode: BIND_MODE_TAILSCALE.to_string(),
+            tailscale_sso: false,
+        }
+    }
+}
+
+impl RemoteConfig {
+    pub fn normalize(mut self) -> Self {
+        if self.port == 0 {
+            self.port = DEFAULT_REMOTE_PORT;
+        }
+        if self.bind_mode != BIND_MODE_ALL {
+            self.bind_mode = BIND_MODE_TAILSCALE.to_string();
+        }
+        self
+    }
+}
 
 pub fn secret() -> String {
     let mut bytes = [0u8; 32];
@@ -61,6 +110,41 @@ impl PairingState {
     }
 }
 impl Host {
+    pub fn remote_config(&self) -> RemoteConfig {
+        lock(&self.store)
+            .preference("remoteConfig")
+            .and_then(|value| serde_json::from_value::<RemoteConfig>(value).ok())
+            .unwrap_or_default()
+            .normalize()
+    }
+    pub fn save_remote_config(&self, config: &RemoteConfig) -> Result<(), String> {
+        let normalized = config.clone().normalize();
+        let value = serde_json::to_value(&normalized).map_err(|e| e.to_string())?;
+        lock(&self.store).set_preference("remoteConfig", &value)
+    }
+    pub fn tailscale_sso_enabled(&self) -> bool {
+        self.remote_config().tailscale_sso
+    }
+    pub fn issue_device_token(&self, name: &str) -> Result<(String, String), String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 80 {
+            return Err("设备名称需在 1–80 个字符之间".into());
+        }
+        let token = secret();
+        let device_id = new_id();
+        lock(&self.store).add_device(&device_id, trimmed, &hash(&token))?;
+        self.emit_devices_changed();
+        Ok((device_id, token))
+    }
+    pub fn create_device_token(&self, name: &str) -> Result<Value, String> {
+        let trimmed = name.trim();
+        let (device_id, token) = self.issue_device_token(trimmed)?;
+        Ok(json!({
+            "deviceId": device_id,
+            "name": trimmed,
+            "token": token,
+        }))
+    }
     pub fn authenticate(&self, token: &str) -> Option<Principal> {
         if equal(token, &self.desktop_token) {
             return Some(Principal {
@@ -127,7 +211,7 @@ impl Host {
             let nonce = text(&params, "nonce");
             let code = text(&params, "code");
             let claim = text(&params, "claimSecret");
-            let name = text(&params, "deviceName");
+            let name = text(&params, "deviceName").trim().to_string();
             if !(32..=256).contains(&claim.len()) || name.is_empty() || name.chars().count() > 80 {
                 return Err("设备信息无效".into());
             }
@@ -138,7 +222,8 @@ impl Host {
             if challenge.expires < now() || challenge.attempts >= 5 {
                 return Err("配对已过期或尝试次数过多".into());
             }
-            if !equal(&nonce, &challenge.nonce) || !equal(&code, &challenge.code) {
+            let nonce_ok = nonce.is_empty() || equal(&nonce, &challenge.nonce);
+            if !nonce_ok || !equal(&code, &challenge.code) {
                 challenge.attempts += 1;
                 return Err("配对码无效".into());
             }

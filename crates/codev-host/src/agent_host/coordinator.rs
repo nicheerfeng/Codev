@@ -267,25 +267,42 @@ pub(super) fn new_session_binding(
 }
 
 pub(super) fn native_session_key(binding: &SessionBinding) -> String {
-    format!("{}:{}", binding.harness_id, binding.native_session_id.as_deref().unwrap_or_default())
+    let native_id = binding
+        .native_session_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| {
+            if binding.harness_id == super::pi_rust_install::ID {
+                &binding.id
+            } else {
+                ""
+            }
+        });
+    format!("{}:{}", binding.harness_id, native_id)
 }
 impl Host {
     pub fn open(directory: PathBuf, web_directory: PathBuf) -> Result<Arc<Self>, String> {
         let store = MetadataStore::open(&directory)?;
-        let workspaces = store
+        let workspaces: BTreeMap<String, Workspace> = store
             .workspaces()?
             .into_iter()
             .map(|w| (w.id.clone(), w))
             .collect();
+        let hidden = store
+            .preference("hiddenNativeSessions")
+            .and_then(|value| serde_json::from_value::<HashSet<String>>(value).ok())
+            .unwrap_or_default();
         let sessions = store
             .sessions()?
             .into_iter()
             .filter(|binding| {
-                binding.harness_id == super::pi_rust_install::ID || binding
-                    .native_session_path
-                    .as_ref()
-                    .is_none_or(|path| !std::fs::metadata(path)
-                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound))
+                workspaces.contains_key(&binding.workspace_id)
+                    && !hidden.contains(&native_session_key(binding))
+                    && (binding.harness_id == super::pi_rust_install::ID
+                        || binding.native_session_path.as_ref().is_none_or(|path| {
+                            !std::fs::metadata(path)
+                                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                        }))
             })
             .map(|mut b| {
                 if b.harness_id == "acp:codex" && b.imported && b.native_session_id.is_some() {
@@ -417,6 +434,24 @@ impl Host {
     }
     pub fn start_background(self: &Arc<Self>) {
         self.start_vcs_and_forge();
+        if self.remote_config().auto_start {
+            let weak = Arc::downgrade(self);
+            let shutdown = self.shutdown.clone();
+            tokio::spawn(async move {
+                let Some(host) = weak.upgrade() else { return };
+                if let Err(err) = host.enable_remote(None, None).await {
+                    log::warn!("自动开启远程连接首次尝试失败（3 秒后重试）：{err}");
+                    tokio::select! {
+                        _ = shutdown.notified() => return,
+                        _ = tokio::time::sleep(Duration::from_secs(3)) => {}
+                    }
+                    let Some(host) = weak.upgrade() else { return };
+                    if let Err(retry_err) = host.enable_remote(None, None).await {
+                        log::warn!("自动开启远程连接失败：{retry_err}");
+                    }
+                }
+            });
+        }
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
@@ -968,9 +1003,41 @@ impl Host {
             manual: true,
             kind: "regular".into(),
         };
-        lock(&self.store).save_workspace(&workspace)?;
+        let (hidden, saved) = {
+            let store = lock(&self.store);
+            store.save_workspace(&workspace)?;
+            let hidden = store
+                .preference("hiddenNativeSessions")
+                .and_then(|value| serde_json::from_value::<HashSet<String>>(value).ok())
+                .unwrap_or_default();
+            let saved = store.sessions()?;
+            (hidden, saved)
+        };
         let mut state = lock(&self.state);
-        state.workspaces.insert(id, workspace.clone());
+        state.workspaces.insert(id.clone(), workspace.clone());
+        for mut binding in saved {
+            if binding.workspace_id != id || hidden.contains(&native_session_key(&binding)) {
+                continue;
+            }
+            let missing = binding.harness_id != super::pi_rust_install::ID
+                && binding.native_session_path.as_ref().is_some_and(|path| {
+                    std::fs::metadata(path)
+                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                });
+            if missing {
+                continue;
+            }
+            if binding.harness_id == "acp:codex"
+                && binding.imported
+                && binding.native_session_id.is_some()
+            {
+                binding.read_only = false;
+            }
+            state
+                .sessions
+                .entry(binding.id.clone())
+                .or_insert_with(|| SessionView::new(binding));
+        }
         state.global_dirty = true;
         drop(state);
         self.sync_vcs_watchers();
@@ -987,8 +1054,9 @@ impl Host {
         if workspaces.is_empty() { return Ok(()); }
         let host = self.clone();
         let (discovered, errors) = tokio::task::spawn_blocking(move || {
+            let pi_rust_roots = super::pi_rust::session_roots(&host.directory);
             let agy_roots = super::providers::agy_roots(&host);
-            lock(&host.native_history).scan(&workspaces, &agy_roots)
+            lock(&host.native_history).scan(&workspaces, &pi_rust_roots, &agy_roots)
         }).await.map_err(|error| error.to_string())?;
         self.apply_native_history(discovered)?;
         if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
@@ -1030,8 +1098,9 @@ impl Host {
             binding.workspace_id = workspace_id;
             if let Some(existing) = state.sessions.values_mut().find(|session| {
                 session.binding.harness_id == binding.harness_id
-                    && ((session.binding.native_session_id.is_some()
-                        && session.binding.native_session_id == binding.native_session_id)
+                    && (session.binding.id == binding.id
+                        || (session.binding.native_session_id.is_some()
+                            && session.binding.native_session_id == binding.native_session_id)
                         || (session.binding.native_session_path.is_some()
                             && session.binding.native_session_path == binding.native_session_path))
             }) {
@@ -1935,7 +2004,9 @@ impl Host {
             let _ = self.stop_runtime(&id);
         }
         if let Some(remote) = lock(&self.remote).take() {
-            let _ = remote.stop.send(());
+            for stop in remote.stops {
+                let _ = stop.send(());
+            }
         }
         self.vcs_watcher.shutdown();
         self.shutdown.notify_waiters();

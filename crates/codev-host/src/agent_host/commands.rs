@@ -783,8 +783,8 @@ impl Host {
         {
             let store = lock(&self.store);
             if hide_native
-                && view.binding.imported
-                && view.binding.native_session_id.is_some()
+                && (view.binding.native_session_id.is_some()
+                    || view.binding.harness_id == super::pi_rust_install::ID)
             {
                 let mut hidden = store
                     .preference("hiddenNativeSessions")

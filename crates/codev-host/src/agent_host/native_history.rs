@@ -19,7 +19,12 @@ pub struct NativeHistory {
 }
 
 impl NativeHistory {
-    pub fn scan(&mut self, workspaces: &[Workspace], agy_roots: &[PathBuf]) -> (Vec<(PathBuf, SessionBinding)>, Vec<String>) {
+    pub fn scan(
+        &mut self,
+        workspaces: &[Workspace],
+        pi_rust_roots: &[PathBuf],
+        agy_roots: &[PathBuf],
+    ) -> (Vec<(PathBuf, SessionBinding)>, Vec<String>) {
         let mut found = Vec::new();
         let mut errors = Vec::new();
         if let Some(home) = history::pi_home() {
@@ -27,6 +32,9 @@ impl NativeHistory {
                 let directory = format!("--{}--", workspace.cwd.trim_start_matches(['/', '\\']).replace(['/', '\\', ':'], "-"));
                 self.scan_dir(&home.join("sessions").join(directory), 1, true, false, &mut found, &mut errors);
             }
+        }
+        for root in pi_rust_roots {
+            self.scan_pi_rust_root(root, &mut found, &mut errors);
         }
         if let Some(home) = std::env::var_os("CODEX_HOME").map(PathBuf::from)
             .or_else(|| dirs::home_dir().map(|home| home.join(".codex"))) {
@@ -38,6 +46,58 @@ impl NativeHistory {
             Err(error) => errors.push(format!("Antigravity CLI 历史读取失败：{error}")),
         }
         (found, errors)
+    }
+
+    fn scan_pi_rust_root(&mut self, root: &Path, found: &mut Vec<(PathBuf, SessionBinding)>, errors: &mut Vec<String>) {
+        let entries = match std::fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => {
+                errors.push(format!("读取 Pi Rust 会话目录 {} 失败：{error}", root.display()));
+                return;
+            }
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            if !kind.is_dir() { continue; }
+            let Some(session_uuid) = entry.file_name().to_str().map(str::to_string) else { continue };
+            if uuid::Uuid::parse_str(&session_uuid).is_err() { continue; }
+            let suffix = format!("_{session_uuid}.jsonl");
+            let Ok(files) = std::fs::read_dir(entry.path()) else { continue };
+            for file in files.flatten() {
+                let Ok(file_kind) = file.file_type() else { continue };
+                if !file_kind.is_file() { continue; }
+                let file_name = file.file_name();
+                if !file_name.to_string_lossy().ends_with(&suffix) { continue; }
+                let path = file.path();
+                let Ok(metadata) = file.metadata() else { continue };
+                let modified = metadata.modified().ok();
+                let size = metadata.len();
+                let cached = self.cache.get(&path).filter(|v| v.modified == modified && v.size == size);
+                let value = if let Some(cached) = cached {
+                    cached.value.clone()
+                } else {
+                    let parsed = parse_summary(&path, true, modified).and_then(|(cwd, mut binding)| {
+                        if binding.native_session_id.as_deref() != Some(session_uuid.as_str()) {
+                            return None;
+                        }
+                        // Pi Rust requires `binding.id` to be the raw UUID (matching directory and header `id`).
+                        binding.id = session_uuid.clone();
+                        binding.harness_id = super::pi_rust_install::ID.into();
+                        binding.imported = false;
+                        Some((cwd, binding))
+                    });
+                    if parsed.is_some() {
+                        self.cache.insert(path, CachedSummary { modified, size, value: parsed.clone() });
+                    }
+                    parsed
+                };
+                if let Some(item) = value {
+                    found.push(item);
+                }
+                break;
+            }
+        }
     }
 
     fn scan_dir(&mut self, root: &Path, depth: usize, pi: bool, archived: bool, found: &mut Vec<(PathBuf, SessionBinding)>, errors: &mut Vec<String>) {
@@ -138,6 +198,10 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
             if role == "user" && first_user.is_none() {
                 if let Some(value) = message.get("content").and_then(user_text) {
                     first_user = Some(value);
+                } else if message.get("content").and_then(Value::as_array).is_some_and(|parts| {
+                    parts.iter().any(|part| part.get("type").and_then(Value::as_str) == Some("image"))
+                }) {
+                    first_user = Some("[图片]".to_string());
                 }
             }
         }
@@ -317,5 +381,48 @@ mod tests {
         lock(&host.state).sessions.remove(&live_id);
         host.apply_native_history(vec![(cwd, binding)]).unwrap();
         assert!(lock(&host.state).sessions.is_empty());
+    }
+
+    #[test]
+    fn scans_pi_rust_sessions_without_fork_temp_dirs_and_preserves_uuid_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let sessions_root = dir.path().join("host/agent-runtimes/pi-rust/sessions");
+        let sid = "0abc3d75-72d4-4d48-85ae-3ee302b043e0";
+        let session_dir = sessions_root.join(sid);
+        let fork_scratch = session_dir.join("fork-temp-1");
+        std::fs::create_dir_all(&fork_scratch).unwrap();
+
+        let main_jsonl = session_dir.join(format!("2026-12-05T16-04-46-000Z_{sid}.jsonl"));
+        let entries = [
+            json!({"type":"session","id":sid,"cwd":repo}),
+            json!({"type":"message","message":{"role":"user","content":"长程重构任务","timestamp":1_700_000_000_000_u64}}),
+            json!({"type":"session_info","name":"长程 Pi Rust 会话"}),
+        ];
+        std::fs::write(
+            &main_jsonl,
+            entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"),
+        )
+        .unwrap();
+
+        // Scratch file inside fork-* subdir must NOT be scanned as another session.
+        std::fs::write(
+            fork_scratch.join("source.jsonl"),
+            entries.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"),
+        )
+        .unwrap();
+
+        let mut scanner = NativeHistory::default();
+        let (found, errors) = scanner.scan(&[], &[sessions_root], &[]);
+        assert!(errors.is_empty());
+        assert_eq!(found.len(), 1);
+        let (found_cwd, binding) = &found[0];
+        assert_eq!(found_cwd, &std::fs::canonicalize(&repo).unwrap());
+        assert_eq!(binding.id, sid);
+        assert_eq!(binding.harness_id, "pi-rust");
+        assert!(!binding.imported);
+        assert_eq!(binding.native_session_id.as_deref(), Some(sid));
+        assert_eq!(binding.title, "长程 Pi Rust 会话");
     }
 }
