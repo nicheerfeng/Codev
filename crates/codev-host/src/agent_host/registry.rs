@@ -104,7 +104,7 @@ pub fn command_for(path: &Path, args: &[String]) -> Command {
 use std::os::windows::process::CommandExt;
 
 /// Install the pinned Codex adapter in an isolated directory, never globally.
-fn managed_codex() -> Option<(PathBuf, PathBuf)> {
+pub(super) fn managed_codex() -> Option<(PathBuf, PathBuf)> {
     let root = std::env::var_os("CODEV_AGENT_TOOLS_DIR")
         .map(PathBuf::from)
         .or_else(|| dirs::data_local_dir().map(|path| path.join("codev-agent-tools")))?;
@@ -172,41 +172,8 @@ pub fn validate_descriptor(d: &HarnessDescriptor) -> Result<(), String> {
     Ok(())
 }
 
-pub fn baseline_capabilities(id: &str, kind: &str) -> Capabilities {
-    if id == super::pi_rust_install::ID {
-        return super::pi_rust::capabilities();
-    }
-    if kind == "nativePi" || id == "pi" {
-        Capabilities {
-            supports_resume: true,
-            supports_fork: true,
-            supports_thinking: true,
-            supports_permission: false,
-            supports_images: true,
-            supports_file_mentions: true,
-            supports_queue: true,
-            supports_compaction: true,
-            supports_model_selection: true,
-            supports_skills: true,
-            supports_extension_ui: true,
-            supports_context_usage: true,
-        }
-    } else {
-        Capabilities {
-            supports_resume: true,
-            supports_fork: matches!(id, "acp:codex" | "acp:antigravity"),
-            supports_thinking: id == "acp:codex",
-            supports_permission: true,
-            supports_images: true,
-            supports_file_mentions: true,
-            supports_queue: true,
-            supports_compaction: false,
-            supports_model_selection: true,
-            supports_skills: true,
-            supports_extension_ui: false,
-            supports_context_usage: false,
-        }
-    }
+pub fn baseline_capabilities(id: &str, _kind: &str) -> Capabilities {
+    super::driver::driver_for(id).baseline_capabilities()
 }
 
 pub fn defaults() -> Vec<HarnessDescriptor> {
@@ -248,7 +215,7 @@ pub fn defaults() -> Vec<HarnessDescriptor> {
     .collect()
 }
 
-fn codex_config_has_auth(codex_dir: &Path) -> bool {
+pub(super) fn codex_config_has_auth(codex_dir: &Path) -> bool {
     let Ok(raw) = std::fs::read_to_string(codex_dir.join("config.toml")) else {
         return false;
     };
@@ -299,107 +266,5 @@ fn codex_config_has_auth(codex_dir: &Path) -> bool {
 }
 
 pub fn diagnose_harness(d: &HarnessDescriptor) -> serde_json::Value {
-    let managed_codex_entry = if d.id == "acp:codex" {
-        managed_codex()
-    } else {
-        None
-    };
-    let codex_cli_path = if d.id == "acp:codex" {
-        resolve_binary("codex").map(|p| super::metadata::display_path(&p))
-    } else {
-        None
-    };
-    let resolved = if d.id == "acp:codex" {
-        if let Some((_, ref entry)) = managed_codex_entry {
-            Some(super::metadata::display_path(entry))
-        } else {
-            launch(d)
-                .ok()
-                .map(|(p, _)| super::metadata::display_path(&p))
-        }
-    } else {
-        launch(d)
-            .ok()
-            .map(|(p, _)| super::metadata::display_path(&p))
-    };
-    let node_path = resolve_binary("node").map(|p| super::metadata::display_path(&p));
-    let managed = managed_codex_entry.is_some();
-    let mut hints: Vec<String> = vec![];
-    let verdict = match d.id.as_str() {
-        "pi" => {
-            let pi_home = super::history::pi_home();
-            let has_models = pi_home
-                .as_ref()
-                .is_some_and(|p| p.join("models.json").is_file());
-            if resolved.is_none() {
-                hints.push(
-                    "未找到 pi 可执行程序，请确认已全局安装 Pi CLI 或在下方填写完整路径。".into(),
-                );
-                if node_path.is_some() {
-                    hints.push("已检测到 Node 运行时；若终端能运行 pi 但此处找不到，请检查 GUI PATH 与 npm 全局目录。".into());
-                }
-                "missing_binary"
-            } else if !has_models {
-                hints.push("已找到 Pi 程序；首次使用如未看到模型，请确认 ~/.pi/agent/models.json 或已在终端运行过 pi 登录。".into());
-                "needs_config"
-            } else {
-                "ready"
-            }
-        }
-        "acp:codex" => {
-            let codex_dir = std::env::var_os("CODEX_HOME")
-                .map(PathBuf::from)
-                .or_else(|| dirs::home_dir().map(|h| h.join(".codex")));
-            let codex_auth = codex_dir
-                .as_ref()
-                .is_some_and(|dir| dir.join("auth.json").is_file() || codex_config_has_auth(dir));
-            let has_api_key = std::env::var_os("OPENAI_API_KEY").is_some_and(|v| !v.is_empty());
-            let codex_native = codex_cli_path.is_some();
-            if resolved.is_none() {
-                if node_path.is_none() {
-                    hints.push("未检测到 Node.js，codex-acp 需要 Node 才可运行。".into());
-                }
-                if codex_native && !managed {
-                    hints.push("检测到本机已安装 codex CLI，但缺少 codex-acp 桥接器；可运行 pnpm agent:prepare 准备托管适配器。".into());
-                } else {
-                    hints.push(
-                        "未找到 Codex ACP 启动程序，请在下方配置或运行 pnpm agent:prepare。".into(),
-                    );
-                }
-                "missing_binary"
-            } else if !codex_auth && !has_api_key {
-                hints.push("已检测到启动环境，但未在 ~/.codex/auth.json 或 OPENAI_API_KEY 发现凭证；如首次连接报错，请在终端运行 codex login。".into());
-                "needs_auth"
-            } else {
-                "ready"
-            }
-        }
-        "acp:antigravity" => {
-            if resolved.is_none() {
-                hints.push("未找到 agy 命令，请安装 Antigravity CLI 或填写完整路径（Windows 通常位于 %LOCALAPPDATA%\\agy\\bin）。".into());
-                "missing_binary"
-            } else {
-                "ready"
-            }
-        }
-        _ => {
-            if resolved.is_none() {
-                hints.push(format!("未在 PATH 或配置路径中找到 {}", d.command));
-                "missing_binary"
-            } else {
-                "ready"
-            }
-        }
-    };
-    serde_json::json!({
-        "id": d.id,
-        "displayName": d.display_name,
-        "verdict": verdict,
-        "installed": resolved.is_some(),
-        "resolvedPath": resolved,
-        "codexCliPath": codex_cli_path,
-        "nodePath": node_path,
-        "managedCodex": managed,
-        "hints": hints,
-    })
+    super::driver::driver_for(&d.id).diagnose(d)
 }

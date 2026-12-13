@@ -93,8 +93,8 @@ impl HarnessAdapter {
         match self {
             Self::Pi => true,
             _ => runtime
-                .supports_prompt_steer
-                .load(std::sync::atomic::Ordering::Acquire),
+                .acp_state()
+                .is_some_and(|acp| acp.supports_prompt_steer.load(std::sync::atomic::Ordering::Acquire)),
         }
     }
 
@@ -144,9 +144,7 @@ impl Host {
                 .cancel_seq
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
                 + 1;
-            for (_, tx) in lock(&runtime.fs_approvals).drain() {
-                let _ = tx.send(false);
-            }
+            runtime.drain_fs_approvals();
             match adapter {
                 HarnessAdapter::Pi => {
                     for request in self.view(id)?.pending_requests {
@@ -158,12 +156,14 @@ impl Host {
                     }
                 }
                 _ => {
-                    for (_, native) in lock(&runtime.permission_ids).drain() {
-                        let _ = runtime.bridge.send(json!({
-                            "jsonrpc": "2.0",
-                            "id": native,
-                            "result": { "outcome": { "outcome": "cancelled" } }
-                        }));
+                    if let Some(acp) = runtime.acp_state() {
+                        for (_, native) in lock(&acp.permission_ids).drain() {
+                            let _ = runtime.bridge.send(json!({
+                                "jsonrpc": "2.0",
+                                "id": native,
+                                "result": { "outcome": { "outcome": "cancelled" } }
+                            }));
+                        }
                     }
                 }
             }
@@ -195,7 +195,11 @@ impl Host {
             self.update(id, Some(&runtime.instance), |v| {
                 v.error = Some(e.clone());
                 if v.state == SessionPhase::Stopping.as_str() {
-                    v.state = if adapter == HarnessAdapter::Pi && runtime.pi_running.load(std::sync::atomic::Ordering::Acquire) {
+                    v.state = if adapter == HarnessAdapter::Pi
+                        && runtime
+                            .pi_state()
+                            .is_some_and(|pi| pi.running.load(std::sync::atomic::Ordering::Acquire))
+                    {
                         SessionPhase::Working
                     } else {
                         SessionPhase::Idle
@@ -215,7 +219,10 @@ impl Host {
     async fn stop_pi_turn(&self, id: &str, runtime: &Runtime) -> Result<(), String> {
         let queued = runtime.bridge.request("clear_queue", json!({}), Duration::from_secs(8)).await?;
         runtime.bridge.drain_events().await?;
-        let mut tracked = std::mem::take(&mut *lock(&runtime.pi_steering));
+        let mut tracked = runtime
+            .pi_state()
+            .map(|pi| std::mem::take(&mut *lock(&pi.steering)))
+            .unwrap_or_default();
         let mut restored = Vec::new();
         for (key, steer) in [("steering", true), ("followUp", false)] {
             for entry in queued[key].as_array().into_iter().flatten() {
@@ -232,7 +239,9 @@ impl Host {
         }
         runtime.bridge.request("abort", json!({}), Duration::from_secs(15)).await?;
         runtime.bridge.drain_events().await?;
-        runtime.pi_running.store(false, std::sync::atomic::Ordering::Release);
+        if let Some(pi) = runtime.pi_state() {
+            pi.running.store(false, std::sync::atomic::Ordering::Release);
+        }
         // An idle process does not emit a settle event for abort.
         if self.view(id)?.state == SessionPhase::Stopping.as_str() {
             self.update(id, Some(&runtime.instance), |view| view.state = SessionPhase::Idle.as_str().into());
@@ -257,10 +266,11 @@ impl Host {
                 let msg_text = text(&item, "text");
                 let imgs = item.get("images").and_then(Value::as_array).cloned().unwrap_or_default();
                 let wire_imgs = super::history::prompt_wire_images(&imgs);
+                let pi = runtime.pi_state().ok_or("非 Pi 运行时")?;
                 let id = new_id();
-                lock(&runtime.pi_steering).push(json!({"id": id, "text": msg_text, "images": imgs, "steer": true}));
+                lock(&pi.steering).push(json!({"id": id, "text": msg_text, "images": imgs, "steer": true}));
                 if let Err(error) = runtime.bridge.request("steer", json!({"message": msg_text, "images": wire_imgs}), Duration::from_secs(8)).await {
-                    lock(&runtime.pi_steering).retain(|item| item["id"].as_str() != Some(id.as_str()));
+                    lock(&pi.steering).retain(|item| item["id"].as_str() != Some(id.as_str()));
                     return Err(error);
                 }
                 Ok(true)
@@ -284,7 +294,8 @@ impl Host {
         pi_gate: Option<tokio::sync::MutexGuard<'_, ()>>,
     ) -> Result<(), String> {
         if runtime.bridge.wire == Wire::Pi {
-            runtime.pi_running.store(true, std::sync::atomic::Ordering::Release);
+            let pi = runtime.pi_state().ok_or("非 Pi 运行时")?;
+            pi.running.store(true, std::sync::atomic::Ordering::Release);
             let wire_images = super::history::prompt_wire_images(&images);
             let reply = match runtime
                 .bridge
@@ -298,7 +309,7 @@ impl Host {
             {
                 Ok(reply) => reply,
                 Err(e) => {
-                    runtime.pi_running.store(false, std::sync::atomic::Ordering::Release);
+                    pi.running.store(false, std::sync::atomic::Ordering::Release);
                     self.vcs.suppress_turn_baseline(id, turn_id);
                     return Err(e);
                 }
@@ -314,7 +325,7 @@ impl Host {
                         self.refresh_pi_metadata(id, runtime).await;
                     }
                 }
-                if runtime.pi_running.swap(false, std::sync::atomic::Ordering::AcqRel)
+                if pi.running.swap(false, std::sync::atomic::Ordering::AcqRel)
                     && self.view(id)?.state == SessionPhase::Working.as_str()
                 {
                     self.update(id, Some(&runtime.instance), |v| v.state = SessionPhase::Idle.as_str().into());
@@ -346,8 +357,10 @@ impl Host {
                     if runtime.closing.load(std::sync::atomic::Ordering::Acquire) {
                         break Err("代理已停止".into());
                     }
-                    let waiting_user = !lock(&runtime.permission_ids).is_empty()
-                        || !lock(&runtime.fs_approvals).is_empty();
+                    let waiting_user = runtime.acp_state().is_some_and(|acp| {
+                        !lock(&acp.permission_ids).is_empty()
+                            || !lock(&acp.fs_approvals).is_empty()
+                    });
                     if waiting_user {
                         runtime.touch_activity();
                         continue;
@@ -443,21 +456,22 @@ impl Host {
                 "cancelled": cancelled,
             }))?;
         } else if request_id.starts_with("fs-write:") {
+            let acp = runtime.acp_state().ok_or("非 ACP 运行时")?;
             let option = text(payload, "optionId");
             let approved = match option.as_str() {
                 "allow_once" => true,
                 "allow_session" => {
-                    runtime
-                        .session_auto_write
+                    acp.session_auto_write
                         .store(true, std::sync::atomic::Ordering::Release);
                     true
                 }
                 _ => false,
             };
-            if let Some(tx) = lock(&runtime.fs_approvals).remove(&request_id) {
+            if let Some(tx) = lock(&acp.fs_approvals).remove(&request_id) {
                 let _ = tx.send(approved);
             }
         } else {
+            let acp = runtime.acp_state().ok_or("非 ACP 运行时")?;
             let option = text(payload, "optionId");
             if !option.is_empty()
                 && !pending
@@ -467,7 +481,7 @@ impl Host {
             {
                 return Err("审批选项已失效".into());
             }
-            let native = lock(&runtime.permission_ids)
+            let native = lock(&acp.permission_ids)
                 .remove(&request_id)
                 .ok_or("审批已处理")?;
             let outcome = if option.is_empty() {

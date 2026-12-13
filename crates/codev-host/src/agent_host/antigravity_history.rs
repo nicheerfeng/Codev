@@ -92,6 +92,7 @@ fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, Ses
             pinned: false,
             read_only: false,
             imported: true,
+            temporary: false,
             updated_at,
             preferences: SessionPreferences::default(),
         }));
@@ -437,6 +438,7 @@ mod tests {
             pinned: false,
             read_only: false,
             imported: true,
+            temporary: false,
             updated_at: 0,
             preferences: SessionPreferences::default(),
         };

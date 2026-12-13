@@ -138,7 +138,8 @@ impl Host {
         let levels = levels["levels"].as_array().ok_or("Pi 思考等级响应格式无效")?;
         self.update(id, Some(&runtime.instance), |v| {
             apply_pi_state(v, &state);
-            v.runtime_models = super::pi_models::loaded_models(models, runtime.pi_models_at_start.as_ref());
+            let started = runtime.pi_state().and_then(|pi| pi.models_at_start.as_ref());
+            v.runtime_models = super::pi_models::loaded_models(models, started);
             v.thinking_levels = levels.iter().filter_map(Value::as_str).map(str::to_owned).collect();
             v.capabilities.supports_model_selection = true;
             v.capabilities.supports_thinking = v.thinking_levels.len() > 1;
@@ -173,7 +174,8 @@ impl Host {
         self.update(id, Some(&runtime.instance), |v| {
             if v.model == before.model && v.thinking_level == before.thinking_level {
                 if let Some(models) = models.ok().and_then(|v| v["models"].as_array().cloned()) {
-                    v.runtime_models = super::pi_models::loaded_models(&models, runtime.pi_models_at_start.as_ref());
+                    let started = runtime.pi_state().and_then(|pi| pi.models_at_start.as_ref());
+                    v.runtime_models = super::pi_models::loaded_models(&models, started);
                     v.capabilities.supports_model_selection = true;
                 }
                 if let Some(levels) = levels.ok().and_then(|v| v["levels"].as_array().cloned()) {
@@ -244,12 +246,14 @@ impl Host {
         };
         self.update(id, Some(&runtime.instance), |v| {
             if let Some(models) = models.ok().and_then(|data| data["models"].as_array().cloned()) {
-                v.runtime_models = super::pi_models::loaded_models(&models, runtime.pi_models_at_start.as_ref());
+                let started = runtime.pi_state().and_then(|pi| pi.models_at_start.as_ref());
+                v.runtime_models = super::pi_models::loaded_models(&models, started);
             }
             apply_pi_state(v, &state);
             if let Some(levels) = levels.ok().and_then(|data| data["levels"].as_array().cloned()) {
                 v.thinking_levels = levels.iter().filter_map(Value::as_str).map(str::to_owned).collect();
             }
+            let base = super::driver::driver_for(&v.binding.harness_id).baseline_capabilities();
             v.capabilities = Capabilities {
                 supports_resume: true,
                 supports_fork: true,
@@ -280,6 +284,7 @@ impl Host {
                     .and_then(Value::as_u64)
                     .map(|w| w > 0)
                     .unwrap_or(false),
+                ..base
             };
             if let Some(commands) = commands {
                 v.commands = commands
@@ -368,7 +373,9 @@ impl Host {
             }
             match kind.as_str() {
                 "agent_start" => {
-                    runtime.pi_running.store(true, std::sync::atomic::Ordering::Release);
+                    if let Some(pi) = runtime.pi_state() {
+                        pi.running.store(true, std::sync::atomic::Ordering::Release);
+                    }
                     if v.state != "stopping" {
                         v.state = "working".into();
                         v.error = None;
@@ -545,8 +552,8 @@ impl Host {
                         if part.created_at == 0 {
                             part.created_at = now_ms();
                         }
-                        {
-                            let mut tracked = lock(&runtime.pi_steering);
+                        if let Some(pi) = runtime.pi_state() {
+                            let mut tracked = lock(&pi.steering);
                             if let Some(index) = tracked.iter().position(|item| {
                                 item["text"].as_str() == Some(part.text.as_str()) && item["images"].as_array().map_or(0, Vec::len) == part.images.len()
                             }) {
@@ -742,7 +749,9 @@ impl Host {
                 if finished { v.state = "idle".into(); }
             }
             "agent_settled" => {
-                runtime.pi_running.store(false, std::sync::atomic::Ordering::Release);
+                if let Some(pi) = runtime.pi_state() {
+                    pi.running.store(false, std::sync::atomic::Ordering::Release);
+                }
                 finished = v.busy() && v.state != "starting";
                 if finished {
                     v.state = "idle".into();
@@ -761,7 +770,7 @@ impl Host {
             }
             "auto_compaction_end" | "compaction_end" => {
                 if v.state == "compacting" {
-                    if runtime.pi_running.load(std::sync::atomic::Ordering::Acquire) {
+                    if runtime.pi_state().is_some_and(|pi| pi.running.load(std::sync::atomic::Ordering::Acquire)) {
                         v.state = "working".into();
                     } else {
                         v.state = "idle".into();

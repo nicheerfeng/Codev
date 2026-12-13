@@ -1378,17 +1378,21 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect(transcriptSource).toContain('onHostEvent("views.evicted"');
   });
 
-  it("auto-connects new ACP sessions and enables offline model/thinking controls in composer", () => {
+  it("delegates ACP auto-connect to host and drives offline model/thinking controls from capabilities", () => {
     const storeSource = readFileSync(resolve(__dirname, "store.ts"), "utf8");
     const composerSource = readFileSync(
       resolve(__dirname, "AgentComposer.tsx"),
       "utf8",
     );
-    expect(storeSource).toContain("connectNewAcpSession(");
-    expect(storeSource).toContain('targetHarness === "acp:antigravity"');
-    expect(storeSource).toContain('targetHarness === "acp:codex"');
-    expect(composerSource).toContain('session.harnessId !== "acp:antigravity"');
-    expect(composerSource).toContain("acpOfflineConfigurable");
+    expect(storeSource).not.toContain("connectNewAcpSession(");
+    expect(storeSource).not.toContain("temporarySessions");
+    expect(storeSource).toContain("autoConnect: true");
+    expect(composerSource).toContain(
+      "session.capabilities.supportsOfflineModelConfig",
+    );
+    expect(composerSource).toContain(
+      "session.capabilities.supportsWorkspaceSkills",
+    );
     expect(composerSource).toContain("modelOrThinkingDisabled");
   });
 
@@ -1444,7 +1448,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       "utf8",
     );
     expect(transcriptSource).toContain(
-      'session.harnessId !== "acp:antigravity"',
+      "session.capabilities.supportsPartialFork !== false",
     );
     expect(transcriptSource).toContain("const canForkMessage =");
   });
@@ -1703,7 +1707,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     }
   });
 
-  it("allows cold-start image input across agy/codex/pi without waiting for ACP startup and respects explicit text-only or readOnly state", async () => {
+  it("derives cold-start image support from host-declared capabilities and model input without harness guessing", async () => {
     const agyCold = makeView({
       id: "agy-cold",
       harnessId: "acp:antigravity",
@@ -1711,7 +1715,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       state: "stopped",
       capabilities: {
         ...makeView().capabilities,
-        supportsImages: false,
+        supportsImages: true,
       },
     });
     const codexStarting = makeView({
@@ -1721,7 +1725,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       state: "starting",
       capabilities: {
         ...makeView().capabilities,
-        supportsImages: false,
+        supportsImages: true,
       },
     });
     const piTextOnly = makeView({

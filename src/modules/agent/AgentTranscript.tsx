@@ -1280,7 +1280,7 @@ export function AgentTranscript({
     !session.readOnly &&
     !mobile &&
     !!session.capabilities.supportsFork &&
-    session.harnessId !== "acp:antigravity";
+    session.capabilities.supportsPartialFork !== false;
   const matches = useMemo(
     () =>
       query

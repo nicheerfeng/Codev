@@ -212,7 +212,7 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
         title: if is_placeholder { fallback_title } else { title },
         title_is_placeholder: is_placeholder,
         native_session_id: Some(id), native_session_path: Some(path),
-        archived: false, pinned: false, read_only: false, imported: true, updated_at,
+        archived: false, pinned: false, read_only: false, imported: true, temporary: false, updated_at,
         preferences: SessionPreferences::default(),
     }))
 }

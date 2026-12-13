@@ -1,0 +1,390 @@
+use super::super::protocol::*;
+use super::antigravity::{
+    apply_provider_scope_to_view, normalize_acp_model_name, resolve_acp_model, AcpModelResolution,
+};
+use super::protocol::{
+    apply_acp_usage_update, apply_session, merge_acp_prompt_usage, merge_acp_usage_update,
+    resolve_permission_auto_reply,
+};
+use serde_json::{json, Value};
+
+fn sample_agy_options() -> (Vec<Value>, Vec<Value>) {
+    let view_models = vec![
+        json!({"id": "gemini-4-neon", "name": "Gemini 4 Neon", "provider": "acp:antigravity", "configId": "model"}),
+        json!({"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "provider": "acp:antigravity", "configId": "model"}),
+        json!({"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "provider": "acp:antigravity", "configId": "model"}),
+        json!({"id": "gemini-3.1-pro", "name": "Gemini 3.1 Pro", "provider": "acp:antigravity", "configId": "model"}),
+    ];
+    let available = vec![
+        json!({"modelId": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)"}),
+        json!({"modelId": "gemini-4-carbon-high", "name": "Gemini 4 Carbon (High)"}),
+        json!({"modelId": "gemini-4-hydrogen-xhigh", "name": "Gemini 4 Hydrogen (XHigh)"}),
+        json!({"modelId": "gemini-4-hydrogen-low", "name": "Gemini 4 Hydrogen (Low)"}),
+    ];
+    (view_models, available)
+}
+
+#[test]
+fn resolves_base_display_and_tiered_antigravity_models() {
+    let (view_models, available) = sample_agy_options();
+    assert_eq!(
+        resolve_acp_model("gemini-4-hydrogen", &view_models, Some(&available)),
+        Some(AcpModelResolution::ConfigValue("gemini-4-hydrogen".into()))
+    );
+    assert_eq!(
+        resolve_acp_model("models/gemini-4-hydrogen", &view_models, Some(&available)),
+        Some(AcpModelResolution::ConfigValue("gemini-4-hydrogen".into()))
+    );
+    assert_eq!(
+        resolve_acp_model("Gemini 4 Hydrogen", &view_models, Some(&available)),
+        Some(AcpModelResolution::ConfigValue("gemini-4-hydrogen".into()))
+    );
+    assert_eq!(
+        resolve_acp_model("Gemini 4 Hydrogen (XHigh)", &view_models, Some(&available)),
+        Some(AcpModelResolution::AvailableModel {
+            model_id: "gemini-4-hydrogen-xhigh".into(),
+            base_value: Some("gemini-4-hydrogen".into()),
+            thought_level: Some("xhigh".into()),
+        })
+    );
+    assert_eq!(
+        resolve_acp_model("gemini-4-hydrogen-low", &view_models, Some(&available)),
+        Some(AcpModelResolution::AvailableModel {
+            model_id: "gemini-4-hydrogen-low".into(),
+            base_value: Some("gemini-4-hydrogen".into()),
+            thought_level: Some("low".into()),
+        })
+    );
+}
+
+#[test]
+fn scopes_and_labels_antigravity_models_to_bound_provider() {
+    let (view_models, available) = sample_agy_options();
+    let mut view = SessionView::new(SessionBinding {
+        id: "s1".into(),
+        workspace_id: "w1".into(),
+        harness_id: "acp:antigravity".into(),
+        title: "新会话".into(),
+        title_is_placeholder: true,
+        native_session_id: None,
+        native_session_path: None,
+        archived: false,
+        pinned: false,
+        read_only: false,
+        imported: false,
+        temporary: false,
+        updated_at: 1,
+        preferences: SessionPreferences::default(),
+    });
+    view.models = view_models;
+    view.model = Some(json!({"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "provider": "acp:antigravity"}));
+
+    let configured = vec![
+        "gemini-4-hydrogen-GLOBALAI_GEMINI".to_string(),
+        "gemini-4-carbon-GLOBALAI_GEMINI".to_string(),
+        "my-custom-alias".to_string(),
+    ];
+    apply_provider_scope_to_view(&mut view, "gemini-魔方", Some(&configured), Some(&available));
+    assert_eq!(view.models.len(), 3);
+    assert_eq!(text(&view.models[0], "id"), "gemini-4-hydrogen-GLOBALAI_GEMINI");
+    assert_eq!(text(&view.models[0], "name"), "Gemini 4 Hydrogen");
+    assert_eq!(text(&view.models[0], "acpValue"), "gemini-4-hydrogen");
+    assert_eq!(text(&view.models[0], "provider"), "gemini-魔方");
+    assert_eq!(text(&view.models[1], "id"), "gemini-4-carbon-GLOBALAI_GEMINI");
+    assert_eq!(text(&view.models[1], "name"), "Gemini 4 Carbon");
+    assert_eq!(text(&view.models[1], "acpValue"), "gemini-4-carbon");
+    assert_eq!(text(&view.models[2], "id"), "my-custom-alias");
+    assert!(view.models[2].get("acpValue").is_none());
+    assert_eq!(
+        view.model.as_ref().map(|m| text(m, "id")).as_deref(),
+        Some("gemini-4-hydrogen-GLOBALAI_GEMINI")
+    );
+    assert_eq!(
+        view.model.as_ref().map(|m| text(m, "provider")).as_deref(),
+        Some("gemini-魔方")
+    );
+
+    // Preserves custom display id/name when config_option_update refreshes options.
+    let mut view_refresh = SessionView::new(SessionBinding {
+        id: "s2".into(),
+        workspace_id: "w1".into(),
+        harness_id: "acp:antigravity".into(),
+        title: "新会话".into(),
+        title_is_placeholder: true,
+        native_session_id: None,
+        native_session_path: None,
+        archived: false,
+        pinned: false,
+        read_only: false,
+        imported: false,
+        temporary: false,
+        updated_at: 1,
+        preferences: SessionPreferences::default(),
+    });
+    view_refresh.models = sample_agy_options().0;
+    view_refresh.model = Some(json!({"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "provider": "acp:antigravity"}));
+    apply_provider_scope_to_view(&mut view_refresh, "gemini-魔方", Some(&configured), None);
+    assert_eq!(view_refresh.models.len(), 3);
+    assert_eq!(
+        view_refresh.model.as_ref().map(|m| text(m, "id")).as_deref(),
+        Some("gemini-4-carbon-GLOBALAI_GEMINI")
+    );
+}
+
+#[test]
+fn normalizes_gemini_base_url_without_doubling_v1beta() {
+    assert_eq!(
+        super::super::providers::normalize_agy_base_url("http://139.9.157.145:5000/"),
+        "http://139.9.157.145:5000"
+    );
+    assert_eq!(
+        super::super::providers::normalize_agy_base_url("http://139.9.157.145:5000/v1beta/"),
+        "http://139.9.157.145:5000"
+    );
+    assert_eq!(
+        super::super::providers::normalize_agy_base_url("https://proxy.example/custom/v1beta"),
+        "https://proxy.example/custom"
+    );
+}
+
+#[test]
+fn resolves_acp_permission_auto_replies_by_policy_and_tool_kind() {
+    let read_req = json!({
+        "toolCall": {
+            "title": "File C:/Users/79988/Desktop/iris-analysis-report/outputs/metrics_summary.json",
+            "rawInput": { "Path": "C:\\Users\\79988\\Desktop\\metrics.json", "StartLine": 801, "EndLine": 1600 }
+        },
+        "options": [
+            { "optionId": "allow_once", "name": "Allow", "kind": "allow_once" },
+            { "optionId": "reject_once", "name": "Deny", "kind": "reject_once" }
+        ]
+    });
+    let cmd_req = json!({
+        "toolCall": {
+            "title": "Get-ChildItem -Path C:\\Users\\79988\\Desktop",
+            "rawInput": { "CommandLine": "Get-ChildItem -Path C:\\Users\\79988\\Desktop" }
+        },
+        "options": [
+            { "optionId": "allow_once", "name": "Allow", "kind": "allow_once" },
+            { "optionId": "reject_once", "name": "Deny", "kind": "reject_once" }
+        ]
+    });
+
+    let ask = HostToolsPolicy::default();
+    assert_eq!(resolve_permission_auto_reply(&ask, &read_req), None);
+    assert_eq!(resolve_permission_auto_reply(&ask, &cmd_req), None);
+
+    let allow_read = HostToolsPolicy {
+        permission: "allow_read".into(),
+        ..HostToolsPolicy::default()
+    };
+    assert_eq!(
+        resolve_permission_auto_reply(&allow_read, &read_req),
+        Some(json!({ "outcome": "selected", "optionId": "allow_once" }))
+    );
+    assert_eq!(resolve_permission_auto_reply(&allow_read, &cmd_req), None);
+
+    let allow_all = HostToolsPolicy {
+        permission: "allow_all".into(),
+        ..HostToolsPolicy::default()
+    };
+    assert_eq!(
+        resolve_permission_auto_reply(&allow_all, &cmd_req),
+        Some(json!({ "outcome": "selected", "optionId": "allow_once" }))
+    );
+
+    let deny = HostToolsPolicy {
+        permission: "deny".into(),
+        ..HostToolsPolicy::default()
+    };
+    assert_eq!(
+        resolve_permission_auto_reply(&deny, &read_req),
+        Some(json!({ "outcome": "selected", "optionId": "reject_once" }))
+    );
+}
+
+#[test]
+fn normalizes_acp_usage_update_and_merges_prompt_breakdown() {
+    let updated = merge_acp_usage_update(
+        &Value::Null,
+        &json!({ "sessionUpdate": "usage_update", "used": 13023, "size": 1048576 }),
+    );
+    assert_eq!(updated["tokens"], json!(13023));
+    assert_eq!(updated["window"], json!(1048576));
+    let pct = updated["percent"].as_f64().unwrap();
+    assert!((pct - (13023.0 / 1048576.0 * 100.0)).abs() < 1e-6);
+
+    let with_usage = merge_acp_prompt_usage(
+        &updated,
+        &json!({
+            "inputTokens": 8345,
+            "outputTokens": 678,
+            "cachedReadTokens": 4000,
+            "cachedWriteTokens": 0,
+            "totalTokens": 13023
+        }),
+    );
+    assert_eq!(with_usage["tokens"], json!(13023));
+    assert_eq!(with_usage["usage"]["input"], json!(8345));
+    assert_eq!(with_usage["usage"]["output"], json!(678));
+    assert_eq!(with_usage["usage"]["cacheRead"], json!(4000));
+    assert_eq!(with_usage["usage"]["cacheWrite"], json!(0));
+
+    // Subsequent usage_update keeps breakdown intact while advancing tokens/percent.
+    let next = merge_acp_usage_update(
+        &with_usage,
+        &json!({ "sessionUpdate": "usage_update", "used": 26046, "size": 1048576 }),
+    );
+    assert_eq!(next["tokens"], json!(26046));
+    assert_eq!(next["usage"]["input"], json!(8345));
+}
+
+#[test]
+fn settles_streaming_antigravity_reply_on_usage_update() {
+    let make_view = |harness_id: &str| {
+        let mut view = SessionView::new(SessionBinding {
+            id: "s1".into(),
+            workspace_id: "w1".into(),
+            harness_id: harness_id.into(),
+            title: "test".into(),
+            title_is_placeholder: false,
+            native_session_id: None,
+            native_session_path: None,
+            archived: false,
+            pinned: false,
+            read_only: false,
+            imported: false,
+            temporary: false,
+            updated_at: 1,
+            preferences: SessionPreferences::default(),
+        });
+        view.messages.push(Message {
+            id: "m0".into(),
+            kind: "message".into(),
+            role: "user".into(),
+            text: "launch dev server".into(),
+            streaming: true,
+            status: "streaming".into(),
+            ..Message::default()
+        });
+        view.messages.push(Message {
+            id: "m1".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "launched dev server".into(),
+            streaming: true,
+            status: "streaming".into(),
+            ..Message::default()
+        });
+        view
+    };
+
+    let mut agy_view = make_view("acp:antigravity");
+    apply_acp_usage_update(
+        &mut agy_view,
+        &json!({ "sessionUpdate": "usage_update", "used": 108, "size": 1048576 }),
+    );
+    assert!(!agy_view.messages[0].streaming);
+    assert_eq!(agy_view.messages[0].status, "completed");
+    assert!(!agy_view.messages[1].streaming);
+    assert_eq!(agy_view.messages[1].status, "completed");
+
+    let mut codex_view = make_view("acp:codex");
+    apply_acp_usage_update(
+        &mut codex_view,
+        &json!({ "sessionUpdate": "usage_update", "used": 108, "size": 1048576 }),
+    );
+    assert!(codex_view.messages[0].streaming);
+    assert_eq!(codex_view.messages[0].status, "streaming");
+    assert!(codex_view.messages[1].streaming);
+    assert_eq!(codex_view.messages[1].status, "streaming");
+}
+
+#[test]
+fn strips_trailing_model_id_from_antigravity_display_names() {
+    assert_eq!(
+        normalize_acp_model_name(
+            "acp:antigravity",
+            "gemini-4-hydrogen-GLOBALAI_GEMINI",
+            "Gemini 4 Hydrogen (gemini-4-hydrogen-GLOBALAI_GEMINI)",
+        ),
+        "Gemini 4 Hydrogen"
+    );
+    assert_eq!(
+        normalize_acp_model_name(
+            "acp:antigravity",
+            "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2",
+            "Gemini 4 Hydrogen (gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2)",
+        ),
+        "Gemini 4 Hydrogen"
+    );
+    assert_eq!(
+        normalize_acp_model_name(
+            "acp:antigravity",
+            "gemini-4-hydrogen-xhigh",
+            "Gemini 4 Hydrogen (XHigh)",
+        ),
+        "Gemini 4 Hydrogen (XHigh)"
+    );
+    assert_eq!(
+        normalize_acp_model_name(
+            "acp:codex",
+            "gpt-5.3-codex",
+            "GPT 5.3 Codex (gpt-5.3-codex)",
+        ),
+        "GPT 5.3 Codex (gpt-5.3-codex)"
+    );
+
+    let mut view = SessionView::new(SessionBinding {
+        id: "s-agy-names".into(),
+        workspace_id: "w1".into(),
+        harness_id: "acp:antigravity".into(),
+        title: "新会话".into(),
+        title_is_placeholder: true,
+        native_session_id: None,
+        native_session_path: None,
+        archived: false,
+        pinned: false,
+        read_only: false,
+        imported: false,
+        temporary: false,
+        updated_at: 1,
+        preferences: SessionPreferences::default(),
+    });
+    apply_session(
+        &mut view,
+        &json!({
+            "sessionId": "native-1",
+            "configOptions": [{
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                "options": [
+                    {
+                        "value": "gemini-4-hydrogen-GLOBALAI_GEMINI",
+                        "name": "Gemini 4 Hydrogen (gemini-4-hydrogen-GLOBALAI_GEMINI)"
+                    },
+                    {
+                        "value": "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2",
+                        "name": "Gemini 4 Hydrogen (gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2)"
+                    }
+                ]
+            }]
+        }),
+    );
+    apply_provider_scope_to_view(
+        &mut view,
+        "魔方-gemini",
+        Some(&[
+            "gemini-4-hydrogen-GLOBALAI_GEMINI".to_string(),
+            "gemini-4-hydrogen-BBWW_GEMINI_DIRECT_2".to_string(),
+        ]),
+        None,
+    );
+    assert_eq!(text(&view.models[0], "name"), "Gemini 4 Hydrogen");
+    assert_eq!(text(&view.models[1], "name"), "Gemini 4 Hydrogen");
+    assert_eq!(text(view.model.as_ref().unwrap(), "name"), "Gemini 4 Hydrogen");
+    assert_eq!(text(view.model.as_ref().unwrap(), "provider"), "魔方-gemini");
+}

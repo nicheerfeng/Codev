@@ -86,28 +86,66 @@ impl PendingRuntimeConfig {
     }
 }
 
+#[derive(Default)]
+pub struct PiRuntimeState {
+    pub steering: Mutex<Vec<Value>>,
+    pub running: AtomicBool,
+    pub models_at_start: Option<super::pi_settings::ModelConfig>,
+}
+
+#[derive(Default)]
+pub struct AcpRuntimeState {
+    pub permission_ids: Mutex<HashMap<String, Value>>,
+    pub fs_approvals: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
+    pub session_auto_write: AtomicBool,
+    pub supports_prompt_steer: AtomicBool,
+    pub update_steps_calls: Mutex<HashSet<String>>,
+    pub agy_relay: Option<Arc<super::providers::LoopbackRelay>>,
+}
+
+pub enum DriverRuntimeState {
+    Pi(PiRuntimeState),
+    Acp(AcpRuntimeState),
+}
+
 pub struct Runtime {
     pub instance: String,
     pub bridge: Arc<Bridge>,
     pub native_id: Mutex<Option<String>>,
     pub gate: tokio::sync::Mutex<()>,
     pub reply_gate: tokio::sync::Mutex<()>,
-    pub permission_ids: Mutex<HashMap<String, Value>>,
-    pub fs_approvals: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
-    pub session_auto_write: AtomicBool,
     pub cancelled: AtomicBool,
     pub closing: AtomicBool,
     pub loading_history: AtomicBool,
-    pub supports_prompt_steer: AtomicBool,
     pub active_prompts: AtomicUsize,
     pub cancel_seq: AtomicU64,
     pub last_activity_ms: AtomicU64,
-    pub update_steps_calls: Mutex<HashSet<String>>,
     pub pending_config: Mutex<PendingRuntimeConfig>,
-    pub(super) pi_steering: Mutex<Vec<Value>>,
-    pub(super) pi_running: AtomicBool,
-    pub(super) pi_models_at_start: Option<super::pi_settings::ModelConfig>,
-    pub agy_relay: Option<Arc<super::providers::LoopbackRelay>>,
+    pub driver_state: DriverRuntimeState,
+}
+
+impl Runtime {
+    pub fn pi_state(&self) -> Option<&PiRuntimeState> {
+        match &self.driver_state {
+            DriverRuntimeState::Pi(state) => Some(state),
+            DriverRuntimeState::Acp(_) => None,
+        }
+    }
+
+    pub fn acp_state(&self) -> Option<&AcpRuntimeState> {
+        match &self.driver_state {
+            DriverRuntimeState::Acp(state) => Some(state),
+            DriverRuntimeState::Pi(_) => None,
+        }
+    }
+
+    pub fn drain_fs_approvals(&self) {
+        if let Some(acp) = self.acp_state() {
+            for (_, tx) in lock(&acp.fs_approvals).drain() {
+                let _ = tx.send(false);
+            }
+        }
+    }
 }
 
 impl Runtime {
@@ -221,6 +259,7 @@ pub(super) fn new_session_binding(
         pinned: false,
         read_only: false,
         imported: false,
+        temporary: false,
         updated_at: now(),
         preferences: SessionPreferences::default(),
     }
@@ -1164,6 +1203,7 @@ impl Host {
         title: &str,
     ) -> Result<(), String> {
         let mut binding = new_session_binding(id.clone(), workspace_id, harness, title);
+        binding.temporary = true;
         if matches!(harness, "pi" | "pi-rust") {
             binding.preferences = self.harness_preferences(harness);
         }
@@ -1182,6 +1222,7 @@ impl Host {
         title: &str,
     ) -> Result<(), String> {
         let mut binding = new_session_binding(id.clone(), &workspace.id, harness, title);
+        binding.temporary = true;
         if matches!(harness, "pi" | "pi-rust") {
             binding.preferences = self.harness_preferences(harness);
         }
@@ -1624,28 +1665,36 @@ impl Host {
         if let Some(dir) = agy_temp_dir.take() {
             bridge.set_temp_dir(dir);
         }
+        let driver_state = if wire == Wire::Pi {
+            DriverRuntimeState::Pi(PiRuntimeState {
+                steering: Mutex::new(Vec::new()),
+                running: AtomicBool::new(false),
+                models_at_start: pi_models_at_start,
+            })
+        } else {
+            DriverRuntimeState::Acp(AcpRuntimeState {
+                permission_ids: Mutex::new(HashMap::new()),
+                fs_approvals: Mutex::new(HashMap::new()),
+                session_auto_write: AtomicBool::new(false),
+                supports_prompt_steer: AtomicBool::new(false),
+                update_steps_calls: Mutex::new(HashSet::new()),
+                agy_relay,
+            })
+        };
         let runtime = Arc::new(Runtime {
             instance: instance.clone(),
             bridge,
             native_id: Mutex::new(view.binding.native_session_id),
             gate: tokio::sync::Mutex::new(()),
             reply_gate: tokio::sync::Mutex::new(()),
-            permission_ids: Mutex::new(HashMap::new()),
-            fs_approvals: Mutex::new(HashMap::new()),
-            session_auto_write: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             loading_history: AtomicBool::new(false),
-            supports_prompt_steer: AtomicBool::new(false),
             active_prompts: AtomicUsize::new(0),
             cancel_seq: AtomicU64::new(0),
             last_activity_ms: AtomicU64::new(now_ms()),
-            update_steps_calls: Mutex::new(HashSet::new()),
             pending_config: Mutex::new(PendingRuntimeConfig::default()),
-            pi_steering: Mutex::new(Vec::new()),
-            pi_running: AtomicBool::new(false),
-            pi_models_at_start,
-            agy_relay,
+            driver_state,
         });
         lock(&self.runtimes).insert(id.into(), runtime.clone());
         let weak = Arc::downgrade(self);
@@ -1802,9 +1851,7 @@ impl Host {
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
         runtime.active_prompts.store(0, Ordering::Release);
-        for (_, tx) in lock(&runtime.fs_approvals).drain() {
-            let _ = tx.send(false);
-        }
+        runtime.drain_fs_approvals();
         let bridge = runtime.bridge.clone();
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn_blocking(move || bridge.close());
@@ -1840,9 +1887,7 @@ impl Host {
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
         runtime.active_prompts.store(0, Ordering::Release);
-        for (_, tx) in lock(&runtime.fs_approvals).drain() {
-            let _ = tx.send(false);
-        }
+        runtime.drain_fs_approvals();
         let is_pi_rust =
             self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID);
         Some((runtime, is_pi_rust))
@@ -1912,5 +1957,5 @@ pub(super) fn remote_harness(harness: &HarnessDescriptor) -> Value {
 }
 
 pub fn summary(view: &SessionView) -> Value {
-    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|m.text.chars().take(100).collect::<String>()).unwrap_or_default()})
+    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|m.text.chars().take(100).collect::<String>()).unwrap_or_default()})
 }

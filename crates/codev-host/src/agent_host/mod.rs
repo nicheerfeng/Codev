@@ -8,6 +8,7 @@ mod auth;
 mod bridge;
 mod commands;
 mod coordinator;
+mod driver;
 mod history;
 mod metadata;
 mod native_history;

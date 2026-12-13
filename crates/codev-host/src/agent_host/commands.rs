@@ -12,6 +12,15 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
+fn clear_temporary(view: &mut SessionView) -> Option<SessionBinding> {
+    if view.binding.temporary {
+        view.binding.temporary = false;
+        Some(view.binding.clone())
+    } else {
+        None
+    }
+}
+
 impl Host {
     /// Bounded mutation replay protection, scoped to one authenticated device and host lifetime.
     pub async fn dispatch(
@@ -161,32 +170,48 @@ impl Host {
                 .map(super::coordinator::summary)
                 .collect::<Vec<_>>())),
             "session.create" => {
+                let harness_id = text(payload, "harnessId");
                 let id = if text(payload, "kind") == "chat" {
-                    self.create_chat_session(&text(payload, "harnessId"), &text(payload, "title"))?
+                    self.create_chat_session(&harness_id, &text(payload, "title"))?
                 } else {
                     self.create(
                         &text(payload, "workspaceId"),
-                        &text(payload, "harnessId"),
+                        &harness_id,
                         &text(payload, "title"),
                     )?
                 };
-                if matches!(text(payload, "harnessId").as_str(), "pi" | "pi-rust") {
+                let driver = super::driver::driver_for(&harness_id);
+                if driver.wire() == Wire::Pi {
                     if lock(&self.pi_model_catalog).revision.is_empty() {
                         let _ = self.refresh_pi_model_catalog();
                     }
                     self.refresh_pi_model_choices(&id);
-                } else if matches!(
-                    text(payload, "harnessId").as_str(),
-                    "acp:antigravity" | "acp:codex"
-                ) {
+                } else if driver.supports_offline_model_config() {
                     self.refresh_acp_offline_choices(&id);
                 }
-                if text(payload, "harnessId") != super::pi_rust_install::ID && payload
-                    .get("connect")
+                let should_connect = !driver.baseline_capabilities().is_desktop_only_managed
+                    && payload
+                        .get("connect")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true);
+                let auto_connect = payload
+                    .get("autoConnect")
                     .and_then(Value::as_bool)
-                    .unwrap_or(true)
-                {
+                    .unwrap_or(false);
+                if should_connect {
                     self.ensure_runtime(&id).await?;
+                } else if auto_connect && driver.auto_connect_on_create() {
+                    let host = self.clone();
+                    let sid = id.clone();
+                    tokio::spawn(async move {
+                        if let Err(err) = host.start_runtime(&sid, true, false, None).await {
+                            host.update(&sid, None, |view| {
+                                if view.state != "idle" && view.error.is_none() {
+                                    view.error = Some(err.clone());
+                                }
+                            });
+                        }
+                    });
                 }
                 Ok(json!(self.view(&id)?))
             }
@@ -964,7 +989,7 @@ impl Host {
             .cloned()
             .unwrap_or_default();
         validate_prompt_payload(&msg_text, &images)?;
-        {
+        let (cleared_binding, item_to_schedule) = {
             let mut state = lock(&self.state);
             let view = state.sessions.get_mut(id).ok_or("会话不存在")?;
             if view.binding.read_only {
@@ -985,12 +1010,13 @@ impl Host {
                 {
                     view.revision += 1;
                     view.binding.updated_at = now();
+                    let cleared = clear_temporary(view);
+                    if cleared.is_some() {
+                        state.global_dirty = true;
+                    }
                     state.dirty.insert(id.into());
-                    drop(state);
-                    self.schedule_prompt(id.into(), item);
-                    return Ok(());
-                }
-                if item.get("queue").and_then(Value::as_bool) == Some(true)
+                    (cleared, Some(item))
+                } else if item.get("queue").and_then(Value::as_bool) == Some(true)
                     && view.capabilities.supports_queue
                 {
                     if view.queue.len() >= 20 {
@@ -1013,19 +1039,35 @@ impl Host {
                     }
                     view.revision += 1;
                     view.binding.updated_at = now();
+                    let cleared = clear_temporary(view);
+                    if cleared.is_some() {
+                        state.global_dirty = true;
+                    }
                     state.dirty.insert(id.into());
-                    return Ok(());
+                    (cleared, None)
+                } else {
+                    return Err("会话正在运行，请加入队列或先停止".into());
                 }
-                return Err("会话正在运行，请加入队列或先停止".into());
+            } else {
+                view.state = SessionPhase::Working.as_str().into();
+                view.binding.archived = false;
+                view.error = None;
+                view.binding.updated_at = now();
+                let cleared = clear_temporary(view);
+                view.revision += 1;
+                if cleared.is_some() {
+                    state.global_dirty = true;
+                }
+                state.dirty.insert(id.into());
+                (cleared, Some(payload))
             }
-            view.state = SessionPhase::Working.as_str().into();
-            view.binding.archived = false;
-            view.error = None;
-            view.binding.updated_at = now();
-            view.revision += 1;
-            state.dirty.insert(id.into());
+        };
+        if let Some(binding) = cleared_binding {
+            let _ = lock(&self.store).save_session(&binding);
         }
-        self.schedule_prompt(id.into(), payload);
+        if let Some(item) = item_to_schedule {
+            self.schedule_prompt(id.into(), item);
+        }
         Ok(())
     }
 

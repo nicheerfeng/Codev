@@ -87,7 +87,7 @@ function Conversation({
         searchOpen={searchOpen}
         onCloseSearch={onCloseSearch}
       />
-      {mobile && view.harnessId === "pi-rust" ? (
+      {mobile && view.capabilities.isDesktopOnlyManaged ? (
         <p className="agent-notice px-4">
           Pi Rust 会话可在手机上查看，请在桌面继续对话。
         </p>

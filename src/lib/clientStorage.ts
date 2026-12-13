@@ -7,7 +7,6 @@
 export const STORAGE_KEYS = {
   agentSelected: "codev.agent.selected",
   agentDrafts: "codev.agent.drafts",
-  agentTemporarySessions: "codev.agent.temporarySessions",
   agentWorkspaceOrder: "codev.agent.workspaceOrder",
   workspaceProjectOrganization: "codev.workspace.projectOrganization",
   agentSessionOrder: "codev.agent.sessionOrder",

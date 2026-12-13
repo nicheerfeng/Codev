@@ -13,6 +13,13 @@ export type Capabilities = {
   supportsSkills: boolean;
   supportsExtensionUi: boolean;
   supportsContextUsage: boolean;
+  autoConnectOnCreate?: boolean;
+  supportsOfflineModelConfig?: boolean;
+  supportsWorkspaceSkills?: boolean;
+  supportsSlashSkillInvocation?: boolean;
+  supportsBackgroundSteerWait?: boolean;
+  supportsPartialFork?: boolean;
+  isDesktopOnlyManaged?: boolean;
 };
 
 export type Harness = {
@@ -119,6 +126,7 @@ export type SessionSummary = {
   pinned: boolean;
   readOnly: boolean;
   imported: boolean;
+  temporary?: boolean;
   instanceId: string | null;
   revision?: number;
   state: string;

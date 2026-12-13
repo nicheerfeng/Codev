@@ -1,6 +1,6 @@
 use super::{
     pi_rust_install as install,
-    protocol::{new_id, Capabilities, SessionBinding},
+    protocol::{new_id, SessionBinding},
 };
 use serde_json::Value;
 use std::{
@@ -43,21 +43,6 @@ fn ensure_append_system(data: &Path) -> Result<PathBuf, String> {
         }
     }
     Ok(path)
-}
-
-pub(super) fn capabilities() -> Capabilities {
-    Capabilities {
-        supports_resume: true,
-        supports_fork: true,
-        supports_queue: true,
-        supports_compaction: true,
-        supports_model_selection: true,
-        supports_thinking: true,
-        supports_file_mentions: true,
-        supports_skills: true,
-        supports_extension_ui: true,
-        ..Capabilities::default()
-    }
 }
 
 fn session_dir(data: &Path, id: &str, create: bool) -> Result<PathBuf, String> {

@@ -120,7 +120,10 @@ impl Host {
 
     fn publish_pi_model_choices(&self, id: &str, catalog: &ModelCatalog) {
         let runtime = lock(&self.runtimes).get(id).cloned();
-        let started = runtime.as_ref().and_then(|runtime| runtime.pi_models_at_start.as_ref());
+        let started = runtime
+            .as_ref()
+            .and_then(|runtime| runtime.pi_state())
+            .and_then(|pi| pi.models_at_start.as_ref());
         let pending = runtime.as_ref().map(|runtime| lock(&runtime.pending_config).clone());
         let harness_prefs = self
             .view(id)
@@ -323,7 +326,10 @@ impl Host {
             let model_id = text(selected, "id");
             if profile.is_some() { self.check_pi_rust_provider_concurrency(id, Some(&provider))?; }
             let loaded = view.runtime_models.iter().any(|entry| same_model(entry, selected));
-            let started = runtime.pi_models_at_start.as_ref().ok_or("Pi 进程配置记录缺失，请重新连接")?;
+            let started = runtime
+                .pi_state()
+                .and_then(|pi| pi.models_at_start.as_ref())
+                .ok_or("Pi 进程配置记录缺失，请重新连接")?;
             let resource_changed = pi_settings::model_fingerprint(started, &provider, &model_id)
                 != pi_settings::model_fingerprint(&catalog.config, &provider, &model_id);
             let newly_added = configured_model(started, selected).is_none()

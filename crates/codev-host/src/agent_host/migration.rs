@@ -54,6 +54,7 @@ impl Host {
                     pinned: false,
                     read_only: false,
                     imported: true,
+                    temporary: false,
                     updated_at: timestamp,
                     preferences: SessionPreferences::default(),
                 };

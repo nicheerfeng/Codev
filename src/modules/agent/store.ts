@@ -60,7 +60,6 @@ type State = {
   drafts: Record<string, Draft>;
   sendRevisions: Record<string, number>;
   inflightPrompts: Record<string, number>;
-  temporarySessions: string[];
   quickHarnesses: string[];
   projectHarnesses: Record<string, string[]>;
   unread: string[];
@@ -294,7 +293,7 @@ function discardEmptySession(
   const draft = state.drafts[id];
   const view = state.views[id];
   if (
-    !state.temporarySessions.includes(id) ||
+    !(view?.temporary ?? state.sessions[id]?.temporary) ||
     state.mobile ||
     draft?.text.trim() ||
     draft?.images.length ||
@@ -303,20 +302,7 @@ function discardEmptySession(
     isBusy(view)
   )
     return;
-  void state
-    .command("session.discard_empty", {}, id)
-    .then(() => {
-      const current = useAgentStore.getState();
-      const temporarySessions = current.temporarySessions.filter(
-        (item) => item !== id,
-      );
-      saveLocal(
-        "codev.agent.temporarySessions",
-        JSON.stringify(temporarySessions),
-      );
-      useAgentStore.setState({ temporarySessions });
-    })
-    .catch(state.report);
+  void state.command("session.discard_empty", {}, id).catch(state.report);
 }
 
 export function shareMessage(
@@ -387,49 +373,15 @@ function storeView(incoming: SessionView) {
   notifyEvictedViews(evictedIds);
 }
 const openingSessions = new Map<string, Promise<void>>();
-const connectingSessions = new Set<string>();
-
-function connectNewAcpSession(id: string) {
-  const serverId = useAgentStore.getState().serverId;
-  const key = `${serverId}:${id}`;
-  if (connectingSessions.has(key)) return;
-  connectingSessions.add(key);
-  void agentClient
-    .request<SessionView>("session.connect", {}, id)
-    .then((connectedView) => {
-      if (useAgentStore.getState().serverId === serverId) {
-        storeView(connectedView);
-        discardEmptySession(id, useAgentStore.getState().slots);
-      }
-    })
-    .catch((error) => {
-      const current = useAgentStore.getState();
-      const existing = current.views[id];
-      if (
-        current.serverId !== serverId ||
-        !existing ||
-        existing.state === "idle"
-      )
-        return;
-      const message = error instanceof Error ? error.message : String(error);
-      useAgentStore.setState({
-        views: {
-          ...current.views,
-          [id]: { ...existing, error: existing.error || message },
-        },
-      });
-    })
-    .finally(() => connectingSessions.delete(key));
-}
 
 function readSessionHistory(id: string) {
   void agentClient.request("session.history", {}, id).catch((error) => {
     const selected = useAgentStore.getState();
-    if (selected.views[id]?.harnessId === "pi-rust") {
+    if (selected.views[id]?.capabilities.isDesktopOnlyManaged) {
       const message = error instanceof Error ? error.message : String(error);
       useAgentStore.setState((state) => {
         const view = state.views[id];
-        return view?.harnessId === "pi-rust"
+        return view?.capabilities.isDesktopOnlyManaged
           ? { views: { ...state.views, [id]: { ...view, error: message } } }
           : {};
       });
@@ -459,35 +411,10 @@ function openSession(id: string) {
 }
 
 export async function resolveAgentImageSupport(id: string): Promise<boolean> {
-  const state = useAgentStore.getState();
-  const view = state.views[id];
+  const view = useAgentStore.getState().views[id];
   if (!view || view.readOnly) return false;
   if (view.capabilities.supportsImages) return true;
-  if (!view.instanceId || view.state === "starting") {
-    const modelInput = view.model?.input;
-    if (Array.isArray(modelInput)) {
-      return modelInput.includes("image");
-    }
-    if (view.harnessId === "pi-rust") {
-      if (state.mobile) return false;
-      const connected = await state.command<SessionView>(
-        "session.connect",
-        {},
-        id,
-      );
-      return connected.capabilities.supportsImages;
-    }
-    const harness = state.harnesses.find((h) => h.id === view.harnessId);
-    if (
-      harness?.capabilities.supportsImages ||
-      view.harnessId === "acp:antigravity" ||
-      view.harnessId === "acp:codex" ||
-      view.harnessId === "pi"
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return Array.isArray(view.model?.input) && view.model.input.includes("image");
 }
 
 export function focusAgentSession(id: string, open = true) {
@@ -1122,13 +1049,13 @@ function establish(options: ConnectionOptions, mobile: boolean) {
         .catch(state.report);
     }
     if (initialReady && !mobile) {
-      for (const id of state.temporarySessions) {
-        if (!state.sessions[id] || state.slots.includes(id)) continue;
+      for (const summary of Object.values(state.sessions)) {
+        if (!summary.temporary || state.slots.includes(summary.id)) continue;
         void agentClient
-          .request<SessionView>("session.open", {}, id)
+          .request<SessionView>("session.open", {}, summary.id)
           .then((view) => {
             storeView(view);
-            discardEmptySession(id, useAgentStore.getState().slots);
+            discardEmptySession(summary.id, useAgentStore.getState().slots);
           })
           .catch(state.report);
       }
@@ -1161,7 +1088,6 @@ export const useAgentStore = create<State>((set, get) => ({
   drafts: readStored<Record<string, Draft>>("codev.agent.drafts", {}),
   sendRevisions: {},
   inflightPrompts: {},
-  temporarySessions: readStored<string[]>("codev.agent.temporarySessions", []),
   quickHarnesses: ["pi", "acp:codex", "acp:antigravity"],
   projectHarnesses: {},
   unread: [],
@@ -1265,23 +1191,10 @@ export const useAgentStore = create<State>((set, get) => ({
       workspaceId: targetWorkspace,
       harnessId: targetHarness,
       connect: false,
+      autoConnect: true,
     });
-    const temporarySessions = [...get().temporarySessions, view.id];
-    saveLocal(
-      "codev.agent.temporarySessions",
-      JSON.stringify(temporarySessions),
-    );
-    set({ temporarySessions });
     storeView(view);
     await get().select(view.id);
-    if (
-      (targetHarness === "acp:antigravity" || targetHarness === "acp:codex") &&
-      get().selected === view.id &&
-      !get().views[view.id]?.instanceId &&
-      !view.readOnly
-    ) {
-      connectNewAcpSession(view.id);
-    }
   },
   createChatSession: async (harnessId) => {
     const state = get();
@@ -1297,14 +1210,9 @@ export const useAgentStore = create<State>((set, get) => ({
       kind: "chat",
       harnessId: targetHarness,
       connect: false,
+      autoConnect: true,
     });
-    const temporarySessions = [...get().temporarySessions, view.id];
-    saveLocal(
-      "codev.agent.temporarySessions",
-      JSON.stringify(temporarySessions),
-    );
     set((current) => ({
-      temporarySessions,
       workspaces: current.workspaces.some((w) => w.id === view.workspaceId)
         ? current.workspaces
         : [
@@ -1320,14 +1228,6 @@ export const useAgentStore = create<State>((set, get) => ({
     }));
     storeView(view);
     await get().select(view.id);
-    if (
-      (targetHarness === "acp:antigravity" || targetHarness === "acp:codex") &&
-      get().selected === view.id &&
-      !get().views[view.id]?.instanceId &&
-      !view.readOnly
-    ) {
-      connectNewAcpSession(view.id);
-    }
   },
   setQuickHarnesses: async (harnessIds) => {
     await get().command(HOST_OPS.hostQuickHarnessesSet, { harnessIds });
@@ -1444,20 +1344,6 @@ export const useAgentStore = create<State>((set, get) => ({
     const result = await withInflightPrompt(id, operation, () =>
       agentClient.request<T>(operation, payload, id, session?.instanceId),
     );
-    if (
-      operation === "session.prompt" &&
-      id &&
-      get().temporarySessions.includes(id)
-    ) {
-      const temporarySessions = get().temporarySessions.filter(
-        (item) => item !== id,
-      );
-      saveLocal(
-        "codev.agent.temporarySessions",
-        JSON.stringify(temporarySessions),
-      );
-      set({ temporarySessions });
-    }
     if (
       [
         "session.connect",

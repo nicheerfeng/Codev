@@ -1,0 +1,348 @@
+use super::super::{
+    antigravity_history,
+    bridge::{lock, Bridge, Wire},
+    coordinator::{new_session_binding, Host},
+    history, metadata,
+    protocol::*,
+    providers, registry,
+};
+use super::antigravity::{antigravity_client_info, apply_provider_scope_to_view, detect_agy_cli_version};
+use super::codex::{build_codex_fork_meta, find_codex_rollout_path};
+use super::protocol::{apply_session, format_acp_error, with_auth_hint, TIMEOUT};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+impl Host {
+    pub(in crate::agent_host) async fn fork_acp(
+        self: &Arc<Self>,
+        id: &str,
+        source: &SessionBinding,
+        title: &str,
+        entry_id: Option<String>,
+    ) -> Result<SessionView, String> {
+        let is_antigravity = source.harness_id == "acp:antigravity";
+        let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
+        let runtime = { lock(&self.runtimes).get(id).cloned() };
+        let source_gate = match runtime.as_ref() {
+            Some(runtime) => Some(runtime.gate.lock().await),
+            None => None,
+        };
+        let snapshot = self.view(id)?;
+        if snapshot.busy() {
+            return Err(if is_antigravity {
+                "请在空闲的 Antigravity 会话中分叉"
+            } else {
+                "请在空闲的 Codex 会话中分叉"
+            }
+            .into());
+        }
+        if is_antigravity
+            && snapshot
+                .binding
+                .native_session_path
+                .as_deref()
+                .is_some_and(antigravity_history::is_legacy_desktop_path)
+        {
+            return Err("已禁用 Antigravity 桌面端会话读写，请新建或使用 CLI 独立会话".into());
+        }
+        if is_antigravity && entry_id.is_some() {
+            return Err("Antigravity ACP 目前仅支持整会话分叉，暂不支持从指定历史消息处截断分叉".into());
+        }
+        let source_native_id = snapshot
+            .binding
+            .native_session_id
+            .clone()
+            .filter(|s| !s.is_empty())
+            .ok_or("会话尚未写入可分叉的原生对话")?;
+        if is_antigravity
+            && snapshot.history_loaded
+            && !snapshot
+                .messages
+                .iter()
+                .any(|m| matches!(m.role.as_str(), "user" | "assistant"))
+        {
+            return Err("会话尚未写入可分叉的原生消息".into());
+        }
+        let (fork_meta, fallback_messages, fallback_offset) = if let Some(ref eid) = entry_id {
+            let (meta, target_idx) = build_codex_fork_meta(&snapshot.messages, eid)?;
+            (Some(meta), snapshot.messages[..=target_idx].to_vec(), 0)
+        } else {
+            (None, snapshot.messages.clone(), snapshot.history_offset)
+        };
+        drop(source_gate);
+
+        let descriptor = self
+            .harnesses()
+            .into_iter()
+            .find(|h| h.id == source.harness_id)
+            .ok_or_else(|| format!("{} 代理配置不存在", source.harness_id))?;
+        let (binary, mut args) = registry::launch(&descriptor)?;
+        let policy = self.host_tools_policy(&source.harness_id);
+        let mut environment: Vec<(&'static str, Option<String>)> = Vec::new();
+        let mut agy_temp_dir: Option<PathBuf> = None;
+        let mut agy_provider_id: Option<String> = None;
+        let mut _agy_relay: Option<Arc<providers::LoopbackRelay>> = None;
+
+        if !is_antigravity && providers::codex_official_selected(self)? {
+            environment.push(("MODEL_PROVIDER", Some("openai".into())));
+            environment.push(("OPENAI_BASE_URL", None));
+        }
+        if is_antigravity {
+            if args.iter().any(|arg| {
+                arg.starts_with("--gemini-dir")
+                    || arg.starts_with("--gemini_dir")
+                    || arg.starts_with("--app-data-dir")
+                    || arg.starts_with("--app_data_dir")
+            }) {
+                return Err("请移除自定义 gemini-dir / app-data-dir 参数后使用第三方中转资源".into());
+            }
+            let Some(provider) = providers::agy_for_session(self, id, true)? else {
+                return Err("Antigravity 仅支持第三方中转接入，请先在 Agent 设置中添加并启用中转资源".into());
+            };
+            agy_provider_id = Some(provider.id.clone());
+            let harness_prefs = self.harness_preferences(&descriptor.id);
+            let initial_thinking = snapshot
+                .binding
+                .preferences
+                .thinking_level
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| harness_prefs.thinking_level.as_deref().filter(|s| !s.is_empty()))
+                .unwrap_or("medium");
+            let (extra, env, relay) =
+                providers::agy_launch(self, &provider, Some(initial_thinking)).await?;
+            _agy_relay = Some(relay);
+            args.extend(extra);
+            args.push("--disable-telemetry".into());
+            args.extend(["--cloud_code_endpoint".into(), "http://127.0.0.1:0".into()]);
+            environment = env;
+            environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
+            environment.push(("PYTHONUNBUFFERED", Some("1".into())));
+            environment.push(("AGY_ACP_FORCE_FILE_STORAGE", Some("1".into())));
+            let short_key: String = new_id()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(12)
+                .collect();
+            let temp_root = std::env::temp_dir().join(format!("cv-agy-fork-{short_key}"));
+            if std::fs::create_dir_all(&temp_root).is_ok() {
+                let temp_str = temp_root.to_string_lossy().into_owned();
+                if cfg!(windows) {
+                    environment.push(("TEMP", Some(temp_str.clone())));
+                    environment.push(("TMP", Some(temp_str)));
+                } else {
+                    environment.push(("TMPDIR", Some(temp_str)));
+                }
+                agy_temp_dir = Some(temp_root);
+            }
+        }
+
+        let spawn_cwd = PathBuf::from(&cwd);
+        let spawned = tokio::task::spawn_blocking(move || {
+            Bridge::spawn_configured(&binary, &args, &spawn_cwd, Wire::Acp, &environment, false)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        let (bridge, mut frames) = match spawned {
+            Ok(v) => v,
+            Err(error) => {
+                if let Some(dir) = agy_temp_dir.take() {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+                return Err(error);
+            }
+        };
+        if let Some(dir) = agy_temp_dir.take() {
+            bridge.set_temp_dir(dir);
+        }
+        let drain = tokio::spawn(async move { while frames.recv().await.is_some() {} });
+
+        let fork_result = async {
+            let client_info = if is_antigravity {
+                antigravity_client_info(detect_agy_cli_version().await)
+            } else {
+                json!({ "name": "Codev", "version": env!("CARGO_PKG_VERSION") })
+            };
+            let initialize = bridge
+                .request(
+                    "initialize",
+                    json!({
+                        "protocolVersion": 1,
+                        "clientInfo": client_info,
+                        "clientCapabilities": {
+                            "fs": {
+                                "readTextFile": !is_antigravity && policy.read != "deny",
+                                "writeTextFile": !is_antigravity && policy.write != "deny"
+                            },
+                            "terminal": false
+                        }
+                    }),
+                    TIMEOUT,
+                )
+                .await
+                .map_err(|error| {
+                    with_auth_hint(
+                        &source.harness_id,
+                        format_acp_error(&error, &bridge.diagnostic_tail()),
+                    )
+                })?;
+            if initialize.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
+                return Err("代理返回了不兼容的协议版本".into());
+            }
+            if initialize
+                .pointer("/agentCapabilities/sessionCapabilities/fork")
+                .is_none_or(Value::is_null)
+            {
+                return Err(if is_antigravity {
+                    "当前 Antigravity CLI 版本不支持原生分叉，请升级 agy 至 1.5.23 或更高版本"
+                } else {
+                    "当前 Codex 适配器不支持原生分叉"
+                }
+                .into());
+            }
+            if !is_antigravity {
+                if let Some(provider) = providers::selected(self, &source.harness_id)? {
+                    providers::apply_codex_bridge(&bridge, Some(&provider)).await?;
+                }
+            }
+            let mut params = json!({
+                "sessionId": source_native_id,
+                "cwd": cwd,
+                "mcpServers": [],
+            });
+            if let Some(meta) = fork_meta {
+                params["_meta"] = meta;
+            }
+            let response = bridge
+                .request("session/fork", params, TIMEOUT)
+                .await
+                .map_err(|error| {
+                    with_auth_hint(
+                        &source.harness_id,
+                        format_acp_error(&error, &bridge.diagnostic_tail()),
+                    )
+                })?;
+            let new_native_id = response
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .ok_or(if is_antigravity {
+                    "Antigravity 没有返回新的分叉会话标识"
+                } else {
+                    "Codex 没有返回新的分叉会话标识"
+                })?;
+            Ok::<_, String>((new_native_id, response))
+        }
+        .await;
+
+        let _ = tokio::task::spawn_blocking(move || bridge.close_gracefully()).await;
+        drain.abort();
+        drop(_agy_relay);
+        let (new_native_id, fork_response) = fork_result?;
+
+        let native_path = if is_antigravity {
+            agy_provider_id
+                .as_deref()
+                .map(|pid| providers::agy_provider_dir(self, pid).join("antigravity-cli"))
+                .or_else(|| providers::agy_session_app_dir(self, id))
+                .map(|app_dir| app_dir.join("conversations").join(format!("{new_native_id}.db")))
+                .filter(|path| path.is_file())
+        } else {
+            tokio::task::spawn_blocking({
+                let native = new_native_id.clone();
+                move || find_codex_rollout_path(&native)
+            })
+            .await
+            .ok()
+            .flatten()
+        };
+        let (messages, offset) = if is_antigravity {
+            if !fallback_messages.is_empty() {
+                (fallback_messages, fallback_offset)
+            } else if let Some(path) = native_path.clone() {
+                let native = new_native_id.clone();
+                tokio::task::spawn_blocking(move || {
+                    antigravity_history::read_for_session_path(&path, &native, None)
+                })
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or((fallback_messages, 0))
+            } else {
+                (fallback_messages, 0)
+            }
+        } else {
+            match native_path.as_ref() {
+                Some(path) => {
+                    let p = path.clone();
+                    tokio::task::spawn_blocking(move || history::read_codex(&p, None))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .filter(|(msgs, _)| !msgs.is_empty())
+                        .unwrap_or((fallback_messages, 0))
+                }
+                None => (fallback_messages, 0),
+            }
+        };
+
+        let next = new_id();
+        let mut binding = new_session_binding(
+            next.clone(),
+            &source.workspace_id,
+            &source.harness_id,
+            title,
+        );
+        binding.native_session_id = Some(new_native_id);
+        binding.native_session_path = native_path.as_deref().map(metadata::display_path);
+        binding.preferences = source.preferences.clone();
+        lock(&self.store).save_session(&binding)?;
+        if let Some(pid) = agy_provider_id.as_deref() {
+            let mut bindings = lock(&self.store)
+                .preference("agySessionProviders")
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            if bindings.get(&next).and_then(Value::as_str) != Some(pid) {
+                bindings.insert(next.clone(), Value::String(pid.to_string()));
+                let _ = lock(&self.store).set_preference("agySessionProviders", &Value::Object(bindings));
+            }
+        }
+
+        let mut view = SessionView::new(binding);
+        view.messages = messages;
+        view.history_loaded = true;
+        view.history_available = true;
+        view.history_offset = offset;
+        view.capabilities = registry::baseline_capabilities(&source.harness_id, "acp");
+        view.capabilities.supports_thinking = snapshot.capabilities.supports_thinking;
+        view.capabilities.supports_context_usage = snapshot.capabilities.supports_context_usage;
+        view.capabilities.supports_images = snapshot.capabilities.supports_images;
+        view.context = snapshot.context.clone();
+        apply_session(&mut view, &fork_response);
+        let (provider_label, allowed_models) =
+            providers::acp_provider_scope(self, &next, &source.harness_id, true);
+        let available_models = fork_response
+            .pointer("/models/availableModels")
+            .and_then(Value::as_array)
+            .cloned();
+        apply_provider_scope_to_view(
+            &mut view,
+            &provider_label,
+            allowed_models.as_deref(),
+            available_models.as_deref(),
+        );
+        let needs_offline_choices = view.models.is_empty() || view.thinking_levels.is_empty();
+        {
+            let mut state = lock(&self.state);
+            state.sessions.insert(next.clone(), view);
+            state.global_dirty = true;
+        }
+        if needs_offline_choices {
+            self.refresh_acp_offline_choices(&next);
+        }
+        self.view(&next)
+    }
+}

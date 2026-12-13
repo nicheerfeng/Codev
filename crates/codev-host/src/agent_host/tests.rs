@@ -19,28 +19,36 @@ fn test_host(dir: &TempDir) -> Arc<Host> {
 
 fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std::sync::mpsc::Receiver<serde_json::Value>) {
     let (bridge, rx) = Bridge::for_test(wire);
+    let driver_state = if wire == Wire::Pi {
+        super::coordinator::DriverRuntimeState::Pi(super::coordinator::PiRuntimeState {
+            steering: Mutex::new(Vec::new()),
+            running: AtomicBool::new(false),
+            models_at_start: Some(json!({ "providers": {} })),
+        })
+    } else {
+        super::coordinator::DriverRuntimeState::Acp(super::coordinator::AcpRuntimeState {
+            permission_ids: Mutex::new(HashMap::new()),
+            fs_approvals: Mutex::new(HashMap::new()),
+            session_auto_write: AtomicBool::new(false),
+            supports_prompt_steer: AtomicBool::new(false),
+            update_steps_calls: Mutex::new(HashSet::new()),
+            agy_relay: None,
+        })
+    };
     let runtime = Arc::new(Runtime {
         instance: "inst-1".into(),
         bridge,
         native_id: Mutex::new(Some("native-1".into())),
         gate: tokio::sync::Mutex::new(()),
         reply_gate: tokio::sync::Mutex::new(()),
-        permission_ids: Mutex::new(HashMap::new()),
-        fs_approvals: Mutex::new(HashMap::new()),
-        session_auto_write: AtomicBool::new(false),
         cancelled: AtomicBool::new(false),
         closing: AtomicBool::new(false),
         loading_history: AtomicBool::new(false),
-        supports_prompt_steer: AtomicBool::new(false),
         active_prompts: AtomicUsize::new(0),
         cancel_seq: AtomicU64::new(0),
         last_activity_ms: AtomicU64::new(now_ms()),
-        update_steps_calls: Mutex::new(HashSet::new()),
         pending_config: Mutex::new(PendingRuntimeConfig::default()),
-        pi_steering: Mutex::new(Vec::new()),
-        pi_running: AtomicBool::new(false),
-        pi_models_at_start: (wire == Wire::Pi).then(|| json!({ "providers": {} })),
-        agy_relay: None,
+        driver_state,
     });
     lock(&host.runtimes).insert(sid.into(), runtime.clone());
     host.update(sid, None, |v| {
@@ -1540,6 +1548,7 @@ async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() 
         pinned: false,
         read_only: false,
         imported: false,
+        temporary: false,
         native_session_id: Some(sid.clone()),
         native_session_path: None,
         preferences: SessionPreferences::default(),
@@ -2144,6 +2153,79 @@ async fn remote_session_file_read_cannot_escape_workspace_even_with_permissive_p
         .await
         .unwrap_err();
     assert!(err.contains("超出绑定工作区"), "unexpected err: {err}");
+}
+
+#[test]
+fn harness_driver_exposes_authoritative_capability_matrix() {
+    let pi = super::driver::driver_for("pi");
+    assert!(pi.wire() == Wire::Pi);
+    let pi_caps = pi.baseline_capabilities();
+    assert!(!pi_caps.auto_connect_on_create);
+    assert!(pi_caps.supports_offline_model_config);
+    assert!(!pi_caps.supports_workspace_skills);
+    assert!(pi_caps.supports_slash_skill_invocation);
+    assert!(!pi_caps.supports_background_steer_wait);
+    assert!(pi_caps.supports_partial_fork);
+    assert!(!pi_caps.is_desktop_only_managed);
+
+    let pi_rust = super::driver::driver_for("pi-rust");
+    assert!(pi_rust.wire() == Wire::Pi);
+    let pr_caps = pi_rust.baseline_capabilities();
+    assert!(pr_caps.is_desktop_only_managed);
+    assert!(!pr_caps.supports_images);
+    assert!(!pr_caps.supports_context_usage);
+
+    let codex = super::driver::driver_for("acp:codex");
+    assert!(codex.wire() == Wire::Acp);
+    let codex_caps = codex.baseline_capabilities();
+    assert!(codex_caps.auto_connect_on_create);
+    assert!(codex_caps.supports_offline_model_config);
+    assert!(!codex_caps.supports_slash_skill_invocation);
+    assert!(codex_caps.supports_partial_fork);
+    assert!(codex_caps.supports_thinking);
+
+    let agy = super::driver::driver_for("acp:antigravity");
+    assert!(agy.wire() == Wire::Acp);
+    let agy_caps = agy.baseline_capabilities();
+    assert!(agy_caps.auto_connect_on_create);
+    assert!(agy_caps.supports_offline_model_config);
+    assert!(agy_caps.supports_workspace_skills);
+    assert!(agy_caps.supports_slash_skill_invocation);
+    assert!(agy_caps.supports_background_steer_wait);
+    assert!(!agy_caps.supports_partial_fork);
+
+    let generic = super::driver::driver_for("acp:custom");
+    assert!(generic.wire() == Wire::Acp);
+    let generic_caps = generic.baseline_capabilities();
+    assert!(!generic_caps.auto_connect_on_create);
+    assert!(!generic_caps.supports_offline_model_config);
+    assert!(!generic_caps.supports_workspace_skills);
+    assert!(generic_caps.supports_slash_skill_invocation);
+    assert!(!generic_caps.supports_fork);
+}
+
+#[tokio::test]
+async fn new_session_starts_temporary_and_clears_on_accept_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "acp:codex", "").unwrap();
+    let created = host.view(&sid).unwrap();
+    assert!(created.binding.temporary);
+    assert_eq!(super::coordinator::summary(&created)["temporary"], json!(true));
+    let _ = attach_runtime(&host, &sid, Wire::Acp);
+
+    host.accept_prompt(&sid, json!({ "text": "hello world", "images": [] }))
+        .unwrap();
+    let updated = host.view(&sid).unwrap();
+    assert!(!updated.binding.temporary);
+    assert_eq!(super::coordinator::summary(&updated)["temporary"], json!(false));
+
+    let saved = lock(&host.store).sessions().unwrap();
+    let persisted = saved.iter().find(|s| s.id == sid).unwrap();
+    assert!(!persisted.temporary);
 }
 
 

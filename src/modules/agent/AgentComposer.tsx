@@ -132,7 +132,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
     if (
       !connected ||
       !session.workspaceId ||
-      session.harnessId !== "acp:antigravity"
+      !session.capabilities.supportsWorkspaceSkills
     )
       return;
     let cancelled = false;
@@ -165,6 +165,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
     session.instanceId,
     session.harnessId,
     session.workspaceId,
+    session.capabilities.supportsWorkspaceSkills,
   ]);
 
   const readHistory = () => {
@@ -256,13 +257,15 @@ export function AgentComposer({ session }: { session: SessionView }) {
     return desc.target || desc.title;
   }, [awaitingBackgroundTools]);
   const liveSteerAwaitingBackground =
-    busy && awaitingBackground && session.harnessId === "acp:antigravity";
+    busy &&
+    awaitingBackground &&
+    Boolean(session.capabilities.supportsBackgroundSteerWait);
   useEffect(() => {
     if (
-      (!piRust &&
-        session.harnessId !== "pi" &&
-        session.harnessId !== "acp:codex" &&
-        session.harnessId !== "acp:antigravity") ||
+      !(
+        session.capabilities.supportsSkills ||
+        session.capabilities.supportsOfflineModelConfig
+      ) ||
       !invocationOpen ||
       !connected ||
       session.readOnly ||
@@ -272,8 +275,8 @@ export function AgentComposer({ session }: { session: SessionView }) {
     const store = useAgentStore.getState();
     void store.command("session.connect", {}, session.id).catch(store.report);
   }, [
-    piRust,
-    session.harnessId,
+    session.capabilities.supportsSkills,
+    session.capabilities.supportsOfflineModelConfig,
     invocationOpen,
     connected,
     session.id,
@@ -281,14 +284,13 @@ export function AgentComposer({ session }: { session: SessionView }) {
     session.instanceId,
   ]);
 
-  const acpOfflineConfigurable =
-    session.harnessId === "acp:antigravity" ||
-    session.harnessId === "acp:codex";
   const modelOrThinkingDisabled =
     !connected ||
     starting ||
     session.readOnly ||
-    (!nativePi && !acpOfflineConfigurable && !session.instanceId);
+    (!nativePi &&
+      !session.capabilities.supportsOfflineModelConfig &&
+      !session.instanceId);
   const configDisabled =
     !connected || starting || session.readOnly || (!nativePi && !session.instanceId);
   const modelPending = nativePi && !session.readOnly && starting;
@@ -359,7 +361,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
             : "Antigravity",
     };
   });
-  if (session.harnessId === "acp:antigravity") {
+  if (session.capabilities.supportsWorkspaceSkills) {
     const existing = new Set(entries.map((entry) => entry.token.toLowerCase()));
     for (const skill of skills) {
       const token = `/${skill.name}`;
@@ -414,7 +416,10 @@ export function AgentComposer({ session }: { session: SessionView }) {
     if (!trigger || (entry.local && busy)) return;
     let before = draft.text.slice(0, trigger.start);
     const after = draft.text.slice(trigger.end);
-    if (entry.group === "技能" && session.harnessId !== "acp:codex") {
+    if (
+      entry.group === "技能" &&
+      session.capabilities.supportsSlashSkillInvocation !== false
+    ) {
       const existing = before.match(/^(\/[^\s]+)\s*/u);
       if (
         existing &&

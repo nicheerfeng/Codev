@@ -44,6 +44,13 @@ pub struct Capabilities {
     pub supports_skills: bool,
     pub supports_extension_ui: bool,
     pub supports_context_usage: bool,
+    pub auto_connect_on_create: bool,
+    pub supports_offline_model_config: bool,
+    pub supports_workspace_skills: bool,
+    pub supports_slash_skill_invocation: bool,
+    pub supports_background_steer_wait: bool,
+    pub supports_partial_fork: bool,
+    pub is_desktop_only_managed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -130,6 +137,8 @@ pub struct SessionBinding {
     pub read_only: bool,
     #[serde(default)]
     pub imported: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub temporary: bool,
     pub updated_at: u64,
     #[serde(default, skip_serializing_if = "SessionPreferences::is_empty")]
     pub preferences: SessionPreferences,
@@ -291,16 +300,7 @@ impl SessionView {
         } else {
             String::new()
         };
-        let capabilities = if binding.harness_id == "pi-rust" {
-            super::pi_rust::capabilities()
-        } else {
-            Capabilities {
-                supports_fork: binding.harness_id == "pi" || binding.harness_id == "acp:codex",
-                supports_images: true,
-                supports_model_selection: binding.harness_id == "pi",
-                ..Capabilities::default()
-            }
-        };
+        let capabilities = super::driver::driver_for(&binding.harness_id).baseline_capabilities();
         Self {
             binding,
             instance_id: None,
