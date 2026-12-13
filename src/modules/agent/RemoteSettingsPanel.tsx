@@ -15,6 +15,11 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   HOST_OPS,
   type HostOperation,
   type PairedDevices,
@@ -27,6 +32,8 @@ import {
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
 import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
@@ -44,7 +51,6 @@ export type RemoteStatus = {
   addresses?: string[];
   encrypted?: boolean;
   tailscaleIp?: string | null;
-  tailscaleAccount?: string | null;
 };
 
 export type PairingInfo = {
@@ -106,9 +112,9 @@ export function RemoteSettingsPanel({
     payload?: Record<string, unknown>,
   ) => Promise<unknown>;
 }) {
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  const [tokenDeviceName, setTokenDeviceName] = useState("另一台电脑");
+  const [tokenDeviceName, setTokenDeviceName] = useState("新设备");
   const [issuedToken, setIssuedToken] = useState<CreatedDeviceToken | null>(
     null,
   );
@@ -116,11 +122,11 @@ export function RemoteSettingsPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const tsIp = remote.tailscaleIp ?? null;
-  const tsAccount = remote.tailscaleAccount ?? null;
   const bindMode: RemoteBindMode =
     remote.bindMode === "all" ? "all" : "tailscale";
   const autoStart = Boolean(remote.autoStart);
   const tailscaleSso = Boolean(remote.tailscaleSso);
+  const displayPort = remote.configuredPort ?? (port || "7331");
 
   const copyValue = (key: string, text: string, label: string) => {
     void copyToClipboard(text);
@@ -132,9 +138,9 @@ export function RemoteSettingsPanel({
   };
 
   const addressLabel = (url: string) => {
-    if (tsIp && url.includes(tsIp)) return "Tailscale 加密入口";
-    if (url.includes("127.0.0.1")) return "本机预览";
-    return "局域网入口";
+    if (tsIp && url.includes(tsIp)) return "Tailscale";
+    if (url.includes("127.0.0.1")) return "本机";
+    return "局域网";
   };
 
   const handleGenerateToken = async () => {
@@ -157,79 +163,14 @@ export function RemoteSettingsPanel({
   return (
     <section className="space-y-4">
       <SettingSectionHeader
-        title="手机与远程连接服务"
-        description="通过 Tailscale 加密通道连接手机或其他电脑上的浏览器/应用台。"
+        title="远程连接"
+        description="允许手机或其他设备通过 Tailscale 或局域网访问本机 Agent。"
         actions={
-          <div className="flex items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setGuideOpen(true)}
-            >
-              使用说明
-            </Button>
-            <Button size="sm" variant="outline" onClick={onReset}>
-              清空配置
-            </Button>
-          </div>
+          <Button size="sm" variant="outline" onClick={onReset}>
+            清空配置
+          </Button>
         }
       />
-
-      <Dialog open={guideOpen} onOpenChange={setGuideOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogTitle className="text-sm font-semibold">
-            远程连接使用说明
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            如何通过 Tailscale 或局域网连接手机与另一台电脑到 Codev
-          </DialogDescription>
-          <div className="space-y-3 text-xs leading-relaxed text-muted-foreground">
-            <div className="space-y-1">
-              <h4 className="font-medium text-foreground">
-                1. 同 Tailscale 账号免配对直连（推荐多设备使用）
-              </h4>
-              <ul className="list-disc space-y-1 pl-4">
-                <li>
-                  在主机、手机或家里电脑上登录同一 Tailscale
-                  账号，保持监听范围为「仅 Tailscale 专网 + 本机」。
-                </li>
-                <li>
-                  开启「允许同 Tailscale 账号免配对直连」后，你的其他设备打开{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
-                    http://100.x.x.x:7331/mobile.html
-                  </code>{" "}
-                  会自动通过{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
-                    tailscale whois
-                  </code>{" "}
-                  核验身份并获发只读设备令牌。
-                </li>
-              </ul>
-            </div>
-            <div className="space-y-1">
-              <h4 className="font-medium text-foreground">
-                2. 6 位配对码 / 复制链接 / 独立令牌
-              </h4>
-              <ul className="list-disc space-y-1 pl-4">
-                <li>
-                  手机可直接扫描二维码；另一台电脑可直接打开入口地址并输入 6
-                  位配对码（无需扫码或手填配对标识），再由主机点击「允许」。
-                </li>
-                <li>
-                  也可以点击「颁发设备令牌」直接生成一串访问令牌，在远端登录页底部点「使用访问令牌直连」粘贴保存。
-                </li>
-              </ul>
-            </div>
-            <div className="space-y-1">
-              <h4 className="font-medium text-foreground">3. 清空配置</h4>
-              <p>
-                点击「清空配置」会停止当前远程服务、吊销所有已配对设备并恢复默认安全配置（端口
-                7331、仅 Tailscale、关闭自启与免密）。
-              </p>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <Dialog
         open={tokenDialogOpen}
@@ -237,22 +178,21 @@ export function RemoteSettingsPanel({
           setTokenDialogOpen(nextOpen);
           if (!nextOpen) {
             setIssuedToken(null);
-            setTokenDeviceName("另一台电脑");
+            setTokenDeviceName("新设备");
           }
         }}
       >
         <DialogContent className="sm:max-w-md">
           <DialogTitle className="text-sm font-semibold">
-            颁发独立设备令牌
+            颁发设备令牌
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            为无法扫码的电脑浏览器或应用台单独签发一个长期访问令牌（默认 Git
-            只读，可随时在设备列表撤销）。
+            签发一个长期访问令牌，可在下方已配对设备列表中随时撤销或调整权限。
           </DialogDescription>
           {issuedToken ? (
             <div className="space-y-3 pt-1">
               <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
-                令牌仅在此处显示一次。请立即复制并在目标设备的「使用访问令牌直连」中粘贴。
+                令牌仅显示一次，请立即复制并在目标设备的「使用访问令牌直连」中粘贴。
               </div>
               <div className="space-y-1.5">
                 <span className="text-[11px] text-muted-foreground">
@@ -306,7 +246,7 @@ export function RemoteSettingsPanel({
                   value={tokenDeviceName}
                   maxLength={80}
                   onChange={(e) => setTokenDeviceName(e.target.value)}
-                  placeholder="例如：家里电脑 / 应用台"
+                  placeholder="例如：笔记本 / 平板"
                 />
               </label>
               <div className="flex justify-end gap-2">
@@ -334,15 +274,11 @@ export function RemoteSettingsPanel({
 
       <SettingCard>
         <SettingRow
-          title="Tailscale 通道"
-          description={
-            tsIp
-              ? `已检测到本机 Tailscale 在线（${tsIp}${tsAccount ? ` · ${tsAccount}` : ""}），通道已就绪。`
-              : "未检测到活跃的 Tailscale 虚拟网络。若使用仅 Tailscale 模式，请先在本机启动并登录 Tailscale 后点击刷新。"
-          }
-          control={
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-5 items-center gap-1.5 rounded-full border border-border/70 bg-background/80 px-2 text-[10px] font-medium text-foreground">
+          htmlFor="agent-remote-switch"
+          title={
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>允许远程连接</span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background/80 px-2 py-0.5 text-[10px] font-normal text-muted-foreground">
                 <span
                   className={
                     tsIp
@@ -350,144 +286,91 @@ export function RemoteSettingsPanel({
                       : "size-1.5 rounded-full bg-muted-foreground/50"
                   }
                 />
-                {tsIp ? "已连接" : "未连接"}
+                {tsIp ? `Tailscale · ${tsIp}` : "Tailscale 未连接"}
               </span>
-              <Button size="sm" variant="outline" onClick={onRefreshStatus}>
-                刷新
+            </span>
+          }
+          description="开启后开放远端访问入口，退出应用时自动停止。"
+          control={
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-xs text-muted-foreground"
+                title="刷新 Tailscale 与服务状态"
+                aria-label="刷新远程连接状态"
+                onClick={onRefreshStatus}
+              >
+                <HugeiconsIcon icon={Refresh01Icon} size={13} />
               </Button>
+              <Switch
+                id="agent-remote-switch"
+                checked={remote.enabled}
+                onCheckedChange={(enabled) =>
+                  void onAct(
+                    enabled
+                      ? HOST_OPS.hostRemoteEnable
+                      : HOST_OPS.hostRemoteDisable,
+                    enabled
+                      ? {
+                          port: Number(port) || 7331,
+                          bindMode,
+                        }
+                      : {},
+                  )
+                }
+              />
             </div>
           }
         />
-        <SettingRow
-          htmlFor="agent-remote-switch"
-          title="允许远程连接"
-          description="开启后开放移动端与其他电脑访问入口，应用退出后自动停止。"
-          control={
-            <Switch
-              id="agent-remote-switch"
-              checked={remote.enabled}
-              onCheckedChange={(enabled) =>
-                void onAct(
-                  enabled
-                    ? HOST_OPS.hostRemoteEnable
-                    : HOST_OPS.hostRemoteDisable,
-                  enabled
-                    ? {
-                        port: Number(port) || 7331,
-                        bindMode,
-                      }
-                    : {},
-                )
-              }
-            />
-          }
-        />
-        <SettingRow
-          htmlFor="agent-remote-autostart"
-          title="启动 Codev 时自动开启远程服务"
-          description="开启后，每次重启 Codev 都会按下方监听范围与端口自动恢复远程入口，避免公司电脑重启后失联。"
-          control={
-            <Switch
-              id="agent-remote-autostart"
-              checked={autoStart}
-              onCheckedChange={(checked) =>
-                void onSaveConfig({ autoStart: checked })
-              }
-            />
-          }
-        />
-        <SettingRow
-          title="监听范围"
-          description="默认仅绑定 Tailscale 虚拟网卡与 127.0.0.1，避免公司/公共局域网扫描本机端口。"
-          control={
-            <Select
-              value={bindMode}
-              onValueChange={(value) => {
-                if (value === "tailscale" || value === "all") {
-                  void onSaveConfig({ bindMode: value });
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-60"
-                aria-label="远程服务监听范围"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="tailscale">
-                  仅 Tailscale 专网 + 本机（推荐）
-                </SelectItem>
-                <SelectItem value="all">
-                  所有网络接口（含局域网 0.0.0.0）
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          }
-        />
-        <SettingRow
-          htmlFor="agent-remote-ts-sso"
-          title="允许同 Tailscale 账号免配对直连"
-          description={`开启后，经由 Tailscale 访问的同账号设备${tsAccount ? `（${tsAccount}）` : ""}经 tailscale whois 校验一致后可自动获发只读设备令牌，无需扫码或输码。`}
-          control={
-            <Switch
-              id="agent-remote-ts-sso"
-              checked={tailscaleSso}
-              onCheckedChange={(checked) =>
-                void onSaveConfig({ tailscaleSso: checked })
-              }
-            />
-          }
-        />
-        <SettingRow
-          htmlFor="agent-remote-port"
-          title="监听端口"
-          description={
-            remote.enabled
-              ? "远程服务运行中；如需改端口请先关闭再开启，或修改后重新开启生效。"
-              : "开启远程连接后将绑定此端口。"
-          }
-          control={
-            <Input
-              id="agent-remote-port"
-              type="number"
-              min={1}
-              max={65535}
-              disabled={remote.enabled}
-              value={port}
-              onChange={(e) => onPortChange(e.target.value)}
-              onBlur={() => {
-                const parsed = Number(port);
-                if (
-                  !remote.enabled &&
-                  Number.isInteger(parsed) &&
-                  parsed >= 1 &&
-                  parsed <= 65535 &&
-                  parsed !== remote.configuredPort
-                ) {
-                  void onSaveConfig({ port: parsed });
-                }
-              }}
-              className="h-8 w-28"
-            />
-          }
-        />
+
         {remote.enabled && (
           <SettingRow
-            title="可用访问入口"
-            description="优先复制 Tailscale 地址在手机或家里电脑打开；点击右侧生成一次性配对码或直接颁发令牌。"
+            title="访问入口"
+            description={
+              <span className="inline-flex items-center gap-1">
+                <span>
+                  在目标设备打开下方地址，可通过配对码或独立令牌接入。
+                </span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      aria-label="查看配对码与令牌的区别"
+                    >
+                      <HugeiconsIcon icon={HelpCircleIcon} size={13} />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    sideOffset={6}
+                    className="max-w-72 flex-col items-start gap-1.5 whitespace-pre-wrap break-words py-2 text-[11px] leading-relaxed"
+                  >
+                    <div>
+                      <strong className="font-medium">生成配对码：</strong>
+                      生成 5 分钟有效的一次性 6 位码与二维码；目标设备提交后需在本机点「允许」二次确认，适合手机扫码或临时连接。
+                    </div>
+                    <div>
+                      <strong className="font-medium">颁发令牌：</strong>
+                      直接生成长期访问令牌，粘贴即可免确认直连，适合固定设备或无法扫码的浏览器；两者均可随时撤销。
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
+              </span>
+            }
             control={
               <div className="flex flex-wrap items-center gap-1.5">
+                <Button variant="outline" size="sm" onClick={onStartPair}>
+                  生成配对码
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setTokenDialogOpen(true)}
                 >
-                  颁发设备令牌
-                </Button>
-                <Button variant="outline" size="sm" onClick={onStartPair}>
-                  生成配对码
+                  颁发令牌
                 </Button>
               </div>
             }
@@ -524,12 +407,126 @@ export function RemoteSettingsPanel({
             </div>
           </SettingRow>
         )}
+
+        <SettingRow
+          htmlFor="agent-remote-ts-sso"
+          title="同 Tailscale 账号免配对直连"
+          description="登录同一 Tailscale 账号的其他设备可直接连接，无需扫码或输入配对码。"
+          control={
+            <Switch
+              id="agent-remote-ts-sso"
+              checked={tailscaleSso}
+              onCheckedChange={(checked) =>
+                void onSaveConfig({ tailscaleSso: checked })
+              }
+            />
+          }
+        />
+
+        <SettingRow
+          title="高级选项"
+          description={`${bindMode === "all" ? "所有网卡" : "仅 Tailscale 与本机"} · 端口 ${displayPort}${autoStart ? " · 启动时自启" : ""}`}
+          control={
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs text-muted-foreground"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+            >
+              {advancedOpen ? "收起" : "展开"}
+            </Button>
+          }
+        >
+          {advancedOpen && (
+            <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/50">
+              <SettingRow
+                htmlFor="agent-remote-autostart"
+                title="启动时自动开启"
+                description="应用启动后按当前端口与监听范围自动恢复远程服务。"
+                control={
+                  <Switch
+                    id="agent-remote-autostart"
+                    checked={autoStart}
+                    onCheckedChange={(checked) =>
+                      void onSaveConfig({ autoStart: checked })
+                    }
+                  />
+                }
+              />
+              <SettingRow
+                title="监听范围"
+                description="默认仅绑定 Tailscale 与本机回环地址，减少局域网暴露。"
+                control={
+                  <Select
+                    value={bindMode}
+                    onValueChange={(value) => {
+                      if (value === "tailscale" || value === "all") {
+                        void onSaveConfig({ bindMode: value });
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      className="w-52"
+                      aria-label="远程服务监听范围"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="tailscale">
+                        仅 Tailscale 与本机（推荐）
+                      </SelectItem>
+                      <SelectItem value="all">
+                        所有网络接口 (0.0.0.0)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                }
+              />
+              <SettingRow
+                htmlFor="agent-remote-port"
+                title="监听端口"
+                description={
+                  remote.enabled
+                    ? "远程服务运行中，关闭后可修改端口。"
+                    : "开启远程连接后将绑定此端口。"
+                }
+                control={
+                  <Input
+                    id="agent-remote-port"
+                    type="number"
+                    min={1}
+                    max={65535}
+                    disabled={remote.enabled}
+                    value={port}
+                    onChange={(e) => onPortChange(e.target.value)}
+                    onBlur={() => {
+                      const parsed = Number(port);
+                      if (
+                        !remote.enabled &&
+                        Number.isInteger(parsed) &&
+                        parsed >= 1 &&
+                        parsed <= 65535 &&
+                        parsed !== remote.configuredPort
+                      ) {
+                        void onSaveConfig({ port: parsed });
+                      }
+                    }}
+                    className="h-8 w-24"
+                  />
+                }
+              />
+            </div>
+          )}
+        </SettingRow>
       </SettingCard>
 
       {remote.enabled && bindMode === "all" && !tsIp && (
         <SettingNote tone="warning">
-          当前监听所有网络接口（0.0.0.0）且未检测到 Tailscale
-          加密通道，请勿将本机端口直接暴露在公网。
+          当前监听所有网络接口 (0.0.0.0) 且未检测到
+          Tailscale，请勿将本机端口直接暴露在公网。
         </SettingNote>
       )}
 
@@ -541,8 +538,8 @@ export function RemoteSettingsPanel({
                 <img
                   src={qr}
                   alt="用手机扫描连接二维码"
-                  width={168}
-                  height={168}
+                  width={156}
+                  height={156}
                 />
               </div>
             )}
@@ -565,9 +562,7 @@ export function RemoteSettingsPanel({
                     icon={copiedKey === "pair-code" ? Tick02Icon : Copy01Icon}
                     size={12}
                   />
-                  <span>
-                    {copiedKey === "pair-code" ? "已复制" : "复制验证码"}
-                  </span>
+                  <span>{copiedKey === "pair-code" ? "已复制" : "复制"}</span>
                 </Button>
                 {pairLink && (
                   <Button
@@ -576,7 +571,7 @@ export function RemoteSettingsPanel({
                     variant="outline"
                     className="h-6 px-2 text-[11px]"
                     onClick={() =>
-                      copyValue("pair-link", pairLink, "带凭证配对链接")
+                      copyValue("pair-link", pairLink, "配对链接")
                     }
                   >
                     <HugeiconsIcon
@@ -584,27 +579,26 @@ export function RemoteSettingsPanel({
                       size={12}
                     />
                     <span>
-                      {copiedKey === "pair-link" ? "已复制" : "复制配对链接"}
+                      {copiedKey === "pair-link" ? "已复制" : "复制链接"}
                     </span>
                   </Button>
                 )}
               </div>
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                手机可扫码或直接点开配对链接；另一台电脑也可直接打开上方访问入口，只输入
-                6 位验证码即可申请连接（由本机点击允许）。有效期至{" "}
+                在目标设备输入 6 位验证码或直接扫码连接，有效期至{" "}
                 {new Date(pair.expiresAt * 1000).toLocaleTimeString()}。
               </p>
               <label
                 htmlFor="agent-pair-address"
-                className="flex flex-col gap-1.5 text-[11px] font-medium text-muted-foreground"
+                className="flex flex-col gap-1 text-[11px] text-muted-foreground"
               >
-                <span>手机/远端可访问的主机地址</span>
+                <span>连接地址</span>
                 <Input
                   id="agent-pair-address"
                   value={address}
                   onChange={(e) => onAddressChange(e.target.value)}
                   placeholder="http://100.x.x.x:7331"
-                  aria-label="手机/远端可访问的主机地址"
+                  aria-label="连接地址"
                 />
               </label>
             </div>
@@ -692,7 +686,7 @@ export function RemoteSettingsPanel({
                         void onAct(HOST_OPS.hostDeviceRevoke, { id: device.id })
                       }
                     >
-                      撤销授权
+                      撤销
                     </Button>
                   </div>
                 }

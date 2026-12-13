@@ -10,7 +10,6 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(3);
 pub struct TailscaleSelf {
     pub ip: Option<Ipv4Addr>,
     pub user_id: u64,
-    pub login_name: Option<String>,
     pub host_name: Option<String>,
 }
 
@@ -19,7 +18,6 @@ pub struct TailscalePeer {
     pub node_id: u64,
     pub node_name: String,
     pub user_id: u64,
-    pub login_name: Option<String>,
 }
 
 pub fn is_tailscale_ip(ip: IpAddr) -> bool {
@@ -126,15 +124,6 @@ pub fn parse_local_identity(raw: &Value) -> Option<TailscaleSelf> {
                 .filter_map(|s| s.parse::<Ipv4Addr>().ok())
                 .find(|v4| is_tailscale_ip(IpAddr::V4(*v4)))
         });
-    let user_key = user_id.to_string();
-    let login_name = raw
-        .get("User")
-        .and_then(|u| u.get(&user_key))
-        .and_then(|profile| profile.get("LoginName"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
     let host_name = self_node
         .get("HostName")
         .and_then(Value::as_str)
@@ -144,7 +133,6 @@ pub fn parse_local_identity(raw: &Value) -> Option<TailscaleSelf> {
     Some(TailscaleSelf {
         ip,
         user_id,
-        login_name,
         host_name,
     })
 }
@@ -170,17 +158,10 @@ pub fn parse_whois_peer(raw: &Value) -> Option<TailscalePeer> {
     } else {
         computed.to_string()
     };
-    let login_name = user_profile
-        .get("LoginName")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
     Some(TailscalePeer {
         node_id,
         node_name,
         user_id,
-        login_name,
     })
 }
 
@@ -189,15 +170,6 @@ pub async fn query_local_identity() -> Option<TailscaleSelf> {
     let mut identity = parse_local_identity(&json)?;
     if identity.ip.is_none() {
         identity.ip = detect_tailscale_ip();
-    }
-    if identity.login_name.is_none() {
-        if let Some(ip) = identity.ip {
-            if let Ok(whois) = run_tailscale_json(&["whois", "--json", &ip.to_string()]).await {
-                if let Some(peer) = parse_whois_peer(&whois) {
-                    identity.login_name = peer.login_name;
-                }
-            }
-        }
     }
     Some(identity)
 }
@@ -240,14 +212,14 @@ mod tests {
     #[test]
     fn tailscale_ip_range_detection_matches_cgnat_and_ula_only() {
         assert!(is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(100, 64, 0, 1))));
-        assert!(is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(100, 104, 42, 89))));
+        assert!(is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(100, 64, 12, 34))));
         assert!(is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(100, 127, 255, 254))));
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(100, 63, 255, 255))));
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(100, 128, 0, 1))));
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))));
         assert!(!is_tailscale_ip(IpAddr::V4(Ipv4Addr::LOCALHOST)));
 
-        let ts_v6: Ipv6Addr = "fd7a:115c:a1e0::e01:2af9".parse().unwrap();
+        let ts_v6: Ipv6Addr = "fd7a:115c:a1e0::1".parse().unwrap();
         assert!(is_tailscale_ip(IpAddr::V6(ts_v6)));
         assert!(!is_tailscale_ip(IpAddr::V6(Ipv6Addr::LOCALHOST)));
     }
@@ -260,40 +232,34 @@ mod tests {
         let status = json!({
             "BackendState": "Running",
             "Self": {
-                "HostName": "desktop-nmk17hq",
-                "UserID": 2345365441431688u64,
-                "TailscaleIPs": ["100.104.42.89", "fd7a:115c:a1e0::e01:2af9"]
-            },
-            "User": {
-                "2345365441431688": {
-                    "LoginName": "ahbtdf63214@gmail.com"
-                }
+                "HostName": "host-alpha",
+                "UserID": 10001u64,
+                "TailscaleIPs": ["100.64.0.10", "fd7a:115c:a1e0::1"]
             }
         });
         let local = parse_local_identity(&status).expect("local identity");
-        assert_eq!(local.ip, Some(Ipv4Addr::new(100, 104, 42, 89)));
-        assert_eq!(local.user_id, 2345365441431688u64);
-        assert_eq!(local.login_name.as_deref(), Some("ahbtdf63214@gmail.com"));
+        assert_eq!(local.ip, Some(Ipv4Addr::new(100, 64, 0, 10)));
+        assert_eq!(local.user_id, 10001u64);
+        assert_eq!(local.host_name.as_deref(), Some("host-alpha"));
 
         let whois = json!({
             "Node": {
-                "ID": 1844054144061373u64,
-                "Name": "nicheer.tail5c3660.ts.net.",
-                "ComputedName": "nicheer",
-                "User": 2345365441431688u64
+                "ID": 20001u64,
+                "Name": "peer-beta.tail00000.ts.net.",
+                "ComputedName": "peer-beta",
+                "User": 10001u64
             },
             "UserProfile": {
-                "ID": 2345365441431688u64,
-                "LoginName": "ahbtdf63214@gmail.com"
+                "ID": 10001u64
             }
         });
         let peer = parse_whois_peer(&whois).expect("whois peer");
-        assert_eq!(peer.node_id, 1844054144061373u64);
-        assert_eq!(peer.node_name, "nicheer");
-        assert_eq!(peer.user_id, 2345365441431688u64);
+        assert_eq!(peer.node_id, 20001u64);
+        assert_eq!(peer.node_name, "peer-beta");
+        assert_eq!(peer.user_id, 10001u64);
         assert_eq!(
             format_tailscale_device_name(&peer.node_name),
-            "nicheer (Tailscale)"
+            "peer-beta (Tailscale)"
         );
     }
 

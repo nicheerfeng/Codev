@@ -218,6 +218,10 @@ export function AgentSidebar({
   );
   const [creating, setCreating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [organization, setOrganization] =
     useState<Organization>(readOrganization);
   const projectColorSyncEnabled = useAgentProjectColorSyncEnabled();
@@ -339,11 +343,17 @@ export function AgentSidebar({
   const command = (op: HostOperation, value: unknown, id: string) =>
     void useAgentStore.getState().command(op, value, id).catch(report);
 
-  const removeWorkspace = (workspaceId: string, title: string) => {
-    if (!window.confirm(`从 Agent 工作区移除项目“${title}”？`)) return;
+  const requestRemoveWorkspace = (workspaceId: string, title: string) => {
+    setRemoveTarget({ id: workspaceId, title });
+  };
+
+  const confirmRemoveWorkspace = () => {
+    if (!removeTarget) return;
+    const { id } = removeTarget;
+    setRemoveTarget(null);
     void useAgentStore
       .getState()
-      .command("workspace.remove", { workspaceId })
+      .command("workspace.remove", { workspaceId: id })
       .catch(report);
   };
 
@@ -1403,12 +1413,13 @@ export function AgentSidebar({
                                   type="button"
                                   title={`移除项目 ${workspace.title}`}
                                   aria-label={`移除项目 ${workspace.title}`}
-                                  onClick={() =>
-                                    removeWorkspace(
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    requestRemoveWorkspace(
                                       workspace.id,
                                       workspace.title,
-                                    )
-                                  }
+                                    );
+                                  }}
                                 >
                                   <HugeiconsIcon
                                     icon={Cancel01Icon}
@@ -1528,7 +1539,10 @@ export function AgentSidebar({
                             <ContextMenuSeparator />
                             <ContextMenuItem
                               onSelect={() =>
-                                removeWorkspace(workspace.id, workspace.title)
+                                requestRemoveWorkspace(
+                                  workspace.id,
+                                  workspace.title,
+                                )
                               }
                             >
                               从工作区移除
@@ -1689,6 +1703,36 @@ export function AgentSidebar({
           onDelete={(sessionId) => command("session.delete", {}, sessionId)}
         />
       </div>
+      <Dialog
+        open={!!removeTarget}
+        onOpenChange={(open) => {
+          if (!open) setRemoveTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm" showCloseButton={false}>
+          <DialogTitle>移除项目“{removeTarget?.title}”？</DialogTitle>
+          <DialogDescription>
+            仅从 Agent 侧边栏移除该项目，不会删除本地目录或任何会话文件。
+          </DialogDescription>
+          <div className="mt-2 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setRemoveTarget(null)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={confirmRemoveWorkspace}
+            >
+              仅移除
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={!!groupEdit}
         onOpenChange={(open) => {

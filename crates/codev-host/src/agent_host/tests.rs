@@ -2528,24 +2528,24 @@ fn code_only_pairing_and_manual_device_token_work_without_nonce() {
     let claim_secret = "b".repeat(32);
     assert!(host
         .request_device(
-            "100.66.153.29",
+            "100.64.0.20",
             json!({
                 "nonce": "wrong-nonce",
                 "code": "123456",
                 "claimSecret": claim_secret,
-                "deviceName": "家里电脑",
+                "deviceName": "Remote Browser",
             }),
         )
         .is_err());
 
     let requested = host
         .request_device(
-            "100.66.153.29",
+            "100.64.0.20",
             json!({
                 "nonce": "",
                 "code": "123456",
                 "claimSecret": claim_secret,
-                "deviceName": "家里电脑",
+                "deviceName": "Remote Browser",
             }),
         )
         .unwrap();
@@ -2553,7 +2553,7 @@ fn code_only_pairing_and_manual_device_token_work_without_nonce() {
     host.decide_device(&request_id, true).unwrap();
     let claimed = host
         .claim_device(
-            "100.66.153.29",
+            "100.64.0.20",
             json!({
                 "requestId": request_id,
                 "claimSecret": claim_secret,
@@ -2565,7 +2565,7 @@ fn code_only_pairing_and_manual_device_token_work_without_nonce() {
 
     // 2. Manual token creation issues a valid device token and emits host.devices.changed.
     while events.try_recv().is_ok() {}
-    let issued = host.create_device_token("应用台工作站").unwrap();
+    let issued = host.create_device_token("Workstation").unwrap();
     let manual_id = issued["deviceId"].as_str().unwrap().to_string();
     let manual_token = issued["token"].as_str().unwrap().to_string();
     assert_eq!(issued["name"], "应用台工作站");

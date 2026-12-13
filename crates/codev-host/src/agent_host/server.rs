@@ -493,7 +493,6 @@ impl Host {
             .and_then(|id| id.ip)
             .or_else(tailscale::detect_tailscale_ip);
         let tailscale_ip_str = tailscale_ip.map(|ip| ip.to_string());
-        let tailscale_account = identity.and_then(|id| id.login_name.clone());
         if let Some(listener) = lock(&self.remote).as_ref() {
             let port = listener.port;
             let bind_mode = listener.bind_mode.clone();
@@ -532,7 +531,6 @@ impl Host {
                 "addresses": addresses,
                 "encrypted": bind_mode == BIND_MODE_TAILSCALE && active_ts_ip.is_some(),
                 "tailscaleIp": active_ts_ip.map(|ip| ip.to_string()),
-                "tailscaleAccount": tailscale_account,
             })
         } else {
             json!({
@@ -542,7 +540,6 @@ impl Host {
                 "autoStart": cfg.auto_start,
                 "tailscaleSso": cfg.tailscale_sso,
                 "tailscaleIp": tailscale_ip_str,
-                "tailscaleAccount": tailscale_account,
             })
         }
     }
@@ -717,7 +714,7 @@ mod tests {
         .unwrap();
 
         let ts_peer = ConnectInfo(SocketAddr::V4(SocketAddrV4::new(
-            Ipv4Addr::new(100, 66, 153, 29),
+            Ipv4Addr::new(100, 64, 0, 20),
             44123,
         )));
         let lan_peer = ConnectInfo(SocketAddr::V4(SocketAddrV4::new(
@@ -757,7 +754,7 @@ mod tests {
         // Cross-origin request to /v1/tailscale/sso is forbidden.
         let mut bad_headers = HeaderMap::new();
         bad_headers.insert("origin", HeaderValue::from_static("https://evil.example"));
-        bad_headers.insert("host", HeaderValue::from_static("100.104.42.89:7331"));
+        bad_headers.insert("host", HeaderValue::from_static("100.64.0.10:7331"));
         let resp = tailscale_sso(
             State(host.clone()),
             ts_peer,
