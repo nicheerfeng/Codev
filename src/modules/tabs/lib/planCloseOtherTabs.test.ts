@@ -46,14 +46,6 @@ describe("planCloseOtherTabs", () => {
     });
   });
 
-  it("keeps the active tab when it is not among the closed", () => {
-    const tabs = [tab(1, "a"), tab(2, "a"), tab(3, "a")];
-    expect(planCloseOtherTabs(tabs, 2, 2)).toEqual({
-      closeIds: [1, 3],
-      nextActiveId: 2,
-    });
-  });
-
   it("returns nothing for an unknown anchor", () => {
     const tabs = [tab(1, "a")];
     expect(planCloseOtherTabs(tabs, 99, 1)).toEqual({

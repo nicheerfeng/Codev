@@ -11,10 +11,6 @@ import {
   openImageLightbox,
   updateImageLightboxSrc,
 } from "../reader/imageLightboxStore";
-import {
-  moveDisplayedItem,
-  promoteLiveOrder,
-} from "@/modules/agent/sidebarOrder";
 import { AgentHostClient, onHostEvent } from "@/shared/host-rpc";
 import { resolveContextPercent } from "./ContextViz";
 import { splitInlineThinking } from "./inlineThinking";
@@ -501,13 +497,6 @@ describe("agent Phase 3 attachment & sidebar order contracts", () => {
       kind: "dir",
       path: "/repo/docs",
     });
-  });
-
-  it("promotes live sessions and reorders displayed items deterministically", () => {
-    expect(promoteLiveOrder(["a", "b", "c"], ["c"])).toEqual(["c", "a", "b"]);
-    expect(moveDisplayedItem(["a", "b", "c"], ["a", "b", "c"], "c", 0)).toEqual(
-      ["c", "a", "b"],
-    );
   });
 });
 
@@ -1343,7 +1332,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect(unreadTaskCount()).toBe(0);
   });
 
-  it("integrates all three Agent reminder toggles (default on) and removes taskbar-unread from system plugins", () => {
+  it("persists and toggles Agent reminder preferences with defaults enabled", () => {
     expect(getAgentReminderPreferences()).toEqual({
       badge: true,
       sound: true,

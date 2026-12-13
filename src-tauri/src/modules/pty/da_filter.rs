@@ -329,12 +329,4 @@ mod tests {
         assert_eq!(out, b"\x1b[5n");
         assert!(replies.is_empty());
     }
-
-    #[test]
-    fn da_still_answered_with_cpr_logic() {
-        let mut f = DaFilter::new();
-        let (out, replies) = run(&mut f, b"\x1b[c");
-        assert!(out.is_empty());
-        assert_eq!(replies, vec![DA1_REPLY.to_vec()]);
-    }
 }

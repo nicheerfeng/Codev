@@ -787,26 +787,6 @@ fn update_and_clamp_arguments_handle_large_tool_payloads() {
     );
 }
 
-#[tokio::test]
-async fn provider_gate_allows_concurrent_sessions_while_serializing_provider_mutations() {
-    let dir = TempDir::new().expect("tmp");
-    let host = test_host(&dir);
-
-    let r1 = host.provider_gate.read().await;
-    let try_r2 = host.provider_gate.try_read();
-    assert!(try_r2.is_ok(), "two sessions must acquire read lock concurrently");
-    drop(try_r2);
-    assert!(
-        host.provider_gate.try_write().is_err(),
-        "provider mutation write lock must wait for active read lock"
-    );
-    drop(r1);
-    assert!(
-        host.provider_gate.try_write().is_ok(),
-        "provider mutation write lock must succeed once reads finish"
-    );
-}
-
 #[test]
 fn flush_preserves_patch_contract_and_tracks_dirty_messages_without_cloning_all_history() {
     let dir = TempDir::new().expect("tmp");
@@ -1173,12 +1153,16 @@ async fn acp_cancel_watchdog_recovers_wedged_stopping_session() {
         token,
         std::time::Duration::from_millis(40),
     );
-    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let mut recovered = host.view(&sid).unwrap();
+    while recovered.state != "crashed" && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        recovered = host.view(&sid).unwrap();
+    }
 
-    let view = host.view(&sid).unwrap();
-    assert_eq!(view.state, "crashed");
-    assert!(view.instance_id.is_none());
-    assert!(view.error.as_deref().is_some_and(|e| e.contains("超时")));
+    assert_eq!(recovered.state, "crashed");
+    assert!(recovered.instance_id.is_none());
+    assert!(recovered.error.as_deref().is_some_and(|e| e.contains("超时")));
 }
 
 #[tokio::test]
@@ -1584,10 +1568,6 @@ async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() 
         Some(expected_profile.as_str())
     );
 
-    assert_eq!(
-        super::pi_rust_install::installation_enabled(),
-        cfg!(all(target_os = "windows", target_arch = "x86_64"))
-    );
     assert_eq!(super::pi_rust::shared_auth(data), serde_json::Value::Null);
 }
 

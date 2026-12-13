@@ -537,9 +537,6 @@ mod tests {
         let conn = open(dir.path()).unwrap();
         conn.execute("DELETE FROM agent_usage_prices WHERE model='gpt-5.4'", [])
             .unwrap();
-        let version_before: i64 = conn
-            .query_row("PRAGMA data_version", [], |r| r.get(0))
-            .unwrap();
         drop(conn);
 
         let res = query(dir.path(), &json!({})).unwrap();
@@ -547,10 +544,6 @@ mod tests {
         assert!(prices.iter().all(|p| p["model"] != "gpt-5.4"));
 
         let conn2 = open(dir.path()).unwrap();
-        let version_after: i64 = conn2
-            .query_row("PRAGMA data_version", [], |r| r.get(0))
-            .unwrap();
-        let _ = (version_before, version_after);
         let remaining: i64 = conn2
             .query_row(
                 "SELECT COUNT(*) FROM agent_usage_prices WHERE model='gpt-5.4'",

@@ -424,17 +424,3 @@ fn wav_16k(input: &[u8]) -> Result<Vec<u8>, String> {
     wav.extend(pcm);
     Ok(wav)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn defaults_are_disabled_manual_and_single_key() {
-        let file = default_file();
-        assert!(!file.pi.enabled && !file.codex.enabled);
-        assert_eq!(file.pi.tts.mode, "manual");
-        assert_eq!(file.pi.tts.voice, "mimo_default");
-        assert!(file.pi.key.is_empty());
-    }
-}

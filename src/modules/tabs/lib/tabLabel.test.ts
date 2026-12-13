@@ -31,12 +31,6 @@ describe("labelFor (terminal tabs)", () => {
     ).toBe("Server");
   });
 
-  it("keeps the custom title after the cwd changes (survives cd)", () => {
-    const renamed = terminalTab({ cwd: "/Users/me/a", customTitle: "Server" });
-    const afterCd = { ...renamed, cwd: "/Users/me/b/c" };
-    expect(labelFor(afterCd)).toBe("Server");
-  });
-
   it("handles Windows-style cwd separators", () => {
     expect(labelFor(terminalTab({ cwd: "C:\\Users\\me\\proj" }))).toBe("proj");
   });

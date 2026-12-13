@@ -5,7 +5,7 @@ const { openUrl } = vi.hoisted(() => ({ openUrl: vi.fn() }));
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 
-describe("MarkdownLink", () => {
+describe("openExternalUrl", () => {
   afterEach(() => {
     vi.clearAllMocks();
   });

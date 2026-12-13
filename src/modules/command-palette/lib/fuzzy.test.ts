@@ -34,8 +34,13 @@ describe("fuzzyScore", () => {
 
 describe("fuzzyBest", () => {
   it("takes the highest-scoring candidate", () => {
-    const score = fuzzyBest("ai", ["close tab", "toggle ai agent"]);
-    expect(score).not.toBeNull();
+    const exactScore = fuzzyScore("ai", "ai");
+    const longerScore = fuzzyScore("ai", "open ai agent");
+    expect(exactScore).not.toBeNull();
+    expect(longerScore).not.toBeNull();
+    expect(fuzzyBest("ai", ["open ai agent", "ai"])).toBe(
+      Math.max(exactScore ?? -1, longerScore ?? -1),
+    );
   });
 
   it("returns null when no candidate matches", () => {

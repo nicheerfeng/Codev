@@ -486,10 +486,10 @@ mod tests {
 
     #[test]
     fn classifies_common_errors() {
-        assert_eq!(
-            classify_error("Author identity unknown\nfatal: unable to auto-detect email address").code,
-            VcsErrorCode::MissingAuthorIdentity
-        );
+        let missing_identity =
+            classify_error("Author identity unknown\nfatal: unable to auto-detect email address");
+        assert_eq!(missing_identity.code, VcsErrorCode::MissingAuthorIdentity);
+        assert!(missing_identity.to_wire().contains("MissingAuthorIdentity"));
         assert_eq!(
             classify_error("fatal: The current branch feat has no upstream branch.").code,
             VcsErrorCode::NoUpstream

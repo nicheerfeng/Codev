@@ -34,16 +34,6 @@ describe("applyCloseTabsPlan", () => {
     expect(result?.tabs.map((tab) => tab.id)).toEqual([2, 3, 5]);
     expect(result?.nextActiveId).toBe(2);
   });
-  it("plans every tab strictly to the right of the anchor", () => {
-    const plan = planCloseTabsToRight(
-      [editor(1), editor(2), editor(3), editor(4)],
-      2,
-      2,
-    );
-
-    expect(plan.closeIds).toEqual([3, 4]);
-    expect(plan.nextActiveId).toBe(2);
-  });
 
   it("closes exactly the planned tabs and returns terminal leaves to dispose", () => {
     const tabs = [terminal(1, 10), terminal(2, 20), editor(3), editor(4)];

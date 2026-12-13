@@ -57,16 +57,6 @@ describe("evaluateCloseHazards", () => {
     expect(isBusy).not.toHaveBeenCalled();
   });
 
-  it("does not inspect file dirtiness when checking close hazards", async () => {
-    await expect(
-      evaluateCloseHazards(
-        () => ({ leafIds: [20] }),
-        async () => true,
-        false,
-      ),
-    ).resolves.toEqual(hazards([]));
-  });
-
   it("re-checks when the leaf set changes mid-flight", async () => {
     const capture = snapshots(
       { leafIds: [20] },

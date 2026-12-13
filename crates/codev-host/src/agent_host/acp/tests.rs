@@ -132,22 +132,6 @@ fn scopes_and_labels_antigravity_models_to_bound_provider() {
 }
 
 #[test]
-fn normalizes_gemini_base_url_without_doubling_v1beta() {
-    assert_eq!(
-        super::super::providers::normalize_agy_base_url("http://139.9.157.145:5000/"),
-        "http://139.9.157.145:5000"
-    );
-    assert_eq!(
-        super::super::providers::normalize_agy_base_url("http://139.9.157.145:5000/v1beta/"),
-        "http://139.9.157.145:5000"
-    );
-    assert_eq!(
-        super::super::providers::normalize_agy_base_url("https://proxy.example/custom/v1beta"),
-        "https://proxy.example/custom"
-    );
-}
-
-#[test]
 fn resolves_acp_permission_auto_replies_by_policy_and_tool_kind() {
     let read_req = json!({
         "toolCall": {

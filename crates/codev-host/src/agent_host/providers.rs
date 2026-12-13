@@ -271,16 +271,6 @@ trust_level = "trusted"
         assert!(parsed["model_providers"]["relay"].get("env_key").is_none());
         assert_eq!(parse_codex_native_config(&updated)["providerId"], "relay");
     }
-
-    #[test]
-    #[ignore = "requires a configured local Codex installation"]
-    fn reads_local_codex_config() {
-        let result = codex_native_config();
-        assert_eq!(result["status"], "read", "无法读取本机 Codex 配置");
-        assert!(result["providerName"].as_str().is_some_and(|value| !value.is_empty()));
-        assert!(result["model"].as_str().is_some_and(|value| !value.is_empty()));
-        assert!(result["baseUrl"].as_str().is_some_and(|value| !value.is_empty()));
-    }
 }
 
 pub fn list(host: &Host, harness: &str) -> Result<Value, String> {
@@ -1093,8 +1083,10 @@ mod agy_gateway_tests {
 
     #[test]
     fn normalize_agy_base_url_strips_v1_and_v1beta_once() {
+        assert_eq!(normalize_agy_base_url("https://relay.example/"), "https://relay.example");
         assert_eq!(normalize_agy_base_url("https://relay.example/v1/"), "https://relay.example");
         assert_eq!(normalize_agy_base_url("https://relay.example/v1beta/"), "https://relay.example");
+        assert_eq!(normalize_agy_base_url("https://proxy.example/custom/v1beta"), "https://proxy.example/custom");
         assert_eq!(normalize_agy_base_url("https://relay.example/v1/v1"), "https://relay.example/v1");
     }
 }
