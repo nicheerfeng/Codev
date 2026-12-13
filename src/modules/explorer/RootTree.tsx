@@ -1,17 +1,5 @@
-import {
-  openInDefaultApp,
-  shouldOpenExternally,
-} from "@/modules/reader";
-import { AgentProjectMenuItems } from "./AgentProjectMenuItems";
 import { Button } from "@/components/ui/button";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuShortcut,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import FileAddIcon from "@hugeicons/core-free-icons/FileAddIcon";
 import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
 import FolderAddIcon from "@hugeicons/core-free-icons/FolderAddIcon";
@@ -32,15 +20,20 @@ import {
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import { ExplorerSearch, type ExplorerSearchHandle } from "./ExplorerSearch";
+import { RootTreeContextMenu } from "./RootTreeContextMenu";
 import { EntryRow, PendingRow, StatusRow, type RowActions } from "./TreeRow";
 import { InlineInput } from "./InlineInput";
 import {
-  copyToClipboard,
-  relativePath,
-  revealInFinder,
-} from "./lib/contextActions";
-import { fileIconUrl, folderIconUrl } from "@/shared/file-icons";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+  fileIconUrl,
+  folderIconUrl,
+  useFileIconsReady,
+} from "@/shared/file-icons";
+import {
+  buildTreeRows as buildRows,
+  TREE_OVERSCAN as OVERSCAN,
+  TREE_ROW_HEIGHT as ROW_HEIGHT,
+  type TreeRow as Row,
+} from "./lib/rootTreeRows";
 import { useExplorerDnd } from "./lib/useExplorerDnd";
 import { useExplorerFileDrop } from "./lib/useExplorerFileDrop";
 import { useFileTree } from "./lib/useFileTree";
@@ -49,10 +42,9 @@ import { useGlobalShortcuts } from "@/modules/shortcuts";
 import {
   buildRepoBadgeIndex,
   findSnapshotForPath,
+  normalizeVcsPath,
   useVcsStore,
 } from "@/modules/vcs";
-import { normalizeVcsPath } from "@/modules/vcs";
-import { toast } from "sonner";
 import type { ExplorerPathDropTarget } from "./lib/useExplorerDnd";
 
 export type RootTreeHandle = {
@@ -118,114 +110,6 @@ export type RootTreeProps = {
   sharedScroll?: boolean;
 };
 
-type Row =
-  | {
-      kind: "entry";
-      key: string;
-      path: string;
-      name: string;
-      isDir: boolean;
-      isExpanded: boolean;
-      depth: number;
-    }
-  | {
-      kind: "rename";
-      key: string;
-      path: string;
-      name: string;
-      isDir: boolean;
-      depth: number;
-    }
-  | { kind: "pending"; key: string; depth: number; pendingKind: "file" | "dir" }
-  | {
-      kind: "status";
-      key: string;
-      depth: number;
-      tone: "muted" | "error";
-      message: string;
-    };
-
-const ROW_HEIGHT = 24;
-const OVERSCAN = 8;
-
-function parentOf(path: string, fallback: string): string {
-  const i = path.lastIndexOf("/");
-  return i > 0 ? path.slice(0, i) : fallback;
-}
-
-function buildRows(
-  rootPath: string,
-  tree: ReturnType<typeof useFileTree>,
-): { rows: Row[]; entryIndexByPath: Map<string, number> } {
-  const rows: Row[] = [];
-  const entryIndexByPath = new Map<string, number>();
-
-  const walk = (parent: string, depth: number) => {
-    const node = tree.nodes[parent];
-    if (!node || node.status !== "loaded") return;
-    for (const entry of node.entries) {
-      const path = tree.joinPath(parent, entry.name);
-      const isDir = entry.kind === "dir";
-      const expanded = isDir && tree.expanded.has(path);
-      const isRenaming = tree.renaming === path;
-      if (isRenaming) {
-        rows.push({
-          kind: "rename",
-          key: `rename:${path}`,
-          path,
-          name: entry.name,
-          isDir,
-          depth,
-        });
-      } else {
-        entryIndexByPath.set(path, rows.length);
-        rows.push({
-          kind: "entry",
-          key: path,
-          path,
-          name: entry.name,
-          isDir,
-          isExpanded: expanded,
-          depth,
-        });
-      }
-      if (isDir && expanded) {
-        const child = tree.nodes[path];
-        if (tree.pendingCreate?.parentPath === path) {
-          rows.push({
-            kind: "pending",
-            key: `pending:${path}`,
-            depth: depth + 1,
-            pendingKind: tree.pendingCreate.kind,
-          });
-        }
-        if (child?.status === "loading") {
-          rows.push({
-            kind: "status",
-            key: `loading:${path}`,
-            depth: depth + 1,
-            tone: "muted",
-            message: "Loading…",
-          });
-        } else if (child?.status === "error") {
-          rows.push({
-            kind: "status",
-            key: `error:${path}`,
-            depth: depth + 1,
-            tone: "error",
-            message: child.message,
-          });
-        } else if (child?.status === "loaded") {
-          walk(path, depth + 1);
-        }
-      }
-    }
-  };
-
-  walk(rootPath, 0);
-  return { rows, entryIndexByPath };
-}
-
 export const RootTree = memo(
   forwardRef<RootTreeHandle, RootTreeProps>(function RootTree(
     {
@@ -259,6 +143,7 @@ export const RootTree = memo(
     ref,
   ) {
     const t = useT();
+    useFileIconsReady();
     const tree = useFileTree(rootPath, { onPathRenamed, onPathDeleted });
     const [localSelectedPaths, setLocalSelectedPaths] = useState<string[]>([]);
     const selectedPaths = selectedPathsProp ?? localSelectedPaths;
@@ -894,334 +779,35 @@ export const RootTree = memo(
                 ) : null}
               </div>
             </ContextMenuTrigger>
-            <ContextMenuContent
-              key={menuNonce}
-              className={COMPACT_CONTENT}
-              onCloseAutoFocus={(e) => {
-                if (tree.renaming || tree.pendingCreate) e.preventDefault();
-              }}
-            >
-              {menuTarget ? (
-                <>
-                  {!menuTarget.isDir && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => {
-                        if (shouldOpenExternally(menuTarget.path)) {
-                          void openInDefaultApp(menuTarget.path);
-                        } else {
-                          onOpenFile(menuTarget.path, true);
-                        }
-                      }}
-                    >
-                      {shouldOpenExternally(menuTarget.path)
-                        ? t("Open with Default App")
-                        : t("Open")}
-                    </ContextMenuItem>
-                  )}
-                  {!menuTarget.isDir && onOpenFileToSide && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => onOpenFileToSide(menuTarget.path)}
-                    >
-                      {t("Open in Side")}
-                    </ContextMenuItem>
-                  )}
-                  {vcsSnapshot && menuTargetIndicator?.entry && (
-                    <>
-                      <ContextMenuSeparator className="my-0.5" />
-                      {onOpenGitDiff && (
-                        <ContextMenuItem
-                          className={COMPACT_ITEM}
-                          onSelect={() =>
-                            onOpenGitDiff({
-                              repoRoot: vcsSnapshot.worktreeRoot,
-                              path: menuTargetIndicator.entry!.path,
-                              staged:
-                                menuTargetIndicator.entry!.staged &&
-                                !menuTargetIndicator.entry!.unstaged,
-                            })
-                          }
-                        >
-                          查看 Git Diff
-                        </ContextMenuItem>
-                      )}
-                      {(!menuTargetIndicator.entry.staged ||
-                        menuTargetIndicator.entry.unstaged ||
-                        menuTargetIndicator.entry.untracked) && (
-                        <ContextMenuItem
-                          className={COMPACT_ITEM}
-                          onSelect={() =>
-                            void useVcsStore
-                              .getState()
-                              .stage(
-                                vcsSnapshot.worktreeRoot,
-                                [menuTargetIndicator.entry!.path],
-                                true,
-                              )
-                              .catch((e) => toast.error(String(e)))
-                          }
-                        >
-                          暂存 Git 更改
-                        </ContextMenuItem>
-                      )}
-                      {menuTargetIndicator.entry.staged && (
-                        <ContextMenuItem
-                          className={COMPACT_ITEM}
-                          onSelect={() =>
-                            void useVcsStore
-                              .getState()
-                              .stage(
-                                vcsSnapshot.worktreeRoot,
-                                [menuTargetIndicator.entry!.path],
-                                false,
-                              )
-                              .catch((e) => toast.error(String(e)))
-                          }
-                        >
-                          取消暂存
-                        </ContextMenuItem>
-                      )}
-                    </>
-                  )}
-                  {onSearchInFolder && menuTarget.isDir && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => onSearchInFolder(menuTarget.path)}
-                    >
-                      在此文件夹中搜索
-                    </ContextMenuItem>
-                  )}
-                  {onRevealInTerminal && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() =>
-                        onRevealInTerminal(
-                          menuTarget.isDir
-                            ? menuTarget.path
-                            : parentOf(menuTarget.path, rootPath),
-                        )
-                      }
-                    >
-                      {t("Open in Terminal")}
-                    </ContextMenuItem>
-                  )}
-                  <AgentProjectMenuItems
-                    cwd={
-                      menuTarget.isDir
-                        ? menuTarget.path
-                        : parentOf(menuTarget.path, rootPath)
-                    }
-                    isFile={!menuTarget.isDir}
-                  />
-                  {onAddAsRoot && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() =>
-                        onAddAsRoot(
-                          menuTarget.isDir
-                            ? menuTarget.path
-                            : parentOf(menuTarget.path, rootPath),
-                        )
-                      }
-                    >
-                      {t("Add folder to workspace")}
-                    </ContextMenuItem>
-                  )}
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() => void revealInFinder(menuTarget.path)}
-                  >
-                    {t("Reveal in Finder")}
-                  </ContextMenuItem>
-                  <ContextMenuSeparator className="my-0.5" />
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() =>
-                      tree.beginCreate(
-                        menuTarget.isDir
-                          ? menuTarget.path
-                          : parentOf(menuTarget.path, rootPath),
-                        "file",
-                      )
-                    }
-                  >
-                    {t("New file")}
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() =>
-                      tree.beginCreate(
-                        menuTarget.isDir
-                          ? menuTarget.path
-                          : parentOf(menuTarget.path, rootPath),
-                        "dir",
-                      )
-                    }
-                  >
-                    {t("New folder")}
-                  </ContextMenuItem>
-                  {onCopyPaths && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => onCopyPaths(menuPaths)}
-                    >
-                      <span>{t("Copy")}</span>
-                      <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
-                    </ContextMenuItem>
-                  )}
-                  {onCutPaths && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => onCutPaths(menuPaths)}
-                    >
-                      <span>{t("Cut")}</span>
-                      <ContextMenuShortcut>Ctrl+X</ContextMenuShortcut>
-                    </ContextMenuItem>
-                  )}
-                  {clipboardAvailable && onPasteTo ? (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() =>
-                        onPasteTo(
-                          menuTarget.isDir
-                            ? menuTarget.path
-                            : parentOf(menuTarget.path, rootPath),
-                        )
-                      }
-                    >
-                      <span>{t("Paste")}</span>
-                      <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
-                    </ContextMenuItem>
-                  ) : null}
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    disabled={menuPaths.length > 1}
-                    onSelect={() => tree.beginRename(menuTarget.path)}
-                  >
-                    <span>{t("Rename")}</span>
-                    <ContextMenuShortcut>双击 / F2</ContextMenuShortcut>
-                  </ContextMenuItem>
-                  <ContextMenuSeparator className="my-0.5" />
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() => void copyToClipboard(menuPaths.join("\n"))}
-                  >
-                    {t(copyPathLabel)}
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() =>
-                      void copyToClipboard(
-                        menuPaths
-                          .map((path) => relativePath(rootPath, path))
-                          .join("\n"),
-                      )
-                    }
-                  >
-                    {t("Copy Relative Path")}
-                  </ContextMenuItem>
-                  {onShowProperties ? (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      disabled={menuPaths.length > 1}
-                      onSelect={() => onShowProperties(menuTarget.path)}
-                    >
-                      属性
-                    </ContextMenuItem>
-                  ) : null}
-                  <ContextMenuSeparator className="my-0.5" />
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    variant="destructive"
-                    onSelect={(e) => {
-                      if (deleteConfirm) {
-                        if (onDeletePaths) onDeletePaths(menuPaths);
-                        else void tree.deletePath(menuTarget.path);
-                      } else {
-                        // Keep the menu open on the first click so the user
-                        // can confirm; let it close normally on the second.
-                        e.preventDefault();
-                        setDeleteConfirm(true);
-                      }
-                    }}
-                  >
-                    {deleteConfirm ? t("Click again to confirm") : t("Delete")}
-                  </ContextMenuItem>
-                </>
-              ) : (
-                <>
-                  {clipboardAvailable && onPasteTo ? (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => onPasteTo(rootPath)}
-                    >
-                      <span>{t("Paste")}</span>
-                      <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
-                    </ContextMenuItem>
-                  ) : null}
-                  {onRequestAddRoot && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={onRequestAddRoot}
-                    >
-                      {t("Add folder to workspace")}
-                    </ContextMenuItem>
-                  )}
-                  {onRevealInTerminal && (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => onRevealInTerminal(rootPath)}
-                    >
-                      {t("Open in Terminal")}
-                    </ContextMenuItem>
-                  )}
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() => void revealInFinder(rootPath)}
-                  >
-                    {t("Reveal in Finder")}
-                  </ContextMenuItem>
-                  <ContextMenuSeparator className="my-0.5" />
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() => tree.beginCreate(rootPath, "file")}
-                  >
-                    {t("New file")}
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() => tree.beginCreate(rootPath, "dir")}
-                  >
-                    {t("New folder")}
-                  </ContextMenuItem>
-                  <ContextMenuSeparator className="my-0.5" />
-                  {menuPaths.length > 0 ? (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() =>
-                        void copyToClipboard(menuPaths.join("\n"))
-                      }
-                    >
-                      {t(copyPathLabel)}
-                    </ContextMenuItem>
-                  ) : (
-                    <ContextMenuItem
-                      className={COMPACT_ITEM}
-                      onSelect={() => void copyToClipboard(rootPath)}
-                    >
-                      {t("Copy Path")}
-                    </ContextMenuItem>
-                  )}
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() => tree.refresh(rootPath)}
-                  >
-                    {t("Refresh")}
-                  </ContextMenuItem>
-                </>
-              )}
-            </ContextMenuContent>
+            <RootTreeContextMenu
+              menuNonce={menuNonce}
+              rootPath={rootPath}
+              menuTarget={menuTarget}
+              menuPaths={menuPaths}
+              menuTargetIndicator={menuTargetIndicator}
+              vcsSnapshot={vcsSnapshot}
+              copyPathLabel={copyPathLabel}
+              deleteConfirm={deleteConfirm}
+              setDeleteConfirm={setDeleteConfirm}
+              clipboardAvailable={clipboardAvailable}
+              hasPendingInput={Boolean(tree.renaming || tree.pendingCreate)}
+              onOpenFile={onOpenFile}
+              onOpenFileToSide={onOpenFileToSide}
+              onOpenGitDiff={onOpenGitDiff}
+              onSearchInFolder={onSearchInFolder}
+              onRevealInTerminal={onRevealInTerminal}
+              onAddAsRoot={onAddAsRoot}
+              onRequestAddRoot={onRequestAddRoot}
+              onCopyPaths={onCopyPaths}
+              onCutPaths={onCutPaths}
+              onDeletePaths={onDeletePaths}
+              onShowProperties={onShowProperties}
+              onPasteTo={onPasteTo}
+              onBeginCreate={tree.beginCreate}
+              onBeginRename={tree.beginRename}
+              onDeleteSingle={tree.deletePath}
+              onRefreshRoot={tree.refresh}
+            />
           </ContextMenu>
         ) : null}
 

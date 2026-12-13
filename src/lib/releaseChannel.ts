@@ -2,8 +2,6 @@ import { githubLatestRelease } from "@/shared/ipc";
 
 export const CODEV_REPO_URL = "https://github.com/nicheerfeng/Codev";
 export const CODEV_RELEASES_URL = `${CODEV_REPO_URL}/releases`;
-export const PI_REPO_URL = "https://github.com/earendil-works/pi";
-export const PI_RELEASES_URL = `${PI_REPO_URL}/releases`;
 
 /** 从探测输出或 GitHub tag 抽出可比较的版本号。 */
 export function parseDottedVersion(

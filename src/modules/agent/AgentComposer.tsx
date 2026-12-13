@@ -1,3 +1,4 @@
+import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
 import type { HostOperation } from "@/shared/host-rpc";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -178,15 +179,12 @@ export function AgentComposer({ session }: { session: SessionView }) {
       seen.add(text);
       merged.push(text);
     };
-    try {
-      const saved = JSON.parse(
-        localStorage.getItem(`codev.agent.prompts:${session.id}`) ?? "[]",
-      );
-      if (Array.isArray(saved)) {
-        for (const item of saved) push(item);
-      }
-    } catch {
-      /* optional prompt history */
+    const saved = readJson<unknown>(
+      `${STORAGE_KEYS.agentPromptHistoryPrefix}${session.id}`,
+      [],
+    );
+    if (Array.isArray(saved)) {
+      for (const item of saved) push(item);
     }
     for (let i = session.messages.length - 1; i >= 0; i -= 1) {
       const m = session.messages[i];
@@ -197,18 +195,11 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const recordPrompt = (text: string) => {
     const value = text.trim();
     if (!value) return;
-    try {
-      const next = [
-        value,
-        ...readHistory().filter((item) => item !== value),
-      ].slice(0, 50);
-      localStorage.setItem(
-        `codev.agent.prompts:${session.id}`,
-        JSON.stringify(next),
-      );
-    } catch {
-      /* optional prompt history */
-    }
+    const next = [
+      value,
+      ...readHistory().filter((item) => item !== value),
+    ].slice(0, 50);
+    writeJson(`${STORAGE_KEYS.agentPromptHistoryPrefix}${session.id}`, next);
     historyIndex.current = -1;
     historyDraft.current = null;
   };

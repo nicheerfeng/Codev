@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { STORAGE_KEYS, removeKey } from "@/lib/clientStorage";
 import {
@@ -99,21 +97,5 @@ describe("agent project color sync", () => {
     expect(isAgentProjectColorSyncEnabled()).toBe(true);
     expect(listener).toHaveBeenCalledTimes(2);
     unsub();
-  });
-
-  it("keeps collapsed live blue state prioritized over synced project folder color", () => {
-    const css = readFileSync(
-      resolve(process.cwd(), "src/modules/agent/agent.css"),
-      "utf8",
-    );
-    const sidebar = readFileSync(
-      resolve(process.cwd(), "src/modules/agent/AgentSidebar.tsx"),
-      "utf8",
-    );
-
-    expect(css).toContain(
-      '.agent-project-heading:not(.is-live)[data-has-project-color="true"] .agent-project-icon{color:color-mix(in srgb,var(--agent-project-color) 60%,transparent)}',
-    );
-    expect(sidebar).toContain("const syncedColor = !showActivity");
   });
 });

@@ -21,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { fileIconUrl } from "@/shared/file-icons";
+import { fileIconUrl, useFileIconsReady } from "@/shared/file-icons";
 import {
   openInDefaultApp,
   shouldOpenExternally,
@@ -146,6 +146,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
     ref,
   ) {
     const t = useT();
+    useFileIconsReady();
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<SearchHit[]>([]);
     const [selectedIndex, setSelectedIndex] = useState(0);

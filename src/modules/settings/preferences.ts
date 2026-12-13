@@ -1,3 +1,9 @@
+import {
+  readNullableString,
+  removeKey,
+  STORAGE_KEYS,
+  writeString,
+} from "@/lib/clientStorage";
 import { setI18nLocale } from "@/lib/i18n";
 import { create } from "zustand";
 import {
@@ -15,21 +21,14 @@ type State = Preferences & {
 
 let initPromise: Promise<void> | null = null;
 
-const FAST_BG_KIND_KEY = "codev-ui-bg-kind-shadow";
-const FAST_BG_IMAGE_ID_KEY = "codev-ui-bg-image-shadow";
-
 function mirrorBgFastPath(
   kind: Preferences["backgroundKind"],
   imageId: Preferences["backgroundImageId"],
 ): void {
   if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(FAST_BG_KIND_KEY, kind);
-    if (imageId) window.localStorage.setItem(FAST_BG_IMAGE_ID_KEY, imageId);
-    else window.localStorage.removeItem(FAST_BG_IMAGE_ID_KEY);
-  } catch {
-    /* ignore */
-  }
+  writeString(STORAGE_KEYS.settingsFastBgKind, kind);
+  if (imageId) writeString(STORAGE_KEYS.settingsFastBgImageId, imageId);
+  else removeKey(STORAGE_KEYS.settingsFastBgImageId);
 }
 
 export function readBgFastPath(): {
@@ -37,13 +36,9 @@ export function readBgFastPath(): {
   imageId: string | null;
 } {
   if (typeof window === "undefined") return { active: false, imageId: null };
-  try {
-    const kind = window.localStorage.getItem(FAST_BG_KIND_KEY);
-    const imageId = window.localStorage.getItem(FAST_BG_IMAGE_ID_KEY);
-    return { active: kind === "image" && !!imageId, imageId };
-  } catch {
-    return { active: false, imageId: null };
-  }
+  const kind = readNullableString(STORAGE_KEYS.settingsFastBgKind);
+  const imageId = readNullableString(STORAGE_KEYS.settingsFastBgImageId);
+  return { active: kind === "image" && !!imageId, imageId };
 }
 
 export const usePreferencesStore = create<State>((set) => ({

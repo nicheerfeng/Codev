@@ -1,107 +1,70 @@
-import catppuccinIcons from "@iconify-json/catppuccin/icons.json";
-import { EXT_TO_LANGUAGE_ID } from "./constants";
-import * as fileIconsMod from "./fileIcons";
-import * as folderIconsMod from "./folderIcons";
+import { useEffect, useSyncExternalStore } from "react";
 
-const catFileNames = fileIconsMod.fileNames as Record<string, string>;
-const catFileExtensions = fileIconsMod.fileExtensions as Record<string, string>;
-const catLanguageIds = fileIconsMod.languageIds as Record<string, string>;
-const catFolderNames = folderIconsMod.folderNames as Record<string, string>;
-
-type IconifySet = {
-  icons: Record<string, { body: string }>;
-  aliases?: Record<string, { parent: string }>;
-  width?: number;
-  height?: number;
+type IconPack = {
+  resolveFileIconUrl: (name: string) => string;
+  resolveFolderIconUrl: (
+    name: string,
+    expanded: boolean,
+    tint?: string,
+  ) => string;
 };
 
-const cat = catppuccinIcons as unknown as IconifySet;
-const CAT_W = cat.width ?? 16;
-const CAT_H = cat.height ?? 16;
+let pack: IconPack | null = null;
+let loading: Promise<void> | null = null;
+const listeners = new Set<() => void>();
 
-const DEFAULT_FILE = "file";
-const DEFAULT_FOLDER = "folder";
-const DEFAULT_FOLDER_OPEN = "folder-open";
+const DEFAULT_FILE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="#9399b2" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2" d="M3.5 2.5h5.5l3.5 3.5v7.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1"/></svg>';
+const DEFAULT_FILE_URL = `data:image/svg+xml;utf8,${encodeURIComponent(DEFAULT_FILE_SVG)}`;
 
-const dataUrlCache = new Map<string, string>();
-
-// Catppuccin's manifest emits names like `folder_src`/`typescript-react`, but
-// the iconify export normalizes everything to hyphenated slugs.
-function toIconifySlug(name: string): string {
-  return name.replace(/_/g, "-");
+function fallbackFolderUrl(expanded: boolean, tint = "#89b4fa"): string {
+  const d = expanded
+    ? "M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v1H4l-1.5 5.5v-8Zm.5 8 1.5-5h9l-1.5 5H3Z"
+    : "M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-7.5Z";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="${tint}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2" d="${d}"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-function catBody(iconName: string): string | null {
-  const slug = toIconifySlug(iconName);
-  const direct = cat.icons[slug];
-  if (direct) return direct.body;
-  const alias = cat.aliases?.[slug];
-  if (alias) {
-    const parent = cat.icons[alias.parent];
-    if (parent) return parent.body;
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function snapshot(): boolean {
+  return pack !== null;
+}
+
+export function preloadFileIcons(): Promise<void> {
+  if (pack) return Promise.resolve();
+  if (!loading) {
+    loading = import("./iconPack")
+      .then((mod) => {
+        pack = mod;
+        for (const listener of listeners) listener();
+      })
+      .catch((error) => {
+        loading = null;
+        console.warn("加载文件图标库失败:", error);
+      });
   }
-  return null;
+  return loading;
 }
 
-function tintIconBody(body: string, color: string): string {
-  return body
-    .replace(/stroke="#[0-9a-fA-F]{3,8}"/g, `stroke="${color}"`)
-    .replace(/fill="#[0-9a-fA-F]{3,8}"/g, `fill="${color}"`);
-}
-
-function buildDataUrl(iconName: string, tint?: string): string | null {
-  const cacheKey = tint ? `${iconName}@${tint.toLowerCase()}` : iconName;
-  const cached = dataUrlCache.get(cacheKey);
-  if (cached !== undefined) return cached || null;
-  const body = catBody(iconName);
-  if (!body) {
-    dataUrlCache.set(cacheKey, "");
-    return null;
-  }
-  const svgBody = tint ? tintIconBody(body, tint) : body;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CAT_W} ${CAT_H}">${svgBody}</svg>`;
-  const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-  dataUrlCache.set(cacheKey, url);
-  return url;
-}
-
-function extOf(name: string): string {
-  const lower = name.toLowerCase();
-  const dot = lower.indexOf(".");
-  if (dot === -1 || dot === lower.length - 1) return "";
-  return lower.slice(dot + 1);
+/** Triggers background loading of the icon pack and re-renders once ready. */
+export function useFileIconsReady(): boolean {
+  const ready = useSyncExternalStore(subscribe, snapshot, snapshot);
+  useEffect(() => {
+    if (!ready) void preloadFileIcons();
+  }, [ready]);
+  return ready;
 }
 
 export function fileIconUrl(name: string): string {
-  const lower = name.toLowerCase();
-
-  const byName = catFileNames[lower];
-  if (byName) {
-    const url = buildDataUrl(byName);
-    if (url) return url;
+  if (!pack) {
+    void preloadFileIcons();
+    return DEFAULT_FILE_URL;
   }
-
-  let ext = extOf(lower);
-  while (ext) {
-    const iconName = catFileExtensions[ext];
-    if (iconName) {
-      const url = buildDataUrl(iconName);
-      if (url) return url;
-    }
-    const langId = EXT_TO_LANGUAGE_ID[ext];
-    if (langId) {
-      const iconByLang = catLanguageIds[langId];
-      if (iconByLang) {
-        const url = buildDataUrl(iconByLang);
-        if (url) return url;
-      }
-    }
-    const nextDot = ext.indexOf(".");
-    if (nextDot === -1) break;
-    ext = ext.slice(nextDot + 1);
-  }
-
-  return buildDataUrl(DEFAULT_FILE) ?? "";
+  return pack.resolveFileIconUrl(name);
 }
 
 export function folderIconUrl(
@@ -109,17 +72,9 @@ export function folderIconUrl(
   expanded: boolean,
   tint?: string,
 ): string {
-  const lower = name.toLowerCase();
-
-  const mapped = catFolderNames[lower];
-  if (mapped) {
-    const slug = toIconifySlug(mapped);
-    const target = expanded ? `${slug}-open` : slug;
-    const url = buildDataUrl(target, tint);
-    if (url) return url;
+  if (!pack) {
+    void preloadFileIcons();
+    return fallbackFolderUrl(expanded, tint);
   }
-
-  return (
-    buildDataUrl(expanded ? DEFAULT_FOLDER_OPEN : DEFAULT_FOLDER, tint) ?? ""
-  );
+  return pack.resolveFolderIconUrl(name, expanded, tint);
 }

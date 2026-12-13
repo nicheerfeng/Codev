@@ -1,6 +1,9 @@
 import { create } from "zustand";
-import { emit, listen } from "@tauri-apps/api/event";
-import { LazyStore } from "@tauri-apps/plugin-store";
+import {
+  broadcastStoreEvent,
+  createTauriLazyStore,
+  subscribeStoreChange,
+} from "@/lib/tauriStore";
 import { useMemo } from "react";
 import { usePreferencesStore } from "@/modules/settings";
 import type { DockVisibilityMap } from "./dockRegistry";
@@ -16,10 +19,7 @@ export type PluginId =
   | typeof NOTEPAD_PLUGIN_ID;
 export type PluginState = { enabled: Record<PluginId, boolean> };
 type State = PluginState & { hydrated: boolean; init: () => Promise<void> };
-const FILE = new LazyStore("codev-plugins.json", {
-  defaults: {},
-  autoSave: 200,
-});
+const FILE = createTauriLazyStore("codev-plugins.json", { autoSave: 200 });
 const EVENT = "codev://plugin-settings-changed";
 const IDS: PluginId[] = [
   JSON_FORMATTER_PLUGIN_ID,
@@ -53,12 +53,19 @@ export const usePluginStore = create<State>((set) => ({
     initialization = (async () => {
       const saved = await FILE.get<unknown>("enabledPlugins");
       set({ enabled: normalize(saved), hydrated: true });
-      await listen<{ id: PluginId; enabled: boolean }>(EVENT, ({ payload }) => {
-        if (IDS.includes(payload.id))
-          set((s) => ({
-            enabled: { ...s.enabled, [payload.id]: payload.enabled === true },
-          }));
-      });
+      await subscribeStoreChange<{ id: PluginId; enabled: boolean }>(
+        FILE,
+        EVENT,
+        {
+          onRemote: (payload) => {
+            if (IDS.includes(payload.id)) {
+              set((s) => ({
+                enabled: { ...s.enabled, [payload.id]: payload.enabled === true },
+              }));
+            }
+          },
+        },
+      );
     })().catch((e) => {
       initialization = null;
       throw e;
@@ -93,5 +100,5 @@ export async function setPluginEnabled(
   await FILE.set("enabledPlugins", next);
   await FILE.save();
   usePluginStore.setState({ enabled: next });
-  await emit(EVENT, { id, enabled });
+  await broadcastStoreEvent(EVENT, { id, enabled });
 }

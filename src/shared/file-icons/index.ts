@@ -1,1 +1,6 @@
-export { fileIconUrl, folderIconUrl } from "./iconResolver";
+export {
+  fileIconUrl,
+  folderIconUrl,
+  preloadFileIcons,
+  useFileIconsReady,
+} from "./iconResolver";

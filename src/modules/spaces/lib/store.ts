@@ -1,4 +1,4 @@
-import { LazyStore } from "@tauri-apps/plugin-store";
+import { createTauriLazyStore } from "@/lib/tauriStore";
 import type { WorkspaceEnv } from "@/modules/workspace";
 import type { SerializedTab } from "./serialize";
 
@@ -24,7 +24,7 @@ const KEY_ACTIVE = "activeId";
 const STATE_PREFIX = "state:";
 const stateKey = (id: string) => `${STATE_PREFIX}${id}`;
 
-const store = new LazyStore(STORE_PATH, { defaults: {}, autoSave: 500 });
+const store = createTauriLazyStore(STORE_PATH, { autoSave: 500 });
 
 export type LoadedSpaces = {
   spaces: SpaceMeta[];

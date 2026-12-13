@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/command";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useT } from "@/lib/i18n";
-import { fileIconUrl } from "@/shared/file-icons";
+import { fileIconUrl, useFileIconsReady } from "@/shared/file-icons";
 import { usePreferencesStore } from "@/modules/settings";
 import {
   getBindingTokens,
@@ -59,6 +59,7 @@ export function CommandPalette({
   insertCommand,
 }: Props) {
   const t = useT();
+  useFileIconsReady();
   const [query, setQuery] = useState("");
   const [value, setValue] = useState("");
   const [page, setPage] = useState<"root" | "themes">("root");

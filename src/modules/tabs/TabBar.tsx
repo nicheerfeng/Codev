@@ -20,7 +20,7 @@ import {
   EXPOSED_LANGUAGES,
 } from "@/shared/language";
 import { resolveDisplayName } from "@/shared/language";
-import { fileIconUrl } from "@/shared/file-icons";
+import { fileIconUrl, useFileIconsReady } from "@/shared/file-icons";
 import { copyToClipboard } from "@/shared/ui-primitives";
 import { openExternalUrl } from "@/lib/external-link";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
@@ -155,6 +155,7 @@ export function TabBar({
   compact,
 }: Props) {
   const translate = useT();
+  useFileIconsReady();
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -793,6 +794,7 @@ function DropIndicator() {
 }
 
 export function TabIcon({ tab }: { tab: Tab }) {
+  useFileIconsReady();
   if (tab.kind === "web") {
     return (
       <HugeiconsIcon

@@ -1,6 +1,5 @@
 import {
   voiceAsrStart,
-  voiceConfigCopyToCodex,
   voiceConfigList,
   voiceConfigReadSecret,
   voiceConfigSave,
@@ -14,7 +13,7 @@ import type {
   VoiceStreamEvent,
 } from "./types";
 
-export const VOICE_EVENT = "codev://voice";
+const VOICE_EVENT = "codev://voice";
 
 export function listVoiceConfig(): Promise<VoiceConfigView> {
   return voiceConfigList<VoiceConfigView>();
@@ -29,10 +28,6 @@ export function saveVoiceConfig(
   input: VoiceConfigInput,
 ): Promise<VoiceConfigView> {
   return voiceConfigSave<VoiceConfigView>(scope, input);
-}
-
-export function copyPiVoiceToCodex(): Promise<VoiceConfigView> {
-  return voiceConfigCopyToCodex<VoiceConfigView>();
 }
 
 export function startVoiceAsr(

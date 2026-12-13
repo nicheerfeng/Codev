@@ -1,8 +1,12 @@
+import {
+  broadcastStoreEvent,
+  createTauriLazyStore,
+  subscribeStoreChange,
+} from "@/lib/tauriStore";
 import type { KeyBinding, ShortcutId } from "@/shared/shortcuts";
 import { setI18nLocale } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n/types";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { LazyStore } from "@tauri-apps/plugin-store";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 
 export type ThemePref = "system" | "light" | "dark";
 
@@ -209,9 +213,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   editorAutoSaveDelay: 5000,
 };
 
-const store = new LazyStore(STORE_PATH, { defaults: {}, autoSave: 200 });
-const staleSessionStore = new LazyStore("codev-spaces.json", {
-  defaults: {},
+const store = createTauriLazyStore(STORE_PATH, { autoSave: 200 });
+const staleSessionStore = createTauriLazyStore("codev-spaces.json", {
   autoSave: 500,
 });
 const WORKSPACE_HISTORY_RESET_VERSION = 1;
@@ -225,7 +228,7 @@ const PREFS_CHANGED_EVENT = "codev://prefs-changed";
 async function writePref<T>(key: string, value: T): Promise<void> {
   await store.set(key, value);
   await store.save();
-  await emit(PREFS_CHANGED_EVENT, { key, value });
+  await broadcastStoreEvent(PREFS_CHANGED_EVENT, { key, value });
 }
 
 /** 清理本次界面重构前遗留的空间会话记录，仅执行一次。 */
@@ -683,21 +686,20 @@ export async function onPreferencesChange(
   };
   // Same-process writes still fire onChange immediately; cross-window writes
   // arrive via the Tauri event emitted by writePref().
-  const unsubLocal = await store.onChange<unknown>((key, value) => {
-    const mapped = map[key];
-    if (mapped) cb(mapped, value);
-  });
-  const unsubEvent = await listen<{ key: string; value: unknown }>(
+  return subscribeStoreChange<{ key: string; value: unknown }>(
+    store,
     PREFS_CHANGED_EVENT,
-    (e) => {
-      const mapped = map[e.payload.key];
-      if (mapped) cb(mapped, e.payload.value);
+    {
+      onLocal: (key, value) => {
+        const mapped = map[key];
+        if (mapped) cb(mapped, value);
+      },
+      onRemote: (payload) => {
+        const mapped = map[payload.key];
+        if (mapped) cb(mapped, payload.value);
+      },
     },
   );
-  return () => {
-    unsubLocal();
-    unsubEvent();
-  };
 }
 
 /** 保存自动更新检测开关并同步主窗口。 */

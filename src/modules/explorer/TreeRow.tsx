@@ -3,7 +3,11 @@ import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo } from "react";
 import { InlineInput } from "./InlineInput";
-import { fileIconUrl, folderIconUrl } from "@/shared/file-icons";
+import {
+  fileIconUrl,
+  folderIconUrl,
+  useFileIconsReady,
+} from "@/shared/file-icons";
 import type { FileVcsIndicator, VcsBadgeTone } from "@/modules/vcs";
 
 const TREE_BASE_INDENT = 12;
@@ -68,6 +72,7 @@ function EntryRowImpl(props: EntryRowProps) {
     onSelectPath,
   } = props;
 
+  useFileIconsReady();
   const iconUrl = isDir ? folderIconUrl(name, isExpanded) : fileIconUrl(name);
   const paddingLeft = TREE_BASE_INDENT + depth * TREE_DEPTH_INDENT;
 
@@ -185,6 +190,7 @@ export function PendingRow({
   onCommit,
   onCancel,
 }: PendingRowProps) {
+  useFileIconsReady();
   return (
     <div
       className="flex h-6 w-full min-w-0 items-center gap-2 px-1.5 text-[13px]"

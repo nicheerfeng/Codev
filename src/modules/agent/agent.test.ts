@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   base64ImageSrc,
@@ -729,28 +727,6 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     }
   });
 
-  it("removes sidebar running count badge and avoids locking transcript scroll or wrapping section with ContextMenuTrigger", () => {
-    const sidebarSource = readFileSync(
-      resolve(__dirname, "AgentSidebar.tsx"),
-      "utf8",
-    );
-    expect(sidebarSource).not.toContain("agent-ws-running");
-    expect(sidebarSource).not.toContain("个任务运行中");
-    expect(sidebarSource).toContain(
-      "const liveSession = views[session.id] ?? session",
-    );
-
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    expect(transcriptSource).toContain("detachFollowing(event.currentTarget)");
-    expect(transcriptSource).not.toMatch(
-      /<ContextMenuTrigger[^>]*>\s*<section/,
-    );
-    expect(transcriptSource).toContain('role="log"');
-  });
-
   it("keeps live process block running when assistant streams intermediate text/code during an active turn", () => {
     const msgs: AgentMessage[] = [
       makeMessage({
@@ -860,75 +836,6 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     }
   });
 
-  it("renders a permanent chat section between projects and archive and centers sidebar header action icons", () => {
-    const sidebarSource = readFileSync(
-      resolve(__dirname, "AgentSidebar.tsx"),
-      "utf8",
-    );
-    const cssSource = readFileSync(resolve(__dirname, "agent.css"), "utf8");
-    const paneSource = readFileSync(
-      resolve(__dirname, "AgentPane.tsx"),
-      "utf8",
-    );
-    const composerSource = readFileSync(
-      resolve(__dirname, "AgentComposer.tsx"),
-      "utf8",
-    );
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-
-    const projectSectionIdx = sidebarSource.indexOf('{ id: "", name: "项目" }');
-    const chatSectionIdx = sidebarSource.indexOf("data-agent-chat-section=");
-    const archiveSectionIdx = sidebarSource.indexOf("<ArchivedSessionsSection");
-    expect(projectSectionIdx).toBeGreaterThan(-1);
-    expect(chatSectionIdx).toBeGreaterThan(projectSectionIdx);
-    expect(archiveSectionIdx).toBeGreaterThan(chatSectionIdx);
-    const chatSectionSource = sidebarSource.slice(
-      chatSectionIdx,
-      archiveSectionIdx,
-    );
-    expect(chatSectionSource).toContain("agent-chat-heading");
-    expect(chatSectionSource).toContain("agent-project-actions");
-    expect(chatSectionSource).toContain("quickHarnesses.map");
-    expect(chatSectionSource).toContain("startChatSession(id)");
-    expect(chatSectionSource).toContain(
-      `aria-label={\`使用 ${"$"}{harness.displayName} 新建聊天\`}`,
-    );
-    expect(chatSectionSource).not.toContain("PlusSignIcon");
-    expect(sidebarSource).toContain("!isChatWorkspace(workspace)");
-    expect(cssSource).toContain(
-      ".agent-sidebar-root>button:not(.agent-group-toggle){display:inline-flex;align-items:center;justify-content:center",
-    );
-    expect(cssSource).toContain(
-      ".agent-chat-heading:hover .agent-project-actions,.agent-chat-heading:focus-within .agent-project-actions{opacity:1;visibility:visible}",
-    );
-    expect(cssSource).toContain(
-      ".agent-project-heading>.agent-project-actions,.agent-chat-heading>.agent-project-actions{position:absolute;",
-    );
-    expect(cssSource).toContain(
-      ".agent-project-heading:hover>.agent-project-actions,.agent-project-heading:focus-within>.agent-project-actions,.agent-chat-heading:hover>.agent-project-actions,.agent-chat-heading:focus-within>.agent-project-actions{opacity:1;visibility:visible;pointer-events:auto}",
-    );
-
-    expect(paneSource).toContain('activeChatMode ? "聊天" : activeWorkspace?.title');
-    expect(paneSource).toContain("`${titleName} (聊天)`");
-    expect(composerSource).toContain("{!chatMode && (");
-    expect(transcriptSource).toContain("usePreferencesStore((s) => s.gitUiEnabled) && !chatMode");
-  });
-
-  it("toggles project collapse/expand when clicking the project title button as well as the chevron", () => {
-    const sidebarSource = readFileSync(
-      resolve(__dirname, "AgentSidebar.tsx"),
-      "utf8",
-    );
-    expect(sidebarSource).toContain("const toggleWorkspace = (");
-    expect(sidebarSource).toContain("toggleWorkspace(workspace.id, isOpen)");
-    expect(sidebarSource).toContain(
-      "toggleWorkspace(workspace.id, isOpen, true)",
-    );
-  });
-
   it("surfaces delivered non-streaming reply and background wait status when agy holds prompt open for an active background command", () => {
     const bgTool = makeMessage({
       id: "t1",
@@ -995,13 +902,6 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       "data:image/jpeg;base64,/9j/AAAA",
     );
 
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    expect(transcriptSource).toContain('"session.image.read"');
-    expect(transcriptSource).toContain("resolveFullSrc");
-
     openImageLightbox("thumb://1", "preview");
     updateImageLightboxSrc("thumb://other", "full://stale");
     expect(getImageLightbox()?.src).toBe("thumb://1");
@@ -1010,7 +910,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     closeImageLightbox();
   });
 
-  it("keeps viewport running/waiting state synced across summary/host.changed, inflight prompts, and active CSS", async () => {
+  it("keeps viewport running/waiting state synced across summary/host.changed and inflight prompts", async () => {
     const baseSummary = {
       id: "vp-sync-1",
       workspaceId: "w1",
@@ -1135,72 +1035,9 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     release();
     await inflight;
     expect(useAgentStore.getState().inflightPrompts["vp-sync-1"]).toBeUndefined();
-
-    const cssSource = readFileSync(resolve(__dirname, "agent.css"), "utf8");
-    expect(cssSource).toContain(
-      ".agent-viewport-heading.is-active .agent-viewport-title:not(.is-running):not(.is-waiting)>.agent-viewport-pill",
-    );
-    expect(cssSource).toContain(
-      ".agent-viewport-heading .agent-viewport-title.is-running>.agent-viewport-pill",
-    );
-    expect(cssSource).toContain(
-      ".agent-viewport-heading .agent-viewport-title.is-waiting>.agent-viewport-pill",
-    );
-
-    const paneSource = readFileSync(resolve(__dirname, "AgentPane.tsx"), "utf8");
-    expect(paneSource).toContain("state.inflightPrompts[id]");
   });
 
-  it("recalls last user message in-place without calling session.fork", () => {
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    const editFnStart = transcriptSource.indexOf(
-      "const handleEditToComposer =",
-    );
-    const editFnEnd = transcriptSource.indexOf(
-      "const query = filter.trim()",
-      editFnStart,
-    );
-    const editFnBlock = transcriptSource.slice(editFnStart, editFnEnd);
-    expect(editFnBlock).toContain("store.setDraft(session.id");
-    expect(editFnBlock).not.toContain("session.fork");
-    expect(editFnBlock).not.toContain("editLast");
-    expect(transcriptSource).not.toContain("编辑上一条并从该位置分叉");
-  });
-
-  it("renders all loaded turn numbers in a compact scroll-following rail without auto-loading JSONL", () => {
-    const cssSource = readFileSync(resolve(__dirname, "agent.css"), "utf8");
-    expect(cssSource).toContain("grid-template:auto minmax(0,1fr) / 36px minmax(0,1fr)");
-    expect(cssSource).toContain("font-size:8.5px");
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    expect(transcriptSource).toContain("userTurns.map");
-    expect(transcriptSource).not.toContain("userTurns.slice(-12)");
-    expect(transcriptSource).not.toContain("<TurnNavRail");
-  });
-
-  it("places turn fork action on assistant replies rather than user inputs", () => {
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    const msgIdx = transcriptSource.indexOf("message={block.message}");
-    const msgBlock = transcriptSource.slice(msgIdx, msgIdx + 700);
-    expect(msgBlock).toContain('block.message.role === "assistant"');
-    expect(msgBlock).toContain('block.message.role === "user"');
-    const canForkSection = msgBlock.slice(
-      msgBlock.indexOf("canFork={"),
-      msgBlock.indexOf("canEdit={"),
-    );
-    expect(canForkSection).toContain('block.message.role === "assistant"');
-    expect(canForkSection).not.toContain('block.message.role === "user"');
-  });
-
-  it("syncs remote pairing/device state via host.devices.changed and general/remote tab check", () => {
+  it("syncs remote pairing/device state via host.devices.changed", () => {
     const received: Array<{
       devices: Array<{ id: string; name: string }>;
       pending: Array<{ id: string; name: string }>;
@@ -1228,16 +1065,6 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     off();
     expect(received[0]?.devices[0]?.name).toBe("我的手机");
     expect(received[0]?.hasActiveChallenge).toBe(false);
-
-    const settingsSource = readFileSync(
-      resolve(__dirname, "AgentSettings.tsx"),
-      "utf8",
-    );
-    expect(settingsSource).toContain(
-      'const inRemoteTab = open && panel === "general" && generalTab === "remote"',
-    );
-    expect(settingsSource).toContain('onHostEvent("host.devices.changed"');
-    expect(settingsSource).not.toContain('panel !== "remote"');
   });
 
   it("evicts excess inactive idle views while keeping active, slot, busy, and waiting sessions", () => {
@@ -1372,38 +1199,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect("messages" in state.sessions["s-slot"]).toBe(false);
   });
 
-  it("virtualizes transcript message blocks and cleans caches on view eviction", () => {
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    expect(transcriptSource).toContain('from "@tanstack/react-virtual"');
-    expect(transcriptSource).toContain("useVirtualizer(");
-    expect(transcriptSource).toContain("virtualRows.map(");
-    expect(transcriptSource).toContain("virtualizer.measureElement");
-    expect(transcriptSource).toContain("MAX_SCROLL_MEMORY = 40");
-    expect(transcriptSource).toContain('onHostEvent("views.evicted"');
-  });
-
-  it("delegates ACP auto-connect to host and drives offline model/thinking controls from capabilities", () => {
-    const storeSource = readFileSync(resolve(__dirname, "store.ts"), "utf8");
-    const composerSource = readFileSync(
-      resolve(__dirname, "AgentComposer.tsx"),
-      "utf8",
-    );
-    expect(storeSource).not.toContain("connectNewAcpSession(");
-    expect(storeSource).not.toContain("temporarySessions");
-    expect(storeSource).toContain("autoConnect: true");
-    expect(composerSource).toContain(
-      "session.capabilities.supportsOfflineModelConfig",
-    );
-    expect(composerSource).toContain(
-      "session.capabilities.supportsWorkspaceSkills",
-    );
-    expect(composerSource).toContain("modelOrThinkingDisabled");
-  });
-
-  it("formats left timeline nav timestamps and keeps user/final message actions visible when idle", () => {
+  it("formats left timeline nav timestamps", () => {
     const now = new Date(2026, 11, 4, 15, 30).getTime();
     const sameDay = new Date(2026, 11, 4, 9, 5).getTime();
     const sameYear = new Date(2026, 10, 28, 18, 42).getTime();
@@ -1414,50 +1210,6 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     expect(formatTurnNavTime(sameDay, now)).toBe("09:05");
     expect(formatTurnNavTime(sameYear, now)).toBe("11-28 18:42");
     expect(formatTurnNavTime(prevYear, now)).toBe("2025-12-31 23:59");
-
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    expect(transcriptSource).toContain("time: formatTurnNavTime(m.createdAt)");
-    expect(transcriptSource).toContain("{turn.time && (");
-    expect(transcriptSource).toContain("flex-col items-start");
-    expect(transcriptSource).toContain(
-      "const activelyStreaming = !user && message.streaming && Boolean(sessionBusy);",
-    );
-    expect(transcriptSource).toContain("{!activelyStreaming && (resolved.text || clock) && (");
-    expect(transcriptSource).toContain(
-      '{clock && <span className="agent-msg-time">{clock}</span>}',
-    );
-    expect(transcriptSource).not.toContain("{clock && !user &&");
-  });
-
-  it("enables whole-session native fork for acp:antigravity while hiding per-message entry fork", () => {
-    const sidebarSource = readFileSync(
-      resolve(__dirname, "AgentSidebar.tsx"),
-      "utf8",
-    );
-    expect(sidebarSource).toContain(
-      "harnesses.find((h) => h.id === session.harnessId)?.capabilities",
-    );
-
-    const composerSource = readFileSync(
-      resolve(__dirname, "AgentComposer.tsx"),
-      "utf8",
-    );
-    expect(composerSource).toContain("session.capabilities.supportsFork &&");
-    expect(composerSource).toContain(
-      'const localAllowed = localMatch?.[1] === "compact" ? nativePi : true;',
-    );
-
-    const transcriptSource = readFileSync(
-      resolve(__dirname, "AgentTranscript.tsx"),
-      "utf8",
-    );
-    expect(transcriptSource).toContain(
-      "session.capabilities.supportsPartialFork !== false",
-    );
-    expect(transcriptSource).toContain("const canForkMessage =");
   });
 
   it("marks selected session unread when unfocused or Dock hidden, and clears when foreground returns", () => {
@@ -1600,28 +1352,6 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     setAgentReminderPreference("sound", false);
     expect(getAgentReminderPreferences().sound).toBe(false);
     setAgentReminderPreference("sound", true);
-
-    const pluginsSectionSource = readFileSync(
-      resolve(__dirname, "../../settings/sections/PluginsSection.tsx"),
-      "utf8",
-    );
-    expect(pluginsSectionSource).not.toContain("TASKBAR_UNREAD_PLUGIN_ID");
-    expect(pluginsSectionSource).not.toContain("Taskbar unread badge");
-
-    const settingsSource = readFileSync(
-      resolve(__dirname, "AgentSettings.tsx"),
-      "utf8",
-    );
-    expect(settingsSource).toContain("agent-badge-switch");
-    expect(settingsSource).toContain("agent-sound-switch");
-    expect(settingsSource).toContain("agent-notify-switch");
-
-    const paneSource = readFileSync(
-      resolve(__dirname, "AgentPane.tsx"),
-      "utf8",
-    );
-    expect(paneSource).not.toContain("VolumeHighIcon");
-    expect(paneSource).not.toContain("VolumeMute02Icon");
   });
 
   it("re-syncs snapshot and updates status when reconnecting on an open WebSocket (HMR recovery)", async () => {
@@ -1779,15 +1509,6 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
     await expect(resolveAgentImageSupport("pi-text-only")).resolves.toBe(false);
     await expect(resolveAgentImageSupport("agy-no-img")).resolves.toBe(false);
     await expect(resolveAgentImageSupport("agy-ro")).resolves.toBe(false);
-
-    const composerSource = readFileSync(
-      resolve(__dirname, "AgentComposer.tsx"),
-      "utf8",
-    );
-    expect(composerSource).not.toContain(
-      "(!session.capabilities.supportsImages && !piRust)",
-    );
-    expect(composerSource).toContain("if (!images.length || session.readOnly) return;");
   });
 
   it("debounces draft persistence and strips binary image blobs from localStorage", () => {

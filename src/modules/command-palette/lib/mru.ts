@@ -1,18 +1,14 @@
-// Non-critical, single-window usage ranking. localStorage keeps it off the
+// Non-critical, single-window usage ranking. clientStorage keeps it off the
 // preferences store and its IPC change-broadcast path.
+import { readJson, removeKey, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
 
-const KEY = "codev-palette-mru";
+const KEY = STORAGE_KEYS.commandPaletteMru;
 const MAX_ENTRIES = 120;
 
 type MruMap = Record<string, number>;
 
 function read(): MruMap {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as MruMap) : {};
-  } catch {
-    return {};
-  }
+  return readJson<MruMap>(KEY, {});
 }
 
 export function recordUse(id: string): void {
@@ -26,20 +22,12 @@ export function recordUse(id: string): void {
       delete map[k];
     }
   }
-  try {
-    localStorage.setItem(KEY, JSON.stringify(map));
-  } catch {
-    /* ignore */
-  }
+  writeJson(KEY, map);
 }
 
 /** 清除本次工作区重置需要移除的命令面板历史排序。 */
 export function clearMru(): void {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    /* ignore */
-  }
+  removeKey(KEY);
 }
 
 export function mruSnapshot(): MruMap {

@@ -1,3 +1,8 @@
+import {
+  readNullableString,
+  STORAGE_KEYS,
+  writeString,
+} from "@/lib/clientStorage";
 import { isTauri, setWindowMaterial } from "@/shared/ipc";
 import {
   createContext,
@@ -40,34 +45,23 @@ type ThemeProviderState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState | null>(null);
 
-const FAST_PATH_KEY = "codev-ui-theme-shadow";
-const FAST_PATH_THEME_ID = "codev-ui-theme-id-shadow";
-
 function readFastMode(fallback: ThemePref): ThemePref {
   if (typeof window === "undefined") return fallback;
-  const v = window.localStorage.getItem(FAST_PATH_KEY);
+  const v = readNullableString(STORAGE_KEYS.themeFastMode);
   return v === "dark" || v === "light" || v === "system" ? v : fallback;
 }
 
 function writeFastMode(t: ThemePref): void {
-  try {
-    window.localStorage.setItem(FAST_PATH_KEY, t);
-  } catch {
-    /* ignore */
-  }
+  writeString(STORAGE_KEYS.themeFastMode, t);
 }
 
 function readFastThemeId(): string {
   if (typeof window === "undefined") return DEFAULT_THEME_ID;
-  return window.localStorage.getItem(FAST_PATH_THEME_ID) ?? DEFAULT_THEME_ID;
+  return readNullableString(STORAGE_KEYS.themeFastId) ?? DEFAULT_THEME_ID;
 }
 
 function writeFastThemeId(id: string): void {
-  try {
-    window.localStorage.setItem(FAST_PATH_THEME_ID, id);
-  } catch {
-    /* ignore */
-  }
+  writeString(STORAGE_KEYS.themeFastId, id);
 }
 
 function resolveTheme(id: string, custom: Theme[]): Theme {

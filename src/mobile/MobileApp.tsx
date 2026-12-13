@@ -1,3 +1,9 @@
+import {
+  readString,
+  removeKey,
+  STORAGE_KEYS,
+  writeString,
+} from "@/lib/clientStorage";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,16 +12,10 @@ import { AgentPane, useAgentStore } from "@/modules/agent";
 import { useVcsStore } from "@/modules/vcs";
 import { useForgeStore } from "@/modules/forge";
 
-const TOKEN_KEY = "codev.agent.deviceToken";
+const TOKEN_KEY = STORAGE_KEYS.agentDeviceToken;
 const nonceFromLink = () =>
   new URLSearchParams(window.location.hash.slice(1)).get("nonce") ?? "";
-const getToken = () => {
-  try {
-    return localStorage.getItem(TOKEN_KEY) ?? "";
-  } catch {
-    return "";
-  }
-};
+const getToken = () => readString(TOKEN_KEY);
 const randomSecret = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
     b.toString(16).padStart(2, "0"),
@@ -47,11 +47,7 @@ export function MobileApp() {
   const forgeInboxes = useMemo(() => Object.values(inboxesMap), [inboxesMap]);
   const totalUnread = useForgeStore((s) => s.totalForgeUnread);
   const save = useCallback((token: string) => {
-    try {
-      localStorage.setItem(TOKEN_KEY, token);
-    } catch {
-      /* token remains usable for this page */
-    }
+    writeString(TOKEN_KEY, token);
     setToken(token);
     history.replaceState(null, "", location.pathname);
   }, []);
@@ -60,11 +56,7 @@ export function MobileApp() {
     setToken("");
     setRequest(null);
     setError("");
-    try {
-      localStorage.removeItem(TOKEN_KEY);
-    } catch {
-      /* optional persistence */
-    }
+    removeKey(TOKEN_KEY);
     useAgentStore.setState({
       connection: "disconnected",
       views: {},
@@ -111,11 +103,7 @@ export function MobileApp() {
         if (!abort.signal.aborted) {
           setError(String(e.message ?? e));
           if (e.revoked) {
-            try {
-              localStorage.removeItem(TOKEN_KEY);
-            } catch {
-              /* optional */
-            }
+            removeKey(TOKEN_KEY);
             setToken("");
           } else {
             setHostOffline(true);

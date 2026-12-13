@@ -1,0 +1,65 @@
+import type {
+  AgentImage,
+  ConnectionOptions,
+  Harness,
+  HostOperation,
+  PiPathAttachment,
+  SessionSummary,
+  SessionView,
+  Workspace,
+} from "@/shared/host-rpc";
+
+export type Draft = {
+  text: string;
+  images: AgentImage[];
+  files?: PiPathAttachment[];
+  localCommand?: "compact" | "fork" | null;
+};
+
+export type AgentNoticeLevel = "info" | "warning" | "error";
+
+export type AgentState = {
+  connection: string;
+  error: string;
+  serverId: string | null;
+  mobile: boolean;
+  workspaces: Workspace[];
+  sessions: Record<string, SessionSummary>;
+  views: Record<string, SessionView>;
+  harnesses: Harness[];
+  selected: string | null;
+  workspaceId: string | null;
+  harnessId: string;
+  slots: Array<string | null>;
+  activeViewport: number;
+  opened: string[];
+  drafts: Record<string, Draft>;
+  sendRevisions: Record<string, number>;
+  inflightPrompts: Record<string, number>;
+  quickHarnesses: string[];
+  projectHarnesses: Record<string, string[]>;
+  unread: string[];
+  initDesktop: () => Promise<void>;
+  connectRemote: (options: ConnectionOptions) => void;
+  select: (id: string, viewport?: number) => Promise<void>;
+  createSession: (workspaceId?: string, harnessId?: string) => Promise<void>;
+  createChatSession: (harnessId?: string) => Promise<void>;
+  setQuickHarnesses: (harnessIds: string[]) => Promise<void>;
+  setProjectHarnesses: (
+    workspaceId: string,
+    harnessIds: string[],
+  ) => Promise<void>;
+  addWorkspace: (cwd: string) => Promise<Workspace>;
+  setWorkspace: (id: string) => void;
+  setHarness: (id: string) => void;
+  setDraft: (id: string, draft: Partial<Draft>) => void;
+  bumpSend: (id: string) => void;
+  setSlots: (slots: Array<string | null>) => void;
+  focusViewport: (index: number) => void;
+  command: <T = unknown>(
+    operation: HostOperation,
+    payload?: unknown,
+    id?: string,
+  ) => Promise<T>;
+  report: (error: unknown, level?: AgentNoticeLevel) => void;
+};

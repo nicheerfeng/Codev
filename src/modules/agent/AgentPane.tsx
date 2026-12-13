@@ -1,4 +1,9 @@
 import {
+  readNullableString,
+  STORAGE_KEYS,
+  writeString,
+} from "@/lib/clientStorage";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -152,30 +157,22 @@ export function AgentPane({
       setSidebar(true);
     }
   }, [mobile, state.selected, state.connection]);
-  const [sidebarWidth, setSidebarWidth] = useState(() => {
-    try {
-      return Math.max(
-        180,
-        Math.min(
-          420,
-          Number(localStorage.getItem("codev.agent.sidebar.width")) || 236,
-        ),
-      );
-    } catch {
-      return 236;
-    }
-  });
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    Math.max(
+      180,
+      Math.min(
+        420,
+        Number(readNullableString(STORAGE_KEYS.agentSidebarWidth)) || 236,
+      ),
+    ),
+  );
   const [settings, setSettings] = useState<"pi" | "pi-rust" | null>(null);
   const [usage, setUsage] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [welcomeDismissed, setWelcomeDismissed] = useState(() => {
-    try {
-      return localStorage.getItem("codev.agent.welcomeDismissed") === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [welcomeDismissed, setWelcomeDismissed] = useState(
+    () => readNullableString(STORAGE_KEYS.agentWelcomeDismissed) === "1",
+  );
   const [renamingSlot, setRenamingSlot] = useState<string | null>(null);
   const [slotTitle, setSlotTitle] = useState("");
   const [width, setWidth] = useState(800);
@@ -205,11 +202,7 @@ export function AgentPane({
   useEffect(() => {
     if (mobile) return;
     const timer = setTimeout(() => {
-      try {
-        localStorage.setItem("codev.agent.sidebar.width", String(sidebarWidth));
-      } catch {
-        /* optional layout persistence */
-      }
+      writeString(STORAGE_KEYS.agentSidebarWidth, String(sidebarWidth));
     }, 180);
     return () => clearTimeout(timer);
   }, [sidebarWidth, mobile]);
@@ -562,11 +555,7 @@ export function AgentPane({
             type="button"
             onClick={() => {
               setWelcomeDismissed(true);
-              try {
-                localStorage.setItem("codev.agent.welcomeDismissed", "1");
-              } catch {
-                /* optional */
-              }
+              writeString(STORAGE_KEYS.agentWelcomeDismissed, "1");
             }}
           >
             知道了
@@ -930,7 +919,7 @@ export function AgentPane({
                 aria-label="调整会话侧栏宽度"
                 onDoubleClick={() => {
                   setSidebarWidth(236);
-                  localStorage.setItem("codev.agent.sidebar.width", "236");
+                  writeString(STORAGE_KEYS.agentSidebarWidth, "236");
                 }}
                 onPointerDown={(event) => {
                   event.preventDefault();

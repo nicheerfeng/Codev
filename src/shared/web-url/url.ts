@@ -1,4 +1,5 @@
-const RECENT_URLS_KEY = "codev.web.recentUrls.v1";
+import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
+
 const MAX_RECENT_URLS = 8;
 
 /**
@@ -66,18 +67,12 @@ export function webHostLabel(url: string): string | null {
 
 /** 读取最近打开的网页 URL 列表。 */
 export function loadRecentWebUrls(): string[] {
-  try {
-    const raw = localStorage.getItem(RECENT_URLS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is string =>
-        typeof item === "string" && normalizeWebUrl(item) !== null,
-    );
-  } catch {
-    return [];
-  }
+  const parsed = readJson<unknown>(STORAGE_KEYS.webRecentUrls, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (item): item is string =>
+      typeof item === "string" && normalizeWebUrl(item) !== null,
+  );
 }
 
 /** 记录一条最近打开的 URL（去重并置顶，最多保留 8 条）。 */
@@ -88,10 +83,6 @@ export function rememberRecentWebUrl(url: string): string[] {
     normalized,
     ...loadRecentWebUrls().filter((item) => item !== normalized),
   ].slice(0, MAX_RECENT_URLS);
-  try {
-    localStorage.setItem(RECENT_URLS_KEY, JSON.stringify(next));
-  } catch {
-    // 忽略受限存储异常。
-  }
+  writeJson(STORAGE_KEYS.webRecentUrls, next);
   return next;
 }

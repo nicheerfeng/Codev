@@ -1,8 +1,7 @@
+import { createTauriLazyStore, isTauriRuntime } from "@/lib/tauriStore";
 import { appDbUiLoadAll, appDbUiSet } from "@/shared/ipc";
-import { LazyStore } from "@tauri-apps/plugin-store";
 
-const store = new LazyStore("codev-ui-state.json", {
-  defaults: {},
+const store = createTauriLazyStore("codev-ui-state.json", {
   autoSave: false,
 });
 const values = new Map<string, string>();
@@ -19,13 +18,6 @@ const legacyKeys = [
   "codev.layout.initialized",
 ];
 let writes = Promise.resolve();
-
-function isTauriRuntime(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    Boolean((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__)
-  );
-}
 
 /** 首次绘制前读取统一 SQLite 状态库（非 Tauri 测试环境回落到 LazyStore），仅在缺项时迁移旧记录。 */
 export async function initUiState(

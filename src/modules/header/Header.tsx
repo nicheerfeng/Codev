@@ -15,7 +15,7 @@ import {
 import { WindowControls } from "@/components/WindowControls";
 import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
-import { fileIconUrl } from "@/shared/file-icons";
+import { fileIconUrl, useFileIconsReady } from "@/shared/file-icons";
 import type { Tab } from "@/modules/tabs";
 import { labelFor } from "@/modules/tabs";
 import { NotepadHeaderButton } from "@/modules/notepad";
@@ -79,6 +79,7 @@ function OpenFilePicker({
   onSelect: (id: number) => void;
 }) {
   const t = useT();
+  useFileIconsReady();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -191,6 +192,7 @@ function WebUrlLauncher({
   onOpenUrl: (url: string) => void;
 }) {
   const t = useT();
+  useFileIconsReady();
   const [open, setOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [error, setError] = useState(false);

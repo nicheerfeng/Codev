@@ -1,5 +1,5 @@
+import { createTauriLazyStore, isTauriRuntime } from "@/lib/tauriStore";
 import { appDbNotepadLoad, appDbNotepadSave } from "@/shared/ipc";
-import { LazyStore } from "@tauri-apps/plugin-store";
 import { create } from "zustand";
 import {
   createItem,
@@ -22,18 +22,8 @@ import {
 
 const STORE_PATH = "codev-notepad.json";
 const DATA_KEY = "notepad";
-const store = new LazyStore(STORE_PATH, { defaults: {}, autoSave: false });
+const store = createTauriLazyStore(STORE_PATH, { autoSave: false });
 let writes = Promise.resolve();
-
-function isTauriRuntime(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    Boolean(
-      (window as unknown as { __TAURI_INTERNALS__?: unknown })
-        .__TAURI_INTERNALS__,
-    )
-  );
-}
 
 function persist(pad: NotePad) {
   writes = writes
