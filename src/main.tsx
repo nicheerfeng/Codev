@@ -1,7 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import "./styles/globals.css";
 
-import { invoke } from "@tauri-apps/api/core";
+import { ptyCloseAll } from "@/shared/ipc";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import ReactDOM from "react-dom/client";
@@ -43,7 +43,7 @@ document.addEventListener("dragstart", blockHtml5DragStart);
 // Reap orphaned PTYs and seed boot directory & persisted UI state in parallel
 // before mounting React so startup avoids serial IPC latency.
 await Promise.all([
-  invoke("pty_close_all").catch(() => {}),
+  ptyCloseAll().catch(() => {}),
   initLaunchDir(),
   initUiState().catch((error) => console.error("读取界面状态失败", error)),
 ]);

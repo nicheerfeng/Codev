@@ -1,4 +1,11 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  webChildClose,
+  webChildHistory,
+  webChildNavigate,
+  webChildPrune,
+  webChildReload,
+  webChildSync,
+} from "@/shared/ipc";
 
 export type ChildWebviewBounds = {
   x: number;
@@ -71,7 +78,7 @@ export async function syncChildWebview(
   visible: boolean,
 ): Promise<void> {
   if (!isTauriWebRuntime()) return;
-  await invoke("web_child_sync", { tabId, url, bounds, visible });
+  await webChildSync({ tabId, url, bounds, visible });
 }
 
 /** 驱动已存在的原生子 WebView 导航到新地址。 */
@@ -80,13 +87,13 @@ export async function navigateChildWebview(
   url: string,
 ): Promise<void> {
   if (!isTauriWebRuntime()) return;
-  await invoke("web_child_navigate", { tabId, url });
+  await webChildNavigate(tabId, url);
 }
 
 /** 刷新指定网页标签的原生子 WebView。 */
 export async function reloadChildWebview(tabId: number): Promise<void> {
   if (!isTauriWebRuntime()) return;
-  await invoke("web_child_reload", { tabId });
+  await webChildReload(tabId);
 }
 
 /** 触发指定原生子 WebView 的历史记录后退或前进。 */
@@ -95,13 +102,13 @@ export async function historyChildWebview(
   direction: "back" | "forward",
 ): Promise<void> {
   if (!isTauriWebRuntime()) return;
-  await invoke("web_child_history", { tabId, direction });
+  await webChildHistory(tabId, direction);
 }
 
 /** 关闭单个网页标签对应的原生子 WebView。 */
 export async function closeChildWebview(tabId: number): Promise<void> {
   if (!isTauriWebRuntime()) return;
-  await invoke("web_child_close", { tabId });
+  await webChildClose(tabId);
 }
 
 /** 按当前存活的网页标签 ID 列表回收已关闭的原生子 WebView。 */
@@ -109,5 +116,5 @@ export async function pruneChildWebviews(
   liveTabIds: number[],
 ): Promise<void> {
   if (!isTauriWebRuntime()) return;
-  await invoke("web_child_prune", { liveTabIds });
+  await webChildPrune(liveTabIds);
 }

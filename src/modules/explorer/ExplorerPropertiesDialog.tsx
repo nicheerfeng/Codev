@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import {
+  fsPropertiesInspect,
+  fsPropertiesScanCancel,
+  fsPropertiesScanStart,
+} from "@/shared/ipc";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -121,13 +125,10 @@ export function ExplorerPropertiesDialog({
             setProgress(event.payload);
           },
         );
-        const initial = await invoke<InitialProperties>(
-          "fs_properties_inspect",
-          {
-            path,
-            workspace: currentWorkspaceEnv(),
-          },
-        );
+        const initial = await fsPropertiesInspect<InitialProperties>({
+          path,
+          workspace: currentWorkspaceEnv(),
+        });
         if (disposed) return;
         setInfo(initial);
         if (initial.needsScan) {
@@ -140,7 +141,7 @@ export function ExplorerPropertiesDialog({
             done: false,
             cancelled: false,
           });
-          await invoke("fs_properties_scan_start", {
+          await fsPropertiesScanStart({
             requestId,
             path,
             workspace: currentWorkspaceEnv(),
@@ -159,7 +160,7 @@ export function ExplorerPropertiesDialog({
       if (activeRequestId.current === requestId) {
         activeRequestId.current = null;
       }
-      void invoke("fs_properties_scan_cancel", { requestId }).catch(() => {});
+      void fsPropertiesScanCancel(requestId).catch(() => {});
     };
   }, [path]);
 
@@ -274,9 +275,7 @@ export function ExplorerPropertiesDialog({
                   onClick={() => {
                     const id = activeRequestId.current;
                     if (id) {
-                      void invoke("fs_properties_scan_cancel", {
-                        requestId: id,
-                      }).catch(() => {});
+                      void fsPropertiesScanCancel(id).catch(() => {});
                     }
                   }}
                 >

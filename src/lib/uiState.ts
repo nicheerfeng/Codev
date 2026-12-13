@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { appDbUiLoadAll, appDbUiSet } from "@/shared/ipc";
 import { LazyStore } from "@tauri-apps/plugin-store";
 
 const store = new LazyStore("codev-ui-state.json", {
@@ -33,7 +33,7 @@ export async function initUiState(
 ): Promise<void> {
   if (isTauriRuntime()) {
     try {
-      const fromDb = await invoke<Record<string, string>>("app_db_ui_load_all");
+      const fromDb = await appDbUiLoadAll();
       for (const [key, value] of Object.entries(fromDb)) {
         if (typeof value === "string") values.set(key, value);
       }
@@ -42,7 +42,7 @@ export async function initUiState(
         for (const [key, value] of entries) {
           if (typeof value !== "string" || values.has(key)) continue;
           values.set(key, value);
-          await invoke("app_db_ui_set", { key, value });
+          await appDbUiSet(key, value);
         }
       }
       for (const key of legacyKeys) {
@@ -50,7 +50,7 @@ export async function initUiState(
         const value = legacy.getItem(key);
         if (value === null) continue;
         values.set(key, value);
-        await invoke("app_db_ui_set", { key, value });
+        await appDbUiSet(key, value);
       }
       return;
     } catch (error) {
@@ -84,7 +84,7 @@ export const uiState = {
       .then(async () => {
         if (isTauriRuntime()) {
           try {
-            await invoke("app_db_ui_set", { key, value });
+            await appDbUiSet(key, value);
             return;
           } catch (error) {
             console.warn("SQLite 保存界面状态失败，回落到文件存储", error);

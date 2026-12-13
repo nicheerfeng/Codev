@@ -1,5 +1,5 @@
 import { createNativeFileDragGate } from "@/lib/nativeFileDrag";
-import { invoke } from "@tauri-apps/api/core";
+import { fsStat } from "@/shared/ipc";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef } from "react";
 
@@ -45,10 +45,7 @@ export function useWorkspaceFolderDrop({ onAddRoot }: Options): void {
         void Promise.all(
           payload.paths.map(async (rawPath) => {
             const path = rawPath.replace(/\\/g, "/");
-            const stat = await invoke<{ kind: "file" | "dir" | "symlink" }>(
-              "fs_stat",
-              { path },
-            ).catch(() => null);
+            const stat = await fsStat({ path }).catch(() => null);
             return stat?.kind === "dir" ? path : null;
           }),
         ).then((paths) => {

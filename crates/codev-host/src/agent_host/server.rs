@@ -1,4 +1,4 @@
-use super::{bridge::lock, coordinator::Host, protocol::*};
+use super::{bridge::lock, coordinator::Host, error::HostError, protocol::*};
 use axum::{
     extract::{
         ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
@@ -230,13 +230,26 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
                             continue;
                         }
                         let Ok(permit)=capacity.clone().try_acquire_owned()else{
-                            if !ws_send(&mut send, WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":false,"error":"并发请求过多"}).to_string().into())).await {
+                            let wire = HostError::RateLimited("并发请求过多".into()).to_wire();
+                            if !ws_send(&mut send, WsMessage::Text(json!({"type":"response","requestId":command.request_id,"ok":false,"error":wire.message,"errorCode":wire.code,"retryable":wire.retryable}).to_string().into())).await {
                                 break;
                             }
                             continue;
                         };
                         let host=host.clone();let principal=principal.clone();let replies=replies.clone();
-                        tokio::spawn(async move{let request_id=command.request_id.clone();let result=host.dispatch(&principal,command).await;let value=match result{Ok(data)=>json!({"type":"response","requestId":request_id,"ok":true,"data":data}),Err(error)=>json!({"type":"response","requestId":request_id,"ok":false,"error":error})};let _=replies.send(value).await;drop(permit);});
+                        tokio::spawn(async move{
+                            let request_id=command.request_id.clone();
+                            let result=host.dispatch(&principal,command).await;
+                            let value=match result{
+                                Ok(data)=>json!({"type":"response","requestId":request_id,"ok":true,"data":data}),
+                                Err(error)=>{
+                                    let wire = HostError::classify(error).to_wire();
+                                    json!({"type":"response","requestId":request_id,"ok":false,"error":wire.message,"errorCode":wire.code,"retryable":wire.retryable})
+                                }
+                            };
+                            let _=replies.send(value).await;
+                            drop(permit);
+                        });
                     },
                     Some(Ok(WsMessage::Close(_)))|None|Some(Err(_))=>break,
                     Some(Ok(WsMessage::Ping(bytes)))=>{if !ws_send(&mut send, WsMessage::Pong(bytes)).await {break;}},

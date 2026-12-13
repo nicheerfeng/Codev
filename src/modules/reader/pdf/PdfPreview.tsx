@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, fsAllowAsset } from "@/shared/ipc";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ExternalLinkIcon from "@hugeicons/core-free-icons/ExternalLinkIcon";
@@ -54,7 +54,7 @@ export const PdfPreview = memo(
         pages: viewer,
         search,
         source: async () => {
-          await invoke("fs_allow_asset", { path });
+          await fsAllowAsset({ path });
           return convertFileSrc(path);
         },
         onReady: setPages,

@@ -2,6 +2,7 @@ export {
   AgentHostClient,
   agentClient,
   getHostConnectionState,
+  HostRequestError,
   isHostConnected,
   useHostConnected,
 } from "./client";
@@ -49,6 +50,8 @@ export {
   type ForgeUploadedImage,
   type Frame,
   type Harness,
+  type HostErrorCode,
+  type HostErrorPayload,
   type HostEvent,
   type HostSnapshot,
   isBusy,

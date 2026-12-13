@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { appDbNotepadLoad, appDbNotepadSave } from "@/shared/ipc";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { create } from "zustand";
 import {
@@ -40,7 +40,7 @@ function persist(pad: NotePad) {
     .then(async () => {
       if (isTauriRuntime()) {
         try {
-          await invoke("app_db_notepad_save", { pad });
+          await appDbNotepadSave(pad);
           return;
         } catch (error) {
           console.warn("SQLite 保存记事本失败，回落到文件存储", error);
@@ -147,9 +147,7 @@ export const useNotePad = create<NotePadState>((set, get) => ({
     if (get().ready) return;
     if (isTauriRuntime()) {
       try {
-        const fromDb = await invoke<{ projects?: unknown[] }>(
-          "app_db_notepad_load",
-        );
+        const fromDb = await appDbNotepadLoad<{ projects?: unknown[] }>();
         if (Array.isArray(fromDb?.projects) && fromDb.projects.length > 0) {
           set({ ...normalizeNotePad(fromDb), ready: true });
           return;
@@ -157,7 +155,7 @@ export const useNotePad = create<NotePadState>((set, get) => ({
         const legacy = await store.get<unknown>(DATA_KEY).catch(() => null);
         if (legacy) {
           const normalized = normalizeNotePad(legacy);
-          await invoke("app_db_notepad_save", { pad: normalized });
+          await appDbNotepadSave(normalized);
           set({ ...normalized, ready: true });
           return;
         }

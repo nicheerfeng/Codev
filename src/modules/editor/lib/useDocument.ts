@@ -1,6 +1,6 @@
 import { usePreferencesStore } from "@/modules/settings";
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import { invoke } from "@tauri-apps/api/core";
+import { fsReadFile, fsStat, fsWriteFile } from "@/shared/ipc";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { detectEol, type Eol, normalizeToLf, restoreEol } from "./eol";
@@ -59,7 +59,7 @@ export function useDocument({ path, onDirtyChange }: Options) {
 
   const writeToDisk = useCallback(async () => {
     const content = bufferRef.current;
-    const mtime = await invoke<number>("fs_write_file", {
+    const mtime = await fsWriteFile({
       path,
       content: restoreEol(content, eolRef.current),
       workspace: currentWorkspaceEnv(),
@@ -76,7 +76,7 @@ export function useDocument({ path, onDirtyChange }: Options) {
   const saveNow = useCallback(async (): Promise<boolean> => {
     const known = diskMtimeRef.current;
     if (known !== null) {
-      const stat = await invoke<FileStat>("fs_stat", {
+      const stat = await fsStat<FileStat>({
         path,
         workspace: currentWorkspaceEnv(),
       }).catch(() => null);
@@ -128,7 +128,7 @@ export function useDocument({ path, onDirtyChange }: Options) {
 
   const readFromDisk = useCallback(
     (force: boolean) =>
-      invoke<ReadResult>("fs_read_file", {
+      fsReadFile<ReadResult>({
         path,
         workspace: currentWorkspaceEnv(),
         force,

@@ -1,4 +1,4 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri, setWindowMaterial } from "@/shared/ipc";
 import {
   createContext,
   useCallback,
@@ -169,7 +169,7 @@ export function ThemeProvider({
     if (!glass) delete root.dataset.nativeGlass;
     if (isTauri()) {
       const followSystem = mode === "system";
-      void invoke<boolean>("set_window_material", {
+      void setWindowMaterial({
         glass,
         dark: resolvedMode === "dark",
         followSystem,

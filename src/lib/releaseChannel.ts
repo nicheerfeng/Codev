@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { githubLatestRelease } from "@/shared/ipc";
 
 export const CODEV_REPO_URL = "https://github.com/nicheerfeng/Codev";
 export const CODEV_RELEASES_URL = `${CODEV_REPO_URL}/releases`;
@@ -59,13 +59,13 @@ export function formatReleaseNotes(body: string | null | undefined): string {
 export async function fetchLatestRelease(
   channel: "codev" | "pi",
 ): Promise<LatestRelease> {
-  const payload = await invoke<{
+  const payload = await githubLatestRelease<{
     latest?: string | null;
     name?: string | null;
     publishedAt?: string | null;
     notes?: string | null;
     releaseUrl?: string | null;
-  }>("github_latest_release", { channel });
+  }>(channel);
   return {
     latest: parseDottedVersion(payload.latest) ?? payload.latest ?? null,
     name: payload.name?.trim() || null,

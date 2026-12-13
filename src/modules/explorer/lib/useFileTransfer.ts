@@ -1,4 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  fsTransferCancel,
+  fsTransferExecute,
+  fsTransferUndo,
+} from "@/shared/ipc";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -126,7 +130,7 @@ export function useFileTransfer() {
       setEvent(initial);
 
       try {
-        const result = await invoke<TransferResult>("fs_transfer_execute", {
+        const result = await fsTransferExecute<TransferResult>({
           id,
           sources,
           destDir,
@@ -180,7 +184,7 @@ export function useFileTransfer() {
     activeRef.current = next;
     setEvent(next);
     try {
-      await invoke("fs_transfer_cancel", { id: current.id });
+      await fsTransferCancel(current.id);
     } catch (cause) {
       toast.info(String(cause));
     }
@@ -208,7 +212,7 @@ export function useFileTransfer() {
     activeRef.current = initial;
     setEvent(initial);
     try {
-      const result = await invoke<TransferResult>("fs_transfer_undo", {
+      const result = await fsTransferUndo<TransferResult>({
         id,
         sourceId,
       });

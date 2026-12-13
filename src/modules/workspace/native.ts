@@ -1,13 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
+import { ipcWorkspaceAuthorize, ipcWorkspaceCurrentDir } from "@/shared/ipc";
 import { currentWorkspaceEnv } from "./env";
 
 export function workspaceCurrentDir(): Promise<string> {
-  return invoke<string>("workspace_current_dir");
+  return ipcWorkspaceCurrentDir();
 }
 
 export function workspaceAuthorize(path: string): Promise<string> {
-  return invoke<string>("workspace_authorize", {
-    path,
-    workspace: currentWorkspaceEnv(),
-  });
+  return ipcWorkspaceAuthorize(path, currentWorkspaceEnv());
 }

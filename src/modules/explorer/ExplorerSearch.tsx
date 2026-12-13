@@ -11,7 +11,7 @@ import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, fsSearchCancel, fsSearchQuery } from "@/shared/ipc";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 import {
   Fragment,
@@ -200,7 +200,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
           onBatch.onmessage = (hits) => {
             if (alive) setResults((current) => [...current, ...hits]);
           };
-          const res = await invoke<SearchResult>("fs_search_query", {
+          const res = await fsSearchQuery<SearchResult, SearchHit>({
             requestId,
             root: rootPath,
             query: q,
@@ -226,8 +226,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
       return () => {
         alive = false;
         clearTimeout(handle);
-        if (started)
-          void invoke("fs_search_cancel", { requestId }).catch(() => {});
+        if (started) void fsSearchCancel(requestId).catch(() => {});
       };
     }, [query, retryToken, rootPath]);
 

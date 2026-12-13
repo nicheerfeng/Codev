@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { fsWatchAdd, fsWatchRemove } from "@/shared/ipc";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { currentWorkspaceEnv } from "./env";
 
@@ -8,7 +8,7 @@ type FsChangedPayload = { paths: string[] };
 
 export function watchAdd(paths: string[]): void {
   if (paths.length === 0) return;
-  void invoke("fs_watch_add", {
+  void fsWatchAdd({
     paths,
     workspace: currentWorkspaceEnv(),
   }).catch((error) => console.error("File watch registration failed:", error));
@@ -16,7 +16,7 @@ export function watchAdd(paths: string[]): void {
 
 export function watchRemove(paths: string[]): void {
   if (paths.length === 0) return;
-  void invoke("fs_watch_remove", {
+  void fsWatchRemove({
     paths,
     workspace: currentWorkspaceEnv(),
   }).catch(() => {});

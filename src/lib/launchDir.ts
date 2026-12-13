@@ -1,4 +1,9 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  getLaunchDir as ipcGetLaunchDir,
+  getLaunchFiles as ipcGetLaunchFiles,
+  getPendingOpenTargets as ipcGetPendingOpenTargets,
+  ipcWorkspaceCurrentDir,
+} from "@/shared/ipc";
 
 let cached: string | undefined;
 let explicitCached: string | undefined;
@@ -10,8 +15,8 @@ export type OpenTargetPayload = {
 
 export async function initLaunchDir(): Promise<void> {
   const [explicit, fallbackDir] = await Promise.all([
-    invoke<string | null>("get_launch_dir").catch(() => null),
-    invoke<string>("workspace_current_dir").catch(() => null),
+    ipcGetLaunchDir().catch(() => null),
+    ipcWorkspaceCurrentDir().catch(() => null),
   ]);
   explicitCached = explicit ? explicit.replace(/\\/g, "/") : undefined;
   const dir = explicit ?? fallbackDir;
@@ -31,9 +36,7 @@ export function getExplicitLaunchDir(): string | undefined {
 export async function consumePendingOpenTargets(): Promise<
   OpenTargetPayload[]
 > {
-  return invoke<OpenTargetPayload[]>("get_pending_open_targets").catch(
-    () => [],
-  );
+  return ipcGetPendingOpenTargets<OpenTargetPayload[]>().catch(() => []);
 }
 
 /**
@@ -42,6 +45,6 @@ export async function consumePendingOpenTargets(): Promise<
  * can't replay them. Returns [] when the app wasn't launched with a file.
  */
 export async function consumeLaunchFiles(): Promise<string[]> {
-  const files = await invoke<string[]>("get_launch_files").catch(() => []);
+  const files = await ipcGetLaunchFiles().catch(() => []);
   return files.map((f) => f.replace(/\\/g, "/"));
 }

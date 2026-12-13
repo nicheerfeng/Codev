@@ -41,8 +41,13 @@ import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
 import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
+import {
+  fsDelete,
+  fsGetFileClipboard,
+  fsRename,
+  fsStat,
+} from "@/shared/ipc";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
@@ -700,9 +705,7 @@ export const FileExplorer = memo(
 
     /** 查询系统文件剪贴板及其变更序号。 */
     const readExternalClipboard = useCallback(async () => {
-      return invoke<ExternalFileClipboard>("fs_get_file_clipboard").catch(
-        () => null,
-      );
+      return fsGetFileClipboard<ExternalFileClipboard>().catch(() => null);
     }, []);
 
     /** 刷新外部剪贴板快照，供右键菜单判断粘贴是否可用。 */
@@ -727,7 +730,7 @@ export const FileExplorer = memo(
     const detectClipboardKind = useCallback(async (paths: string[]) => {
       const stats = await Promise.all(
         paths.map((path) =>
-          invoke<{ kind: "file" | "dir" | "symlink" }>("fs_stat", {
+          fsStat({
             path,
             workspace: currentWorkspaceEnv(),
           }).catch(() => null),
@@ -829,7 +832,7 @@ export const FileExplorer = memo(
       async (paths: string[]) => {
         for (const path of paths) {
           try {
-            await invoke("fs_delete", {
+            await fsDelete({
               path,
               workspace: currentWorkspaceEnv(),
             });
@@ -864,10 +867,10 @@ export const FileExplorer = memo(
         try {
           let toDir = targetDirectory;
           if (!toDir) {
-            const stat = await invoke<{ kind: "file" | "dir" | "symlink" }>(
-              "fs_stat",
-              { path: destination, workspace: currentWorkspaceEnv() },
-            );
+            const stat = await fsStat({
+              path: destination,
+              workspace: currentWorkspaceEnv(),
+            });
             toDir = stat.kind === "dir" ? destination : parentPath(destination);
           }
           const norm = (value: string) =>
@@ -1055,7 +1058,7 @@ export const FileExplorer = memo(
         if (separator < 0) return;
         const to = `${root.slice(0, separator + 1)}${trimmed}`;
         try {
-          await invoke("fs_rename", {
+          await fsRename({
             from: root,
             to,
             workspace: currentWorkspaceEnv(),

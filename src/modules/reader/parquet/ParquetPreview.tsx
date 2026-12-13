@@ -16,8 +16,14 @@ import {
 import { openInDefaultApp } from "@/modules/reader/defaultApp";
 import { bindFileScroll } from "@/modules/reader/fileScroll";
 import { currentWorkspaceEnv } from "@/modules/workspace";
+import {
+  fsFindParquet,
+  fsReadParquetFullRows,
+  fsReadParquetMetadata,
+  fsReadParquetRowDetail,
+  fsReadParquetWindow,
+} from "@/shared/ipc";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { ClipboardEvent, ReactNode } from "react";
 import {
@@ -163,7 +169,7 @@ export const ParquetPreview = memo(
         const gen = generationRef.current;
         inFlightRef.current.add(pageIndex);
         try {
-          const window = await invoke<ParquetWindow>("fs_read_parquet_window", {
+          const window = await fsReadParquetWindow<ParquetWindow>({
             path,
             startRow: pageIndex * PARQUET_PAGE_SIZE,
             maxRows: PARQUET_PAGE_SIZE,
@@ -198,7 +204,7 @@ export const ParquetPreview = memo(
       metaRef.current = null;
       setMetaState({ kind: "loading" });
 
-      void invoke<ParquetMetadata>("fs_read_parquet_metadata", {
+      void fsReadParquetMetadata<ParquetMetadata>({
         path,
         workspace: currentWorkspaceEnv(),
       })
@@ -290,7 +296,7 @@ export const ParquetPreview = memo(
         }
         searchBusyRef.current = true;
         emitSearchStatus();
-        void invoke<ParquetSearchResult>("fs_find_parquet", {
+        void fsFindParquet<ParquetSearchResult>({
           path,
           query,
           caseSensitive: options.caseSensitive,
@@ -414,7 +420,7 @@ export const ParquetPreview = memo(
         setDetailLoading(true);
         setDetailError("");
         setDetailData(null);
-        void invoke<ParquetRowDetail>("fs_read_parquet_row_detail", {
+        void fsReadParquetRowDetail<ParquetRowDetail>({
           path,
           rowIndex,
           workspace: currentWorkspaceEnv(),
@@ -449,7 +455,7 @@ export const ParquetPreview = memo(
         });
       if (!hasTruncated) return;
       event.preventDefault();
-      void invoke<string>("fs_read_parquet_full_rows", {
+      void fsReadParquetFullRows({
         path,
         rowIndices: indexes,
         workspace: currentWorkspaceEnv(),

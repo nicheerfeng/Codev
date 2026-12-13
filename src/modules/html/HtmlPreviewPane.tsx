@@ -16,7 +16,7 @@ import {
   rememberFileScroll,
 } from "@/modules/reader";
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, fsAllowAsset, fsReadFile } from "@/shared/ipc";
 import {
   forwardRef,
   useCallback,
@@ -323,9 +323,9 @@ export const HtmlPreviewPane = forwardRef<EditorPaneHandle, Props>(
         setSource(null);
         setFrameSrc(htmlDocumentUrl(path, convertFileSrc));
       };
-      void invoke("fs_allow_asset", { path, recursiveDirectory: true })
+      void fsAllowAsset({ path, recursiveDirectory: true })
         .then(() =>
-          invoke<ReadResult>("fs_read_file", {
+          fsReadFile<ReadResult>({
             path,
             workspace: currentWorkspaceEnv(),
             force: true,

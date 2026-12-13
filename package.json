@@ -20,6 +20,8 @@
     "test:changed": "vitest run --changed --exclude .reference-cache/** --exclude docs/**",
     "check-types": "tsc --noEmit",
     "check-boundaries": "node scripts/check-boundaries.mjs",
+    "contracts:gen": "node scripts/contracts.mjs",
+    "contracts:check": "node scripts/contracts.mjs --check",
     "lint": "biome lint ./src",
     "lint:fix": "biome lint --write ./src",
     "format": "biome format --write ./src",

@@ -68,7 +68,7 @@ import {
   pruneChildWebviews,
   rememberRecentWebUrl,
 } from "@/modules/web";
-import { invoke } from "@tauri-apps/api/core";
+import { codevInstallStamp } from "@/shared/ipc";
 import {
   type ShortcutHandlers,
   type ShortcutId,
@@ -148,7 +148,6 @@ import {
   needsFirstLayout,
   shouldShowWelcome,
 } from "./lib/firstWorkspaceLayout";
-const codevInstallStamp = () => invoke<string | null>("codev_install_stamp");
 
 export default function App() {
   const dockVisibility = useDockVisibility();

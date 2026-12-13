@@ -1,5 +1,5 @@
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import { invoke } from "@tauri-apps/api/core";
+import { fsGrepInteractive } from "@/shared/ipc";
 import { useCallback } from "react";
 import { type AsyncQueryState, useAsyncQuery } from "./useAsyncQuery";
 
@@ -29,7 +29,7 @@ export function useContentSearch(
   const run = useCallback(
     async (q: string): Promise<ContentHit[]> => {
       if (roots.length === 0) return [];
-      const res = await invoke<GrepResponse>("fs_grep_interactive", {
+      const res = await fsGrepInteractive<GrepResponse>({
         pattern: q,
         roots,
         maxResults: LIMIT,

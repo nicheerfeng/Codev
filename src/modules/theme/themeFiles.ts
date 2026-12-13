@@ -1,5 +1,10 @@
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import { invoke } from "@tauri-apps/api/core";
+import {
+  fsCreateDir,
+  fsDelete,
+  fsStat,
+  fsWriteFile,
+} from "@/shared/ipc";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import type { Theme } from "./types";
@@ -27,14 +32,14 @@ export async function themeFilePath(id: string): Promise<string> {
 export async function writeThemeFile(theme: Theme): Promise<string> {
   const dir = await themesDir();
   const ws = currentWorkspaceEnv();
-  const dirExists = await invoke("fs_stat", { path: dir, workspace: ws })
+  const dirExists = await fsStat({ path: dir, workspace: ws })
     .then(() => true)
     .catch(() => false);
   if (!dirExists) {
-    await invoke("fs_create_dir", { path: dir, workspace: ws });
+    await fsCreateDir({ path: dir, workspace: ws });
   }
   const path = await join(dir, `${theme.id}${THEME_FILE_EXT}`);
-  await invoke("fs_write_file", {
+  await fsWriteFile({
     path,
     content: JSON.stringify(theme, null, 2),
     workspace: ws,
@@ -46,7 +51,7 @@ export async function writeThemeFile(theme: Theme): Promise<string> {
 export async function deleteThemeFile(id: string): Promise<void> {
   try {
     const path = await themeFilePath(id);
-    await invoke("fs_delete", { path, workspace: currentWorkspaceEnv() });
+    await fsDelete({ path, workspace: currentWorkspaceEnv() });
   } catch {
     /* file may not exist yet — nothing to clean up */
   }

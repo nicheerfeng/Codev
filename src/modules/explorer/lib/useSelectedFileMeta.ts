@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { fsStat } from "@/shared/ipc";
 import { useEffect, useState } from "react";
 import { currentWorkspaceEnv } from "@/modules/workspace";
 
@@ -31,7 +31,7 @@ export function useSelectedFileMeta(
       return;
     }
     let alive = true;
-    void invoke<FileStat>("fs_stat", {
+    void fsStat<FileStat>({
       path,
       workspace: currentWorkspaceEnv(),
     })

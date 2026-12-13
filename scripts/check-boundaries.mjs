@@ -5,6 +5,7 @@
  * 1. `lib/` and `shared/*` cannot depend on `modules/*`, `app/`, `settings/`, or `mobile/`.
  * 2. Cross-module imports into `modules/<name>` or `shared/<name>` must target the barrel (`index.ts`), never deep internal files.
  * 3. Zero circular dependencies across `lib`, `shared/*`, and `modules/*`.
+ * 4. Raw Tauri `invoke` from `@tauri-apps/api/core` is restricted to `src/shared/ipc/`.
  */
 
 import fs from "node:fs";
@@ -45,14 +46,27 @@ const importRe =
   /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g;
 const dynRe = /import\s*\(\s*["']([^"']+)["']\s*\)/g;
 
+const rawInvokeImportRe =
+  /import\s*\{[^}]*\binvoke\b[^}]*\}\s*from\s*["']@tauri-apps\/api\/core["']/m;
+const dynCoreImportRe = /import\s*\(\s*["']@tauri-apps\/api\/core["']\s*\)/m;
+
 const layeringErrors = [];
 const deepImportErrors = [];
+const rawInvokeErrors = [];
 const graph = new Map();
 
 for (const file of walk(srcRoot)) {
   const fromDomain = domainOf(file);
   const relFile = path.relative(srcRoot, file).replace(/\\/g, "/");
   const content = fs.readFileSync(file, "utf8");
+  if (
+    fromDomain !== "shared/ipc" &&
+    (rawInvokeImportRe.test(content) || dynCoreImportRe.test(content))
+  ) {
+    rawInvokeErrors.push(
+      `${relFile} (use typed facade in @/shared/ipc instead of @tauri-apps/api/core invoke)`,
+    );
+  }
   const specs = [];
   for (const m of content.matchAll(importRe)) specs.push(m[1]);
   for (const m of content.matchAll(dynRe)) specs.push(m[1]);
@@ -135,7 +149,12 @@ for (const node of checkedNodes) {
   if (!visited.has(node)) dfs(node);
 }
 
-if (layeringErrors.length || deepImportErrors.length || cycles.length) {
+if (
+  layeringErrors.length ||
+  deepImportErrors.length ||
+  cycles.length ||
+  rawInvokeErrors.length
+) {
   if (layeringErrors.length) {
     console.error(`\n[Layering Violations: ${layeringErrors.length}]`);
     for (const err of layeringErrors) console.error(`  - ${err}`);
@@ -148,9 +167,13 @@ if (layeringErrors.length || deepImportErrors.length || cycles.length) {
     console.error(`\n[Circular Dependencies: ${cycles.length}]`);
     for (const c of cycles) console.error(`  - ${c}`);
   }
+  if (rawInvokeErrors.length) {
+    console.error(`\n[Raw Tauri Invoke Violations: ${rawInvokeErrors.length}]`);
+    for (const err of rawInvokeErrors) console.error(`  - ${err}`);
+  }
   process.exit(1);
 }
 
 console.log(
-  `check-boundaries passed: 0 layering violations, 0 deep imports, 0 circular dependencies (${checkedNodes.length} domains checked).`,
+  `check-boundaries passed: 0 layering violations, 0 deep imports, 0 circular dependencies, 0 raw invoke leaks (${checkedNodes.length} domains checked).`,
 );

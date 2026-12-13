@@ -1,4 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  fsCreateDir,
+  fsCreateFile,
+  fsDelete,
+  fsReadDir,
+  fsRename,
+} from "@/shared/ipc";
 import { uiState } from "@/lib/uiState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentWorkspaceEnv } from "@/modules/workspace";
@@ -161,7 +167,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
       setNodes((s) => ({ ...s, [path]: { status: "loading" } }));
     }
     try {
-      const entries = await invoke<DirEntry[]>("fs_read_dir", {
+      const entries = await fsReadDir<DirEntry[]>({
         path,
         showHidden: showHiddenRef.current,
         workspace: currentWorkspaceEnv(),
@@ -403,12 +409,14 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         return;
       }
       const path = joinPath(pendingCreate.parentPath, trimmed);
-      const cmd =
-        pendingCreate.kind === "dir" ? "fs_create_dir" : "fs_create_file";
+      const create =
+        pendingCreate.kind === "dir" ? fsCreateDir : fsCreateFile;
       try {
-        await invoke(cmd, { path, workspace: currentWorkspaceEnv() });
+        await create({ path, workspace: currentWorkspaceEnv() });
         await fetchChildren(pendingCreate.parentPath);
       } catch (e) {
+        const cmd =
+          pendingCreate.kind === "dir" ? "fs_create_dir" : "fs_create_file";
         console.error(`${cmd} failed:`, e);
       } finally {
         setPendingCreate(null);
@@ -471,7 +479,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
       }
       const to = joinPath(parent, trimmed);
       try {
-        await invoke("fs_rename", {
+        await fsRename({
           from: renaming,
           to,
           workspace: currentWorkspaceEnv(),
@@ -491,7 +499,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
   const deletePath = useCallback(
     async (path: string) => {
       try {
-        await invoke("fs_delete", { path, workspace: currentWorkspaceEnv() });
+        await fsDelete({ path, workspace: currentWorkspaceEnv() });
         options?.onPathDeleted?.(path);
         await fetchChildren(dirname(path));
       } catch (e) {
@@ -515,7 +523,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         return;
       }
       try {
-        await invoke("fs_rename", {
+        await fsRename({
           from,
           to,
           workspace: currentWorkspaceEnv(),

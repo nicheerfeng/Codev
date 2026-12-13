@@ -3,8 +3,16 @@ import { ImageViewport } from "@/modules/reader";
 import { ParquetPreview } from "@/modules/reader";
 import { PdfPreview } from "@/modules/reader";
 import { currentWorkspaceEnv } from "@/modules/workspace";
+import {
+  convertFileSrc,
+  fsAllowAsset,
+  fsFindText,
+  fsReadAssetBytes,
+  fsReadFullTextLines,
+  fsReadTextLinePreviews,
+  fsReplaceText,
+} from "@/shared/ipc";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { ClipboardEvent, ReactNode } from "react";
 import {
@@ -278,17 +286,14 @@ const TextWindowPreview = forwardRef<
     async (startLine: number, startOffset: number, replace = false) => {
       const generation = fetchRef.current + 1;
       fetchRef.current = generation;
-      const window = await invoke<TextLinePreviewWindow>(
-        "fs_read_text_line_previews",
-        {
-          path,
-          startLine,
-          startOffset,
-          maxLines: LINE_PREVIEW_PAGE,
-          previewChars: 240,
-          workspace: currentWorkspaceEnv(),
-        },
-      );
+      const window = await fsReadTextLinePreviews<TextLinePreviewWindow>({
+        path,
+        startLine,
+        startOffset,
+        maxLines: LINE_PREVIEW_PAGE,
+        previewChars: 240,
+        workspace: currentWorkspaceEnv(),
+      });
       if (generation !== fetchRef.current) return window;
       const current = stateRef.current;
       const next = mergePreviewWindow(
@@ -391,7 +396,7 @@ const TextWindowPreview = forwardRef<
       }
       searchBusyRef.current = true;
       emitSearchStatus();
-      void invoke<TextSearchResult>("fs_find_text", {
+      void fsFindText<TextSearchResult>({
         path,
         query,
         caseSensitive: options.caseSensitive,
@@ -467,7 +472,7 @@ const TextWindowPreview = forwardRef<
         const match = matchesRef.current[currentMatchRef.current];
         const query = queryRef.current;
         if (!match || !query) return 0;
-        const replaced = await invoke<number>("fs_replace_text", {
+        const replaced = await fsReplaceText({
           path,
           query,
           replacement,
@@ -485,7 +490,7 @@ const TextWindowPreview = forwardRef<
       replaceAll: async (replacement: string) => {
         const query = queryRef.current;
         if (!query) return 0;
-        const replaced = await invoke<number>("fs_replace_text", {
+        const replaced = await fsReplaceText({
           path,
           query,
           replacement,
@@ -542,7 +547,7 @@ const TextWindowPreview = forwardRef<
     const offsets = collectLineOffsets(indexes, state.lines);
     if (offsets.length === 0) return;
     event.preventDefault();
-    void invoke<string>("fs_read_full_text_lines", {
+    void fsReadFullTextLines({
       path,
       offsets,
       workspace: currentWorkspaceEnv(),
@@ -664,7 +669,7 @@ export function AssetPreview({
     const loadAsset = async () => {
       try {
         if (isImage) {
-          const bytes = await invoke<number[]>("fs_read_asset_bytes", {
+          const bytes = await fsReadAssetBytes({
             path,
             workspace: currentWorkspaceEnv(),
           });
@@ -676,7 +681,7 @@ export function AssetPreview({
           else setSource(objectUrl);
           return;
         }
-        await invoke("fs_allow_asset", { path });
+        await fsAllowAsset({ path });
         if (!cancelled) setSource(convertFileSrc(path));
       } catch (error) {
         if (!cancelled) setAssetError(String(error));

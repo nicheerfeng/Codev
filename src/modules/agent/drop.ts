@@ -5,11 +5,8 @@ import { notifyAgent, resolveAgentImageSupport, useAgentStore } from "./store";
 
 async function detectKind(path: string): Promise<"file" | "dir"> {
   try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const stat = await invoke<{ isDir?: boolean; is_dir?: boolean }>(
-      "fs_stat",
-      { path },
-    );
+    const { fsStat } = await import("@/shared/ipc");
+    const stat = await fsStat<{ isDir?: boolean; is_dir?: boolean }>({ path });
     if (stat?.isDir || stat?.is_dir) return "dir";
     return "file";
   } catch {

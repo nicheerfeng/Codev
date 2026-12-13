@@ -1,26 +1,11 @@
-export type ConnectionOptions = { endpoint: string; token: string };
+import type { Capabilities } from "./generated/contracts";
+export type {
+  Capabilities,
+  HostErrorCode,
+  HostErrorPayload,
+} from "./generated/contracts";
 
-export type Capabilities = {
-  supportsResume: boolean;
-  supportsFork: boolean;
-  supportsThinking: boolean;
-  supportsPermission: boolean;
-  supportsImages: boolean;
-  supportsFileMentions: boolean;
-  supportsQueue: boolean;
-  supportsCompaction: boolean;
-  supportsModelSelection: boolean;
-  supportsSkills: boolean;
-  supportsExtensionUi: boolean;
-  supportsContextUsage: boolean;
-  autoConnectOnCreate?: boolean;
-  supportsOfflineModelConfig?: boolean;
-  supportsWorkspaceSkills?: boolean;
-  supportsSlashSkillInvocation?: boolean;
-  supportsBackgroundSteerWait?: boolean;
-  supportsPartialFork?: boolean;
-  isDesktopOnlyManaged?: boolean;
-};
+export type ConnectionOptions = { endpoint: string; token: string };
 
 export type Harness = {
   id: string;

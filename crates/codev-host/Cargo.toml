@@ -8,6 +8,10 @@ license.workspace = true
 name = "codev-server"
 path = "src/bin/codev-server.rs"
 
+[[bin]]
+name = "export-contracts"
+path = "src/bin/export-contracts.rs"
+
 [dependencies]
 codev-db = { path = "../codev-db" }
 axum = { version = "0.8", features = ["ws"] }
@@ -23,11 +27,13 @@ serde_yaml = "0.9"
 sha2 = "0.10"
 subtle = "2"
 tempfile = "3"
+thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 toml = "0.9"
 toml_edit = "0.25"
 tower-http = { version = "0.6", features = ["fs", "limit"] }
 trash = "5"
+ts-rs = "12"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }

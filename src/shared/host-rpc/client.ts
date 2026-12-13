@@ -1,6 +1,27 @@
 import { useSyncExternalStore } from "react";
 import { HOST_OPS, type HostOperation } from "./protocolOps";
-import type { ConnectionOptions, Frame, HostSnapshot } from "./types";
+import type {
+  ConnectionOptions,
+  Frame,
+  HostErrorCode,
+  HostSnapshot,
+} from "./types";
+
+export class HostRequestError extends Error {
+  readonly code: HostErrorCode;
+  readonly retryable: boolean;
+
+  constructor(
+    message: string,
+    code: HostErrorCode = "INTERNAL",
+    retryable = false,
+  ) {
+    super(message);
+    this.name = "HostRequestError";
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
 
 type WireCommand = {
   requestId: string;
@@ -162,7 +183,19 @@ export class AgentHostClient {
         clearTimeout(pending.timer);
         this.pending.delete(id);
         if (data.ok) pending.resolve(data.data);
-        else pending.reject(new Error(String(data.error ?? "主机请求失败")));
+        else {
+          const code =
+            typeof data.errorCode === "string"
+              ? (data.errorCode as HostErrorCode)
+              : "INTERNAL";
+          pending.reject(
+            new HostRequestError(
+              String(data.error ?? "主机请求失败"),
+              code,
+              Boolean(data.retryable),
+            ),
+          );
+        }
         return;
       }
       if (data.type === "snapshot" || data.type === "resync") {

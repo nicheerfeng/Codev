@@ -1,5 +1,5 @@
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, ptyClose, ptyOpen, ptyResize, ptyWrite } from "@/shared/ipc";
 
 const textEncoder = new TextEncoder();
 
@@ -23,7 +23,7 @@ export async function openPty(
   shell?: string,
   paneId?: number,
 ): Promise<PtySession> {
-  return openTerminal("pty_open", cols, rows, handlers, {
+  return openTerminal(cols, rows, handlers, {
     cwd: cwd ?? null,
     workspace: currentWorkspaceEnv(),
     shell: shell ?? null,
@@ -32,7 +32,6 @@ export async function openPty(
 }
 
 async function openTerminal(
-  command: "pty_open",
   cols: number,
   rows: number,
   handlers: PtyHandlers,
@@ -57,27 +56,31 @@ async function openTerminal(
     releaseHandlers();
   };
 
-  const id = await invoke<number>(command, {
+  const id = await ptyOpen({
     cols,
     rows,
-    ...options,
+    ...(options as {
+      cwd?: string | null;
+      workspace?: unknown;
+      shell?: string | null;
+      paneId?: number | null;
+    }),
     onData,
     onExit,
   });
 
   let closed = false;
-  const headers = { "x-pty-id": String(id) };
 
   return {
     id,
     // Raw bytes + id header: no JSON round-trip on the per-keystroke path.
-    write: (data) => invoke("pty_write", textEncoder.encode(data), { headers }),
-    resize: (c, r) => invoke("pty_resize", { id, cols: c, rows: r }),
+    write: (data) => ptyWrite(id, textEncoder.encode(data)),
+    resize: (c, r) => ptyResize(id, c, r),
     close: async () => {
       if (closed) return;
       closed = true;
       try {
-        await invoke("pty_close", { id });
+        await ptyClose(id);
       } finally {
         releaseHandlers();
       }

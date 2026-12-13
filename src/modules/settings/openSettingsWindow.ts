@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { openSettingsWindow as ipcOpenSettingsWindow } from "@/shared/ipc";
 
 /** 打开单页面设置窗口。 */
 export async function openSettingsWindow(): Promise<void> {
-  await invoke("open_settings_window");
+  await ipcOpenSettingsWindow();
 }

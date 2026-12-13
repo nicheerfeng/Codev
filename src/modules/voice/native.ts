@@ -1,4 +1,11 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  voiceAsrStart,
+  voiceConfigCopyToCodex,
+  voiceConfigList,
+  voiceConfigReadSecret,
+  voiceConfigSave,
+  voiceTtsStart,
+} from "@/shared/ipc";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   VoiceConfigInput,
@@ -10,39 +17,36 @@ import type {
 export const VOICE_EVENT = "codev://voice";
 
 export function listVoiceConfig(): Promise<VoiceConfigView> {
-  return invoke<VoiceConfigView>("voice_config_list");
+  return voiceConfigList<VoiceConfigView>();
 }
 
 export function readVoiceSecret(scope: VoiceScope): Promise<string> {
-  return invoke<string>("voice_config_read_secret", { scope });
+  return voiceConfigReadSecret(scope);
 }
 
 export function saveVoiceConfig(
   scope: VoiceScope,
   input: VoiceConfigInput,
 ): Promise<VoiceConfigView> {
-  return invoke<VoiceConfigView>("voice_config_save", { scope, input });
+  return voiceConfigSave<VoiceConfigView>(scope, input);
 }
 
 export function copyPiVoiceToCodex(): Promise<VoiceConfigView> {
-  return invoke<VoiceConfigView>("voice_config_copy_to_codex");
+  return voiceConfigCopyToCodex<VoiceConfigView>();
 }
 
 export function startVoiceAsr(
   scope: VoiceScope,
   audio: Uint8Array,
 ): Promise<number> {
-  return invoke<number>("voice_asr_start", {
-    scope,
-    audio: Array.from(audio),
-  });
+  return voiceAsrStart(scope, Array.from(audio));
 }
 
 export function startVoiceTts(
   scope: VoiceScope,
   text: string,
 ): Promise<number> {
-  return invoke<number>("voice_tts_start", { scope, text });
+  return voiceTtsStart(scope, text);
 }
 
 export function onVoiceStream(

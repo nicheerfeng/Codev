@@ -3,7 +3,7 @@ import { currentWorkspaceEnv } from "@/modules/workspace";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
-import { invoke } from "@tauri-apps/api/core";
+import { fsReadFile } from "@/shared/ipc";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   parseMarkdownHeadings,
@@ -45,7 +45,7 @@ export function MarkdownToc({ path, source, viewportRef, onJump }: Props) {
   useEffect(() => {
     if (source != null) return;
     let cancelled = false;
-    void invoke<{ kind: string; content?: string }>("fs_read_file", {
+    void fsReadFile({
       path,
       workspace: currentWorkspaceEnv(),
     }).then((result) => {

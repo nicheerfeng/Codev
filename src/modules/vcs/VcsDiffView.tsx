@@ -5,7 +5,7 @@ import { isHtmlPath, isMarkdownPath } from "@/lib/utils";
 import { usePreferencesStore } from "@/modules/settings";
 import { Button } from "@/components/ui/button";
 import { currentWorkspaceEnv } from "@/modules/workspace";
-import { invoke } from "@tauri-apps/api/core";
+import { fsStat } from "@/shared/ipc";
 import { buildSharedExtensions } from "@/modules/editor";
 import { useEditorThemeExt } from "@/modules/editor";
 import { mergeConflictAcceptBoth, parseUnifiedHunks } from "@/modules/vcs/hunks";
@@ -158,7 +158,7 @@ export function VcsDiffView({
   const [availablePath, setAvailablePath] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    void invoke<{ kind: string }>("fs_stat", { path: filePath, workspace: currentWorkspaceEnv() })
+    void fsStat({ path: filePath, workspace: currentWorkspaceEnv() })
       .then(stat => { if (active) setAvailablePath(stat.kind === "file" ? filePath : null); })
       .catch(() => { if (active) setAvailablePath(null); });
     return () => { active = false; };

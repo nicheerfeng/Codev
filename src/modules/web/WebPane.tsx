@@ -10,8 +10,8 @@ import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
 import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import RefreshIcon from "@hugeicons/core-free-icons/RefreshIcon";
+import { webProbeUrl } from "@/shared/ipc";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   useCallback,
@@ -319,7 +319,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
         if (!signal.cancelled) setLoading(false);
       }, 12000);
 
-      void invoke<WebProbeResult>("web_probe_url", { url: targetUrl })
+      void webProbeUrl<WebProbeResult>(targetUrl)
         .then((result) => {
           if (!signal.cancelled) setProbe(result);
         })
@@ -361,7 +361,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
       (event) => {
         const failedUrl = event.payload?.url;
         if (!failedUrl || cancelled) return;
-        void invoke<WebProbeResult>("web_probe_url", { url: failedUrl })
+        void webProbeUrl<WebProbeResult>(failedUrl)
           .then((result) => {
             if (cancelled || !result.frameBlocked) return;
             setBlockedJump({

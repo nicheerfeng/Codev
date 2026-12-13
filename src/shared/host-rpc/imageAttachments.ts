@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { fsReadAssetBytes } from "../ipc";
 import type { AgentImage } from "./types";
 
 export type PiPathAttachment = {
@@ -235,7 +235,7 @@ export async function readPathImage(
   path: string,
   workspace: ImageWorkspaceRef = { kind: "local" },
 ): Promise<AgentImage> {
-  const bytes = await invoke<number[]>("fs_read_asset_bytes", {
+  const bytes = await fsReadAssetBytes({
     path,
     workspace,
   });

@@ -1094,10 +1094,8 @@ export const useAgentStore = create<State>((set, get) => ({
   initDesktop: () => {
     if (desktopInit) return desktopInit;
     desktopInit = (async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const connection = await invoke<ConnectionOptions>(
-        "agent_host_bootstrap",
-      );
+      const { agentHostBootstrap } = await import("@/shared/ipc");
+      const connection = await agentHostBootstrap<ConnectionOptions>();
       establish(connection, false);
     })().catch((error) => {
       desktopInit = null;

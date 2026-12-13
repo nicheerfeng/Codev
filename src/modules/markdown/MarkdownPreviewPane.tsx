@@ -6,7 +6,7 @@ import {
   type TextSearchOptions,
   type TextSearchStatus,
 } from "@/shared/text-search";
-import { invoke } from "@tauri-apps/api/core";
+import { fsReadFile, fsReplaceText } from "@/shared/ipc";
 import {
   forwardRef,
   memo,
@@ -348,7 +348,7 @@ export const MarkdownPreviewPane = forwardRef<EditorPaneHandle, Props>(
     const loadContent = useCallback(async () => {
       setStatus({ kind: "loading" });
       try {
-        const res = await invoke<ReadResult>("fs_read_file", {
+        const res = await fsReadFile<ReadResult>({
           path,
           workspace: currentWorkspaceEnv(),
         });
@@ -441,7 +441,7 @@ export const MarkdownPreviewPane = forwardRef<EditorPaneHandle, Props>(
           const query = queryRef.current;
           const offset = matchesRef.current[index];
           if (!query || offset === undefined) return 0;
-          const replaced = await invoke<number>("fs_replace_text", {
+          const replaced = await fsReplaceText({
             path,
             query,
             replacement,
@@ -459,7 +459,7 @@ export const MarkdownPreviewPane = forwardRef<EditorPaneHandle, Props>(
         replaceAll: async (replacement: string) => {
           const query = queryRef.current;
           if (!query) return 0;
-          const replaced = await invoke<number>("fs_replace_text", {
+          const replaced = await fsReplaceText({
             path,
             query,
             replacement,

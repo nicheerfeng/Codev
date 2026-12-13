@@ -2,7 +2,7 @@ import {
   open as openDialog,
   save as saveDialog,
 } from "@tauri-apps/plugin-dialog";
-import { invoke } from "@tauri-apps/api/core";
+import { fsReadFile, fsWriteFile } from "@/shared/ipc";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { isActiveItem, isActiveProject, notepadToMarkdown } from "./model";
@@ -55,10 +55,7 @@ export function NoteTrashView() {
         filters: [{ name: "记事本文件", extensions: ["json", "md", "txt"] }],
       });
       if (!selected || typeof selected !== "string") return;
-      const result = await invoke<{ kind: string; content?: string }>(
-        "fs_read_file",
-        { path: selected },
-      );
+      const result = await fsReadFile({ path: selected });
       if (result.kind !== "text" || typeof result.content !== "string") {
         toast.error("所选文件不是可读文本");
         return;
@@ -88,7 +85,7 @@ export function NoteTrashView() {
       });
       if (!target || typeof target !== "string") return;
       const md = notepadToMarkdown({ projects });
-      await invoke("fs_write_file", { path: target, content: md });
+      await fsWriteFile({ path: target, content: md });
       toast.success("已导出为 Markdown 文件");
     } catch (error) {
       toast.error("导出失败", {

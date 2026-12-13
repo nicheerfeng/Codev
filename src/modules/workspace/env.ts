@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { wslHome, wslListDistros } from "@/shared/ipc";
 import { create } from "zustand";
 import { setLastWslDistro } from "@/modules/settings";
 
@@ -35,7 +35,7 @@ export const useWorkspaceEnvStore = create<State>((set) => ({
   refreshDistros: async () => {
     set({ loading: true, error: null });
     try {
-      const distros = await invoke<WslDistro[]>("wsl_list_distros");
+      const distros = await wslListDistros<WslDistro[]>();
       set({ distros, loading: false });
       return distros;
     } catch (e) {
@@ -56,5 +56,5 @@ export function parseWorkspaceScopeKey(key: string): WorkspaceEnv {
 }
 
 export async function getWslHome(distro: string): Promise<string> {
-  return invoke<string>("wsl_home", { distro });
+  return wslHome(distro);
 }

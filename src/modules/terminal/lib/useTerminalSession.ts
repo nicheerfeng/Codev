@@ -1,7 +1,7 @@
 import { ensureMonoFontsLoaded } from "@/lib/fonts";
 import { registerTerminalLeafDisposer } from "@/shared/terminal-panes";
 import { usePreferencesStore } from "@/modules/settings";
-import { invoke } from "@tauri-apps/api/core";
+import { ptyHasForegroundJob, ptyHasForegroundProcess } from "@/shared/ipc";
 import type { SearchAddon } from "@xterm/addon-search";
 import {
   useCallback,
@@ -230,7 +230,7 @@ async function leafHasForegroundJob(leafId: number): Promise<boolean> {
   const s = sessions.get(leafId);
   if (!s?.pty || s.shellExited) return false;
   try {
-    return await invoke<boolean>("pty_has_foreground_job", { id: s.pty.id });
+    return await ptyHasForegroundJob(s.pty.id);
   } catch (e) {
     console.error("[Codev] pty_has_foreground_job failed for leaf", leafId, e);
     return false;
@@ -663,9 +663,7 @@ export async function leafHasForegroundProcess(
   const s = sessions.get(leafId);
   if (!s?.pty || s.shellExited) return false;
   try {
-    const result = await invoke<boolean>("pty_has_foreground_process", {
-      id: s.pty.id,
-    });
+    const result = await ptyHasForegroundProcess(s.pty.id);
     return result;
   } catch (e) {
     console.error(
