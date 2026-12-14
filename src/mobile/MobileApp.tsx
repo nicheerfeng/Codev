@@ -7,6 +7,7 @@ import {
   writeString,
 } from "@/lib/clientStorage";
 import { AgentPane, useAgentStore } from "@/modules/agent";
+import { RemoteDirectoryPickerModal } from "@/modules/explorer";
 import { ForgeInboxPanel, useForgeStore } from "@/modules/forge";
 import {
   type OpenVcsDiffInput,
@@ -17,7 +18,11 @@ import {
   useVcsStore,
 } from "@/modules/vcs";
 import { agentClient } from "@/shared/host-rpc";
+import { getPlatformCapabilities } from "@/shared/platform";
+import { getWebRemoteTransport } from "@/shared/transport";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { RemoteFilesWorkspace } from "./RemoteFilesWorkspace";
+import { RemoteTerminalWorkspace } from "./RemoteTerminalWorkspace";
 
 const TOKEN_KEY = STORAGE_KEYS.agentDeviceToken;
 const nonceFromLink = () =>
@@ -52,9 +57,24 @@ export function MobileApp() {
   const [connecting, setConnecting] = useState(false);
   const [hostOffline, setHostOffline] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
-  const [mobileTab, setMobileTab] = useState<"agent" | "vcs" | "forge">(
-    "agent",
+  const [mobileTab, setMobileTab] = useState<
+    "agent" | "files" | "terminal" | "vcs" | "forge"
+  >("agent");
+  const [wideViewport, setWideViewport] = useState<boolean>(
+    () => typeof window !== "undefined" && window.innerWidth >= 960,
   );
+  const [dirPickerOpen, setDirPickerOpen] = useState(false);
+  const [dismissHttpNotice, setDismissHttpNotice] = useState(false);
+  const platform = useMemo(() => getPlatformCapabilities(), []);
+  const agentConnection = useAgentStore((s) => s.connection);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 960px)");
+    const onChange = () => setWideViewport(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const [selectedVcsRoot, setSelectedVcsRoot] = useState<string | null>(null);
   const [activeDiff, setActiveDiff] = useState<OpenVcsDiffInput | null>(null);
   const [activeHistory, setActiveHistory] = useState<{
@@ -143,6 +163,8 @@ export function MobileApp() {
         if (!response.ok) {
           throw new Error(`代理主机暂时不可用（HTTP ${response.status}）`);
         }
+        // Issue Plane C HttpOnly session cookie so <img>/<iframe src="/v1/fs/blob"> works seamlessly.
+        void getWebRemoteTransport().ensureSessionCookie();
         useAgentStore.getState().connectRemote({
           endpoint: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/ws`,
           token,
@@ -275,6 +297,7 @@ export function MobileApp() {
     }
   };
   if (token && !connecting && !hostOffline) {
+    const showHttpBanner = !platform.isSecureContext && !dismissHttpNotice;
     return (
       <div className="flex h-dvh w-screen flex-col overflow-hidden bg-background">
         <nav className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 bg-card px-2 text-xs">
@@ -284,6 +307,20 @@ export function MobileApp() {
             className={`rounded px-2.5 py-1 font-medium ${mobileTab === "agent" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
           >
             Agent
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("files")}
+            className={`rounded px-2.5 py-1 font-medium ${mobileTab === "files" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
+          >
+            文件
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("terminal")}
+            className={`rounded px-2.5 py-1 font-medium ${mobileTab === "terminal" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
+          >
+            终端
           </button>
           <button
             type="button"
@@ -325,13 +362,58 @@ export function MobileApp() {
               })}
             </select>
           )}
+          <div className="ml-auto flex items-center gap-1.5">
+            {agentConnection !== "connected" && (
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                重连中…
+              </span>
+            )}
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              title="浏览宿主机目录并添加工作区"
+              onClick={() => setDirPickerOpen(true)}
+            >
+              + 工作区
+            </Button>
+          </div>
         </nav>
-        <div className="min-h-0 flex-1 overflow-hidden">
-          {mobileTab === "agent" ? (
+
+        {showHttpBanner && (
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">
+            <span>
+              当前为明文 HTTP 访问，剪贴板/语音/PWA 受浏览器安全上下文限制；建议在宿主机启用 Tailscale Serve HTTPS。
+            </span>
+            <button
+              type="button"
+              className="shrink-0 text-foreground/70 hover:text-foreground"
+              onClick={() => setDismissHttpNotice(true)}
+            >
+              知道了
+            </button>
+          </div>
+        )}
+
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          {/* Keep mounted tabs alive on wide viewports / reconnects so editor drafts & PTY streams stay intact */}
+          <div className={mobileTab === "agent" ? "h-full w-full" : "hidden"}>
             <Suspense fallback={null}>
-              <AgentPane mobile />
+              <AgentPane mobile={!wideViewport} />
             </Suspense>
-          ) : mobileTab === "vcs" ? (
+          </div>
+          <div className={mobileTab === "files" ? "h-full w-full" : "hidden"}>
+            <RemoteFilesWorkspace
+              workspaceRoots={workspaceRoots}
+              activeRoot={activeWorkspaceCwd}
+              onSelectRoot={(cwd) => setSelectedVcsRoot(cwd)}
+              onOpenDirectoryPicker={() => setDirPickerOpen(true)}
+            />
+          </div>
+          <div className={mobileTab === "terminal" ? "h-full w-full" : "hidden"}>
+            <RemoteTerminalWorkspace activeRoot={activeWorkspaceCwd} />
+          </div>
+          {mobileTab === "vcs" && (
             activeDiff ? (
               <div className="flex h-full flex-col overflow-hidden">
                 <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
@@ -396,7 +478,8 @@ export function MobileApp() {
                 onSwitchWorkspaceRoot={(cwd) => setSelectedVcsRoot(cwd)}
               />
             )
-          ) : (
+          )}
+          {mobileTab === "forge" && (
             <Suspense fallback={null}>
               <ForgeInboxPanel
                 workspaceRoots={workspaceRoots}
@@ -405,6 +488,18 @@ export function MobileApp() {
             </Suspense>
           )}
         </div>
+
+        <RemoteDirectoryPickerModal
+          open={dirPickerOpen}
+          onOpenChange={setDirPickerOpen}
+          onSelect={(cwd) => {
+            void useAgentStore
+              .getState()
+              .addWorkspace(cwd)
+              .then(() => setSelectedVcsRoot(cwd))
+              .catch(() => {});
+          }}
+        />
       </div>
     );
   }
