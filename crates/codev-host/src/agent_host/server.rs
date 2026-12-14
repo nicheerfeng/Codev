@@ -221,14 +221,27 @@ async fn workspaces(State(host): State<Arc<Host>>, headers: HeaderMap) -> Respon
         Err(e) => e,
     }
 }
+fn tailscale_serve_user_login(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("tailscale-user-login")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 async fn pair_options(
     State(host): State<Arc<Host>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Extension(source): Extension<ListenerSource>,
+    headers: HeaderMap,
 ) -> Response {
-    let tailscale_sso_available = source != ListenerSource::Loopback
-        && host.tailscale_sso_enabled()
-        && tailscale::is_tailscale_ip(peer.ip());
+    let via_serve_proxy = peer.ip().is_loopback()
+        && host.remote_active()
+        && tailscale_serve_user_login(&headers).is_some();
+    let tailscale_sso_available = host.tailscale_sso_enabled()
+        && ((source != ListenerSource::Loopback && tailscale::is_tailscale_ip(peer.ip()))
+            || via_serve_proxy);
     Json(json!({
         "tailscaleSsoAvailable": tailscale_sso_available,
         "allowCodeOnly": true,
@@ -244,7 +257,9 @@ async fn tailscale_sso(
     if !same_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if source == ListenerSource::Loopback {
+    let serve_login = tailscale_serve_user_login(&headers);
+    let via_serve_proxy = peer.ip().is_loopback() && serve_login.is_some();
+    if source == ListenerSource::Loopback && !via_serve_proxy {
         return error_response("请通过 Tailscale 地址访问以使用同账号直连".into());
     }
     if !host.tailscale_sso_enabled() {
@@ -257,9 +272,29 @@ async fn tailscale_sso(
     if let Err(err) = lock(&host.auth).limit(&peer.ip().to_string()) {
         return error_response(err);
     }
-    let peer_info = match tailscale::verify_same_account_peer(peer.ip()).await {
-        Ok(info) => info,
-        Err(err) => return error_response(err),
+    let peer_info = if via_serve_proxy {
+        let local_port = lock(&host.remote).as_ref().map(|r| r.port).unwrap_or(0);
+        if local_port == 0 {
+            return error_response("远程连接未开启，无法使用 Tailscale Serve 代理接入".into());
+        }
+        let user_name = headers
+            .get("tailscale-user-name")
+            .and_then(|v| v.to_str().ok());
+        match tailscale::verify_serve_proxy_peer(
+            local_port,
+            serve_login.as_deref().unwrap_or(""),
+            user_name,
+        )
+        .await
+        {
+            Ok(info) => info,
+            Err(err) => return error_response(err),
+        }
+    } else {
+        match tailscale::verify_same_account_peer(peer.ip()).await {
+            Ok(info) => info,
+            Err(err) => return error_response(err),
+        }
     };
     let device_name = tailscale::format_tailscale_device_name(&peer_info.node_name);
     match host.issue_device_token(&device_name) {
@@ -1051,7 +1086,8 @@ impl Host {
         }
         self.remote_enabled
             .store(true, std::sync::atomic::Ordering::Release);
-        Ok(self.remote_status_with(identity.as_ref()))
+        let serve_urls = tailscale::query_serve_https_urls(port).await;
+        Ok(self.remote_status_with(identity.as_ref(), &serve_urls))
     }
     pub fn disable_remote(&self) {
         self.remote_enabled
@@ -1067,12 +1103,17 @@ impl Host {
     }
     pub async fn remote_status_detailed(&self) -> Value {
         let identity = tailscale::query_local_identity().await;
-        self.remote_status_with(identity.as_ref())
+        let active_port = lock(&self.remote).as_ref().map(|r| r.port);
+        let serve_urls = match active_port {
+            Some(port) => tailscale::query_serve_https_urls(port).await,
+            None => Vec::new(),
+        };
+        self.remote_status_with(identity.as_ref(), &serve_urls)
     }
     pub fn remote_status(&self) -> Value {
-        self.remote_status_with(None)
+        self.remote_status_with(None, &[])
     }
-    fn remote_status_with(&self, identity: Option<&TailscaleSelf>) -> Value {
+    fn remote_status_with(&self, identity: Option<&TailscaleSelf>, serve_urls: &[String]) -> Value {
         let cfg = self.remote_config();
         let tailscale_ip = identity
             .and_then(|id| id.ip)
@@ -1083,6 +1124,12 @@ impl Host {
             let bind_mode = listener.bind_mode.clone();
             let active_ts_ip = tailscale_ip.or(listener.tailscale_ip);
             let mut addresses: Vec<String> = Vec::new();
+            // Prioritize Tailscale Serve HTTPS (443) addresses before plaintext HTTP fallbacks.
+            for https_url in serve_urls {
+                if !addresses.contains(https_url) {
+                    addresses.push(https_url.clone());
+                }
+            }
             if let Some(v4) = active_ts_ip {
                 addresses.push(format!("http://{v4}:{port}"));
             }
@@ -1114,8 +1161,10 @@ impl Host {
                 "autoStart": cfg.auto_start,
                 "tailscaleSso": cfg.tailscale_sso,
                 "addresses": addresses,
-                "encrypted": bind_mode == BIND_MODE_TAILSCALE && active_ts_ip.is_some(),
+                "httpsAddresses": serve_urls,
+                "encrypted": !serve_urls.is_empty() || (bind_mode == BIND_MODE_TAILSCALE && active_ts_ip.is_some()),
                 "tailscaleIp": active_ts_ip.map(|ip| ip.to_string()),
+                "serveCommand": format!("tailscale serve --bg http://127.0.0.1:{port}"),
             })
         } else {
             json!({
@@ -1125,6 +1174,7 @@ impl Host {
                 "autoStart": cfg.auto_start,
                 "tailscaleSso": cfg.tailscale_sso,
                 "tailscaleIp": tailscale_ip_str,
+                "serveCommand": format!("tailscale serve --bg http://127.0.0.1:{}", cfg.port),
             })
         }
     }
@@ -1332,6 +1382,7 @@ mod tests {
             State(host.clone()),
             ts_peer,
             Extension(ListenerSource::Loopback),
+            HeaderMap::new(),
         )
         .await;
         let body = to_bytes(resp.into_body(), 4096).await.unwrap();
@@ -1340,7 +1391,13 @@ mod tests {
         assert_eq!(json["allowCodeOnly"], true);
 
         // Non-Tailscale LAN peer does not get Tailscale SSO.
-        let resp = pair_options(State(host.clone()), lan_peer, Extension(ListenerSource::All)).await;
+        let resp = pair_options(
+            State(host.clone()),
+            lan_peer,
+            Extension(ListenerSource::All),
+            HeaderMap::new(),
+        )
+        .await;
         let body = to_bytes(resp.into_body(), 4096).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["tailscaleSsoAvailable"], false);
@@ -1350,6 +1407,7 @@ mod tests {
             State(host.clone()),
             ts_peer,
             Extension(ListenerSource::Tailscale),
+            HeaderMap::new(),
         )
         .await;
         let body = to_bytes(resp.into_body(), 4096).await.unwrap();
