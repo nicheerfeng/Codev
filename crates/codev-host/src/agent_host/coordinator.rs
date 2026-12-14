@@ -170,6 +170,9 @@ pub struct CachedRequest {
 }
 const RETIRED_HARNESSES: &[&str] = &["acp:claude", "acp:gemini"];
 
+pub const SESSION_COOKIE_NAME: &str = "codev_session";
+const EVENT_REPLAY_CAP: usize = 128;
+
 pub struct Host {
     pub id: String,
     pub desktop_token: String,
@@ -178,6 +181,10 @@ pub struct Host {
     pub runtimes: Mutex<HashMap<String, Arc<Runtime>>>,
     pub opening: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub events: broadcast::Sender<Event>,
+    /// Bounded ring of recent events supporting `sinceSeq` incremental replay on WS reconnect.
+    pub event_log: Mutex<VecDeque<Event>>,
+    /// In-memory HMAC secret for Plane C `HttpOnly` session cookies; rotated on disconnect-all kill-switch.
+    pub cookie_secret: Mutex<String>,
     pub requests: Mutex<HashMap<String, CachedRequest>>,
     pub completed: Mutex<VecDeque<String>>,
     pub auth: Mutex<super::auth::PairingState>,
@@ -186,6 +193,8 @@ pub struct Host {
     pub web_directory: PathBuf,
     pub directory: PathBuf,
     pub shutdown: Arc<tokio::sync::Notify>,
+    /// Notified on desktop `host.remote.disconnect_all` kill-switch to immediately sever all remote WS/PTY streams.
+    pub remote_disconnect: Arc<tokio::sync::Notify>,
     native_history: Mutex<NativeHistory>,
     pub(super) native_refresh: tokio::sync::Mutex<()>,
     pub(super) usage_sync: tokio::sync::Mutex<()>,
@@ -199,6 +208,10 @@ pub struct Host {
     vcs_refresh_inflight: Mutex<HashMap<String, bool>>,
     pub vcs_background_enabled: std::sync::atomic::AtomicBool,
     pub forge: Arc<crate::forge::ForgeService>,
+    pub workspace_registry: Arc<crate::workspace::WorkspaceRegistry>,
+    pub fs: Arc<crate::fs::FsService>,
+    pub pty: Arc<crate::pty::PtyManager>,
+    pub app_db: Arc<crate::app_db::HostAppDb>,
 }
 fn normalize_path_key(path: &Path) -> String {
     let raw = metadata::display_path(path);
@@ -328,6 +341,15 @@ impl Host {
             .preference("gitUiEnabled")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
+        let workspace_registry = Arc::new(crate::workspace::WorkspaceRegistry::default());
+        for ws in workspaces.values() {
+            if !ws.is_chat() {
+                let _ = workspace_registry.authorize(&ws.cwd);
+            }
+        }
+        let app_db = Arc::new(crate::app_db::HostAppDb::open_in(&directory)?);
+        let fs = Arc::new(crate::fs::FsService::new());
+        let pty = Arc::new(crate::pty::PtyManager::new());
         Ok(Arc::new(Self {
             id: new_id(),
             desktop_token: super::auth::secret(),
@@ -344,6 +366,8 @@ impl Host {
             runtimes: Mutex::new(HashMap::new()),
             opening: tokio::sync::Mutex::new(HashMap::new()),
             events,
+            event_log: Mutex::new(VecDeque::with_capacity(EVENT_REPLAY_CAP)),
+            cookie_secret: Mutex::new(super::auth::secret()),
             requests: Mutex::new(HashMap::new()),
             completed: Mutex::new(VecDeque::new()),
             auth: Mutex::new(super::auth::PairingState::default()),
@@ -352,6 +376,7 @@ impl Host {
             web_directory,
             directory,
             shutdown: Arc::new(tokio::sync::Notify::new()),
+            remote_disconnect: Arc::new(tokio::sync::Notify::new()),
             native_history: Mutex::new(NativeHistory::default()),
             native_refresh: tokio::sync::Mutex::new(()),
             usage_sync: tokio::sync::Mutex::new(()),
@@ -365,8 +390,86 @@ impl Host {
             vcs_refresh_inflight: Mutex::new(HashMap::new()),
             vcs_background_enabled: std::sync::atomic::AtomicBool::new(vcs_bg),
             forge,
+            workspace_registry,
+            fs,
+            pty,
+            app_db,
         }))
     }
+    pub fn publish_event(&self, event: Event) {
+        {
+            let mut log = lock(&self.event_log);
+            if log.len() >= EVENT_REPLAY_CAP {
+                log.pop_front();
+            }
+            log.push_back(event.clone());
+        }
+        let _ = self.events.send(event);
+    }
+
+    /// Returns cached events strictly after `since_seq` if still within the bounded replay window
+    /// and not exceeding `max_batch`; returns `None` when the client must perform a full snapshot resync.
+    pub fn replay_events_since(&self, since_seq: u64, max_batch: usize) -> Option<Vec<Event>> {
+        let current_seq = lock(&self.state).sequence;
+        if since_seq >= current_seq {
+            return Some(Vec::new());
+        }
+        let log = lock(&self.event_log);
+        let first_seq = log.front().map(|e| e.sequence)?;
+        if since_seq + 1 < first_seq {
+            return None;
+        }
+        let items: Vec<Event> = log
+            .iter()
+            .filter(|e| e.sequence > since_seq)
+            .cloned()
+            .collect();
+        if items.len() > max_batch {
+            return None;
+        }
+        Some(items)
+    }
+
+    /// Signs a session cookie value bound to a principal ID using the current in-memory secret.
+    pub fn sign_session_cookie(&self, principal_id: &str) -> String {
+        let secret = lock(&self.cookie_secret).clone();
+        let sig = super::auth::hash(&format!("{secret}:{principal_id}"));
+        format!("{principal_id}.{sig}")
+    }
+
+    /// Verifies a session cookie value and checks that the underlying device is still active.
+    pub fn verify_session_cookie(&self, raw: &str) -> Option<Principal> {
+        let (principal_id, sig) = raw.split_once('.')?;
+        if principal_id.is_empty() || sig.is_empty() {
+            return None;
+        }
+        let secret = lock(&self.cookie_secret).clone();
+        let expected = super::auth::hash(&format!("{secret}:{principal_id}"));
+        if !super::auth::equal(&expected, sig) {
+            return None;
+        }
+        if principal_id == "desktop" {
+            return Some(Principal {
+                id: "desktop".into(),
+                desktop: true,
+            });
+        }
+        if lock(&self.store).device_active(principal_id) {
+            Some(Principal {
+                id: principal_id.to_string(),
+                desktop: false,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Kill-switch: disconnects all active remote WS & PTY streams and invalidates all session cookies.
+    pub fn disconnect_all_remote_sessions(&self) {
+        *lock(&self.cookie_secret) = super::auth::secret();
+        self.remote_disconnect.notify_waiters();
+    }
+
     pub fn remote_active(&self) -> bool {
         self.remote_enabled.load(std::sync::atomic::Ordering::Acquire)
             || lock(&self.remote).is_some()
@@ -434,6 +537,29 @@ impl Host {
     }
     pub fn start_background(self: &Arc<Self>) {
         self.start_vcs_and_forge();
+        // Forward debounced FsWatch batches to the host event stream.
+        {
+            let weak = Arc::downgrade(self);
+            let shutdown = self.shutdown.clone();
+            let mut rx = self.fs.subscribe_watch();
+            tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = shutdown.notified() => break,
+                        res = rx.recv() => {
+                            match res {
+                                Ok(batch) => {
+                                    let Some(host) = weak.upgrade() else { break };
+                                    host.emit_event("fs.changed", json!({ "dirs": batch.dirs }));
+                                }
+                                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+            });
+        }
         if self.remote_config().auto_start {
             let weak = Arc::downgrade(self);
             let shutdown = self.shutdown.clone();
@@ -641,16 +767,19 @@ impl Host {
     }
 
     pub fn emit_event(&self, kind: &str, payload: Value) {
-        let mut state = lock(&self.state);
-        state.sequence += 1;
-        let _ = self.events.send(Event {
-            protocol_version: PROTOCOL_VERSION,
-            sequence: state.sequence,
-            kind: kind.to_string(),
-            session_id: None,
-            instance_id: None,
-            payload,
-        });
+        let event = {
+            let mut state = lock(&self.state);
+            state.sequence += 1;
+            Event {
+                protocol_version: PROTOCOL_VERSION,
+                sequence: state.sequence,
+                kind: kind.to_string(),
+                session_id: None,
+                instance_id: None,
+                payload,
+            }
+        };
+        self.publish_event(event);
     }
 
     pub fn session_cwd(&self, id: &str) -> Option<String> {
@@ -777,7 +906,7 @@ impl Host {
             });
         }
         for event in outgoing {
-            let _ = self.events.send(event);
+            self.publish_event(event);
         }
     }
     pub fn snapshot(&self) -> Value {
@@ -1033,6 +1162,7 @@ impl Host {
             let saved = store.sessions()?;
             (hidden, saved)
         };
+        let _ = self.workspace_registry.authorize(&path);
         let mut state = lock(&self.state);
         state.workspaces.insert(id.clone(), workspace.clone());
         for mut binding in saved {
@@ -2028,7 +2158,9 @@ impl Host {
                 let _ = stop.send(());
             }
         }
+        self.pty.shutdown_all();
         self.vcs_watcher.shutdown();
+        self.remote_disconnect.notify_waiters();
         self.shutdown.notify_waiters();
     }
 }

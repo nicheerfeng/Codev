@@ -143,6 +143,12 @@ impl Host {
             op if op.starts_with("vcs.") || op.starts_with("forge.") => {
                 self.execute_vcs_or_forge(principal, &command).await
             }
+            op if op.starts_with("fs.") => {
+                self.execute_fs_command(principal, &command).await
+            }
+            op if op.starts_with("pty.") => {
+                self.execute_pty_command(principal, &command).await
+            }
             op if op.starts_with("session.")
                 || matches!(op, "runtime.subscribe" | "permission.respond" | "extension.respond") =>
             {

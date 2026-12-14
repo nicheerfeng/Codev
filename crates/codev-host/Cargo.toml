@@ -17,8 +17,14 @@ codev-db = { path = "../codev-db" }
 axum = { version = "0.8", features = ["ws"] }
 dirs = "6"
 futures-util = "0.3"
+globset = "0.4"
+grep-matcher = "0.1"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+ignore = "0.4"
 log = "0.4"
 notify = "8.2.0"
+portable-pty = "0.9"
 rand = "0.8"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

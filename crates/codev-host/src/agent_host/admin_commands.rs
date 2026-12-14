@@ -880,6 +880,36 @@ impl Host {
                 self.emit_devices_changed();
                 Ok(self.remote_status_detailed().await)
             }
+            "host.remote.disconnect_all" => {
+                principal.require_desktop()?;
+                self.disconnect_all_remote_sessions();
+                Ok(json!({ "disconnected": true }))
+            }
+            "host.notepad.load" => {
+                let content = self.app_db.load_notepad()?;
+                Ok(json!({ "content": content }))
+            }
+            "host.notepad.save" => {
+                self.require_device_write(principal)?;
+                let content = payload
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                self.app_db.save_notepad(content)?;
+                self.emit_event("host.notepad.changed", json!({ "content": content }));
+                Ok(json!({ "ok": true }))
+            }
+            "host.org.get" => self.app_db.load_workspace_org(),
+            "host.org.set" => {
+                self.require_device_write(principal)?;
+                let org = payload
+                    .get("organization")
+                    .cloned()
+                    .unwrap_or_else(|| payload.clone());
+                self.app_db.save_workspace_org(&org)?;
+                self.emit_event("host.org.changed", json!({ "organization": org }));
+                Ok(json!({ "ok": true }))
+            }
             "host.pair.start" => {
                 principal.require_desktop()?;
                 self.begin_pairing()

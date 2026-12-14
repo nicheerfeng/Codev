@@ -839,6 +839,7 @@ struct FileWrittenEvent {
 
 /// Atomic write via O_EXCL tempfile in the target's parent, then rename.
 /// The random suffix is what blocks pre-staged symlink attacks.
+#[cfg(test)]
 fn write_atomic(target: &Path, content: &[u8]) -> std::io::Result<()> {
     let parent = target.parent().ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::InvalidInput, "path has no parent")
@@ -851,33 +852,35 @@ fn write_atomic(target: &Path, content: &[u8]) -> std::io::Result<()> {
 }
 
 /// Returns the new mtime so the editor can track disk state for conflict
-/// detection without a follow-up stat.
+/// detection without a follow-up stat. Delegates atomic write + optional optimistic
+/// concurrency check (`expected_mtime` / `expected_etag`) to shared `codev_host::fs::FsService`.
 #[tauri::command]
 pub async fn fs_write_file(
     path: String,
     content: String,
     workspace: Option<WorkspaceEnv>,
     source: Option<String>,
+    expected_mtime: Option<u64>,
+    expected_etag: Option<String>,
     app: tauri::AppHandle,
 ) -> Result<u64, String> {
     let path_for_io = path.clone();
     let mtime = tokio::task::spawn_blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
         let target = resolve_path(&path_for_io, &workspace);
-        let original_permissions = fs::metadata(&target).ok().map(|m| m.permissions());
-        write_atomic(&target, content.as_bytes()).map_err(|e| {
-            log::warn!("fs_write_file({}) failed: {e}", target.display());
-            e.to_string()
-        })?;
-
-        if let Some(perms) = original_permissions {
-            let _ = fs::set_permissions(&target, perms);
-        }
-        Ok::<u64, String>(
-            fs::metadata(&target)
-                .map(|m| mtime_millis(&m))
-                .unwrap_or(0),
-        )
+        let svc = codev_host::fs::FsService::new();
+        let res = svc
+            .write_file(
+                &target,
+                content.as_bytes(),
+                expected_etag.as_deref(),
+                expected_mtime,
+            )
+            .map_err(|e| {
+                log::warn!("fs_write_file({}) failed: {e}", target.display());
+                e.to_string()
+            })?;
+        Ok::<u64, String>(res.mtime)
     })
     .await
     .map_err(|e| e.to_string())??;

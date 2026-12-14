@@ -11,6 +11,7 @@ pub mod contracts;
 mod coordinator;
 mod driver;
 pub mod error;
+mod fs_pty_commands;
 mod history;
 mod metadata;
 mod native_history;
