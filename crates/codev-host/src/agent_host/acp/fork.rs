@@ -84,9 +84,12 @@ impl Host {
         let mut agy_provider_id: Option<String> = None;
         let mut _agy_relay: Option<Arc<providers::LoopbackRelay>> = None;
 
-        if !is_antigravity && providers::codex_official_selected(self)? {
-            environment.push(("MODEL_PROVIDER", Some("openai".into())));
-            environment.push(("OPENAI_BASE_URL", None));
+        if !is_antigravity {
+            super::super::codex_discovery::inject_codex_env(&descriptor, &mut environment);
+            if providers::codex_official_selected(self)? {
+                environment.push(("MODEL_PROVIDER", Some("openai".into())));
+                environment.push(("OPENAI_BASE_URL", None));
+            }
         }
         if is_antigravity {
             if args.iter().any(|arg| {

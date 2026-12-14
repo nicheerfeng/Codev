@@ -110,7 +110,6 @@ export function AgentSettings({
   const [acpModelsDirty, setAcpModelsDirty] = useState(false);
   const [voiceOpened, setVoiceOpened] = useState(false);
   const [voiceDirty, setVoiceDirty] = useState(false);
-  const [piVersion, setPiVersion] = useState("");
   const [settingsError, setSettingsError] = useState("");
   const [remote, setRemote] = useState<Remote>({ enabled: false });
   const [port, setPort] = useState("7331");
@@ -223,28 +222,11 @@ export function AgentSettings({
 
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
     setSettingsError("");
     setDocsInfo(null);
     setDiagnoses({});
-    setPiVersion("正在读取…");
     void refresh();
     void loadDocs();
-    void useAgentStore
-      .getState()
-      .command<{ version: string }>("pi.version")
-      .then((result) => {
-        if (!cancelled) setPiVersion(result.version || "未知版本");
-      })
-      .catch((error) => {
-        if (!cancelled)
-          setPiVersion(
-            `读取失败：${error instanceof Error ? error.message : String(error)}`,
-          );
-      });
-    return () => {
-      cancelled = true;
-    };
   }, [open, refresh, loadDocs]);
 
   const inRemoteTab = open && panel === "general" && generalTab === "remote";
@@ -712,7 +694,6 @@ export function AgentSettings({
                           harness={harness}
                           diagnosis={diagnoses[harness.id]}
                           policy={policies[harness.id]}
-                          piVersion={piVersion}
                           quickCreateEnabled={quickHarnesses.includes(
                             harness.id,
                           )}
@@ -733,6 +714,7 @@ export function AgentSettings({
                               ...patch,
                             });
                           }}
+                          onRefresh={refresh}
                         />
                       </div>
                     );

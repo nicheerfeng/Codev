@@ -196,10 +196,26 @@ impl Host {
                 }
                 let _installing = self.pi_rust_installing.try_lock().map_err(|_| "Pi Rust 正在安装或卸载")?;
                 let _profile = self.pi_rust_profile.lock().await;
-                let directory = self.directory.clone();
-                let status = tokio::task::spawn_blocking(move || super::pi_rust_install::install(&directory)).await.map_err(|error| error.to_string())??;
+                if self.pi_rust_login.load(std::sync::atomic::Ordering::Acquire) {
+                    return Err("请先关闭 Pi Rust 登录终端".into());
+                }
+                let runtimes = self.pi_rust_runtimes();
+                let mut guards = Vec::with_capacity(runtimes.len());
+                for (_, runtime) in &runtimes {
+                    guards.push(runtime.gate.try_lock().map_err(|_| "Pi Rust 正在处理操作，请稍后更新")?);
+                }
+                if runtimes.iter().any(|(id, _)| self.view(id).is_ok_and(|view| view.busy())) {
+                    return Err("请先停止正在运行的 Pi Rust 会话，再安装或更新".into());
+                }
+                let host = self.clone();
+                let ids: Vec<_> = runtimes.iter().map(|(id, _)| id.clone()).collect();
+                let result = tokio::task::spawn_blocking(move || {
+                    for id in ids { let _ = host.stop_runtime(&id); }
+                    super::pi_rust_install::install(&host.directory)
+                }).await;
+                drop(guards);
                 lock(&self.state).global_dirty = true;
-                Ok(status)
+                result.map_err(|error| error.to_string())?
             }
             "harness.pi_rust.uninstall" => {
                 principal.require_desktop()?;
@@ -500,6 +516,40 @@ impl Host {
                     } else { registry::diagnose_harness(descriptor) })
                     .collect::<Vec<_>>();
                 Ok(json!({ "items": items }))
+            }
+            "harness.runtime.status" => {
+                principal.require_desktop()?;
+                let harness_id = text(payload, "harnessId");
+                let check_remote = payload
+                    .get("checkRemote")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let descriptor = self
+                    .harnesses()
+                    .into_iter()
+                    .find(|d| d.id == harness_id)
+                    .ok_or("代理配置不存在")?;
+                let host_dir = self.directory.clone();
+                let pi_rust_installing = self.pi_rust_installing.try_lock().is_err();
+                let updating = lock(&self.runtime_updating).contains(&harness_id);
+                let status = tokio::task::spawn_blocking(move || {
+                    super::runtime_updates::check_harness_runtime(
+                        &host_dir,
+                        &descriptor,
+                        pi_rust_installing,
+                        updating,
+                        check_remote,
+                    )
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+                serde_json::to_value(status).map_err(|e| e.to_string())
+            }
+            "harness.runtime.update" => {
+                principal.require_desktop()?;
+                let harness_id = text(payload, "harnessId");
+                let status = super::runtime_updates::execute_runtime_update(self, &harness_id).await?;
+                serde_json::to_value(status).map_err(|e| e.to_string())
             }
             "harness.save" => {
                 principal.require_desktop()?;

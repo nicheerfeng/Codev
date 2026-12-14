@@ -1865,6 +1865,7 @@ fn is_read_only_operation(operation: &str) -> bool {
             | "workspace.skills"
             | "harness.list"
             | "harness.diagnose"
+            | "harness.runtime.status"
             | "harness.pi_rust.status"
             | "harness.docs.read"
             | "pi.models.read"

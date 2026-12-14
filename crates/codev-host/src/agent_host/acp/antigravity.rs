@@ -14,11 +14,27 @@ pub(super) fn parse_semver3(version: &str) -> Option<(u32, u32, u32)> {
 }
 
 pub(super) async fn detect_agy_cli_version() -> Option<(u32, u32, u32)> {
-    static VERSION: OnceLock<(u32, u32, u32)> = OnceLock::new();
-    if let Some(version) = VERSION.get() {
-        return Some(*version);
+    use std::sync::Mutex;
+    use std::time::UNIX_EPOCH;
+    static CACHED: OnceLock<Mutex<Option<(String, u64, u64, (u32, u32, u32))>>> = OnceLock::new();
+    let bin = super::super::runtime_updates::resolve_tool_binary("agy")?;
+    let meta = std::fs::metadata(&bin).ok()?;
+    let len = meta.len();
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let canon = bin.canonicalize().unwrap_or_else(|_| bin.clone()).to_string_lossy().into_owned();
+    let lock = CACHED.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = lock.lock() {
+        if let Some((ref p, l, m, ver)) = *guard {
+            if p == &canon && l == len && m == mtime {
+                return Some(ver);
+            }
+        }
     }
-    let bin = super::super::registry::resolve_binary("agy")?;
     let command = super::super::registry::command_for(&bin, &["--version".to_owned()]);
     let mut child = tokio::process::Command::from(command);
     child.kill_on_drop(true);
@@ -29,7 +45,9 @@ pub(super) async fn detect_agy_cli_version() -> Option<(u32, u32, u32)> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let version = parse_semver3(&stdout).or_else(|| parse_semver3(&stderr))?;
-    let _ = VERSION.set(version);
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some((canon, len, mtime, version));
+    }
     Some(version)
 }
 

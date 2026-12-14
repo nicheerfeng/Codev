@@ -8,6 +8,8 @@ export {
   choices,
   type Frame,
   type Harness,
+  type HarnessRuntimeComponent,
+  type HarnessRuntimeStatus,
   type HostEvent,
   type HostSnapshot,
   isBusy,

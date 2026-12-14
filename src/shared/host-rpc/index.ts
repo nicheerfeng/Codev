@@ -50,6 +50,8 @@ export {
   type ForgeUploadedImage,
   type Frame,
   type Harness,
+  type HarnessRuntimeComponent,
+  type HarnessRuntimeStatus,
   type HostErrorCode,
   type HostErrorPayload,
   type HostEvent,

@@ -7,15 +7,19 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
-import { useEffect, useState } from "react";
+import { HOST_OPS } from "@/shared/host-rpc";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { useCallback, useEffect, useState } from "react";
 import {
   SettingCard,
   SettingNote,
   SettingRow,
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
+import { toast } from "sonner";
 import { useAgentStore } from "./store";
-import type { PiRustStatus } from "./types";
+import type { Harness, HarnessRuntimeStatus, PiRustStatus } from "./types";
 
 const statusLabels: Record<PiRustStatus["state"], string> = {
   unsupported: "Pi Rust is unavailable on this platform",
@@ -61,15 +65,35 @@ export function PiRustSettingsPanel() {
   const [trustedProjects, setTrustedProjects] =
     useState<Record<string, boolean>>();
   const [status, setStatus] = useState<PiRustStatus>();
+  const [runtimeStatus, setRuntimeStatus] = useState<HarnessRuntimeStatus>();
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uninstallConfirm, setUninstallConfirm] = useState(false);
   const [error, setError] = useState("");
 
+  const checkRuntimeUpdate = useCallback(async () => {
+    setCheckingUpdate(true);
+    try {
+      const next = await command<HarnessRuntimeStatus>(
+        HOST_OPS.harnessRuntimeStatus,
+        { harnessId: "pi-rust", checkRemote: true },
+      );
+      setRuntimeStatus(next);
+    } catch {
+      // Non-fatal; status error surface stays optional
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [command]);
+
   useEffect(() => {
     let active = true;
-    void command<PiRustStatus>("harness.pi_rust.status")
+    void command<PiRustStatus>(HOST_OPS.piRustStatus)
       .then((result) => {
         if (active) setStatus(result);
+        if (active && result.state === "ready") {
+          void checkRuntimeUpdate();
+        }
       })
       .catch((reason) => {
         if (active) setError(String(reason));
@@ -77,7 +101,7 @@ export function PiRustSettingsPanel() {
     return () => {
       active = false;
     };
-  }, [command]);
+  }, [command, checkRuntimeUpdate]);
 
   useEffect(() => {
     if (status?.state !== "installing") return;
@@ -130,10 +154,22 @@ export function PiRustSettingsPanel() {
   ) =>
     run(async () => {
       try {
-        setStatus(await command<PiRustStatus>(operation));
+        const next = await command<PiRustStatus>(operation);
+        setStatus(next);
+        if (next.state === "ready") {
+          void command<Harness[]>(HOST_OPS.harnessList)
+            .then((harnesses) => {
+              useAgentStore.setState({ harnesses });
+            })
+            .catch(() => {});
+          await checkRuntimeUpdate();
+          toast.success(`Pi Rust ${next.version} 已就绪`);
+        } else {
+          setRuntimeStatus(undefined);
+        }
       } catch (reason) {
         const latest = await command<PiRustStatus>(
-          "harness.pi_rust.status",
+          HOST_OPS.piRustStatus,
         ).catch(() => undefined);
         if (latest) setStatus(latest);
         throw reason;
@@ -144,11 +180,15 @@ export function PiRustSettingsPanel() {
   const unavailable = busy || status?.state === "installing";
   const needsInstall =
     status?.state === "notInstalled" || status?.state === "broken";
+  const latestVersion = runtimeStatus?.components[0]?.latestVersion;
+  const updateAvailable = ready && runtimeStatus?.updateAvailable === true;
   const label = t(
     status?.state === "installing" && status.progress
       ? `${installStageLabels[status.progress.stage]}${
           status.progress.stage === "downloading"
-            ? ` ${formatBytes(status.progress.receivedBytes)} / ${formatBytes(status.progress.totalBytes)}`
+            ? status.progress.totalBytes > 0
+              ? ` ${formatBytes(status.progress.receivedBytes)} / ${formatBytes(status.progress.totalBytes)}`
+              : ` ${formatBytes(status.progress.receivedBytes)}`
             : ""
         }`
       : status
@@ -157,6 +197,13 @@ export function PiRustSettingsPanel() {
           ? statusLabels.ready
           : "Loading Pi Rust installation status…",
   );
+  const description = ready
+    ? updateAvailable && latestVersion
+      ? `${label} · 当前 ${status.version} · 可更新至 ${latestVersion}`
+      : runtimeStatus?.checkedRemote && !runtimeStatus.checkError
+        ? `${label} · ${status.version} · 已是最新`
+        : `${label} · ${status.version}`
+    : label;
 
   return (
     <section className="space-y-3">
@@ -164,9 +211,45 @@ export function PiRustSettingsPanel() {
       <SettingCard>
         <SettingRow
           title="Pi Rust"
-          description={ready ? `${label} · ${status.version}` : label}
+          description={description}
           control={
             <>
+              {ready && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={unavailable || checkingUpdate}
+                  onClick={() => void checkRuntimeUpdate()}
+                >
+                  <HugeiconsIcon
+                    icon={Refresh01Icon}
+                    size={13}
+                    className={checkingUpdate ? "animate-spin" : undefined}
+                  />
+                  检查更新
+                </Button>
+              )}
+              {ready && updateAvailable && status.installEnabled && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={unavailable}
+                  onClick={() => {
+                    setStatus({
+                      ...status,
+                      state: "installing",
+                      progress: {
+                        stage: "starting",
+                        receivedBytes: 0,
+                        totalBytes: 0,
+                      },
+                    });
+                    void changeInstallation(HOST_OPS.piRustInstall);
+                  }}
+                >
+                  {latestVersion ? `更新至 ${latestVersion}` : "更新"}
+                </Button>
+              )}
               {needsInstall && status.installEnabled && (
                 <Button
                   size="sm"
@@ -182,7 +265,7 @@ export function PiRustSettingsPanel() {
                         totalBytes: 0,
                       },
                     });
-                    void changeInstallation("harness.pi_rust.install");
+                    void changeInstallation(HOST_OPS.piRustInstall);
                   }}
                 >
                   {t(

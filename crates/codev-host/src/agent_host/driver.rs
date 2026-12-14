@@ -212,18 +212,19 @@ impl HarnessDriver for CodexDriver {
     }
 
     fn diagnose(&self, d: &HarnessDescriptor) -> Value {
-        let managed_codex_entry = registry::managed_codex();
+        let managed_codex_info = super::codex_discovery::managed_codex_info();
+        let best_codex = super::codex_discovery::resolve_best_codex_binary();
         let codex_cli_path =
             registry::resolve_binary("codex").map(|p| metadata::display_path(&p));
-        let resolved = if let Some((_, ref entry)) = managed_codex_entry {
-            Some(metadata::display_path(entry))
+        let resolved = if let Some(ref info) = managed_codex_info {
+            Some(metadata::display_path(&info.entry))
         } else {
             registry::launch(d)
                 .ok()
                 .map(|(p, _)| metadata::display_path(&p))
         };
         let node_path = registry::resolve_binary("node").map(|p| metadata::display_path(&p));
-        let managed = managed_codex_entry.is_some();
+        let managed = managed_codex_info.is_some();
         let codex_dir = std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
             .or_else(|| dirs::home_dir().map(|h| h.join(".codex")));
@@ -231,17 +232,17 @@ impl HarnessDriver for CodexDriver {
             .as_ref()
             .is_some_and(|dir| dir.join("auth.json").is_file() || registry::codex_config_has_auth(dir));
         let has_api_key = std::env::var_os("OPENAI_API_KEY").is_some_and(|v| !v.is_empty());
-        let codex_native = codex_cli_path.is_some();
+        let codex_native = codex_cli_path.is_some() || best_codex.is_some();
         let mut hints: Vec<String> = vec![];
         let verdict = if resolved.is_none() {
             if node_path.is_none() {
                 hints.push("未检测到 Node.js，codex-acp 需要 Node 才可运行。".into());
             }
             if codex_native && !managed {
-                hints.push("检测到本机已安装 codex CLI，但缺少 codex-acp 桥接器；可运行 pnpm agent:prepare 准备托管适配器。".into());
+                hints.push("检测到本机已安装 codex 内核，可在下方一键准备托管 codex-acp 适配器。".into());
             } else {
                 hints.push(
-                    "未找到 Codex ACP 启动程序，请在下方配置或运行 pnpm agent:prepare。".into(),
+                    "未找到 Codex ACP 启动程序，请在下方点击更新安装托管适配器或配置命令行路径。".into(),
                 );
             }
             "missing_binary"
@@ -251,7 +252,7 @@ impl HarnessDriver for CodexDriver {
         } else {
             "ready"
         };
-        diagnose_payload(
+        let mut payload = diagnose_payload(
             d,
             verdict,
             resolved,
@@ -259,7 +260,18 @@ impl HarnessDriver for CodexDriver {
             node_path,
             managed,
             hints,
-        )
+        );
+        if let Some(obj) = payload.as_object_mut() {
+            if let Some(info) = best_codex {
+                if let Ok(val) = serde_json::to_value(info) {
+                    obj.insert("codexBinary".into(), val);
+                }
+            }
+            if let Some(m) = managed_codex_info {
+                obj.insert("managedCodexVersion".into(), json!(m.version));
+            }
+        }
+        payload
     }
 }
 

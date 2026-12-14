@@ -11,6 +11,10 @@ export type Workspace = { id: string, cwd: string, title: string, manual: boolea
 
 export type SessionPreferences = { modelId?: string, modelProvider?: string, thinkingLevel?: string, configs?: { [key in string]: string }, };
 
+export type HarnessRuntimeComponent = { id: string, label: string, installed: boolean, currentVersion: string | null, latestVersion: string | null, updateAvailable: boolean, updatable: boolean, source: string | null, sourceLabel: string | null, path: string | null, note: string | null, };
+
+export type HarnessRuntimeStatus = { harnessId: string, checkedRemote: boolean, updating: boolean, updateAvailable: boolean, canUpdate: boolean, summary: string, components: Array<HarnessRuntimeComponent>, checkError: string | null, };
+
 export const HOST_OPS = {
   clientHello: "client.hello",
   hostSnapshot: "host.snapshot",
@@ -47,6 +51,8 @@ export const HOST_OPS = {
   workspaceSessionsRefresh: "workspace.sessions.refresh",
   harnessList: "harness.list",
   harnessDiagnose: "harness.diagnose",
+  harnessRuntimeStatus: "harness.runtime.status",
+  harnessRuntimeUpdate: "harness.runtime.update",
   harnessSave: "harness.save",
   harnessDelete: "harness.delete",
   harnessReset: "harness.reset",

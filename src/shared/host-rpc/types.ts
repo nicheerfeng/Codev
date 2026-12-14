@@ -1,6 +1,8 @@
 import type { Capabilities } from "./generated/contracts";
 export type {
   Capabilities,
+  HarnessRuntimeComponent,
+  HarnessRuntimeStatus,
   HostErrorCode,
   HostErrorPayload,
 } from "./generated/contracts";

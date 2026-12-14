@@ -168,7 +168,7 @@ function NoteInput({
       rows={1}
       aria-label={placeholder ?? "待办内容"}
       placeholder={placeholder}
-      className="block h-[22px] min-h-[22px] w-full resize-none overflow-hidden bg-transparent p-0 text-[11.5px] leading-[22px] outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/70"
+      className="reader-scrollbar block h-[22px] min-h-[22px] w-full resize-none overflow-hidden bg-transparent p-0 pr-1 text-[11.5px] leading-[22px] outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/70"
       onChange={(event) => onChange(event.target.value)}
       onPaste={onPaste}
       onKeyDown={onKeyDown}
@@ -310,7 +310,7 @@ function NoteRow({
             side="left"
             align="start"
             sideOffset={8}
-            className="z-[45] max-h-64 max-w-80 overflow-auto rounded-md border border-border bg-popover px-2.5 py-2 text-popover-foreground shadow-lg"
+            className="reader-scrollbar z-[45] max-h-64 max-w-80 overflow-auto rounded-md border border-border bg-popover px-2.5 py-2 text-popover-foreground shadow-lg"
           >
             <NoteInlineMarkdown text={item.text} done={item.done} />
           </TooltipContent>

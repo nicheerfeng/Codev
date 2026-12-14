@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Harness } from "@/shared/host-rpc";
 import { SettingCard, SettingNote, SettingRow } from "@/shared/ui-primitives";
 
+import { HarnessRuntimeUpdateRow } from "./HarnessRuntimeUpdateRow";
+
 export {
   type CreatedDeviceToken,
   type PairedDevices,
@@ -30,6 +32,13 @@ export type Diagnosis = {
   codexCliPath?: string | null;
   nodePath?: string | null;
   managedCodex?: boolean;
+  managedCodexVersion?: string | null;
+  codexBinary?: {
+    path: string;
+    version?: string | null;
+    source: string;
+    sourceLabel: string;
+  } | null;
   hints: string[];
 };
 
@@ -144,20 +153,20 @@ export function HarnessGeneralPanel({
   harness,
   diagnosis,
   policy,
-  piVersion,
   quickCreateEnabled,
   onToggleQuickCreate,
   docConfig,
   onSavePolicy,
+  onRefresh,
 }: {
   harness: Pick<Harness, "id" | "displayName" | "kind">;
   diagnosis?: Diagnosis;
   policy?: PolicyEntry;
-  piVersion?: string;
   quickCreateEnabled: boolean;
   onToggleQuickCreate: (enabled: boolean) => void;
   docConfig?: HarnessDocumentConfig;
   onSavePolicy: (harnessId: string, patch: PolicyEntry) => Promise<void>;
+  onRefresh?: () => void | Promise<void>;
 }) {
   const readMode = typeof policy?.read === "string" ? policy.read : "allow";
   const permissionMode = policy?.permission ?? "ask";
@@ -187,25 +196,29 @@ export function HarnessGeneralPanel({
                 {diagnosis?.resolvedPath ||
                   (diagnosis ? "未找到启动程序" : "正在定位程序…")}
               </div>
-              {harness.id === "acp:codex" && diagnosis?.codexCliPath && (
-                <div className="break-all text-[10px] text-muted-foreground/80">
-                  本机 Codex CLI：{diagnosis.codexCliPath}
+              {harness.id === "acp:codex" && diagnosis?.codexBinary && (
+                <div className="break-all text-[10px] text-muted-foreground/85">
+                  生效 Codex 内核（{diagnosis.codexBinary.sourceLabel}
+                  {diagnosis.codexBinary.version
+                    ? ` ${diagnosis.codexBinary.version}`
+                    : ""}
+                  ）：{diagnosis.codexBinary.path}
                 </div>
               )}
+              {harness.id === "acp:codex" &&
+                diagnosis?.codexCliPath &&
+                diagnosis.codexCliPath !== diagnosis?.codexBinary?.path && (
+                  <div className="break-all text-[10px] text-muted-foreground/75">
+                    本机全局 CLI：{diagnosis.codexCliPath}
+                  </div>
+                )}
             </div>
           }
         />
-        {harness.id === "pi" && (
-          <SettingRow
-            title="Pi 版本"
-            description="本机已安装用于统一 Agent 宿主的 Pi CLI 版本。"
-            control={
-              <span className="rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-foreground">
-                {piVersion || "正在读取…"}
-              </span>
-            }
-          />
-        )}
+        <HarnessRuntimeUpdateRow
+          harnessId={harness.id}
+          onUpdated={onRefresh}
+        />
         {harness.kind === "acp" && (
           <>
             <SettingRow

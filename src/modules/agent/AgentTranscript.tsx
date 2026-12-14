@@ -1834,9 +1834,9 @@ export function AgentTranscript({
                 <TooltipContent
                   side="right"
                   sideOffset={8}
-                  className="pointer-events-none max-w-72 flex-col items-start gap-1 whitespace-pre-wrap break-words text-[11px] leading-relaxed"
+                  className="pointer-events-none max-w-72 flex-col items-start gap-1 overflow-hidden text-[11px] leading-relaxed"
                 >
-                  <div>
+                  <div className="line-clamp-3 w-full break-all">
                     <span className="mr-1.5 font-mono text-muted-foreground">
                       #{turn.index}
                     </span>

@@ -201,6 +201,7 @@ pub struct Host {
     pub(super) pi_rust_installing: tokio::sync::Mutex<()>,
     pub(super) pi_rust_profile: tokio::sync::Mutex<()>,
     pub(super) pi_rust_login: Arc<AtomicBool>,
+    pub(super) runtime_updating: Mutex<HashSet<String>>,
     pub(super) provider_gate: tokio::sync::RwLock<()>,
     pub(super) pi_model_catalog: Mutex<super::pi_models::ModelCatalog>,
     pub vcs: Arc<crate::vcs::VcsService>,
@@ -383,6 +384,7 @@ impl Host {
             pi_rust_installing: tokio::sync::Mutex::new(()),
             pi_rust_profile: tokio::sync::Mutex::new(()),
             pi_rust_login: Arc::new(AtomicBool::new(false)),
+            runtime_updating: Mutex::new(HashSet::new()),
             provider_gate: tokio::sync::RwLock::new(()),
             pi_model_catalog: Mutex::new(super::pi_models::ModelCatalog::default()),
             vcs: Arc::new(crate::vcs::VcsService::default()),
@@ -1775,6 +1777,7 @@ impl Host {
         };
         let mut agy_temp_dir: Option<PathBuf> = None;
         let mut agy_relay: Option<Arc<super::providers::LoopbackRelay>> = None;
+        super::codex_discovery::inject_codex_env(&descriptor, &mut environment);
         if descriptor.id == "acp:codex" && super::providers::codex_official_selected(self)? {
             environment.push(("MODEL_PROVIDER", Some("openai".into())));
             environment.push(("OPENAI_BASE_URL", None));

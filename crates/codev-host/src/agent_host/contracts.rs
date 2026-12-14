@@ -4,8 +4,38 @@ use super::{
     error::{HostErrorCode, HostErrorPayload},
     protocol::{Capabilities, SessionPreferences, Workspace},
 };
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ts_rs::{Config, TS};
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HarnessRuntimeComponent {
+    pub id: String,
+    pub label: String,
+    pub installed: bool,
+    pub current_version: Option<String>,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub updatable: bool,
+    pub source: Option<String>,
+    pub source_label: Option<String>,
+    pub path: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HarnessRuntimeStatus {
+    pub harness_id: String,
+    pub checked_remote: bool,
+    pub updating: bool,
+    pub update_available: bool,
+    pub can_update: bool,
+    pub summary: String,
+    pub components: Vec<HarnessRuntimeComponent>,
+    pub check_error: Option<String>,
+}
 
 pub const HOST_OPS: &[(&str, &str)] = &[
     // Host & snapshot
@@ -46,6 +76,8 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     // Harnesses & Pi settings
     ("harnessList", "harness.list"),
     ("harnessDiagnose", "harness.diagnose"),
+    ("harnessRuntimeStatus", "harness.runtime.status"),
+    ("harnessRuntimeUpdate", "harness.runtime.update"),
     ("harnessSave", "harness.save"),
     ("harnessDelete", "harness.delete"),
     ("harnessReset", "harness.reset"),
@@ -214,6 +246,8 @@ pub fn render_ts_contracts() -> String {
         export_decl::<Capabilities>(&cfg),
         export_decl::<Workspace>(&cfg),
         export_decl::<SessionPreferences>(&cfg),
+        export_decl::<HarnessRuntimeComponent>(&cfg),
+        export_decl::<HarnessRuntimeStatus>(&cfg),
     ] {
         out.push_str(&decl);
         out.push_str("\n\n");

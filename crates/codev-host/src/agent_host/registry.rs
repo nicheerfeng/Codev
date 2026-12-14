@@ -10,35 +10,7 @@ pub fn resolve_binary(name: &str) -> Option<PathBuf> {
     if direct.components().count() > 1 {
         return direct.is_file().then_some(direct);
     }
-    let names = if cfg!(windows) && direct.extension().is_none() {
-        vec![
-            format!("{name}.exe"),
-            format!("{name}.cmd"),
-            format!("{name}.bat"),
-            format!("{name}.ps1"),
-            name.to_string(),
-        ]
-    } else {
-        vec![name.to_string()]
-    };
-    let mut paths: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    if let Some(data) = dirs::data_dir() {
-        paths.push(data.join("npm"));
-    }
-    if let Some(local) = dirs::data_local_dir() {
-        paths.push(local.join("agy/bin"));
-    }
-    for directory in paths {
-        for candidate in &names {
-            let path = directory.join(candidate);
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-    }
-    None
+    super::runtime_updates::resolve_tool_binary(name)
 }
 
 /// No shell interpolation: Windows command wrappers are quoted as a complete /C command.
@@ -103,26 +75,14 @@ pub fn command_for(path: &Path, args: &[String]) -> Command {
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-/// Install the pinned Codex adapter in an isolated directory, never globally.
+/// Install the dynamic Codex adapter in an isolated directory, never globally.
 pub(super) fn managed_codex() -> Option<(PathBuf, PathBuf)> {
-    let root = std::env::var_os("CODEV_AGENT_TOOLS_DIR")
-        .map(PathBuf::from)
-        .or_else(|| dirs::data_local_dir().map(|path| path.join("codev-agent-tools")))?;
-    let entry =
-        root.join("codex-acp-2.6.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js");
-    if !entry.is_file() {
-        return None;
-    }
-    Some((resolve_binary("node")?, entry))
+    let info = super::codex_discovery::managed_codex_info()?;
+    Some((info.node, info.entry))
 }
 
 fn uses_default_codex_command(descriptor: &HarnessDescriptor) -> bool {
-    descriptor.command == "npx"
-        && descriptor.args
-            == [
-                "--yes".to_string(),
-                "@agentclientprotocol/codex-acp@2.6.0".to_string(),
-            ]
+    super::codex_discovery::uses_default_codex_command(descriptor)
 }
 
 /// Resolve the actual program for one descriptor. A managed Codex adapter avoids
@@ -191,7 +151,7 @@ pub fn defaults() -> Vec<HarnessDescriptor> {
             "Codex",
             "acp",
             "npx",
-            vec!["--yes", "@agentclientprotocol/codex-acp@2.6.0"],
+            vec!["--yes", "@agentclientprotocol/codex-acp@2.14.1"],
         ),
         (
             "acp:antigravity",

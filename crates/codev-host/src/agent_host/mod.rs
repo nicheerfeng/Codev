@@ -6,6 +6,7 @@ mod antigravity_history;
 mod asset_inventory;
 mod auth;
 mod bridge;
+mod codex_discovery;
 mod commands;
 pub mod contracts;
 mod coordinator;
@@ -23,6 +24,8 @@ mod pi_settings;
 pub mod protocol;
 mod providers;
 mod registry;
+mod runtime_updates;
+mod semver;
 mod tailscale;
 #[cfg(test)]
 mod tests;
