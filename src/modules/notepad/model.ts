@@ -265,38 +265,54 @@ export function notepadToMarkdown(pad: NotePad): string {
   return `${sections.join("\n\n")}\n`;
 }
 
-/** 解析单个项目的粘贴多行文本为待办列表，自动识别 `- [ ]` / `- [x]` / `- ` / `* ` 前缀。 */
+/** 解析粘贴的多行文本：仅当所有顶层非空行都为明确的 `- [ ]` / `- [x]` / `- ` / `* ` 清单条目时才拆分为多条；普通长文或多行笔记保持整条完整。 */
 export function parsePastedTodoLines(
   raw: string,
 ): Array<{ text: string; done: boolean }> {
   const lines = raw.replace(/\r\n/g, "\n").split("\n");
   const out: Array<{ text: string; done: boolean }> = [];
+  let baseIndent: number | null = null;
+
   for (const line of lines) {
+    const indent = line.match(/^\s*/)?.[0].length ?? 0;
+    if (!line.trim()) {
+      if (out.length > 0 && baseIndent !== null && indent >= baseIndent + 2) {
+        out[out.length - 1] = {
+          ...out[out.length - 1],
+          text: `${out[out.length - 1].text}\n`,
+        };
+      }
+      continue;
+    }
+
+    if (out.length > 0 && baseIndent !== null && indent >= baseIndent + 2) {
+      out[out.length - 1] = {
+        ...out[out.length - 1],
+        text: `${out[out.length - 1].text}\n${line.slice(baseIndent + 2)}`,
+      };
+      continue;
+    }
+
     const taskMatch = line.match(/^\s*[-*+]\s+\[([ xX])\]\s*(.*)$/);
     if (taskMatch) {
+      if (baseIndent === null) baseIndent = indent;
       out.push({
         done: taskMatch[1].toLowerCase() === "x",
         text: taskMatch[2].trimEnd(),
       });
       continue;
     }
+
     const bulletMatch = line.match(/^\s*[-*+]\s+(.*)$/);
     if (bulletMatch) {
+      if (baseIndent === null) baseIndent = indent;
       out.push({ done: false, text: bulletMatch[1].trimEnd() });
       continue;
     }
-    if (/^\s{2,}\S/.test(line) && out.length > 0) {
-      out[out.length - 1] = {
-        ...out[out.length - 1],
-        text: `${out[out.length - 1].text}\n${line.trim()}`,
-      };
-      continue;
-    }
-    const trimmed = line.trim();
-    if (trimmed) {
-      out.push({ done: false, text: trimmed });
-    }
+
+    return [];
   }
+
   return out;
 }
 
@@ -328,6 +344,15 @@ export function markdownToNotePad(markdown: string, current: NotePad): NotePad {
       parsed.push(activeSection);
       continue;
     }
+    if (
+      /^\s{2,}/.test(line) &&
+      activeSection &&
+      activeSection.items.length > 0
+    ) {
+      const last = activeSection.items[activeSection.items.length - 1];
+      last.text = `${last.text}\n${line.slice(2)}`;
+      continue;
+    }
     const taskMatch = line.match(/^\s*[-*+]\s+\[([ xX])\]\s*(.*)$/);
     if (taskMatch) {
       ensureSection().items.push({
@@ -342,15 +367,6 @@ export function markdownToNotePad(markdown: string, current: NotePad): NotePad {
         done: false,
         text: bulletMatch[1].trimEnd(),
       });
-      continue;
-    }
-    if (
-      /^\s{2,}/.test(line) &&
-      activeSection &&
-      activeSection.items.length > 0
-    ) {
-      const last = activeSection.items[activeSection.items.length - 1];
-      last.text = `${last.text}\n${line.slice(2)}`;
       continue;
     }
     const trimmed = line.trim();

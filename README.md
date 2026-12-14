@@ -70,15 +70,15 @@ Codev 的中间区域只服务于内容。文本、代码、Markdown、JSON/JSON
   <img src="docs/readme-pi-rust.png" width="760" alt="Agent 设置中的 Pi Rust 托管安装、独立隔离配置与全局追加指令" />
 </p>
 
-### 手机远程控制（Tailscale 加密直连）
+### 手机远程控制（Tailscale HTTPS 与全能力工作台）
 
-在 **Agent 设置 → 通用 → 手机连接** 中开启服务，Codev 会自动探测本机活跃的 Tailscale 虚拟网络（`100.64.0.0/10`），无需配置公网端口或证书，通过一次性配对码即可在手机浏览器中跨网端到端加密控制本机 Agent 会话，并支持细粒度设备写权限管理与一键清空配置。
+在 **Agent 设置 → 远程访问** 中开启服务，Codev 支持自动探测本机 Tailscale 虚拟网络（`100.64.0.0/10`）并自动配置 Tailscale Serve HTTPS 与反向代理单点登录（SSO），无需公网端口或手动证书即可在手机及远端浏览器中安全访问完整工作台（涵盖 Agent 会话、文件浏览与目录选择、远端终端及 Git / Forge 操作），并支持细粒度设备写权限管理、一键断开全部远端连接与清空配置。
 
 ### 工作区 Git 与块级记事本
 
 设置中开启 Git 后，可按工作区根目录查看状态、暂存、提交、拉取、推送，并在主区打开差异和提交图。这是当前文件工作流上的轻量入口，不是独立 Git 客户端。
 
-记事本是可拖动的浮层，基于 SQLite 存储，支持行内 Markdown 渲染、项目与已完成项折叠、完成进度条、软删除回收站以及 Markdown 源码视图与导入/导出。
+记事本是可拖动的浮层，基于 SQLite 存储，支持单条长文/多行换行写入与行内 Markdown 渲染、项目与已完成项折叠、完成进度条、软删除回收站，以及顶栏一键互切的阅读 / Markdown 源码模式与导入/导出。
 
 ## 核心能力
 
@@ -93,7 +93,7 @@ Codev 的中间区域只服务于内容。文本、代码、Markdown、JSON/JSON
 | 插件系统 | 默认关闭的右侧 Dock（支持一键左右镜像）：JSON 格式化、文本对照、工作台、统一 Agent（Pi / Pi Rust / Codex / Antigravity）、Git 收件箱、Tailscale 手机远程控制；支持最多六视口并发与虚拟化长对话渲染 |
 | 工作区 Git | 绑定工作区根目录，查看状态、暂存、提交、拉取、推送及差异/提交图 |
 | 记事本 | 可拖动浮层，记录一次性待办和项目待办 |
-| 系统感知 | 首次欢迎页、关窗口进入托盘、完成后通知、任务栏待读角标、GitHub 更新检查 |
+| 系统感知 | 首次欢迎页、关窗口进入托盘、完成后通知、任务栏待读角标、GitHub 更新检查与原地热更新 |
 | 个性化 | 中文默认界面；三套内置主题——玻璃感（默认，Windows 原生毛玻璃，浅色/深色）、VSCode质感、传统黑白；字体、缩放、背景、终端光标、回滚行数与必要快捷键 |
 
 ## 设计取舍
@@ -152,10 +152,10 @@ pnpm tauri build --config src-tauri/tauri.portable.conf.json --no-bundle
 
 ## 获取
 
-当前版本为 1.2.5，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
+当前版本为 1.3.0，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
 
-- 安装版与便携版标识独立，可同时运行。
-- Pi Rust 支持在 Agent 设置中一键托管安装与更新；Pi 需要 Pi Coding Agent；Codex 需要本机 Codex CLI；Antigravity 需要 `agy` CLI。不启用对应代理则不必安装。
+- 安装版与便携版标识独立，可同时运行，并支持应用内后台预下载与一键原地更新。
+- Pi Rust 支持在 Agent 设置中一键托管安装与更新；Pi、Codex 与 Antigravity 均支持在设置中检查并一键更新当前生效的代理运行时。
 - 玻璃感主题使用系统毛玻璃。若界面不透明，请确认 Windows 已开启透明效果。
 
 ## 致谢与来源

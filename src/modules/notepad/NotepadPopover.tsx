@@ -11,11 +11,11 @@ import {
 } from "react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import BookOpen01Icon from "@hugeicons/core-free-icons/BookOpen01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import CheckListIcon from "@hugeicons/core-free-icons/CheckListIcon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import DragDropVerticalIcon from "@hugeicons/core-free-icons/DragDropVerticalIcon";
-import File01Icon from "@hugeicons/core-free-icons/File01Icon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
@@ -92,6 +92,7 @@ function NoteInput({
   placeholder,
   inputRef,
   singleLine = false,
+  maxHeight,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -102,21 +103,19 @@ function NoteInput({
   placeholder?: string;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   singleLine?: boolean;
+  maxHeight?: number;
 }) {
   const local = useRef<HTMLTextAreaElement>(null);
+  const maxBoxHeight = maxHeight ?? (singleLine ? NOTE_LINE : NOTE_MAX_INPUT);
   const setRef = (node: HTMLTextAreaElement | null) => {
     local.current = node;
     if (inputRef) inputRef.current = node;
   };
   useLayoutEffect(() => {
     if (local.current) {
-      growTextarea(
-        local.current,
-        NOTE_LINE,
-        singleLine ? NOTE_LINE : NOTE_MAX_INPUT,
-      );
+      growTextarea(local.current, NOTE_LINE, maxBoxHeight);
     }
-  }, [value, singleLine]);
+  }, [value, maxBoxHeight]);
   useLayoutEffect(() => {
     const node = local.current;
     if (!node) return;
@@ -124,11 +123,11 @@ function NoteInput({
     const observer = new ResizeObserver(() => {
       if (node.clientWidth === width) return;
       width = node.clientWidth;
-      growTextarea(node, NOTE_LINE, singleLine ? NOTE_LINE : NOTE_MAX_INPUT);
+      growTextarea(node, NOTE_LINE, maxBoxHeight);
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [singleLine]);
+  }, [maxBoxHeight]);
 
   const onPaste = (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
     if (!onMultiPaste) return;
@@ -197,7 +196,6 @@ function NoteRow({
   const purgeItem = useNotePad((state) => state.purgeItem);
   const restoreItem = useNotePad((state) => state.restoreItem);
   const insertAfter = useNotePad((state) => state.insertAfter);
-  const insertManyAfter = useNotePad((state) => state.insertManyAfter);
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -277,20 +275,6 @@ function NoteRow({
               onEdit(insertAfter(item.id));
             }}
             onCancel={() => onFinishEdit(null)}
-            onMultiPaste={(entries) => {
-              const [first, ...rest] = entries;
-              if (!first) return;
-              if (!item.text.trim()) {
-                setItemText(item.id, first.text);
-                if (first.done && !item.done) toggleItem(item.id);
-                const lastId =
-                  rest.length > 0 ? insertManyAfter(item.id, rest) : item.id;
-                onEdit(lastId);
-              } else {
-                const lastId = insertManyAfter(item.id, entries);
-                onEdit(lastId);
-              }
-            }}
           />
         </div>
       ) : hasLongContent ? (
@@ -663,6 +647,26 @@ function countPendingNotes(projects: NoteProject[]): number {
   return pending;
 }
 
+function MarkdownModeIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+      <path d="M6.5 15V9l3.25 3.5L13 9v6" />
+      <path d="M16.5 9v6" />
+      <path d="M14.5 13l2 2 2-2" />
+    </svg>
+  );
+}
+
 function NotepadTriggerIcon({ pending }: { pending: number }) {
   return (
     <>
@@ -964,10 +968,8 @@ export function NotepadPopover({
     event?.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    const parsed = parsePastedTodoLines(text);
-    if (parsed.length > 1) {
-      addManyToProject(TMP_PROJECT_ID, parsed);
-    } else if (parsed.length === 1) {
+    const parsed = parsePastedTodoLines(draft);
+    if (parsed.length > 0) {
       addManyToProject(TMP_PROJECT_ID, parsed);
     } else {
       addInbox(text);
@@ -1156,25 +1158,31 @@ export function NotepadPopover({
 
             <Button
               type="button"
-              variant={viewMode === "todo" ? "secondary" : "ghost"}
-              size="xs"
-              className="h-5 px-1.5 text-[10px]"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => switchMode("todo")}
-            >
-              清单
-            </Button>
-            <Button
-              type="button"
               variant={viewMode === "markdown" ? "secondary" : "ghost"}
-              size="xs"
-              className="h-5 gap-0.5 px-1.5 text-[10px]"
-              title="切换 Markdown 源码模式"
+              size="icon-xs"
+              className="size-5"
+              aria-label={
+                viewMode === "todo"
+                  ? "切换到 Markdown 源码视图"
+                  : "切换到阅读视图"
+              }
+              title={
+                viewMode === "todo"
+                  ? "切换到 Markdown 源码视图"
+                  : viewMode === "markdown"
+                    ? "切回阅读视图（自动同步）"
+                    : "返回阅读视图"
+              }
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => switchMode("markdown")}
+              onClick={() =>
+                switchMode(viewMode === "todo" ? "markdown" : "todo")
+              }
             >
-              <HugeiconsIcon icon={File01Icon} size={10} />
-              MD
+              {viewMode === "todo" ? (
+                <MarkdownModeIcon />
+              ) : (
+                <HugeiconsIcon icon={BookOpen01Icon} size={11} />
+              )}
             </Button>
             <Button
               type="button"
@@ -1184,7 +1192,9 @@ export function NotepadPopover({
               aria-label="回收站与导入导出"
               title="回收站与导入导出"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => switchMode("trash")}
+              onClick={() =>
+                switchMode(viewMode === "trash" ? "todo" : "trash")
+              }
             >
               <HugeiconsIcon icon={Delete02Icon} size={11} />
             </Button>
@@ -1311,9 +1321,10 @@ export function NotepadPopover({
                 className="mt-1.5 shrink-0 border-t border-border/60 pt-1.5"
                 onSubmit={submitInbox}
               >
-                <div className="flex min-h-[24px] items-center rounded bg-background/35 px-1.5">
+                <div className="flex min-h-[24px] items-center rounded bg-background/35 px-1.5 py-0.5">
                   <NoteInput
                     singleLine
+                    maxHeight={88}
                     value={draft}
                     placeholder="速记到 tmp（Enter 提交，支持粘贴多行 - [ ] 清单）"
                     onChange={setDraft}
@@ -1350,7 +1361,7 @@ export function NotepadPopover({
               <div className="flex shrink-0 items-center justify-between gap-1.5">
                 <span className="text-[10px] text-muted-foreground">
                   {markdownDirty
-                    ? "有未同步修改（切回清单自动保存）"
+                    ? "有未同步修改（切回阅读视图自动保存）"
                     : "已同步 SQLite"}
                 </span>
                 <div className="flex items-center gap-1">
