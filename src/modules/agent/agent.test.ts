@@ -1046,7 +1046,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
             { id: "dev-1", name: "我的手机", pairedAt: 1000, revoked: false },
           ],
           pending: [],
-          remoteWriteDevices: [],
+          remoteReadOnlyDevices: [],
           hasActiveChallenge: false,
         },
       },

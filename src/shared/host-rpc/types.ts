@@ -194,7 +194,7 @@ export type PairedDevices = {
     pairedAt: number;
     revoked: boolean;
   }>;
-  remoteWriteDevices?: string[];
+  remoteReadOnlyDevices?: string[];
   pending: Array<{ id: string; name: string; expiresAt: number }>;
   hasActiveChallenge?: boolean;
 };

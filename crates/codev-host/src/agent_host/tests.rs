@@ -251,7 +251,11 @@ fn acp_preserves_mode_rposition_diff_and_remote_redaction() {
     assert_eq!(tool.locations.len(), 1);
     assert_eq!(tool.diff, Some(json!({"oldText":"a","newText":"b"})));
 
-    let remote_snap = host.snapshot_for(false);
+    let remote = Principal {
+        id: "dev-remote".into(),
+        desktop: false,
+    };
+    let remote_snap = host.snapshot_for(&remote);
     for h in remote_snap["harnesses"].as_array().unwrap() {
         assert!(h.get("command").is_none());
         assert!(h.get("args").is_none());
@@ -2568,7 +2572,7 @@ fn code_only_pairing_and_manual_device_token_work_without_nonce() {
     let issued = host.create_device_token("Workstation").unwrap();
     let manual_id = issued["deviceId"].as_str().unwrap().to_string();
     let manual_token = issued["token"].as_str().unwrap().to_string();
-    assert_eq!(issued["name"], "应用台工作站");
+    assert_eq!(issued["name"], "Workstation");
     assert!(host.authenticate(&manual_token).is_some());
 
     let ev = events.try_recv().unwrap();
@@ -2776,6 +2780,220 @@ async fn workspace_remove_preserves_metadata_recovers_pi_rust_across_deployments
     assert!(jsonl_path.is_file());
     portable.refresh_native_history().await.unwrap();
     assert!(portable.view(&sid).is_err());
+}
+
+#[tokio::test]
+async fn remote_device_defaults_to_full_write_including_pi_rust_and_respects_read_only_toggle() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+
+    let desktop = Principal {
+        id: "desktop".into(),
+        desktop: true,
+    };
+    let remote = Principal {
+        id: "dev-phone-1".into(),
+        desktop: false,
+    };
+
+    // 1. Trusted remote device defaults to full write permission (not in remoteReadOnlyDevices).
+    assert!(host.require_device_write(&remote).is_ok());
+    assert!(host.require_vcs_write(&remote).is_ok());
+
+    // 2. Remote device can add workspace, attempt pi-rust session creation without desktop-only error,
+    //    and open/rename/delete a pi-rust session (full write by default).
+    let ws = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-ws-add".into(),
+                operation: "workspace.add".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({ "cwd": repo.to_string_lossy() }),
+            },
+        )
+        .await
+        .unwrap();
+    let ws_id = ws["id"].as_str().unwrap().to_string();
+
+    // Creating a pi-rust session from remote is no longer blocked by require_desktop();
+    // when the binary is absent in the temp dir it reaches the normal installer check instead.
+    let create_err = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-pi-rust-create".into(),
+                operation: "session.create".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({
+                    "workspaceId": ws_id,
+                    "harnessId": "pi-rust",
+                    "title": "Remote Pi Rust",
+                    "connect": false,
+                }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        !create_err.contains("桌面") && !create_err.contains("只读"),
+        "remote pi-rust session.create must not be blocked by desktop-only or read-only gate: {create_err}"
+    );
+
+    // Seed an existing pi-rust session binding (as if installed & created on host) and verify full remote R/W.
+    let sid = "pi-rust-remote-rw-1".to_string();
+    let binding = SessionBinding {
+        id: sid.clone(),
+        workspace_id: ws_id.clone(),
+        harness_id: super::pi_rust_install::ID.into(),
+        title: "Remote Pi Rust".into(),
+        title_is_placeholder: false,
+        updated_at: 1_700_000_010,
+        archived: false,
+        pinned: false,
+        read_only: false,
+        imported: false,
+        temporary: false,
+        native_session_id: None,
+        native_session_path: None,
+        preferences: SessionPreferences::default(),
+    };
+    lock(&host.store).save_session(&binding).unwrap();
+    lock(&host.state)
+        .sessions
+        .insert(sid.clone(), SessionView::new(binding));
+
+    let opened = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-pi-rust-open".into(),
+                operation: "session.open".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({ "loadHistory": false }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(opened["readOnly"], json!(false));
+
+    let renamed = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-pi-rust-rename".into(),
+                operation: "session.rename".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({ "title": "Renamed From Remote" }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(renamed["title"], json!("Renamed From Remote"));
+
+    // 3. Desktop marks the remote device as read-only via host.device.write(enabled: false).
+    let res = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "d-ro-on".into(),
+                operation: "host.device.write".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({ "id": remote.id, "enabled": false }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res["remoteReadOnlyDevices"], json!(["dev-phone-1"]));
+    assert!(host.require_device_write(&remote).is_err());
+    assert!(host.require_vcs_write(&remote).is_err());
+
+    // Projected snapshot & session.open now mark readOnly: true for this device.
+    let ro_snap = host.snapshot_for(&remote);
+    assert_eq!(ro_snap["sessions"][0]["readOnly"], json!(true));
+    let ro_open = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-ro-open".into(),
+                operation: "session.open".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({ "loadHistory": false }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(ro_open["readOnly"], json!(true));
+
+    // Write operations from read-only device are blocked.
+    let err = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-ro-rename".into(),
+                operation: "session.rename".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({ "title": "Should Fail" }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("只读"), "unexpected err: {err}");
+
+    let ws_err = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-ro-ws-rm".into(),
+                operation: "workspace.remove".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({ "workspaceId": ws_id }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(ws_err.contains("只读"), "unexpected err: {ws_err}");
+
+    // 4. Desktop restores write permission; remote device can delete the session again.
+    let res = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "d-ro-off".into(),
+                operation: "host.device.write".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({ "id": remote.id, "enabled": true }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res["remoteReadOnlyDevices"], json!([]));
+
+    let deleted = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-pi-rust-delete".into(),
+                operation: "session.delete".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(deleted["deleted"], json!(true));
 }
 
 

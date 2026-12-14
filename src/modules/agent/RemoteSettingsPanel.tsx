@@ -650,48 +650,51 @@ export function RemoteSettingsPanel({
         <SettingSectionHeader title="已配对设备" count={activeDevices.length} />
         {activeDevices.length > 0 ? (
           <SettingCard>
-            {activeDevices.map((device) => (
-              <SettingRow
-                key={device.id}
-                title={device.name}
-                description={`配对时间：${new Date(
-                  device.pairedAt * 1000,
-                ).toLocaleString()}`}
-                control={
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant={
-                        devices?.remoteWriteDevices?.includes(device.id)
-                          ? "default"
-                          : "outline"
-                      }
-                      size="sm"
-                      onClick={() =>
-                        void onAct(HOST_OPS.hostDeviceWrite, {
-                          id: device.id,
-                          enabled: !devices?.remoteWriteDevices?.includes(
-                            device.id,
-                          ),
-                        })
-                      }
-                    >
-                      {devices?.remoteWriteDevices?.includes(device.id)
-                        ? "Git 可写"
-                        : "Git 只读"}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        void onAct(HOST_OPS.hostDeviceRevoke, { id: device.id })
-                      }
-                    >
-                      撤销
-                    </Button>
-                  </div>
-                }
-              />
-            ))}
+            {activeDevices.map((device) => {
+              const isReadOnly =
+                devices?.remoteReadOnlyDevices?.includes(device.id) ?? false;
+              return (
+                <SettingRow
+                  key={device.id}
+                  title={device.name}
+                  description={`配对时间：${new Date(
+                    device.pairedAt * 1000,
+                  ).toLocaleString()}`}
+                  control={
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant={isReadOnly ? "outline" : "default"}
+                        size="sm"
+                        title={
+                          isReadOnly
+                            ? "点击恢复完整读写权限"
+                            : "点击切换为仅只读模式"
+                        }
+                        onClick={() =>
+                          void onAct(HOST_OPS.hostDeviceWrite, {
+                            id: device.id,
+                            enabled: isReadOnly,
+                          })
+                        }
+                      >
+                        {isReadOnly ? "仅只读" : "完整读写"}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          void onAct(HOST_OPS.hostDeviceRevoke, {
+                            id: device.id,
+                          })
+                        }
+                      >
+                        撤销
+                      </Button>
+                    </div>
+                  }
+                />
+              );
+            })}
           </SettingCard>
         ) : (
           <SettingNote>暂无已配对设备。</SettingNote>

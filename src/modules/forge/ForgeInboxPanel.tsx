@@ -33,7 +33,7 @@ import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
 import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternalUrl } from "@/shared/ipc";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -511,7 +511,7 @@ export function ForgeInboxPanel({
   };
 
   const openExternal = (url: string) => {
-    if (url) void openUrl(url).catch(() => undefined);
+    if (url) void openExternalUrl(url).catch(() => undefined);
   };
 
   const filteredRepos = useMemo(() => {

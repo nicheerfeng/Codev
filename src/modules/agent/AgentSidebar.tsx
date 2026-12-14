@@ -1010,11 +1010,10 @@ export function AgentSidebar({
           >
             重命名
           </ContextMenuItem>
-          {!mobile &&
-            (views[session.id]?.capabilities.supportsFork ??
-              harnesses.find((h) => h.id === session.harnessId)?.capabilities
-                .supportsFork ??
-              isPiHarness(session.harnessId)) &&
+          {(views[session.id]?.capabilities.supportsFork ??
+            harnesses.find((h) => h.id === session.harnessId)?.capabilities
+              .supportsFork ??
+            isPiHarness(session.harnessId)) &&
             !session.readOnly && (
               <ContextMenuItem
                 disabled={isBusy(liveSession)}
@@ -1122,24 +1121,33 @@ export function AgentSidebar({
           >
             {session.archived ? "恢复线程" : "归档线程"}
           </ContextMenuItem>
-          {!mobile && (
-            <ContextMenuItem
-              onSelect={() => {
-                if (
-                  isBusy(liveSession) &&
-                  !window.confirm("该线程正在运行，确定要断开并终止任务吗？")
-                )
-                  return;
-                command(
-                  "session.close",
-                  isBusy(liveSession) ? { force: true } : {},
-                  session.id,
-                );
-              }}
-            >
-              {isBusy(liveSession) ? "强制断开并终止任务" : "断开代理进程"}
-            </ContextMenuItem>
-          )}
+          <ContextMenuItem
+            onSelect={() => {
+              if (
+                isBusy(liveSession) &&
+                !window.confirm("该线程正在运行，确定要断开并终止任务吗？")
+              )
+                return;
+              command(
+                "session.close",
+                isBusy(liveSession) ? { force: true } : {},
+                session.id,
+              );
+            }}
+          >
+            {isBusy(liveSession) ? "强制断开并终止任务" : "断开代理进程"}
+          </ContextMenuItem>
+          <ContextMenuItem
+            className="text-destructive"
+            disabled={isBusy(liveSession)}
+            onSelect={() => {
+              if (window.confirm(`确认永久删除「${session.title}」？`)) {
+                command("session.delete", {}, session.id);
+              }
+            }}
+          >
+            删除线程
+          </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
     );
@@ -1222,30 +1230,28 @@ export function AgentSidebar({
                         <HugeiconsIcon icon={Refresh01Icon} size={13} />
                       </button>
                       {!mobile && (
-                        <>
-                          <button
-                            type="button"
-                            title="新建组"
-                            aria-label="新建组"
-                            onClick={() =>
-                              setGroupEdit({
-                                id: crypto.randomUUID(),
-                                name: "",
-                              })
-                            }
-                          >
-                            <HugeiconsIcon icon={Layers01Icon} size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            title="添加项目"
-                            aria-label="添加项目"
-                            onClick={onAdd}
-                          >
-                            <HugeiconsIcon icon={Folder01Icon} size={13} />
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          title="新建组"
+                          aria-label="新建组"
+                          onClick={() =>
+                            setGroupEdit({
+                              id: crypto.randomUUID(),
+                              name: "",
+                            })
+                          }
+                        >
+                          <HugeiconsIcon icon={Layers01Icon} size={13} />
+                        </button>
                       )}
+                      <button
+                        type="button"
+                        title="添加项目"
+                        aria-label="添加项目"
+                        onClick={onAdd}
+                      >
+                        <HugeiconsIcon icon={Folder01Icon} size={13} />
+                      </button>
                     </>
                   )}
                 </div>
@@ -1371,99 +1377,98 @@ export function AgentSidebar({
                                 />
                               )}
                             </button>
-                            {!mobile && (
-                              <div className="agent-project-actions">
-                                {quickHarnesses.map((id) => {
-                                  const harness = harnesses.find(
-                                    (item) => item.id === id,
+                            <div className="agent-project-actions">
+                              {quickHarnesses.map((id) => {
+                                const harness = harnesses.find(
+                                  (item) => item.id === id,
+                                );
+                                if (
+                                  !harness ||
+                                  (id === "pi-rust" && !harness.installed)
+                                )
+                                  return null;
+                                return (
+                                  <button
+                                    type="button"
+                                    key={id}
+                                    disabled={creating}
+                                    title={`使用 ${harness.displayName} 新建线程`}
+                                    aria-label={`在 ${workspace.title} 使用 ${harness.displayName} 新建线程`}
+                                    onClick={() => {
+                                      setExpanded((prev) => ({
+                                        ...prev,
+                                        [workspace.id]: true,
+                                      }));
+                                      setCreating(true);
+                                      void useAgentStore
+                                        .getState()
+                                        .createSession(workspace.id, id)
+                                        .catch(report)
+                                        .finally(() => setCreating(false));
+                                    }}
+                                  >
+                                    <HarnessIcon
+                                      harnessId={id}
+                                      harness={harness}
+                                    />
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                title={`移除项目 ${workspace.title}`}
+                                aria-label={`移除项目 ${workspace.title}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  requestRemoveWorkspace(
+                                    workspace.id,
+                                    workspace.title,
                                   );
-                                  if (
-                                    !harness ||
-                                    (id === "pi-rust" && !harness.installed)
-                                  )
-                                    return null;
-                                  return (
-                                    <button
-                                      type="button"
-                                      key={id}
-                                      disabled={creating}
-                                      title={`使用 ${harness.displayName} 新建线程`}
-                                      aria-label={`在 ${workspace.title} 使用 ${harness.displayName} 新建线程`}
-                                      onClick={() => {
-                                        setExpanded((prev) => ({
-                                          ...prev,
-                                          [workspace.id]: true,
-                                        }));
-                                        setCreating(true);
-                                        void useAgentStore
-                                          .getState()
-                                          .createSession(workspace.id, id)
-                                          .catch(report)
-                                          .finally(() => setCreating(false));
-                                      }}
-                                    >
-                                      <HarnessIcon
-                                        harnessId={id}
-                                        harness={harness}
-                                      />
-                                    </button>
-                                  );
-                                })}
-                                <button
-                                  type="button"
-                                  title={`移除项目 ${workspace.title}`}
-                                  aria-label={`移除项目 ${workspace.title}`}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    requestRemoveWorkspace(
-                                      workspace.id,
-                                      workspace.title,
-                                    );
-                                  }}
-                                >
-                                  <HugeiconsIcon
-                                    icon={Cancel01Icon}
-                                    size={14}
-                                  />
-                                </button>
-                              </div>
-                            )}
+                                }}
+                              >
+                                <HugeiconsIcon icon={Cancel01Icon} size={14} />
+                              </button>
+                            </div>
                           </div>
                         </ContextMenuTrigger>
-                        {!mobile && (
-                          <ContextMenuContent>
-                            {harnesses
-                              .filter((harness) => harness.id === "pi-rust")
-                              .map((harness) => (
-                                <ContextMenuItem
-                                  key={harness.id}
-                                  disabled={creating}
-                                  onSelect={() => {
-                                    if (!harness.installed) {
-                                      onPiRustSettings?.();
-                                      return;
-                                    }
-                                    setExpanded((prev) => ({
-                                      ...prev,
-                                      [workspace.id]: true,
-                                    }));
-                                    setCreating(true);
-                                    void useAgentStore
-                                      .getState()
-                                      .createSession(workspace.id, harness.id)
-                                      .catch(report)
-                                      .finally(() => setCreating(false));
-                                  }}
-                                >
-                                  <HarnessIcon
-                                    harnessId={harness.id}
-                                    harness={harness}
-                                  />
-                                  {harness.installed
-                                    ? "使用 Pi Rust 新建会话"
+                        <ContextMenuContent>
+                          {harnesses
+                            .filter((harness) => harness.id === "pi-rust")
+                            .map((harness) => (
+                              <ContextMenuItem
+                                key={harness.id}
+                                disabled={
+                                  creating || (mobile && !harness.installed)
+                                }
+                                onSelect={() => {
+                                  if (!harness.installed) {
+                                    onPiRustSettings?.();
+                                    return;
+                                  }
+                                  setExpanded((prev) => ({
+                                    ...prev,
+                                    [workspace.id]: true,
+                                  }));
+                                  setCreating(true);
+                                  void useAgentStore
+                                    .getState()
+                                    .createSession(workspace.id, harness.id)
+                                    .catch(report)
+                                    .finally(() => setCreating(false));
+                                }}
+                              >
+                                <HarnessIcon
+                                  harnessId={harness.id}
+                                  harness={harness}
+                                />
+                                {harness.installed
+                                  ? "使用 Pi Rust 新建会话"
+                                  : mobile
+                                    ? "配置 Pi Rust（需桌面端安装）"
                                     : "配置 Pi Rust"}
-                                </ContextMenuItem>
-                              ))}
+                              </ContextMenuItem>
+                            ))}
+                          {!mobile && (
                             <ContextMenuSub>
                               <ContextMenuSubTrigger>
                                 移到组
@@ -1492,32 +1497,34 @@ export function AgentSidebar({
                                 ))}
                               </ContextMenuSubContent>
                             </ContextMenuSub>
-                            {onAddWorkspaceRoot && (
-                              <ContextMenuItem
-                                onSelect={() => {
-                                  const targetKey = normalizeWorkspaceRoot(
-                                    workspace.cwd,
-                                  )?.toLowerCase();
-                                  const existsInExplorer =
-                                    !!targetKey &&
-                                    workspaceRoots.some(
-                                      (root) =>
-                                        normalizeWorkspaceRoot(
-                                          root,
-                                        )?.toLowerCase() === targetKey,
-                                    );
-                                  onAddWorkspaceRoot(workspace.cwd);
-                                  notifyAgent(
-                                    existsInExplorer
-                                      ? `“${workspace.title}”已在左侧工作区，已为你定位`
-                                      : `已将“${workspace.title}”添加到左侧工作区`,
-                                    "info",
+                          )}
+                          {onAddWorkspaceRoot && (
+                            <ContextMenuItem
+                              onSelect={() => {
+                                const targetKey = normalizeWorkspaceRoot(
+                                  workspace.cwd,
+                                )?.toLowerCase();
+                                const existsInExplorer =
+                                  !!targetKey &&
+                                  workspaceRoots.some(
+                                    (root) =>
+                                      normalizeWorkspaceRoot(
+                                        root,
+                                      )?.toLowerCase() === targetKey,
                                   );
-                                }}
-                              >
-                                添加到左侧工作区
-                              </ContextMenuItem>
-                            )}
+                                onAddWorkspaceRoot(workspace.cwd);
+                                notifyAgent(
+                                  existsInExplorer
+                                    ? `“${workspace.title}”已在左侧工作区，已为你定位`
+                                    : `已将“${workspace.title}”添加到左侧工作区`,
+                                  "info",
+                                );
+                              }}
+                            >
+                              添加到左侧工作区
+                            </ContextMenuItem>
+                          )}
+                          {!mobile && (
                             <ContextMenuItem
                               onSelect={() =>
                                 void revealItemInDir(workspace.cwd).catch(
@@ -1527,28 +1534,28 @@ export function AgentSidebar({
                             >
                               在目录中显示
                             </ContextMenuItem>
-                            <ContextMenuItem
-                              onSelect={() =>
-                                void navigator.clipboard
-                                  .writeText(workspace.cwd)
-                                  .catch(report)
-                              }
-                            >
-                              复制路径
-                            </ContextMenuItem>
-                            <ContextMenuSeparator />
-                            <ContextMenuItem
-                              onSelect={() =>
-                                requestRemoveWorkspace(
-                                  workspace.id,
-                                  workspace.title,
-                                )
-                              }
-                            >
-                              从工作区移除
-                            </ContextMenuItem>
-                          </ContextMenuContent>
-                        )}
+                          )}
+                          <ContextMenuItem
+                            onSelect={() =>
+                              void navigator.clipboard
+                                .writeText(workspace.cwd)
+                                .catch(report)
+                            }
+                          >
+                            复制路径
+                          </ContextMenuItem>
+                          <ContextMenuSeparator />
+                          <ContextMenuItem
+                            onSelect={() =>
+                              requestRemoveWorkspace(
+                                workspace.id,
+                                workspace.title,
+                              )
+                            }
+                          >
+                            从工作区移除
+                          </ContextMenuItem>
+                        </ContextMenuContent>
                       </ContextMenu>
                       {!list.length && isOpen && (
                         <p className="agent-sidebar-empty">暂无会话</p>
@@ -1576,9 +1583,7 @@ export function AgentSidebar({
           </section>
         ))}
         {!workspaces.some((w) => !isChatWorkspace(w)) && (
-          <div className="agent-sidebar-empty">
-            {mobile ? "请先在桌面添加工作目录。" : "添加工作目录。"}
-          </div>
+          <div className="agent-sidebar-empty">点击上方文件夹图标添加工作目录。</div>
         )}
         <section className="agent-project-group" data-agent-chat-section="">
           <ContextMenu>
@@ -1615,49 +1620,50 @@ export function AgentSidebar({
                     />
                   )}
                 </button>
-                {!mobile && (
-                  <div className="agent-project-actions">
-                    {quickHarnesses.map((id) => {
-                      const harness = harnesses.find((item) => item.id === id);
-                      if (!harness || (id === "pi-rust" && !harness.installed))
-                        return null;
-                      return (
-                        <button
-                          type="button"
-                          key={id}
-                          disabled={creating}
-                          title={`使用 ${harness.displayName} 新建聊天`}
-                          aria-label={`使用 ${harness.displayName} 新建聊天`}
-                          onClick={() => startChatSession(id)}
-                        >
-                          <HarnessIcon harnessId={id} harness={harness} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <div className="agent-project-actions">
+                  {quickHarnesses.map((id) => {
+                    const harness = harnesses.find((item) => item.id === id);
+                    if (!harness || (id === "pi-rust" && !harness.installed))
+                      return null;
+                    return (
+                      <button
+                        type="button"
+                        key={id}
+                        disabled={creating}
+                        title={`使用 ${harness.displayName} 新建聊天`}
+                        aria-label={`使用 ${harness.displayName} 新建聊天`}
+                        onClick={() => startChatSession(id)}
+                      >
+                        <HarnessIcon harnessId={id} harness={harness} />
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </ContextMenuTrigger>
-            {!mobile && (
-              <ContextMenuContent>
-                {harnesses.map((harness) => (
-                  <ContextMenuItem
-                    key={harness.id}
-                    disabled={creating}
-                    onSelect={() => {
-                      if (harness.id === "pi-rust" && !harness.installed)
-                        onPiRustSettings?.();
-                      else startChatSession(harness.id);
-                    }}
-                  >
-                    <HarnessIcon harnessId={harness.id} harness={harness} />
-                    {harness.id === "pi-rust" && !harness.installed
-                      ? "配置 Pi Rust"
-                      : `使用 ${harness.displayName} 新建聊天`}
-                  </ContextMenuItem>
-                ))}
-              </ContextMenuContent>
-            )}
+            <ContextMenuContent>
+              {harnesses.map((harness) => (
+                <ContextMenuItem
+                  key={harness.id}
+                  disabled={
+                    creating ||
+                    (mobile && harness.id === "pi-rust" && !harness.installed)
+                  }
+                  onSelect={() => {
+                    if (harness.id === "pi-rust" && !harness.installed)
+                      onPiRustSettings?.();
+                    else startChatSession(harness.id);
+                  }}
+                >
+                  <HarnessIcon harnessId={harness.id} harness={harness} />
+                  {harness.id === "pi-rust" && !harness.installed
+                    ? mobile
+                      ? "配置 Pi Rust（需桌面端安装）"
+                      : "配置 Pi Rust"
+                    : `使用 ${harness.displayName} 新建聊天`}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuContent>
           </ContextMenu>
           {chatOpen && (
             <>
@@ -1695,7 +1701,6 @@ export function AgentSidebar({
           archivedRows={archivedRows}
           workspaces={workspaces}
           selected={selected}
-          mobile={mobile}
           onChoose={choose}
           onRestore={(sessionId) =>
             command("session.archive", { value: false }, sessionId)

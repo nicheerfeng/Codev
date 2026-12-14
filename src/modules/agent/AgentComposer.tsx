@@ -380,7 +380,6 @@ export function AgentComposer({ session }: { session: SessionView }) {
       });
   }
   if (
-    !mobile &&
     session.capabilities.supportsFork &&
     !entries.some((entry) => entry.token.toLowerCase() === "/fork")
   ) {
@@ -485,7 +484,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
     const localSupported =
       localMatch?.[1] === "compact"
         ? session.capabilities.supportsCompaction
-        : !mobile && session.capabilities.supportsFork;
+        : session.capabilities.supportsFork;
     const localAllowed = localMatch?.[1] === "compact" ? nativePi : true;
     const local =
       localAllowed &&
@@ -1325,7 +1324,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         <BranchDropdown
           cwd={cwd}
           harnessId={session.harnessId}
-          disabled={mobile}
+          disabled={session.readOnly}
         />
       )}
     </footer>

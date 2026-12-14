@@ -25,7 +25,7 @@ impl Host {
                 .values()
                 .collect::<Vec<_>>())),
             "workspace.add" => {
-                principal.require_desktop()?;
+                self.require_device_write(principal)?;
                 let workspace = self.workspace(&text(payload, "cwd"))?;
                 let host = self.clone();
                 tokio::spawn(async move {
@@ -40,7 +40,7 @@ impl Host {
                 Ok(json!({}))
             }
             "workspace.remove" => {
-                principal.require_desktop()?;
+                self.require_device_write(principal)?;
                 let wid = text(payload, "workspaceId");
                 let has_busy = lock(&self.state)
                     .sessions
@@ -875,7 +875,7 @@ impl Host {
                             }
                         }
                     }
-                    let _ = store.set_preference("remoteWriteDevices", &json!([]));
+                    let _ = store.set_preference("remoteReadOnlyDevices", &json!([]));
                 }
                 self.emit_devices_changed();
                 Ok(self.remote_status_detailed().await)
@@ -902,7 +902,7 @@ impl Host {
                         .unwrap_or(false),
                 )?;
                 self.emit_devices_changed();
-                Ok(json!({ "remoteWriteDevices": list }))
+                Ok(json!({ "remoteReadOnlyDevices": list }))
             }
             "host.device.approve" | "host.device.deny" => {
                 principal.require_desktop()?;

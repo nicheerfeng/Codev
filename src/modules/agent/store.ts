@@ -165,7 +165,6 @@ export async function resolveAgentImageSupport(id: string): Promise<boolean> {
       return modelInput.includes("image");
     }
     if (view.capabilities.isDesktopOnlyManaged) {
-      if (state.mobile) return false;
       const connected = await state.command<SessionView>(
         "session.connect",
         {},

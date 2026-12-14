@@ -659,35 +659,40 @@ impl Host {
         state.workspaces.get(wid).map(|w| w.cwd.clone())
     }
 
-    pub fn require_vcs_write(&self, principal: &Principal) -> Result<(), String> {
+    pub fn is_device_read_only(&self, principal: &Principal) -> bool {
         if principal.desktop {
-            return Ok(());
+            return false;
         }
-        let allowed = lock(&self.store)
-            .preference("remoteWriteDevices")
+        lock(&self.store)
+            .preference("remoteReadOnlyDevices")
             .and_then(|v| v.as_array().cloned())
-            .is_some_and(|arr| arr.iter().any(|x| x.as_str() == Some(&principal.id)));
-        if allowed {
+            .is_some_and(|arr| arr.iter().any(|x| x.as_str() == Some(&principal.id)))
+    }
+
+    pub fn require_device_write(&self, principal: &Principal) -> Result<(), String> {
+        if !self.is_device_read_only(principal) {
             Ok(())
         } else {
-            Err("移动端当前为只读投影模式，请在桌面端“远程设备授权”中开启该设备的 Git 写权限".into())
+            Err("当前设备已设为只读模式，请在桌面端“远程设备管理”中恢复读写权限".into())
         }
+    }
+
+    pub fn require_vcs_write(&self, principal: &Principal) -> Result<(), String> {
+        self.require_device_write(principal)
     }
 
     pub fn set_device_write(&self, device_id: &str, enabled: bool) -> Result<Vec<String>, String> {
         let store = lock(&self.store);
         let mut list = store
-            .preference("remoteWriteDevices")
+            .preference("remoteReadOnlyDevices")
             .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
             .unwrap_or_default();
         if enabled {
-            if !list.iter().any(|id| id == device_id) {
-                list.push(device_id.to_string());
-            }
-        } else {
             list.retain(|id| id != device_id);
+        } else if !list.iter().any(|id| id == device_id) {
+            list.push(device_id.to_string());
         }
-        store.set_preference("remoteWriteDevices", &json!(list))?;
+        store.set_preference("remoteReadOnlyDevices", &json!(list))?;
         Ok(list)
     }
     pub fn flush(&self) {
@@ -791,18 +796,33 @@ impl Host {
     }
 
     /// Remote clients get identities and capability flags, never local command lines.
-    pub fn snapshot_for(&self, desktop: bool) -> Value {
-        if desktop {
+    /// If a device is explicitly marked read-only in `remoteReadOnlyDevices`, its projected sessions reflect `readOnly: true`.
+    pub fn snapshot_for(&self, principal: &Principal) -> Value {
+        if principal.desktop {
             return self.snapshot();
         }
+        let read_only = self.is_device_read_only(principal);
         let harnesses = self.harnesses().iter().map(remote_harness).collect::<Vec<_>>();
         let state = lock(&self.state);
+        let sessions = state
+            .sessions
+            .values()
+            .map(|view| {
+                let mut item = summary(view);
+                if read_only {
+                    if let Some(obj) = item.as_object_mut() {
+                        obj.insert("readOnly".into(), Value::Bool(true));
+                    }
+                }
+                item
+            })
+            .collect::<Vec<_>>();
         json!({
             "protocolVersion": PROTOCOL_VERSION,
             "serverId": self.id,
             "sequence": state.sequence,
             "workspaces": state.workspaces.values().collect::<Vec<_>>(),
-            "sessions": state.sessions.values().map(summary).collect::<Vec<_>>(),
+            "sessions": sessions,
             "harnesses": harnesses,
             "vcsSnapshots": self.vcs.cached_snapshots(),
             "forgeInboxes": self.forge.all_cached(),

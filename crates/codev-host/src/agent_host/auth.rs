@@ -169,14 +169,14 @@ impl Host {
                 .is_some_and(|c| c.expires > now() && c.attempts < 5);
             (auth.pending_list(), active)
         };
-        let remote_write_devices = lock(&self.store)
-            .preference("remoteWriteDevices")
+        let remote_read_only_devices = lock(&self.store)
+            .preference("remoteReadOnlyDevices")
             .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
             .unwrap_or_default();
         Ok(json!({
             "devices": devices,
             "pending": pending,
-            "remoteWriteDevices": remote_write_devices,
+            "remoteReadOnlyDevices": remote_read_only_devices,
             "hasActiveChallenge": has_active_challenge,
         }))
     }

@@ -121,14 +121,14 @@ fn router(host: Arc<Host>, source: ListenerSource) -> Router {
 }
 async fn bootstrap(State(host): State<Arc<Host>>, headers: HeaderMap) -> Response {
     match authorize(&host, &headers) {
-        Ok(principal) => Json(host.snapshot_for(principal.desktop)).into_response(),
+        Ok(principal) => Json(host.snapshot_for(&principal)).into_response(),
         Err(e) => e,
     }
 }
 async fn sessions(State(host): State<Arc<Host>>, headers: HeaderMap) -> Response {
     match authorize(&host, &headers) {
         Ok(principal) => {
-            Json(host.snapshot_for(principal.desktop)["sessions"].clone()).into_response()
+            Json(host.snapshot_for(&principal)["sessions"].clone()).into_response()
         }
         Err(e) => e,
     }
@@ -136,7 +136,7 @@ async fn sessions(State(host): State<Arc<Host>>, headers: HeaderMap) -> Response
 async fn workspaces(State(host): State<Arc<Host>>, headers: HeaderMap) -> Response {
     match authorize(&host, &headers) {
         Ok(principal) => {
-            Json(host.snapshot_for(principal.desktop)["workspaces"].clone()).into_response()
+            Json(host.snapshot_for(&principal)["workspaces"].clone()).into_response()
         }
         Err(e) => e,
     }
@@ -255,7 +255,7 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
     let capacity = Arc::new(Semaphore::new(24));
     let mut subscribed = HashSet::<String>::new();
     let mut tick = tokio::time::interval(Duration::from_secs(15));
-    let snapshot = host.snapshot_for(principal.desktop);
+    let snapshot = host.snapshot_for(&principal);
     let mut sequence = snapshot["sequence"].as_u64().unwrap_or(0);
     if !ws_send(
         &mut send,
@@ -332,10 +332,10 @@ async fn connection(host: Arc<Host>, principal: Principal, socket: WebSocket) {
                 let event=match event{
                     Ok(mut event)=>{if event.sequence<=sequence{continue;}sequence=event.sequence;
                         if event.kind=="session.patch" && !event.session_id.as_ref().map(|id|subscribed.contains(id)).unwrap_or(false){event.kind="session.summary".into();event.payload=event.payload.get("summary").cloned().unwrap_or(Value::Null);}
-                        if !principal.desktop{redact_event(&mut event);}
+                        if !principal.desktop{redact_event(&mut event, host.is_device_read_only(&principal));}
                         json!({"type":"event","event":event})
                     },
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{let snapshot=host.snapshot_for(principal.desktop);sequence=snapshot["sequence"].as_u64().unwrap_or(0);json!({"type":"resync","snapshot":snapshot})},
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{let snapshot=host.snapshot_for(&principal);sequence=snapshot["sequence"].as_u64().unwrap_or(0);json!({"type":"resync","snapshot":snapshot})},
                     Err(_)=>break,
                 };
                 if !ws_send(&mut send, WsMessage::Text(event.to_string().into())).await {break;}
@@ -555,15 +555,26 @@ fn is_proxy_tun_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn redact_event(event: &mut Event) {
+fn redact_event(event: &mut Event, device_read_only: bool) {
     match event.kind.as_str() {
         "session.patch" => {
             if let Some(view) = event.payload.get_mut("view").and_then(Value::as_object_mut) {
                 view.remove("nativeSessionId");
                 view.remove("nativeSessionPath");
-                if view.get("harnessId").and_then(Value::as_str) == Some(super::pi_rust_install::ID) {
-                    view.remove("preferences");
+                if device_read_only {
                     view.insert("readOnly".into(), Value::Bool(true));
+                }
+            }
+            if device_read_only {
+                if let Some(summary) = event.payload.get_mut("summary").and_then(Value::as_object_mut) {
+                    summary.insert("readOnly".into(), Value::Bool(true));
+                }
+            }
+        }
+        "session.summary" => {
+            if device_read_only {
+                if let Some(summary) = event.payload.as_object_mut() {
+                    summary.insert("readOnly".into(), Value::Bool(true));
                 }
             }
         }
@@ -573,6 +584,15 @@ fn redact_event(event: &mut Event) {
                     if let Some(object) = harness.as_object_mut() {
                         object.remove("command");
                         object.remove("args");
+                    }
+                }
+            }
+            if device_read_only {
+                if let Some(sessions) = event.payload.get_mut("sessions").and_then(Value::as_array_mut) {
+                    for session in sessions {
+                        if let Some(object) = session.as_object_mut() {
+                            object.insert("readOnly".into(), Value::Bool(true));
+                        }
                     }
                 }
             }

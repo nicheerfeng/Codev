@@ -67,7 +67,6 @@ function Conversation({
   const view = useAgentStore((s) => s.views[id]);
   const summary = useAgentStore((s) => s.sessions[id]);
   const selected = useAgentStore((s) => s.selected === id);
-  const mobile = useAgentStore((s) => s.mobile);
   const report = useAgentStore.getState().report;
   if (!view)
     return (
@@ -92,13 +91,7 @@ function Conversation({
         searchOpen={searchOpen}
         onCloseSearch={onCloseSearch}
       />
-      {mobile && view.capabilities.isDesktopOnlyManaged ? (
-        <p className="agent-notice px-4">
-          Pi Rust 会话可在手机上查看，请在桌面继续对话。
-        </p>
-      ) : (
-        <AgentComposer session={view} />
-      )}
+      <AgentComposer session={view} />
     </>
   );
 }
@@ -310,7 +303,15 @@ export function AgentPane({
     finishDrag();
   };
   const addDirectory = async () => {
-    if (mobile) return;
+    if (mobile) {
+      const raw = window.prompt("输入宿主机工作区完整路径（例如 D:\\projects\\my-app 或 /home/user/repo）：");
+      const cwd = raw?.trim();
+      if (cwd) {
+        await state.addWorkspace(cwd);
+        onAddWorkspaceRoot?.(cwd);
+      }
+      return;
+    }
     const { open } = await import("@tauri-apps/plugin-dialog");
     const cwd = await open({
       directory: true,

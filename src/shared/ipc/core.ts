@@ -20,3 +20,17 @@ export function invokeIpc<T>(
 ): Promise<T> {
   return invoke<T>(cmd, args, options);
 }
+
+/**
+ * Open an external HTTP(S) URL safely across both Tauri desktop and Web remote shells.
+ */
+export async function openExternalUrl(url: string): Promise<void> {
+  const trimmed = url.trim();
+  if (!trimmed) return;
+  if (isTauri()) {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(trimmed);
+    return;
+  }
+  window.open(trimmed, "_blank", "noopener,noreferrer");
+}

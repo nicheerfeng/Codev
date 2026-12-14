@@ -416,8 +416,12 @@ mod tests {
         let mut scanner = NativeHistory::default();
         let (found, errors) = scanner.scan(&[], &[sessions_root], &[]);
         assert!(errors.is_empty());
-        assert_eq!(found.len(), 1);
-        let (found_cwd, binding) = &found[0];
+        let pi_rust_found: Vec<_> = found
+            .into_iter()
+            .filter(|(_, binding)| binding.harness_id == "pi-rust")
+            .collect();
+        assert_eq!(pi_rust_found.len(), 1);
+        let (found_cwd, binding) = &pi_rust_found[0];
         assert_eq!(found_cwd, &std::fs::canonicalize(&repo).unwrap());
         assert_eq!(binding.id, sid);
         assert_eq!(binding.harness_id, "pi-rust");

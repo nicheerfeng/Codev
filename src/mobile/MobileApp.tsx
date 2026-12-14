@@ -7,8 +7,15 @@ import {
   writeString,
 } from "@/lib/clientStorage";
 import { AgentPane, useAgentStore } from "@/modules/agent";
-import { useForgeStore } from "@/modules/forge";
-import { useVcsStore } from "@/modules/vcs";
+import { ForgeInboxPanel, useForgeStore } from "@/modules/forge";
+import {
+  type OpenVcsDiffInput,
+  type VcsCommit,
+  VcsDiffView,
+  VcsHistoryView,
+  VcsPanel,
+  useVcsStore,
+} from "@/modules/vcs";
 import { agentClient } from "@/shared/host-rpc";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
@@ -45,15 +52,47 @@ export function MobileApp() {
   const [connecting, setConnecting] = useState(false);
   const [hostOffline, setHostOffline] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
-  const [mobileTab, setMobileTab] = useState<"agent" | "vcs">("agent");
-  const snapshotsMap = useVcsStore((s) => s.snapshots);
-  const inboxesMap = useForgeStore((s) => s.inboxes);
-  const vcsSnapshots = useMemo(
-    () => Object.values(snapshotsMap),
-    [snapshotsMap],
+  const [mobileTab, setMobileTab] = useState<"agent" | "vcs" | "forge">(
+    "agent",
   );
-  const forgeInboxes = useMemo(() => Object.values(inboxesMap), [inboxesMap]);
+  const [selectedVcsRoot, setSelectedVcsRoot] = useState<string | null>(null);
+  const [activeDiff, setActiveDiff] = useState<OpenVcsDiffInput | null>(null);
+  const [activeHistory, setActiveHistory] = useState<{
+    repoRoot: string;
+    commits: VcsCommit[];
+  } | null>(null);
+  const workspaces = useAgentStore((s) => s.workspaces);
+  const activeAgentWorkspaceId = useAgentStore((s) => s.workspaceId);
+  const snapshotsMap = useVcsStore((s) => s.snapshots);
   const totalUnread = useForgeStore((s) => s.totalForgeUnread);
+  const workspaceRoots = useMemo(() => {
+    const roots: string[] = [];
+    const seen = new Set<string>();
+    const add = (cwd?: string | null) => {
+      const trimmed = cwd?.trim();
+      if (!trimmed) return;
+      const key = trimmed.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      roots.push(trimmed);
+    };
+    for (const ws of workspaces) {
+      if (ws.kind !== "chat") add(ws.cwd);
+    }
+    for (const snap of Object.values(snapshotsMap)) {
+      add(snap.worktreeRoot);
+    }
+    return roots;
+  }, [workspaces, snapshotsMap]);
+  const activeWorkspaceCwd = useMemo(() => {
+    if (selectedVcsRoot && workspaceRoots.includes(selectedVcsRoot)) {
+      return selectedVcsRoot;
+    }
+    const ws = workspaces.find(
+      (item) => item.id === activeAgentWorkspaceId && item.kind !== "chat",
+    );
+    return ws?.cwd ?? workspaceRoots[0] ?? null;
+  }, [selectedVcsRoot, workspaceRoots, workspaces, activeAgentWorkspaceId]);
   const save = useCallback((nextToken: string) => {
     writeString(TOKEN_KEY, nextToken);
     setToken(nextToken);
@@ -244,102 +283,126 @@ export function MobileApp() {
             onClick={() => setMobileTab("agent")}
             className={`rounded px-2.5 py-1 font-medium ${mobileTab === "agent" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
           >
-            Agent 会话
+            Agent
           </button>
           <button
             type="button"
             onClick={() => setMobileTab("vcs")}
-            className={`flex items-center gap-1 rounded px-2.5 py-1 font-medium ${mobileTab === "vcs" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
+            className={`rounded px-2.5 py-1 font-medium ${mobileTab === "vcs" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
           >
-            <span>仓库与收件箱 (只读)</span>
+            Git
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("forge")}
+            className={`flex items-center gap-1 rounded px-2.5 py-1 font-medium ${mobileTab === "forge" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
+          >
+            <span>Forge</span>
             {totalUnread > 0 && (
               <span className="rounded-full bg-primary/20 px-1 text-[10px] text-primary">
                 {totalUnread}
               </span>
             )}
           </button>
+          {mobileTab === "vcs" && workspaceRoots.length > 1 && (
+            <select
+              aria-label="切换 Git 仓库"
+              value={activeWorkspaceCwd ?? ""}
+              onChange={(e) => {
+                setSelectedVcsRoot(e.target.value || null);
+                setActiveDiff(null);
+                setActiveHistory(null);
+              }}
+              className="ml-auto max-w-[46vw] truncate rounded border border-border/60 bg-background px-2 py-0.5 text-[11px] text-foreground"
+            >
+              {workspaceRoots.map((cwd) => {
+                const label = cwd.replace(/\\/g, "/").split("/").pop() || cwd;
+                return (
+                  <option key={cwd} value={cwd}>
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+          )}
         </nav>
         <div className="min-h-0 flex-1 overflow-hidden">
           {mobileTab === "agent" ? (
             <Suspense fallback={null}>
               <AgentPane mobile />
             </Suspense>
-          ) : (
-            <div className="h-full space-y-4 overflow-y-auto p-3 text-xs">
-              <section className="space-y-2">
-                <h2 className="font-semibold text-foreground">
-                  仓库状态投影（{vcsSnapshots.length}）
-                </h2>
-                {vcsSnapshots.length === 0 ? (
-                  <p className="text-muted-foreground">
-                    暂无活跃 Git 仓库快照。
-                  </p>
-                ) : (
-                  vcsSnapshots.map((snap) => (
-                    <div
-                      key={snap.worktreeRoot}
-                      className="space-y-1.5 rounded border border-border/60 bg-card p-2.5"
-                    >
-                      <div className="flex items-center justify-between font-medium">
-                        <span>
-                          {snap.repoName} · {snap.branch}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground">
-                          {snap.ahead ? `↑${snap.ahead}` : ""}{" "}
-                          {snap.behind ? `↓${snap.behind}` : ""}
-                        </span>
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">
-                        已暂存 {snap.counts.staged} · 修改{" "}
-                        {snap.counts.modified} · 未跟踪 {snap.counts.untracked}{" "}
-                        · 冲突 {snap.counts.conflicted}
-                      </div>
-                      {snap.entries.slice(0, 15).map((e) => (
-                        <div
-                          key={e.path}
-                          className="truncate font-mono text-[10.5px] text-foreground/80"
-                        >
-                          {e.indexStatus}
-                          {e.worktreeStatus} {e.path}
-                        </div>
-                      ))}
-                    </div>
-                  ))
-                )}
-              </section>
-              <section className="space-y-2">
-                <h2 className="font-semibold text-foreground">
-                  Forge 通知与 Issues/PR（{forgeInboxes.length}）
-                </h2>
-                {forgeInboxes.map((inbox) => (
-                  <div
-                    key={inbox.repo?.fullName ?? "none"}
-                    className="space-y-1.5 rounded border border-border/60 bg-card p-2.5"
+          ) : mobileTab === "vcs" ? (
+            activeDiff ? (
+              <div className="flex h-full flex-col overflow-hidden">
+                <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => setActiveDiff(null)}
                   >
-                    <div className="font-medium">
-                      {inbox.repo?.fullName ?? "未连接远程"}（未读{" "}
-                      {inbox.unreadCount}）
-                    </div>
-                    {inbox.notifications.slice(0, 8).map((n) => (
-                      <div
-                        key={n.id}
-                        className="text-[11px] text-foreground/85"
-                      >
-                        {n.unread ? "● " : ""}[{n.subjectType}] {n.title}
-                      </div>
-                    ))}
-                    {inbox.pulls.slice(0, 6).map((pr) => (
-                      <div
-                        key={pr.id}
-                        className="text-[10.5px] text-muted-foreground"
-                      >
-                        PR #{pr.number}: {pr.title} ({pr.checksStatus})
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </section>
-            </div>
+                    ← 返回 Git
+                  </Button>
+                  <span className="truncate font-mono text-[11px] text-muted-foreground">
+                    {activeDiff.path}
+                  </span>
+                </div>
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <Suspense fallback={null}>
+                    <VcsDiffView
+                      repoRoot={activeDiff.repoRoot}
+                      path={activeDiff.path}
+                      diff={activeDiff.diff}
+                      staged={activeDiff.staged}
+                      conflict={activeDiff.conflict}
+                      commitHash={activeDiff.commitHash}
+                    />
+                  </Suspense>
+                </div>
+              </div>
+            ) : activeHistory ? (
+              <div className="flex h-full flex-col overflow-hidden">
+                <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => setActiveHistory(null)}
+                  >
+                    ← 返回 Git
+                  </Button>
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    提交历史
+                  </span>
+                </div>
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <Suspense fallback={null}>
+                    <VcsHistoryView
+                      repoRoot={activeHistory.repoRoot}
+                      initialCommits={activeHistory.commits}
+                      onOpenDiff={(input) => setActiveDiff(input)}
+                    />
+                  </Suspense>
+                </div>
+              </div>
+            ) : (
+              <VcsPanel
+                root={activeWorkspaceCwd}
+                hideBackButton
+                onOpenDiff={(input) => setActiveDiff(input)}
+                onOpenHistory={(input) => setActiveHistory(input)}
+                onSwitchWorkspaceRoot={(cwd) => setSelectedVcsRoot(cwd)}
+              />
+            )
+          ) : (
+            <Suspense fallback={null}>
+              <ForgeInboxPanel
+                workspaceRoots={workspaceRoots}
+                activeRoot={activeWorkspaceCwd}
+              />
+            </Suspense>
           )}
         </div>
       </div>

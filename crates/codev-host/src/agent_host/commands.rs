@@ -95,18 +95,14 @@ impl Host {
         command: Command,
     ) -> Result<Value, String> {
         let operation = command.operation.as_str();
-        let managed = super::pi_rust_install::ID;
-        if operation == "session.create" && text(&command.payload, "harnessId") == managed {
-            principal.require_desktop()?;
+        if !is_read_only_operation(operation)
+            && (operation.starts_with("session.")
+                || matches!(operation, "permission.respond" | "extension.respond"))
+        {
+            self.require_device_write(principal)?;
         }
         if let Some(id) = &command.session_id {
             let view = self.view(id)?;
-            if view.binding.harness_id == managed
-                && !(matches!(operation, "session.open" | "session.history" | "runtime.subscribe" | "session.file.read" | "session.image.read")
-                    && command.payload["connect"] != true)
-            {
-                principal.require_desktop()?;
-            }
             if view.binding.read_only
                 && matches!(
                     operation,
@@ -129,7 +125,7 @@ impl Host {
 
         match operation {
             "client.hello" | "host.snapshot" | "host.resync" => {
-                Ok(self.snapshot_for(principal.desktop))
+                Ok(self.snapshot_for(principal))
             }
             op if op.starts_with("workspace.") => {
                 self.execute_workspace_command(principal, &command).await
@@ -198,11 +194,11 @@ impl Host {
                 } else if driver.supports_offline_model_config() {
                     self.refresh_acp_offline_choices(&id);
                 }
-                let should_connect = !driver.baseline_capabilities().is_desktop_only_managed
-                    && payload
-                        .get("connect")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true);
+                let should_connect = payload
+                    .get("connect")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+                    && !driver.baseline_capabilities().is_desktop_only_managed;
                 let auto_connect = payload
                     .get("autoConnect")
                     .and_then(Value::as_bool)
@@ -247,9 +243,10 @@ impl Host {
                     self.load_history(id, None).await?;
                 }
                 if payload.get("connect").and_then(Value::as_bool) == Some(true) {
+                    self.require_device_write(principal)?;
                     self.ensure_runtime(id).await?;
                 }
-                let result = session_view_for(self.view(id)?, principal);
+                let result = self.session_view_for(self.view(id)?, principal);
                 Ok(result)
             }
             "session.history" => {
@@ -270,7 +267,7 @@ impl Host {
                 }
                 let _ = self.refresh_pi_model_catalog();
                 self.refresh_pi_model_choices(id);
-                Ok(session_view_for(self.view(id)?, principal))
+                Ok(self.session_view_for(self.view(id)?, principal))
             }
             "session.connect" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -470,7 +467,6 @@ impl Host {
                 Ok(json!({}))
             }
             "session.close" => {
-                principal.require_desktop()?;
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 if self.view(id)?.busy()
                     && payload.get("force").and_then(Value::as_bool) != Some(true)
@@ -532,7 +528,6 @@ impl Host {
                 Ok(json!(self.view(id)?))
             }
             "session.discard_empty" => {
-                principal.require_desktop()?;
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let view = self.view(id)?;
                 if view.busy() {
@@ -547,7 +542,6 @@ impl Host {
                 Ok(json!({"discarded": true}))
             }
             "session.delete" => {
-                principal.require_desktop()?;
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let view = self.view(id)?;
                 if view.busy() {
@@ -758,7 +752,6 @@ impl Host {
                     .await.map_err(|error| error.to_string())?
             }
             "session.fork" => {
-                principal.require_desktop()?;
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 self.fork_pi_session(id, payload).await
             }
@@ -1840,18 +1833,20 @@ async fn request_pi_fork(
     Ok(result)
 }
 
-fn session_view_for(view: SessionView, principal: &Principal) -> Value {
-    let managed = view.binding.harness_id == super::pi_rust_install::ID;
-    let mut result = json!(view);
-    if managed && !principal.desktop {
-        if let Some(value) = result.as_object_mut() {
-            value.remove("nativeSessionPath");
-            value.remove("nativeSessionId");
-            value.remove("preferences");
-            value.insert("readOnly".into(), Value::Bool(true));
+impl Host {
+    pub(super) fn session_view_for(&self, view: SessionView, principal: &Principal) -> Value {
+        let mut result = json!(view);
+        if !principal.desktop {
+            if let Some(value) = result.as_object_mut() {
+                value.remove("nativeSessionPath");
+                value.remove("nativeSessionId");
+                if self.is_device_read_only(principal) {
+                    value.insert("readOnly".into(), Value::Bool(true));
+                }
+            }
         }
+        result
     }
-    result
 }
 
 fn is_read_only_operation(operation: &str) -> bool {

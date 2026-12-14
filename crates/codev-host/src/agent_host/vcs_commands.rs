@@ -536,7 +536,7 @@ impl Host {
                 Ok(json!({ "ok": true }))
             }
             "vcs.doctor.fix" => {
-                principal.require_desktop()?;
+                self.require_vcs_write(principal)?;
                 let name = payload
                     .get("userName")
                     .and_then(Value::as_str)

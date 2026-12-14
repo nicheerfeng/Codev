@@ -4,6 +4,7 @@ export {
   invokeIpc,
   type IpcWorkspaceEnv,
   isTauri,
+  openExternalUrl,
 } from "./core";
 export {
   agentHostBootstrap,
