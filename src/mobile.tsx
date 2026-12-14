@@ -1,4 +1,5 @@
 import { Toaster } from "./components/ui/sonner";
+import { ThemeProvider } from "./modules/theme";
 import "./styles/globals.css";
 import ReactDOM from "react-dom/client";
 import { MobileApp } from "./mobile/MobileApp";
@@ -8,8 +9,10 @@ if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement
 const root = document.getElementById("root");
 if (!root) throw new Error("Mobile root is missing");
 ReactDOM.createRoot(root).render(
-  <TooltipProvider>
-    <MobileApp />
-    <Toaster position="bottom-right" />
-  </TooltipProvider>,
+  <ThemeProvider>
+    <TooltipProvider>
+      <MobileApp />
+      <Toaster position="bottom-right" />
+    </TooltipProvider>
+  </ThemeProvider>,
 );

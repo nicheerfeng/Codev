@@ -2994,6 +2994,34 @@ async fn remote_device_defaults_to_full_write_including_pi_rust_and_respects_rea
         .await
         .unwrap();
     assert_eq!(deleted["deleted"], json!(true));
+
+    // 5. Remote device can read quickHarnesses configured by desktop (e.g. including pi-rust).
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "d-quick-set".into(),
+            operation: "host.quick_harnesses.set".into(),
+            session_id: None,
+            instance_id: None,
+            payload: json!({ "harnessIds": ["pi", "pi-rust", "acp:codex"] }),
+        },
+    )
+    .await
+    .unwrap();
+    let quick = host
+        .dispatch(
+            &remote,
+            Command {
+                request_id: "r-quick-get".into(),
+                operation: "host.quick_harnesses.get".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(quick, json!(["pi", "pi-rust", "acp:codex"]));
 }
 
 

@@ -49,10 +49,7 @@ export type RemoteStatus = {
   autoStart?: boolean;
   tailscaleSso?: boolean;
   addresses?: string[];
-  httpsAddresses?: string[];
-  encrypted?: boolean;
   tailscaleIp?: string | null;
-  serveCommand?: string;
 };
 
 export type PairingInfo = {
@@ -140,7 +137,6 @@ export function RemoteSettingsPanel({
   };
 
   const addressLabel = (url: string) => {
-    if (url.startsWith("https://")) return "Tailscale HTTPS";
     if (tsIp && url.includes(tsIp)) return "Tailscale";
     if (url.includes("127.0.0.1")) return "本机";
     return "局域网";
@@ -424,25 +420,7 @@ export function RemoteSettingsPanel({
                 );
               })}
             </div>
-            {remote.serveCommand && (!remote.httpsAddresses || remote.httpsAddresses.length === 0) && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                <span>启用 HTTPS（解锁剪贴板/语音/PWA）：</span>
-                <code className="font-mono text-foreground">{remote.serveCommand}</code>
-                <button
-                  type="button"
-                  className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                  title="复制 Tailscale Serve 命令"
-                  onClick={() =>
-                    copyValue("serve-cmd", remote.serveCommand ?? "", "HTTPS 配置命令")
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={copiedKey === "serve-cmd" ? Tick02Icon : Copy01Icon}
-                    size={12}
-                  />
-                </button>
-              </div>
-            )}
+
           </SettingRow>
         )}
 

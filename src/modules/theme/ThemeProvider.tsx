@@ -3,6 +3,14 @@ import {
   STORAGE_KEYS,
   writeString,
 } from "@/lib/clientStorage";
+import {
+  DEFAULT_THEME_ID,
+  loadPreferences,
+  onPreferencesChange,
+  setTheme as persistTheme,
+  setThemeId as persistThemeId,
+  type ThemePref,
+} from "@/modules/settings";
 import { isTauri, setWindowMaterial } from "@/shared/ipc";
 import {
   createContext,
@@ -12,14 +20,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import {
-  DEFAULT_THEME_ID,
-  loadPreferences,
-  onPreferencesChange,
-  setTheme as persistTheme,
-  setThemeId as persistThemeId,
-  type ThemePref,
-} from "@/modules/settings";
 import { applyTheme, clearTheme } from "./applyTheme";
 import { listCustomThemes, onCustomThemesChange } from "./customThemes";
 import { SurfaceLayer } from "./SurfaceLayer";
@@ -87,6 +87,7 @@ export function ThemeProvider({
   );
 
   useEffect(() => {
+    if (!isTauri()) return;
     let alive = true;
     void loadPreferences().then((p) => {
       if (!alive) return;
@@ -114,6 +115,7 @@ export function ThemeProvider({
   }, []);
 
   useEffect(() => {
+    if (!isTauri()) return;
     let alive = true;
     void listCustomThemes().then((list) => {
       if (alive) setCustomThemes(list);
@@ -190,14 +192,14 @@ export function ThemeProvider({
   const setMode = useCallback((next: ThemePref) => {
     setModeState(next);
     writeFastMode(next);
-    void persistTheme(next);
+    if (isTauri()) void persistTheme(next);
   }, []);
 
   const setThemeId = useCallback((id: string) => {
     setPreviewId(null);
     setThemeIdState(id);
     writeFastThemeId(id);
-    void persistThemeId(id);
+    if (isTauri()) void persistThemeId(id);
   }, []);
 
   const previewThemeId = useCallback((id: string | null) => {

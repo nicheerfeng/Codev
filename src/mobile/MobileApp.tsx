@@ -1,4 +1,11 @@
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   readString,
@@ -9,17 +16,21 @@ import {
 import { AgentPane, useAgentStore } from "@/modules/agent";
 import { RemoteDirectoryPickerModal } from "@/modules/explorer";
 import { ForgeInboxPanel, useForgeStore } from "@/modules/forge";
+import { useTheme } from "@/modules/theme";
 import {
   type OpenVcsDiffInput,
+  useVcsStore,
   type VcsCommit,
   VcsDiffView,
   VcsHistoryView,
   VcsPanel,
-  useVcsStore,
 } from "@/modules/vcs";
 import { agentClient } from "@/shared/host-rpc";
-import { getPlatformCapabilities } from "@/shared/platform";
 import { getWebRemoteTransport } from "@/shared/transport";
+import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
+import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
+import Sun01Icon from "@hugeicons/core-free-icons/Sun01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { RemoteFilesWorkspace } from "./RemoteFilesWorkspace";
 import { RemoteTerminalWorkspace } from "./RemoteTerminalWorkspace";
@@ -37,6 +48,51 @@ const randomSecret = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
+
+function RemoteThemeButton() {
+  const { mode, resolvedMode, setMode } = useTheme();
+  const icon =
+    mode === "system"
+      ? ComputerIcon
+      : resolvedMode === "dark"
+        ? Moon02Icon
+        : Sun01Icon;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          title="主题"
+          aria-label="主题，跟随系统"
+        >
+          <HugeiconsIcon icon={icon} size={17} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40">
+        <DropdownMenuRadioGroup
+          value={mode}
+          onValueChange={(value) =>
+            setMode(value as "system" | "light" | "dark")
+          }
+        >
+          <DropdownMenuRadioItem value="system">跟随系统</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="light">浅色</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="dark">深色</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const MOBILE_TABS = [
+  ["agent", "Agent"],
+  ["files", "文件"],
+  ["terminal", "终端"],
+  ["vcs", "Git"],
+  ["forge", "Forge"],
+] as const;
 
 export function MobileApp() {
   const [token, setToken] = useState(getToken);
@@ -64,8 +120,6 @@ export function MobileApp() {
     () => typeof window !== "undefined" && window.innerWidth >= 960,
   );
   const [dirPickerOpen, setDirPickerOpen] = useState(false);
-  const [dismissHttpNotice, setDismissHttpNotice] = useState(false);
-  const platform = useMemo(() => getPlatformCapabilities(), []);
   const agentConnection = useAgentStore((s) => s.connection);
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -297,195 +351,195 @@ export function MobileApp() {
     }
   };
   if (token && !connecting && !hostOffline) {
-    const showHttpBanner = !platform.isSecureContext && !dismissHttpNotice;
     return (
       <div className="flex h-dvh w-screen flex-col overflow-hidden bg-background">
-        <nav className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 bg-card px-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setMobileTab("agent")}
-            className={`rounded px-2.5 py-1 font-medium ${mobileTab === "agent" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
-          >
-            Agent
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab("files")}
-            className={`rounded px-2.5 py-1 font-medium ${mobileTab === "files" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
-          >
-            文件
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab("terminal")}
-            className={`rounded px-2.5 py-1 font-medium ${mobileTab === "terminal" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
-          >
-            终端
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab("vcs")}
-            className={`rounded px-2.5 py-1 font-medium ${mobileTab === "vcs" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
-          >
-            Git
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab("forge")}
-            className={`flex items-center gap-1 rounded px-2.5 py-1 font-medium ${mobileTab === "forge" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
-          >
-            <span>Forge</span>
-            {totalUnread > 0 && (
-              <span className="rounded-full bg-primary/20 px-1 text-[10px] text-primary">
-                {totalUnread}
-              </span>
-            )}
-          </button>
-          {mobileTab === "vcs" && workspaceRoots.length > 1 && (
-            <select
-              aria-label="切换 Git 仓库"
-              value={activeWorkspaceCwd ?? ""}
-              onChange={(e) => {
-                setSelectedVcsRoot(e.target.value || null);
-                setActiveDiff(null);
-                setActiveHistory(null);
-              }}
-              className="ml-auto max-w-[46vw] truncate rounded border border-border/60 bg-background px-2 py-0.5 text-[11px] text-foreground"
-            >
-              {workspaceRoots.map((cwd) => {
-                const label = cwd.replace(/\\/g, "/").split("/").pop() || cwd;
-                return (
+        {wideViewport ? (
+          <nav className="flex h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-card px-2 text-xs">
+            {MOBILE_TABS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setMobileTab(id)}
+                className={`rounded-md px-3 py-1.5 font-medium ${mobileTab === id ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50"}`}
+              >
+                {label}
+                {id === "forge" && totalUnread > 0 ? ` ${totalUnread}` : ""}
+              </button>
+            ))}
+            {mobileTab === "vcs" && workspaceRoots.length > 1 && (
+              <select
+                aria-label="切换 Git 仓库"
+                value={activeWorkspaceCwd ?? ""}
+                onChange={(e) => {
+                  setSelectedVcsRoot(e.target.value || null);
+                  setActiveDiff(null);
+                  setActiveHistory(null);
+                }}
+                className="ml-2 max-w-[35vw] truncate rounded border border-border/60 bg-background px-2 py-1 text-[11px]"
+              >
+                {workspaceRoots.map((cwd) => (
                   <option key={cwd} value={cwd}>
-                    {label}
+                    {cwd.replace(/\\/g, "/").split("/").pop() || cwd}
                   </option>
-                );
-              })}
-            </select>
-          )}
-          <div className="ml-auto flex items-center gap-1.5">
-            {agentConnection !== "connected" && (
-              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-                重连中…
-              </span>
+                ))}
+              </select>
             )}
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              title="浏览宿主机目录并添加工作区"
-              onClick={() => setDirPickerOpen(true)}
-            >
-              + 工作区
-            </Button>
-          </div>
-        </nav>
-
-        {showHttpBanner && (
-          <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">
-            <span>
-              当前为明文 HTTP 访问，剪贴板/语音/PWA 受浏览器安全上下文限制；建议在宿主机启用 Tailscale Serve HTTPS。
+            <div className="ml-auto flex items-center gap-2">
+              {agentConnection !== "connected" && (
+                <span className="text-[10px] text-amber-600">重连中…</span>
+              )}
+              <RemoteThemeButton />
+            </div>
+          </nav>
+        ) : (
+          <header className="flex h-11 shrink-0 items-center border-b border-border/60 bg-card px-3">
+            <span className="flex-1 text-sm font-semibold">
+              {MOBILE_TABS.find(([id]) => id === mobileTab)?.[1]}
             </span>
-            <button
-              type="button"
-              className="shrink-0 text-foreground/70 hover:text-foreground"
-              onClick={() => setDismissHttpNotice(true)}
-            >
-              知道了
-            </button>
-          </div>
+            {agentConnection !== "connected" && (
+              <span className="mr-2 text-[10px] text-amber-600">重连中…</span>
+            )}
+            <RemoteThemeButton />
+          </header>
         )}
 
-        <div className="relative min-h-0 flex-1 overflow-hidden">
-          {/* Keep mounted tabs alive on wide viewports / reconnects so editor drafts & PTY streams stay intact */}
-          <div className={mobileTab === "agent" ? "h-full w-full" : "hidden"}>
-            <Suspense fallback={null}>
-              <AgentPane mobile={!wideViewport} />
-            </Suspense>
-          </div>
-          <div className={mobileTab === "files" ? "h-full w-full" : "hidden"}>
-            <RemoteFilesWorkspace
-              workspaceRoots={workspaceRoots}
-              activeRoot={activeWorkspaceCwd}
-              onSelectRoot={(cwd) => setSelectedVcsRoot(cwd)}
-              onOpenDirectoryPicker={() => setDirPickerOpen(true)}
-            />
-          </div>
-          <div className={mobileTab === "terminal" ? "h-full w-full" : "hidden"}>
-            <RemoteTerminalWorkspace activeRoot={activeWorkspaceCwd} />
-          </div>
-          {mobileTab === "vcs" && (
-            activeDiff ? (
-              <div className="flex h-full flex-col overflow-hidden">
-                <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => setActiveDiff(null)}
-                  >
-                    ← 返回 Git
-                  </Button>
-                  <span className="truncate font-mono text-[11px] text-muted-foreground">
-                    {activeDiff.path}
-                  </span>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div
+            className={`relative min-h-0 flex-1 overflow-hidden ${wideViewport && (mobileTab === "agent" || mobileTab === "files") ? "flex" : ""}`}
+          >
+            {agentConnection === "connected" && (
+              <>
+                <div
+                  className={`${wideViewport ? (mobileTab === "agent" || mobileTab === "files" ? "h-full min-h-0 min-w-0 flex-1" : "hidden") : mobileTab === "files" ? "h-full min-h-0 min-w-0 flex-1" : "hidden"}`}
+                >
+                  <RemoteFilesWorkspace
+                    workspaceRoots={workspaceRoots}
+                    activeRoot={activeWorkspaceCwd}
+                    onSelectRoot={(cwd) => setSelectedVcsRoot(cwd)}
+                    onOpenDirectoryPicker={() => setDirPickerOpen(true)}
+                    wideViewport={wideViewport}
+                  />
                 </div>
-                <div className="min-h-0 flex-1 overflow-hidden">
+                <div
+                  className={`${wideViewport ? (mobileTab === "agent" || mobileTab === "files" ? "h-full w-[40%] min-w-0 shrink-0 border-l border-border/60" : "hidden") : mobileTab === "agent" ? "h-full w-full" : "hidden"}`}
+                >
                   <Suspense fallback={null}>
-                    <VcsDiffView
-                      repoRoot={activeDiff.repoRoot}
-                      path={activeDiff.path}
-                      diff={activeDiff.diff}
-                      staged={activeDiff.staged}
-                      conflict={activeDiff.conflict}
-                      commitHash={activeDiff.commitHash}
-                    />
+                    <AgentPane mobile={!wideViewport} />
                   </Suspense>
                 </div>
-              </div>
-            ) : activeHistory ? (
-              <div className="flex h-full flex-col overflow-hidden">
-                <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => setActiveHistory(null)}
-                  >
-                    ← 返回 Git
-                  </Button>
-                  <span className="truncate text-[11px] text-muted-foreground">
-                    提交历史
-                  </span>
+                <div
+                  className={`${mobileTab === "terminal" ? "h-full min-w-0 flex-1" : "hidden"}`}
+                >
+                  <RemoteTerminalWorkspace activeRoot={activeWorkspaceCwd} />
                 </div>
-                <div className="min-h-0 flex-1 overflow-hidden">
-                  <Suspense fallback={null}>
-                    <VcsHistoryView
-                      repoRoot={activeHistory.repoRoot}
-                      initialCommits={activeHistory.commits}
+                {mobileTab === "vcs" &&
+                  (activeDiff ? (
+                    <div className="flex h-full flex-col overflow-hidden">
+                      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => setActiveDiff(null)}
+                        >
+                          ← 返回 Git
+                        </Button>
+                        <span className="truncate font-mono text-[11px] text-muted-foreground">
+                          {activeDiff.path}
+                        </span>
+                      </div>
+                      <div className="min-h-0 flex-1 overflow-hidden">
+                        <Suspense fallback={null}>
+                          <VcsDiffView
+                            repoRoot={activeDiff.repoRoot}
+                            path={activeDiff.path}
+                            diff={activeDiff.diff}
+                            staged={activeDiff.staged}
+                            conflict={activeDiff.conflict}
+                            commitHash={activeDiff.commitHash}
+                          />
+                        </Suspense>
+                      </div>
+                    </div>
+                  ) : activeHistory ? (
+                    <div className="flex h-full flex-col overflow-hidden">
+                      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => setActiveHistory(null)}
+                        >
+                          ← 返回 Git
+                        </Button>
+                        <span className="truncate text-[11px] text-muted-foreground">
+                          提交历史
+                        </span>
+                      </div>
+                      <div className="min-h-0 flex-1 overflow-hidden">
+                        <Suspense fallback={null}>
+                          <VcsHistoryView
+                            repoRoot={activeHistory.repoRoot}
+                            initialCommits={activeHistory.commits}
+                            onOpenDiff={(input) => setActiveDiff(input)}
+                          />
+                        </Suspense>
+                      </div>
+                    </div>
+                  ) : (
+                    <VcsPanel
+                      root={activeWorkspaceCwd}
+                      hideBackButton
                       onOpenDiff={(input) => setActiveDiff(input)}
+                      onOpenHistory={(input) => setActiveHistory(input)}
+                      onSwitchWorkspaceRoot={(cwd) => setSelectedVcsRoot(cwd)}
+                    />
+                  ))}
+                {mobileTab === "forge" && (
+                  <Suspense fallback={null}>
+                    <ForgeInboxPanel
+                      workspaceRoots={workspaceRoots}
+                      activeRoot={activeWorkspaceCwd}
                     />
                   </Suspense>
-                </div>
-              </div>
-            ) : (
-              <VcsPanel
-                root={activeWorkspaceCwd}
-                hideBackButton
-                onOpenDiff={(input) => setActiveDiff(input)}
-                onOpenHistory={(input) => setActiveHistory(input)}
-                onSwitchWorkspaceRoot={(cwd) => setSelectedVcsRoot(cwd)}
-              />
-            )
-          )}
-          {mobileTab === "forge" && (
-            <Suspense fallback={null}>
-              <ForgeInboxPanel
-                workspaceRoots={workspaceRoots}
-                activeRoot={activeWorkspaceCwd}
-              />
-            </Suspense>
+                )}
+              </>
+            )}
+          </div>
+          {!wideViewport && (
+            <nav
+              aria-label="工作区"
+              className="grid h-[58px] shrink-0 grid-cols-5 border-t border-border/60 bg-card pb-[env(safe-area-inset-bottom)]"
+            >
+              {MOBILE_TABS.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMobileTab(id)}
+                  className={`flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] ${mobileTab === id ? "font-semibold text-primary" : "text-muted-foreground"}`}
+                >
+                  <span>
+                    {id === "agent"
+                      ? "AI"
+                      : id === "files"
+                        ? "▤"
+                        : id === "terminal"
+                          ? "›_"
+                          : id === "vcs"
+                            ? "⑂"
+                            : "✦"}
+                  </span>
+                  <span>{label}</span>
+                  {id === "forge" && totalUnread > 0 && (
+                    <span className="absolute mb-7 ml-6 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">
+                      {totalUnread}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
           )}
         </div>
 

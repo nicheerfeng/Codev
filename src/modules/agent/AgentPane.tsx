@@ -11,9 +11,9 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { isTauri } from "@/shared/ipc";
 import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
-import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import SidebarRight01Icon from "@hugeicons/core-free-icons/SidebarRight01Icon";
 import Maximize01Icon from "@hugeicons/core-free-icons/Maximize01Icon";
@@ -200,9 +200,10 @@ export function AgentPane({
     return () => clearTimeout(timer);
   }, [sidebarWidth, mobile]);
   useEffect(() => {
-    if (!mobile) void state.initDesktop().catch(report);
-  }, [mobile, state.initDesktop, report]);
-  useNativeAgentDrop(!mobile && active);
+    if (!isTauri()) return;
+    void state.initDesktop().catch(() => {});
+  }, [state.initDesktop]);
+  useNativeAgentDrop(isTauri() && active);
   useEffect(() => {
     if (
       mobile ||
@@ -394,42 +395,6 @@ export function AgentPane({
       }}
     >
       <header className="agent-header">
-        {mobile && (
-          <div className="agent-header-new">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 gap-1 px-2 text-[11px]"
-              title="在当前选定工作区使用所选代理新建会话"
-              aria-label="新建会话"
-              disabled={
-                !state.workspaceId ||
-                creating ||
-                state.connection !== "connected"
-              }
-              onClick={() => void create()}
-            >
-              <HugeiconsIcon icon={PlusSignIcon} size={13} />
-              <span>新建</span>
-            </Button>
-            <select
-              className="agent-harness-picker"
-              aria-label="新建会话时使用的代理"
-              title="新建会话默认代理（仅影响点击“新建”时创建的会话，不会改变已有会话的底层代理）"
-              value={state.harnessId}
-              onChange={(e) => state.setHarness(e.target.value)}
-            >
-              {state.harnesses
-                .filter((h) => h.id !== "pi-rust" || h.installed)
-                .map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.displayName}
-                    {!h.installed ? "（待配置）" : ""}
-                  </option>
-                ))}
-            </select>
-          </div>
-        )}
         <Button
           variant="ghost"
           size="icon-sm"

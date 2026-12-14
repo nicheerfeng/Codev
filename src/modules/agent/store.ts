@@ -240,43 +240,41 @@ function establish(options: ConnectionOptions, mobile: boolean) {
         continue;
       void openSession(id).catch(state.report);
     }
-    if (!mobile) {
-      void agentClient
-        .request<string[] | null>("host.quick_harnesses.get")
-        .then((quickHarnesses) => {
-          if (Array.isArray(quickHarnesses)) {
-            useAgentStore.setState({ quickHarnesses });
-          }
-        })
-        .catch(state.report);
-      void agentClient
-        .request<Record<string, string[]> | null>("host.project_harnesses.get")
-        .then(async (projectHarnesses) => {
-          if (projectHarnesses === null) {
-            const legacy = readStored<Record<string, string[]>>(
-              STORAGE_KEYS.agentProjectHarnesses,
-              {},
+    void agentClient
+      .request<string[] | null>("host.quick_harnesses.get")
+      .then((quickHarnesses) => {
+        if (Array.isArray(quickHarnesses)) {
+          useAgentStore.setState({ quickHarnesses });
+        }
+      })
+      .catch(state.report);
+    void agentClient
+      .request<Record<string, string[]> | null>("host.project_harnesses.get")
+      .then(async (projectHarnesses) => {
+        if (projectHarnesses === null && !mobile) {
+          const legacy = readStored<Record<string, string[]>>(
+            STORAGE_KEYS.agentProjectHarnesses,
+            {},
+          );
+          const available = new Set(state.harnesses.map((item) => item.id));
+          for (const workspace of state.workspaces) {
+            if (!Array.isArray(legacy[workspace.id])) continue;
+            const harnessIds = legacy[workspace.id].filter((id) =>
+              available.has(id),
             );
-            const available = new Set(state.harnesses.map((item) => item.id));
-            for (const workspace of state.workspaces) {
-              if (!Array.isArray(legacy[workspace.id])) continue;
-              const harnessIds = legacy[workspace.id].filter((id) =>
-                available.has(id),
-              );
-              await agentClient.request("host.project_harnesses.set", {
-                workspaceId: workspace.id,
-                harnessIds,
-              });
-            }
-            projectHarnesses = await agentClient.request<Record<
-              string,
-              string[]
-            > | null>("host.project_harnesses.get");
+            await agentClient.request("host.project_harnesses.set", {
+              workspaceId: workspace.id,
+              harnessIds,
+            });
           }
-          useAgentStore.setState({ projectHarnesses: projectHarnesses ?? {} });
-        })
-        .catch(state.report);
-    }
+          projectHarnesses = await agentClient.request<Record<
+            string,
+            string[]
+          > | null>("host.project_harnesses.get");
+        }
+        useAgentStore.setState({ projectHarnesses: projectHarnesses ?? {} });
+      })
+      .catch(state.report);
     if (initialReady && !mobile) {
       for (const summary of Object.values(state.sessions)) {
         if (!summary.temporary || state.slots.includes(summary.id)) continue;

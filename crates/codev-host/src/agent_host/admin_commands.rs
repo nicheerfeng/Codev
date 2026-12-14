@@ -654,12 +654,9 @@ impl Host {
         let operation = command.operation.as_str();
         let payload = &command.payload;
         match operation {
-            "host.quick_harnesses.get" => {
-                principal.require_desktop()?;
-                Ok(lock(&self.store)
-                    .preference("quickHarnesses")
-                    .unwrap_or(Value::Null))
-            }
+            "host.quick_harnesses.get" => Ok(lock(&self.store)
+                .preference("quickHarnesses")
+                .unwrap_or(Value::Null)),
             "host.quick_harnesses.set" => {
                 principal.require_desktop()?;
                 let ids = payload
@@ -676,12 +673,9 @@ impl Host {
                 lock(&self.store).set_preference("quickHarnesses", &json!(ids))?;
                 Ok(json!({}))
             }
-            "host.project_harnesses.get" => {
-                principal.require_desktop()?;
-                Ok(lock(&self.store)
-                    .preference("projectHarnesses")
-                    .unwrap_or(Value::Null))
-            }
+            "host.project_harnesses.get" => Ok(lock(&self.store)
+                .preference("projectHarnesses")
+                .unwrap_or(Value::Null)),
             "host.project_harnesses.set" => {
                 principal.require_desktop()?;
                 let workspace_id = text(payload, "workspaceId");

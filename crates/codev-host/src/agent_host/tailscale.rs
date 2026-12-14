@@ -1,4 +1,4 @@
-//! Tailscale network detection, `tailscale serve` HTTPS discovery, and same-account peer verification.
+//! Tailscale network detection and same-account peer verification.
 use serde_json::Value;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
@@ -86,8 +86,6 @@ pub fn classify_tailscale_stderr(raw: &str) -> String {
         "Tailscale 尚未登录账号".into()
     } else if lower.contains("permission denied") || lower.contains("access is denied") || lower.contains("must be run as") {
         "缺少执行 Tailscale 命令的系统权限".into()
-    } else if lower.contains("no existing handler") || lower.contains("not enabled") || lower.contains("serve is not enabled") {
-        "尚未配置 Tailscale Serve 代理".into()
     } else {
         "Tailscale 状态异常或未就绪".into()
     }
@@ -185,50 +183,6 @@ pub fn parse_local_identity(raw: &Value) -> Option<TailscaleSelf> {
     })
 }
 
-/// Parses `tailscale serve status --json` and returns HTTPS URLs proxying to `local_port`.
-pub fn parse_serve_https_urls(raw: &Value, local_port: u16) -> Vec<String> {
-    let mut urls = Vec::new();
-    let Some(web) = raw.get("Web").and_then(Value::as_object) else {
-        return urls;
-    };
-    let port_suffix = format!(":{local_port}");
-    for (host_port, entry) in web {
-        let Some(handlers) = entry.get("Handlers").and_then(Value::as_object) else {
-            continue;
-        };
-        let matches_port = handlers.values().any(|handler| {
-            handler
-                .get("Proxy")
-                .and_then(Value::as_str)
-                .is_some_and(|proxy| {
-                    let trimmed = proxy.trim_end_matches('/');
-                    trimmed.ends_with(&port_suffix)
-                        && (trimmed.contains("127.0.0.1") || trimmed.contains("localhost"))
-                })
-        });
-        if !matches_port {
-            continue;
-        }
-        let host = host_port.trim().trim_end_matches('.');
-        let url = if let Some(bare) = host.strip_suffix(":443") {
-            format!("https://{bare}")
-        } else {
-            format!("https://{host}")
-        };
-        if !urls.contains(&url) {
-            urls.push(url);
-        }
-    }
-    urls
-}
-
-pub async fn query_serve_https_urls(local_port: u16) -> Vec<String> {
-    match run_tailscale_json(&["serve", "status", "--json"]).await {
-        Ok(raw) => parse_serve_https_urls(&raw, local_port),
-        Err(_) => Vec::new(),
-    }
-}
-
 pub fn parse_whois_peer(raw: &Value) -> Option<TailscalePeer> {
     let node = raw.get("Node")?;
     let user_profile = raw.get("UserProfile")?;
@@ -281,42 +235,6 @@ pub async fn verify_same_account_peer(peer_ip: IpAddr) -> Result<TailscalePeer, 
         return Err("访问设备不属于当前 Tailscale 账号，请改用配对码或令牌连接".into());
     }
     Ok(peer)
-}
-
-/// Verifies a same-account peer arriving via `tailscale serve` local reverse proxy
-/// using the proxy-injected `Tailscale-User-Login` header and confirming `tailscale serve`
-/// is actively forwarding to `local_port`.
-pub async fn verify_serve_proxy_peer(
-    local_port: u16,
-    user_login_header: &str,
-    user_name_header: Option<&str>,
-) -> Result<TailscalePeer, String> {
-    let login = user_login_header.trim();
-    if login.is_empty() {
-        return Err("缺少 Tailscale Serve 身份头".into());
-    }
-    let serve_urls = query_serve_https_urls(local_port).await;
-    if serve_urls.is_empty() {
-        return Err("未检测到指向当前端口的 Tailscale Serve 代理".into());
-    }
-    let status_json = run_tailscale_json(&["status", "--json"]).await?;
-    let local = parse_local_identity(&status_json)
-        .ok_or_else(|| "本机 Tailscale 未连接或未处于运行状态".to_string())?;
-    let Some(local_login) = local.login_name.as_deref() else {
-        return Err("无法读取本机 Tailscale 登录账号".into());
-    };
-    if !local_login.eq_ignore_ascii_case(login) {
-        return Err("访问设备不属于当前 Tailscale 账号，请改用配对码或令牌连接".into());
-    }
-    let display = user_name_header
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(login);
-    Ok(TailscalePeer {
-        node_id: 0,
-        node_name: display.to_string(),
-        user_id: local.user_id,
-    })
 }
 
 pub fn format_tailscale_device_name(node_name: &str) -> String {
@@ -400,28 +318,9 @@ mod tests {
     }
 
     #[test]
-    fn redacts_stderr_secrets_and_parses_serve_https_urls() {
+    fn redacts_stderr_secrets() {
         let redacted = classify_tailscale_stderr("failed to connect with tskey-auth-secret-12345");
         assert!(!redacted.contains("tskey"));
         assert!(redacted.contains("未运行"));
-
-        let serve = json!({
-            "Web": {
-                "workstation.tail1234.ts.net:443": {
-                    "Handlers": {
-                        "/": { "Proxy": "http://127.0.0.1:7331" }
-                    }
-                },
-                "other.tail1234.ts.net:443": {
-                    "Handlers": {
-                        "/": { "Proxy": "http://127.0.0.1:9999" }
-                    }
-                }
-            }
-        });
-        assert_eq!(
-            parse_serve_https_urls(&serve, 7331),
-            vec!["https://workstation.tail1234.ts.net".to_string()]
-        );
     }
 }
