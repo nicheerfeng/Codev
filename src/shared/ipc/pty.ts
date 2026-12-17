@@ -4,7 +4,6 @@ export function ptyOpen(args: {
   cols: number;
   rows: number;
   onData: Channel<ArrayBuffer>;
-  onExit: Channel<number>;
   cwd?: string | null;
   workspace?: unknown;
   shell?: string | null;
@@ -23,8 +22,9 @@ export function ptyResize(
   id: number,
   cols: number,
   rows: number,
-): Promise<void> {
-  return invokeIpc<void>("pty_resize", { id, cols, rows });
+  force: boolean,
+): Promise<boolean> {
+  return invokeIpc<boolean>("pty_resize", { id, cols, rows, force });
 }
 
 export function ptyClose(id: number): Promise<void> {

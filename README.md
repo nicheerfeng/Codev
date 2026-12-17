@@ -149,7 +149,7 @@ pnpm tauri build --config src-tauri/tauri.portable.conf.json --no-bundle
 
 ## 获取
 
-当前版本为 1.3.0，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
+当前版本为 1.3.1，提供 Windows x64 安装包和便携包，见 [GitHub Releases](https://github.com/nicheerfeng/Codev/releases)。
 
 - 安装版与便携版标识独立，可同时运行，并支持应用内后台预下载与一键原地更新。
 - Pi Rust 支持在 Agent 设置中一键托管安装与更新；Pi、Codex 与 Antigravity 均支持在设置中检查并一键更新当前生效的代理运行时。

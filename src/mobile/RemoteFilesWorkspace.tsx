@@ -6,27 +6,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ImageViewport } from "@/modules/reader";
-import { useTheme } from "@/modules/theme";
-import { resolveLanguage } from "@/shared/language";
-import {
-  getWebRemoteTransport,
-  type HostTextDocument,
-  type HostWriteConflict,
-  OptimisticLockConflictError,
-} from "@/shared/transport";
-import type { Extension } from "@codemirror/state";
-import { keymap } from "@codemirror/view";
+import { getWebRemoteTransport } from "@/shared/transport";
+import { RemoteFileContent } from "./RemoteFileContent";
+import { RemoteFileSearch } from "./RemoteFileSearch";
+import { RemoteFileTabs } from "./RemoteFileTabs";
+import { useRemoteTabs } from "./useRemoteTabs";
+import type { Location } from "./remoteTabs";
 import MoreVerticalIcon from "@hugeicons/core-free-icons/MoreVerticalIcon";
 import SidebarLeftIcon from "@hugeicons/core-free-icons/SidebarLeftIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import CodeMirror from "@uiw/react-codemirror";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RemoteFileTree } from "./RemoteFileTree";
-
-const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
-const PDF_EXT_RE = /\.pdf$/i;
 
 function joinPath(dir: string, name: string): string {
   return `${dir.replace(/[\\/]+$/, "")}/${name}`;
@@ -36,39 +27,33 @@ function joinPath(dir: string, name: string): string {
  * Remote file explorer + optimistic-lock code editor + HTTP streaming blob preview (Image/PDF) + file upload.
  */
 export function RemoteFilesWorkspace({
+  connected,
   workspaceRoots,
   activeRoot,
   onSelectRoot,
   onOpenDirectoryPicker,
   wideViewport,
 }: {
+  connected: boolean;
   workspaceRoots: string[];
   activeRoot: string | null;
   onSelectRoot: (root: string) => void;
   onOpenDirectoryPicker: () => void;
   wideViewport: boolean;
 }) {
-  const { resolvedMode } = useTheme();
+  const files = useRemoteTabs();
+  const { current } = files;
   const transport = useMemo(() => getWebRemoteTransport(), []);
   const [selectedDirectory, setSelectedDirectory] = useState<string | null>(
     activeRoot,
   );
   useEffect(() => {
-    if (!selectedDirectory && activeRoot) {
-      setSelectedDirectory(activeRoot);
-    }
-  }, [activeRoot, selectedDirectory]);
+    setSelectedDirectory(activeRoot);
+  }, [activeRoot]);
   const [showHidden, setShowHidden] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [treeOpen, setTreeOpen] = useState(true);
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const [doc, setDoc] = useState<HostTextDocument | null>(null);
-  const [draft, setDraft] = useState("");
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [conflict, setConflict] = useState<HostWriteConflict | null>(null);
-  const [loadingFile, setLoadingFile] = useState(false);
-  const [languageExt, setLanguageExt] = useState<Extension[]>([]);
+  const [reveal, setReveal] = useState<{ path: string }>();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadDirectoryRef = useRef<string | null>(null);
   const readDir = useCallback(
@@ -84,81 +69,13 @@ export function RemoteFilesWorkspace({
   );
   const reloadTree = () => setRefreshTick((tick) => tick + 1);
 
-  useEffect(() => {
-    if (
-      !selectedPath ||
-      IMAGE_EXT_RE.test(selectedPath) ||
-      PDF_EXT_RE.test(selectedPath)
-    ) {
-      setLanguageExt([]);
-      return;
-    }
-    let alive = true;
-    void resolveLanguage(selectedPath).then((result) => {
-      if (alive) setLanguageExt(result ? [result.ext] : []);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [selectedPath]);
+  // Keep the tab buffers mounted across control reconnects, scoped to this login.
+  if (!connected) return null;
 
-  const openFile = useCallback(
-    async (path: string) => {
-      setSelectedPath(path);
-      setConflict(null);
-      setDirty(false);
-      if (IMAGE_EXT_RE.test(path) || PDF_EXT_RE.test(path)) {
-        setDoc(null);
-        return;
-      }
-      setLoadingFile(true);
-      try {
-        const loaded = await transport.readText(path, false);
-        setDoc(loaded);
-        setDraft(loaded.content);
-      } catch (err) {
-        setDoc(null);
-        toast.error(err instanceof Error ? err.message : String(err));
-      } finally {
-        setLoadingFile(false);
-      }
-    },
-    [transport],
-  );
-
-  const saveFile = useCallback(
-    async (force = false) => {
-      if (!doc || !selectedPath) return;
-      setSaving(true);
-      setConflict(null);
-      try {
-        const res = await transport.writeText(
-          selectedPath,
-          draft,
-          { expectedEtag: force ? undefined : doc.etag, encoding: doc.encoding ?? undefined },
-        );
-        setDoc({
-          ...doc,
-          content: draft,
-          etag: res.etag,
-          mtime: res.mtime,
-          size: res.size,
-        });
-        setDirty(false);
-        toast.success("已保存");
-      } catch (err) {
-        if (err instanceof OptimisticLockConflictError) {
-          setConflict(err.conflict);
-          toast.error("文件已被其他端修改，请选择重新加载或强制覆盖");
-        } else {
-          toast.error(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        setSaving(false);
-      }
-    },
-    [doc, draft, selectedPath, transport],
-  );
+  function openFile(path: string, location?: Location) {
+    files.open(path, location);
+    if (!wideViewport && window.innerWidth < 640) setTreeOpen(false);
+  }
 
   const createEntry = async (
     kind: "file" | "dir",
@@ -174,7 +91,7 @@ export function RemoteFilesWorkspace({
       if (kind === "file") {
         await transport.createFile(target);
         reloadTree();
-        await openFile(target);
+        openFile(target);
       } else {
         await transport.createDir(target);
         reloadTree();
@@ -197,9 +114,6 @@ export function RemoteFilesWorkspace({
     }
     reloadTree();
   };
-
-  const isImage = selectedPath ? IMAGE_EXT_RE.test(selectedPath) : false;
-  const isPdf = selectedPath ? PDF_EXT_RE.test(selectedPath) : false;
 
   return (
     <div className="relative flex h-full min-h-0 flex-row overflow-hidden">
@@ -291,49 +205,54 @@ export function RemoteFilesWorkspace({
             }}
           />
         </div>
-        <RemoteFileTree
+        <RemoteFileSearch
+          root={activeRoot}
           roots={workspaceRoots}
-          activeRoot={activeRoot}
-          selectedDirectory={selectedDirectory}
-          selectedPath={selectedPath}
-          showHidden={showHidden}
-          refreshKey={refreshTick}
-          compact
-          onReadDir={readDir}
-          onDirectorySelect={setSelectedDirectory}
-          onRootSelect={onSelectRoot}
-          actions={{
-            create: (directory, kind) => {
-              setSelectedDirectory(directory);
-              void createEntry(kind, directory);
-            },
-            upload: (directory) => {
-              setSelectedDirectory(directory);
-              uploadDirectoryRef.current = directory;
-              fileInputRef.current?.click();
-            },
-            refresh: reloadTree,
-            open: (path) => {
-              void openFile(path);
-              if (
-                !wideViewport &&
-                typeof window !== "undefined" &&
-                window.innerWidth < 640
-              ) {
-                setTreeOpen(false);
-              }
-            },
-            download: (path) => {
-              const link = document.createElement("a");
-              link.href = transport.resolveBlobUrl(path);
-              link.download = path.split(/[\\/]/).pop() ?? path;
-              link.click();
-            },
+          onRoot={onSelectRoot}
+          open={openFile}
+          onDirectory={(path) => {
+            if (path.split(/[\\/]/).some((part) => part.startsWith(".")))
+              setShowHidden(true);
+            setSelectedDirectory(path);
+            setReveal({ path });
           }}
-        />
+        >
+          <RemoteFileTree
+            reveal={reveal}
+            roots={workspaceRoots}
+            activeRoot={activeRoot}
+            selectedDirectory={selectedDirectory}
+            selectedPath={current?.path ?? null}
+            showHidden={showHidden}
+            refreshKey={refreshTick}
+            compact
+            onReadDir={readDir}
+            onDirectorySelect={setSelectedDirectory}
+            onRootSelect={onSelectRoot}
+            actions={{
+              create: (directory, kind) => {
+                setSelectedDirectory(directory);
+                void createEntry(kind, directory);
+              },
+              upload: (directory) => {
+                setSelectedDirectory(directory);
+                uploadDirectoryRef.current = directory;
+                fileInputRef.current?.click();
+              },
+              refresh: reloadTree,
+              open: openFile,
+              download: (path) => {
+                const link = document.createElement("a");
+                link.href = transport.resolveBlobUrl(path);
+                link.download = path.split(/[\\/]/).pop() ?? path;
+                link.click();
+              },
+            }}
+          />
+        </RemoteFileSearch>
       </aside>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 sm:px-3">
+        <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 bg-card px-1 sm:px-2">
           {!wideViewport && (
             <Button
               type="button"
@@ -347,135 +266,40 @@ export function RemoteFilesWorkspace({
               <HugeiconsIcon icon={SidebarLeftIcon} size={16} />
             </Button>
           )}
-          <span
-            title={selectedPath ?? undefined}
-            className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground"
-          >
-            {selectedPath ? (
-              <span className="text-foreground">
-                {selectedPath}
-                {dirty ? " ●" : ""}
-              </span>
-            ) : (
-              "未选择文件"
-            )}
-          </span>
-          {selectedPath && !isImage && !isPdf && doc && !doc.binary && (
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                title="重新加载"
-                aria-label="重新加载"
-                disabled={loadingFile}
-                onClick={() => void openFile(selectedPath)}
-              >
-                <span aria-hidden>↻</span>
-                <span className="hidden sm:inline">重新加载</span>
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                title="保存文件"
-                disabled={!dirty || saving}
-                onClick={() => void saveFile(false)}
-              >
-                {saving ? "保存中…" : "保存"}
-              </Button>
-            </div>
-          )}
+          <RemoteFileTabs files={files} />
         </header>
-        {!selectedPath ? (
-          <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted-foreground">
-            选择左侧文件以查看、编辑代码或预览图片/PDF
-          </div>
-        ) : (
-          <>
-
-            {conflict && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-                <span>{conflict.message}</span>
-                <div className="flex gap-1.5">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    onClick={() => void openFile(selectedPath)}
-                  >
-                    重新加载最新内容
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="destructive"
-                    onClick={() => void saveFile(true)}
-                  >
-                    强制覆盖保存
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            <div className="min-h-0 flex-1 overflow-auto">
-              {isImage ? (
-                <ImageViewport
-                  src={transport.resolveBlobUrl(selectedPath)}
-                  alt={selectedPath}
-                  className="h-full w-full"
-                />
-              ) : isPdf ? (
-                <iframe
-                  title={selectedPath}
-                  src={transport.resolveBlobUrl(selectedPath)}
-                  className="h-full w-full border-0"
-                />
-              ) : loadingFile ? (
-                <p className="p-6 text-center text-xs text-muted-foreground">
-                  正在读取文件…
-                </p>
-              ) : doc?.binary ? (
-                <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-xs text-muted-foreground">
-                  <p>二进制文件（{doc.size.toLocaleString()} 字节）</p>
-                  <a
-                    href={transport.resolveBlobUrl(selectedPath)}
-                    download
-                    className="rounded border border-border px-3 py-1.5 text-foreground hover:bg-accent"
-                  >
-                    下载文件
-                  </a>
-                </div>
-              ) : (
-                <CodeMirror
-                  value={draft}
-                  height="100%"
-                  extensions={[
-                    ...languageExt,
-                    keymap.of([
-                      {
-                        key: "Mod-s",
-                        run: () => {
-                          void saveFile(false);
-                          return true;
-                        },
-                      },
-                    ]),
-                  ]}
-                  theme={resolvedMode}
-                  basicSetup={{
-                    lineNumbers: true,
-                    foldGutter: true,
-                    autocompletion: true,
-                  }}
-                  onChange={(value) => {
-                    setDraft(value);
-                    setDirty(true);
-                  }}
-                />
-              )}
+        {current?.conflict && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+            <span>{current.conflict.message}</span>
+            <div className="flex gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={current.saving}
+                onClick={() => void files.load(current, true)}
+              >
+                重新加载
+              </Button>
+              <Button
+                size="xs"
+                variant="destructive"
+                disabled={current.saving}
+                onClick={() => void files.save(current, true)}
+              >
+                强制覆盖
+              </Button>
             </div>
-          </>
+          </div>
         )}
+        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          {current ? (
+            <RemoteFileContent key={current.id} tab={current} files={files} />
+          ) : (
+            <p className="flex h-full items-center justify-center p-6 text-center text-xs text-muted-foreground">
+              从文件树或搜索结果打开文件
+            </p>
+          )}
+        </div>
       </main>
     </div>
   );

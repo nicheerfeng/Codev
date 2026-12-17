@@ -14,7 +14,7 @@ This applies to everything inside the project: issues, PRs, discussions, commits
 
 ## Enforcement
 
-If you see a violation - or experience one - email **teague.dev@gmail.com** with subject `[Codev conduct]`. Include links and context.
+If you see or experience a violation, report it privately to the [Codev maintainers](https://github.com/nicheerfeng/Codev) or use GitHub’s **Report abuse** option. Include relevant links and context, and keep personal information out of public issues.
 
 Maintainers may, at their discretion:
 

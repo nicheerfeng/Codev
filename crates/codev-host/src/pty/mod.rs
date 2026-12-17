@@ -2,13 +2,13 @@
 //! fanout (desktop + remote binary WS), and single active resize-controller semantics.
 
 use std::collections::{HashMap, VecDeque};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -16,19 +16,36 @@ use crate::workspace::{to_canon, WorkspaceEnv, WorkspaceRegistry};
 
 /// Bounded per-session history ring buffer (256 KiB).
 pub const RING_BUFFER_CAPACITY: usize = 256 * 1024;
-const READ_BUF_SIZE: usize = 16 * 1024;
+
+mod da_filter;
+mod foreground;
+mod output;
+pub use output::OVERFLOW;
+mod session;
+pub mod shell;
+pub const DESKTOP: &str = "desktop:local";
+pub const PTY_CHANGED: &str = "pty.changed";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "lowercase")]
+pub enum PtyOrigin {
+    Desktop,
+    Remote,
+}
 
 #[cfg(windows)]
 static CONPTY_LIFECYCLE_LOCK: Mutex<()> = Mutex::new(());
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PtySessionInfo {
+    pub origin: PtyOrigin,
     pub id: u32,
     pub cwd: String,
     pub shell: String,
     pub cols: u16,
     pub rows: u16,
+    #[ts(type = "number")]
     pub total_written_bytes: u64,
     pub exited: bool,
     pub exit_code: Option<i32>,
@@ -38,9 +55,15 @@ pub struct PtySessionInfo {
 #[derive(Clone, Debug)]
 pub enum PtyOutputEvent {
     /// Raw output chunk together with the end byte cursor `end_seq` after appending this chunk.
-    Data { end_seq: u64, bytes: Vec<u8> },
+    Data {
+        end_seq: u64,
+        bytes: Arc<[u8]>,
+    },
+    Control,
     /// Process exited with status code.
-    Exit { code: i32 },
+    Exit {
+        code: i32,
+    },
 }
 
 /// Fixed-capacity byte ring buffer tracking monotonic stream byte offsets (`start_seq..end_seq`).
@@ -114,6 +137,8 @@ impl PtyRingBuffer {
 }
 
 pub struct HostPtySession {
+    pub origin: PtyOrigin,
+    viewers: AtomicU32,
     #[cfg(windows)]
     _job: Option<crate::proc::job::ProcessJob>,
     pub id: u32,
@@ -124,10 +149,10 @@ pub struct HostPtySession {
     pub writer: Arc<Mutex<Box<dyn Write + Send>>>,
     pub master: Mutex<Box<dyn MasterPty + Send>>,
     pub size: Mutex<(u16, u16)>,
-    pub ring: Mutex<PtyRingBuffer>,
+    pub ring: Arc<Mutex<PtyRingBuffer>>,
     pub tx: broadcast::Sender<PtyOutputEvent>,
-    pub exited: Arc<AtomicBool>,
-    pub exit_code: Arc<Mutex<Option<i32>>>,
+    // The broadcast queue can lag. Completion remains observable independently of data.
+    pub exit_code: tokio::sync::watch::Receiver<Option<i32>>,
     /// Client ID currently owning PTY resize control to prevent multi-device resize thrashing.
     pub active_controller: Mutex<Option<String>>,
 }
@@ -142,63 +167,64 @@ impl Drop for HostPtySession {
 
 impl HostPtySession {
     pub fn info(&self) -> PtySessionInfo {
+        let owner = self.active_controller.lock().unwrap();
         let (cols, rows) = *self.size.lock().unwrap();
         let total_written_bytes = self.ring.lock().unwrap().end_seq();
+        let exit_code = *self.exit_code.borrow();
         PtySessionInfo {
+            origin: self.origin,
             id: self.id,
             cwd: self.cwd.clone(),
             shell: self.shell.clone(),
             cols,
             rows,
             total_written_bytes,
-            exited: self.exited.load(Ordering::Acquire),
-            exit_code: *self.exit_code.lock().unwrap(),
-            active_controller: self.active_controller.lock().unwrap().clone(),
+            exited: exit_code.is_some(),
+            exit_code,
+            active_controller: owner.clone(),
         }
     }
 
-    pub fn write_input(&self, bytes: &[u8], client_id: Option<&str>) -> Result<(), String> {
-        if let Some(cid) = client_id {
-            *self.active_controller.lock().unwrap() = Some(cid.to_string());
-        }
+    pub fn write_input(&self, bytes: &[u8]) -> Result<(), String> {
         let mut writer = self.writer.lock().map_err(|_| "pty writer poisoned")?;
-        writer.write_all(bytes).map_err(|e| e.to_string())?;
-        let _ = writer.flush();
-        Ok(())
+        writer.write_all(bytes).map_err(|e| e.to_string())
     }
 
-    /// Resizes the PTY if the caller is the active controller, no controller is assigned,
-    /// or `force` is true (explicit "Fit to my screen" takeover).
-    pub fn resize(
-        &self,
-        cols: u16,
-        rows: u16,
-        client_id: Option<&str>,
-        force: bool,
-    ) -> Result<bool, String> {
-        let cols = cols.clamp(10, 500);
-        let rows = rows.clamp(4, 200);
-        {
-            let mut ctrl = self.active_controller.lock().unwrap();
-            if let Some(cid) = client_id {
-                if force || ctrl.is_none() {
-                    *ctrl = Some(cid.to_string());
-                } else if ctrl.as_deref() != Some(cid) {
-                    // Spectator client does not thrash the active typist's PTY dimensions.
-                    return Ok(false);
-                }
-            }
+    pub fn release_control(&self, client: &str) {
+        let mut owner = self.active_controller.lock().unwrap();
+        if owner.as_deref() == Some(client) {
+            *owner = None;
+            let _ = self.tx.send(PtyOutputEvent::Control);
         }
-        let master = self.master.lock().map_err(|_| "pty master poisoned")?;
-        master
-            .resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| e.to_string())?;
-        *self.size.lock().unwrap() = (cols, rows);
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16, client: &str, force: bool) -> Result<bool, String> {
+        let mut owner = self.active_controller.lock().unwrap();
+        let changing = owner.as_deref() != Some(client);
+        if changing && !force {
+            return Ok(false);
+        }
+        let mut size = self.size.lock().unwrap();
+        let next = (cols.clamp(1, 1000), rows.clamp(1, 500));
+        if *size != next {
+            self.master
+                .lock()
+                .unwrap()
+                .resize(PtySize {
+                    cols: next.0,
+                    rows: next.1,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| e.to_string())?;
+            *size = next;
+        } else if !changing {
+            return Ok(true);
+        }
+        if changing {
+            *owner = Some(client.to_owned());
+        }
+        let _ = self.tx.send(PtyOutputEvent::Control);
         Ok(true)
     }
 
@@ -213,7 +239,19 @@ impl HostPtySession {
     }
 }
 
+pub struct RemoteView {
+    pub session: Arc<HostPtySession>,
+    pub client: String,
+}
+impl Drop for RemoteView {
+    fn drop(&mut self) {
+        self.session.release_control(&self.client);
+        self.session.viewers.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 pub struct PtyManager {
+    pub(crate) changed: tokio::sync::watch::Sender<()>,
     sessions: RwLock<HashMap<u32, Arc<HostPtySession>>>,
     next_id: AtomicU32,
 }
@@ -229,6 +267,7 @@ impl PtyManager {
         Self {
             sessions: RwLock::new(HashMap::new()),
             next_id: AtomicU32::new(1),
+            changed: tokio::sync::watch::channel(()).0,
         }
     }
 
@@ -248,40 +287,51 @@ impl PtyManager {
         self.sessions.read().unwrap().get(&id).cloned()
     }
 
-    pub fn open(
-        &self,
+    pub fn attach(&self, id: u32) -> Option<RemoteView> {
+        let sessions = self.sessions.read().unwrap();
+        let session = sessions.get(&id)?.clone();
+        session.viewers.fetch_add(1, Ordering::AcqRel);
+        Some(RemoteView {
+            session,
+            client: uuid::Uuid::new_v4().to_string(),
+        })
+    }
+
+    pub fn open_remote(
+        self: &Arc<Self>,
         registry: &WorkspaceRegistry,
         cols: u16,
         rows: u16,
         cwd: Option<&str>,
-        shell: Option<&str>,
-        owner_client_id: Option<&str>,
+        shell: Option<String>,
     ) -> Result<Arc<HostPtySession>, String> {
-        let cols = cols.clamp(10, 500);
-        let rows = rows.clamp(4, 200);
-        let resolved_cwd = resolve_pty_cwd(registry, cwd)?;
-        let shell_program = resolve_shell(shell);
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let cwd = to_canon(resolve_pty_cwd(registry, cwd)?);
+        let cmd = shell::build_command(Some(cwd.clone()), shell)?;
+        self.spawn(cols, rows, cwd, cmd, PtyOrigin::Remote)
+            .map(|(session, _)| session)
+    }
 
-        let session = spawn_session(
-            id,
-            cols,
-            rows,
-            resolved_cwd,
-            shell_program,
-            owner_client_id.map(str::to_string),
-        )?;
+    pub fn open_local(
+        self: &Arc<Self>,
+        cols: u16,
+        rows: u16,
+        cwd: String,
+        cmd: CommandBuilder,
+    ) -> Result<(Arc<HostPtySession>, broadcast::Receiver<PtyOutputEvent>), String> {
+        self.spawn(cols, rows, cwd, cmd, PtyOrigin::Desktop)
+    }
 
-        self.sessions.write().unwrap().insert(id, session.clone());
-        Ok(session)
+    fn remove(&self, id: u32) -> Option<Arc<HostPtySession>> {
+        let session = self.sessions.write().unwrap().remove(&id);
+        if session.is_some() {
+            self.changed.send_replace(());
+        }
+        session
     }
 
     pub fn close(&self, id: u32) -> Result<(), String> {
         let session = self
-            .sessions
-            .write()
-            .unwrap()
-            .remove(&id)
+            .remove(id)
             .ok_or_else(|| format!("终端会话不存在：{id}"))?;
         if let Ok(mut killer) = session.killer.lock() {
             let _ = killer.kill();
@@ -293,9 +343,25 @@ impl PtyManager {
         Ok(())
     }
 
+    pub fn close_desktop_orphans(&self) -> usize {
+        self.close_matching(|s| {
+            s.origin == PtyOrigin::Desktop && s.viewers.load(Ordering::Acquire) == 0
+        })
+    }
     pub fn shutdown_all(&self) -> usize {
-        let drained: Vec<(u32, Arc<HostPtySession>)> =
-            self.sessions.write().unwrap().drain().collect();
+        self.close_matching(|_| true)
+    }
+
+    fn close_matching(&self, should_close: impl Fn(&HostPtySession) -> bool) -> usize {
+        let drained: Vec<_> = self
+            .sessions
+            .write()
+            .unwrap()
+            .extract_if(|_, s| should_close(s))
+            .collect();
+        if !drained.is_empty() {
+            self.changed.send_replace(());
+        }
         let count = drained.len();
         for (id, s) in drained {
             if let Ok(mut killer) = s.killer.lock() {
@@ -328,157 +394,11 @@ fn resolve_pty_cwd(registry: &WorkspaceRegistry, cwd: Option<&str>) -> Result<Pa
     if let Some(first) = registry.roots().into_iter().find(|p| p.is_dir()) {
         return Ok(first);
     }
-    dirs::home_dir().ok_or_else(|| "无法确定终端工作目录".into())
+    Err("请先选择已授权的工作区".into())
 }
 
-fn resolve_shell(override_shell: Option<&str>) -> String {
-    if let Some(s) = override_shell.map(str::trim).filter(|s| !s.is_empty()) {
-        return s.to_string();
-    }
-    #[cfg(windows)]
-    {
-        if std::env::var_os("ComSpec").is_some() {
-            for candidate in ["pwsh.exe", "powershell.exe", "cmd.exe"] {
-                if which_exists(candidate) {
-                    return candidate.to_string();
-                }
-            }
-        }
-        "powershell.exe".to_string()
-    }
-    #[cfg(not(windows))]
-    {
-        std::env::var("SHELL")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "/bin/bash".to_string())
-    }
-}
-
-#[cfg(windows)]
-fn which_exists(name: &str) -> bool {
-    let Some(paths) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&paths).any(|dir| dir.join(name).is_file())
-}
-
-fn spawn_session(
-    id: u32,
-    cols: u16,
-    rows: u16,
-    cwd: PathBuf,
-    shell_program: String,
-    owner_client_id: Option<String>,
-) -> Result<Arc<HostPtySession>, String> {
-    #[cfg(windows)]
-    let _conpty_guard = CONPTY_LIFECYCLE_LOCK.lock().unwrap();
-
-    let pty_system = native_pty_system();
-    let pair = pty_system
-        .openpty(PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|e| format!("创建 PTY 失败：{e}"))?;
-
-    let mut cmd = CommandBuilder::new(&shell_program);
-    cmd.cwd(&cwd);
-    cmd.env("TERM", "xterm-256color");
-    cmd.env("COLORTERM", "truecolor");
-    cmd.env("CODEV_TERMINAL", "1");
-
-    let mut child = pair
-        .slave
-        .spawn_command(cmd)
-        .map_err(|e| format!("启动终端进程失败 ({shell_program}): {e}"))?;
-    drop(pair.slave);
-
-    let shell_pid = child.process_id().unwrap_or(0);
-    #[cfg(windows)]
-    let job = if shell_pid > 0 {
-        crate::proc::job::ProcessJob::create_for(shell_pid).ok()
-    } else {
-        None
-    };
-
-    let killer = child.clone_killer();
-    let mut reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|e| format!("无法打开 PTY 读取端：{e}"))?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|e| format!("无法打开 PTY 写入端：{e}"))?;
-
-    let (tx, _) = broadcast::channel(256);
-    let exited = Arc::new(AtomicBool::new(false));
-    let exit_code = Arc::new(Mutex::new(None));
-
-    let session = Arc::new(HostPtySession {
-        #[cfg(windows)]
-        _job: job,
-        id,
-        cwd: to_canon(&cwd),
-        shell: shell_program,
-        shell_pid,
-        killer: Mutex::new(killer),
-        writer: Arc::new(Mutex::new(writer)),
-        master: Mutex::new(pair.master),
-        size: Mutex::new((cols, rows)),
-        ring: Mutex::new(PtyRingBuffer::new(RING_BUFFER_CAPACITY)),
-        tx: tx.clone(),
-        exited: exited.clone(),
-        exit_code: exit_code.clone(),
-        active_controller: Mutex::new(owner_client_id),
-    });
-
-    // Reader thread: feeds 256 KiB ring buffer and fans out to all subscribed clients.
-    let session_weak = Arc::downgrade(&session);
-    thread::Builder::new()
-        .name(format!("codev-host-pty-read-{id}"))
-        .spawn(move || {
-            let mut buf = [0u8; READ_BUF_SIZE];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        let Some(sess) = session_weak.upgrade() else {
-                            break;
-                        };
-                        let chunk = buf[..n].to_vec();
-                        let end_seq = sess.ring.lock().unwrap().push(&chunk);
-                        let _ = sess.tx.send(PtyOutputEvent::Data {
-                            end_seq,
-                            bytes: chunk,
-                        });
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(_) => break,
-                }
-            }
-        })
-        .map_err(|e| e.to_string())?;
-
-    // Waiter thread: records exit code and notifies subscribers.
-    thread::Builder::new()
-        .name(format!("codev-host-pty-wait-{id}"))
-        .spawn(move || {
-            let code = child
-                .wait()
-                .map(|status| status.exit_code() as i32)
-                .unwrap_or(-1);
-            exited.store(true, Ordering::Release);
-            *exit_code.lock().unwrap() = Some(code);
-            let _ = tx.send(PtyOutputEvent::Exit { code });
-        })
-        .map_err(|e| e.to_string())?;
-
-    Ok(session)
-}
+#[cfg(test)]
+mod integration;
 
 #[cfg(test)]
 mod tests {

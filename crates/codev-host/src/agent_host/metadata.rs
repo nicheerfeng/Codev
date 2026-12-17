@@ -127,6 +127,15 @@ impl MetadataStore {
             )
             .ok()
     }
+    pub fn device_revoked(&self, hash: &str) -> bool {
+        self.connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM host_devices WHERE token_hash=?1 AND revoked=1)",
+                [hash],
+                |r| r.get(0),
+            )
+            .unwrap_or(true)
+    }
     pub fn device_active(&self, id: &str) -> bool {
         self.connection
             .query_row(
@@ -195,8 +204,8 @@ pub fn display_path(path: &Path) -> String {
     }
 }
 pub fn sibling_app_data_dirs(data: &Path) -> Vec<PathBuf> {
-    const INSTALLED_ID: &str = "app.teague.codev";
-    const PORTABLE_ID: &str = "app.teague.codev.portable";
+    const INSTALLED_ID: &str = "app.codev.desktop";
+    const PORTABLE_ID: &str = "app.codev.desktop.portable";
     let Some(name) = data.file_name().and_then(|s| s.to_str()) else {
         return Vec::new();
     };

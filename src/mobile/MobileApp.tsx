@@ -105,12 +105,14 @@ export function MobileApp() {
   const [waiting, setWaiting] = useState(false);
   const [tailscaleSsoAvailable, setTailscaleSsoAvailable] = useState(false);
   const [ssoBusy, setSsoBusy] = useState(false);
-  const [skipAutoSso, setSkipAutoSso] = useState(false);
+  const [skipAutoSso, setSkipAutoSso] = useState(
+    () => readString(STORAGE_KEYS.agentSkipAutoSso) === "1",
+  );
   const [request, setRequest] = useState<{
     requestId: string;
     claimSecret: string;
   } | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState(Boolean(token));
   const [hostOffline, setHostOffline] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const [mobileTab, setMobileTab] = useState<
@@ -169,17 +171,25 @@ export function MobileApp() {
   }, [selectedVcsRoot, workspaceRoots, workspaces, activeAgentWorkspaceId]);
   const save = useCallback((nextToken: string) => {
     writeString(TOKEN_KEY, nextToken);
+    removeKey(STORAGE_KEYS.agentSkipAutoSso);
+    // Never auto-enroll again if this newly issued credential is rejected.
+    setSkipAutoSso(true);
+    setConnecting(true);
     setToken(nextToken);
-    setSkipAutoSso(false);
     history.replaceState(null, "", location.pathname);
+  }, []);
+  const forgetToken = useCallback(() => {
+    writeString(STORAGE_KEYS.agentSkipAutoSso, "1");
+    setSkipAutoSso(true);
+    setConnecting(false);
+    removeKey(TOKEN_KEY);
+    setToken("");
   }, []);
   const logout = useCallback(() => {
     agentClient.disconnect();
-    setSkipAutoSso(true);
-    setToken("");
+    forgetToken();
     setRequest(null);
     setError("");
-    removeKey(TOKEN_KEY);
     useAgentStore.setState({
       connection: "disconnected",
       views: {},
@@ -189,7 +199,7 @@ export function MobileApp() {
       opened: [],
       serverId: null,
     });
-  }, []);
+  }, [forgetToken]);
   useEffect(() => {
     window.addEventListener("codev:agent-logout", logout);
     return () => window.removeEventListener("codev:agent-logout", logout);
@@ -202,17 +212,22 @@ export function MobileApp() {
     setError("");
     void fetch("/v1/bootstrap", {
       headers: { Authorization: `Bearer ${token}` },
+      credentials: "omit",
       signal: abort.signal,
     })
-      .then(async (response) => {
-        if (response.status === 401 || response.status === 403) {
-          const err = new Error(
-            "设备授权无效或已被吊销，请在桌面重新配对。",
-          ) as Error & {
-            revoked?: boolean;
-          };
-          err.revoked = true;
-          throw err;
+      .then((response) => {
+        if (abort.signal.aborted) return;
+        if (response.status === 403) {
+          forgetToken();
+          setError("设备授权已被吊销，请在桌面重新配对。");
+          return;
+        }
+        if (response.status === 401) {
+          setConnecting(false);
+          removeKey(TOKEN_KEY);
+          setToken("");
+          setError("设备凭证已失效，请重新连接。");
+          return;
         }
         if (!response.ok) {
           throw new Error(`代理主机暂时不可用（HTTP ${response.status}）`);
@@ -224,23 +239,17 @@ export function MobileApp() {
           token,
         });
       })
-      .catch((e: Error & { revoked?: boolean }) => {
+      .catch((e: Error) => {
         if (!abort.signal.aborted) {
           setError(String(e.message ?? e));
-          if (e.revoked) {
-            setSkipAutoSso(true);
-            removeKey(TOKEN_KEY);
-            setToken("");
-          } else {
-            setHostOffline(true);
-          }
+          setHostOffline(true);
         }
       })
       .finally(() => {
         if (!abort.signal.aborted) setConnecting(false);
       });
     return () => abort.abort();
-  }, [token, retryTick]);
+  }, [token, retryTick, forgetToken]);
   useEffect(() => {
     if (!request) return;
     let stopped = false;
@@ -286,9 +295,9 @@ export function MobileApp() {
     };
   }, [request, save]);
   const connectViaTailscaleSso = useCallback(
-    async (silent = false) => {
+    async () => {
       setSsoBusy(true);
-      if (!silent) setError("");
+      setError("");
       try {
         const response = await fetch("/v1/tailscale/sso", {
           method: "POST",
@@ -301,9 +310,7 @@ export function MobileApp() {
           save(data.token);
         }
       } catch (e) {
-        if (!silent) {
-          setError(e instanceof Error ? e.message : String(e));
-        }
+        setError(e instanceof Error ? e.message : String(e));
       } finally {
         setSsoBusy(false);
       }
@@ -326,7 +333,7 @@ export function MobileApp() {
         const available = Boolean(options.tailscaleSsoAvailable);
         setTailscaleSsoAvailable(available);
         if (available && !skipAutoSso && !nonce) {
-          void connectViaTailscaleSso(false);
+          void connectViaTailscaleSso();
         }
       })
       .catch(() => {});
@@ -407,19 +414,21 @@ export function MobileApp() {
           <div
             className={`relative min-h-0 flex-1 overflow-hidden ${wideViewport && (mobileTab === "agent" || mobileTab === "files") ? "flex" : ""}`}
           >
+            <div
+              className={mobileTab === "files" || (wideViewport && mobileTab === "agent")
+                ? "h-full min-h-0 min-w-0 flex-1" : "hidden"}
+            >
+              <RemoteFilesWorkspace
+                connected={agentConnection === "connected"}
+                workspaceRoots={workspaceRoots}
+                activeRoot={activeWorkspaceCwd}
+                onSelectRoot={setSelectedVcsRoot}
+                onOpenDirectoryPicker={() => setDirPickerOpen(true)}
+                wideViewport={wideViewport}
+              />
+            </div>
             {agentConnection === "connected" && (
               <>
-                <div
-                  className={`${wideViewport ? (mobileTab === "agent" || mobileTab === "files" ? "h-full min-h-0 min-w-0 flex-1" : "hidden") : mobileTab === "files" ? "h-full min-h-0 min-w-0 flex-1" : "hidden"}`}
-                >
-                  <RemoteFilesWorkspace
-                    workspaceRoots={workspaceRoots}
-                    activeRoot={activeWorkspaceCwd}
-                    onSelectRoot={(cwd) => setSelectedVcsRoot(cwd)}
-                    onOpenDirectoryPicker={() => setDirPickerOpen(true)}
-                    wideViewport={wideViewport}
-                  />
-                </div>
                 <div
                   className={`${wideViewport ? (mobileTab === "agent" || mobileTab === "files" ? "h-full w-[40%] min-w-0 shrink-0 border-l border-border/60" : "hidden") : mobileTab === "agent" ? "h-full w-full" : "hidden"}`}
                 >
@@ -564,7 +573,7 @@ export function MobileApp() {
           <h1>Codev</h1>
           <p>暂时无法连接到代理主机，已保留本机设备凭证。</p>
           {error && (
-            <div className="agent-error" role="alert">
+            <div role="alert">
               {error}
             </div>
           )}
@@ -586,7 +595,8 @@ export function MobileApp() {
         className="agent-pair-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (advanced) save(serverToken.trim());
+          if (advanced && serverToken.trim()) save(serverToken.trim());
+          else if (advanced) setError("请输入访问令牌。");
           else void pair();
         }}
       >
@@ -600,18 +610,15 @@ export function MobileApp() {
                 ? "请在电脑的“代理与远程连接设置”中批准这台设备。"
                 : "连接电脑上的代理主机，继续阅读、发送任务和处理审批。"}
         </p>
-        {!connecting && (
+        {!connecting && !ssoBusy && (
           <>
             {tailscaleSsoAvailable && !waiting && (
               <Button
                 type="button"
                 variant="secondary"
-                disabled={ssoBusy}
-                onClick={() => void connectViaTailscaleSso(false)}
+                onClick={() => void connectViaTailscaleSso()}
               >
-                {ssoBusy
-                  ? "正在验证 Tailscale…"
-                  : "使用 Tailscale 同账号一键连接"}
+                使用 Tailscale 同账号一键连接
               </Button>
             )}
             {advanced ? (
@@ -636,7 +643,7 @@ export function MobileApp() {
                   onChange={(e) => setDeviceName(e.target.value)}
                   required
                   maxLength={80}
-                  disabled={waiting || ssoBusy}
+                  disabled={waiting}
                 />
                 <label htmlFor="pair-code">电脑显示的六位配对码</label>
                 <Input
@@ -649,14 +656,14 @@ export function MobileApp() {
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                   placeholder="000000"
                   required
-                  disabled={waiting || ssoBusy}
+                  disabled={waiting}
                 />
               </>
             )}
-            <Button type="submit" disabled={waiting || ssoBusy}>
+            <Button type="submit" disabled={waiting}>
               {waiting ? "等待桌面批准…" : "连接"}
             </Button>
-            {!waiting && !ssoBusy && (
+            {!waiting && (
               <button
                 type="button"
                 className="text-xs text-muted-foreground"
@@ -668,7 +675,7 @@ export function MobileApp() {
           </>
         )}
         {error && (
-          <div className="agent-error" role="alert">
+          <div role="alert">
             {error}
           </div>
         )}

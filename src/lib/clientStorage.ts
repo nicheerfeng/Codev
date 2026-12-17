@@ -21,6 +21,7 @@ export const STORAGE_KEYS = {
   agentSound: "codev.agent.sound",
   agentTaskbarBadge: "codev.agent.taskbarBadge",
   agentDeviceToken: "codev.agent.deviceToken",
+  agentSkipAutoSso: "codev.agent.skipAutoSso",
   agentPromptHistoryPrefix: "codev.agent.prompts:",
   commandPaletteMru: "codev-palette-mru",
   themeFastMode: "codev-ui-theme-shadow",

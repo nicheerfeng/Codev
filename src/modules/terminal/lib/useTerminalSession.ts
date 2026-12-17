@@ -311,6 +311,7 @@ configureRendererPool({
     const s = sessions.get(leafId);
     if (!s) return null;
     return {
+      claimPty: () => s.pty?.claim(s.cols, s.rows),
       writeToPty: (data) => {
         // Shell spawn failed (bad cwd, missing binary): Enter retries.
         if (s.spawnFailed) {
@@ -584,12 +585,12 @@ function attachSession(
           pty.close();
           return;
         }
+        if (s.shellExited) return;
         s.pty = pty;
         if (s.pendingInput) {
           void pty.write(s.pendingInput);
           s.pendingInput = "";
         }
-        if (s.cols > 0 && s.rows > 0) pty.resize(s.cols, s.rows);
       })
       .catch((e) => {
         s.ptyOpening = false;
@@ -649,12 +650,12 @@ async function respawnSession(
     pty.close();
     return;
   }
+  if (s.shellExited) return;
   s.pty = pty;
   if (s.pendingInput) {
     void pty.write(s.pendingInput);
     s.pendingInput = "";
   }
-  if (s.cols > 0 && s.rows > 0) pty.resize(s.cols, s.rows);
 }
 
 export async function leafHasForegroundProcess(

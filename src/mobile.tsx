@@ -1,6 +1,7 @@
 import { Toaster } from "./components/ui/sonner";
 import { ThemeProvider } from "./modules/theme";
 import "./styles/globals.css";
+import "./mobile/pairing.css";
 import ReactDOM from "react-dom/client";
 import { MobileApp } from "./mobile/MobileApp";
 import { TooltipProvider } from "./components/ui/tooltip";

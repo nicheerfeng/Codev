@@ -63,4 +63,5 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 proptest = "1"

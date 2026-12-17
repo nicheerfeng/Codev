@@ -163,7 +163,7 @@ export function RemoteSettingsPanel({
     <section className="space-y-4">
       <SettingSectionHeader
         title="远程连接"
-        description="允许手机或其他设备通过 Tailscale 或局域网访问本机 Agent。"
+        description="受信任设备可查看本机终端及最近输出，包括工作区外的终端。有写权限的设备还可输入命令或结束任务。"
         actions={
           <div className="flex items-center gap-1.5">
             {remote.enabled && (

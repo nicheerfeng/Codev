@@ -1,12 +1,13 @@
 //! The preview, copy and search paths must agree on row boundaries and disk offsets.
-use codev_host::fs::text_codec::TextCodec;
+use super::text_codec::TextCodec;
+use serde::Serialize;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 const CHUNK: usize = 64 * 1024;
 
-pub(super) struct TextRows {
+pub struct TextRows {
     reader: BufReader<File>,
     pub codec: TextCodec,
     pub offset: u64,
@@ -50,7 +51,7 @@ impl TextRows {
                 .read_until(b'\n', bytes).map_err(|e| e.to_string())?;
             if n == 0 { break; }
             // A UTF-16 code unit may contain 0x0A without being a newline.
-            if newline.len() == 2 && bytes.len() % 2 != 0 {
+            if newline.len() == 2 && !bytes.len().is_multiple_of(2) {
                 let mut tail = [0];
                 self.reader.read_exact(&mut tail).map_err(|e| e.to_string())?;
                 bytes.push(tail[0]);
@@ -73,4 +74,70 @@ impl TextRows {
         self.offset += end as u64;
         Ok(Some(decoded))
     }
+}
+
+const LINE_PREVIEW_MAX: u64 = 80;
+const LINE_PREVIEW_SCAN_MAX: u64 = 2 * 1024 * 1024;
+
+#[derive(Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TextLinePreview {
+    pub preview: String,
+    #[ts(type = "number")]
+    pub offset: u64,
+    #[ts(type = "number")]
+    pub next_offset: u64,
+    pub truncated: bool,
+}
+
+#[derive(Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TextLinePreviewWindow {
+    #[ts(type = "number")]
+    pub start_line: u64,
+    pub lines: Vec<TextLinePreview>,
+    #[ts(type = "number")]
+    pub next_offset: u64,
+    #[ts(type = "number")]
+    pub total_bytes: u64,
+    pub has_more: bool,
+}
+
+/// 普通文本按完整行分块；记录型预览可指定字符上限。
+pub fn read_text_line_previews_sync(
+    path: &Path,
+    start_line: u64,
+    start_offset: u64,
+    max_lines: u64,
+    preview_chars: usize,
+) -> Result<TextLinePreviewWindow, String> {
+    let mut rows = TextRows::new(path)?;
+    rows.seek(start_offset)?;
+    let start = rows.offset;
+    let mut bytes = Vec::new();
+    let mut lines = Vec::new();
+    let limit = max_lines.clamp(1, LINE_PREVIEW_MAX) as usize;
+    while lines.len() < limit && rows.offset - start < LINE_PREVIEW_SCAN_MAX {
+        let offset = rows.offset;
+        let Some(text) = rows.next(&mut bytes)? else { break };
+        let text = text.trim_end_matches(['\r', '\n']);
+        let cut = if preview_chars == 0 {
+            None
+        } else {
+            text.char_indices().nth(preview_chars.clamp(32, 512))
+        };
+        lines.push(TextLinePreview {
+            preview: text[..cut.map_or(text.len(), |(i, _)| i)].to_owned(),
+            offset,
+            next_offset: rows.offset,
+            truncated: cut.is_some(),
+        });
+    }
+    Ok(TextLinePreviewWindow {
+        start_line,
+        lines,
+        next_offset: rows.offset,
+        total_bytes: rows.size,
+        has_more: rows.offset < rows.size,
+    })
 }

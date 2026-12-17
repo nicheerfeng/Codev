@@ -7,17 +7,19 @@ let
   sources = builtins.fromJSON (builtins.readFile ./sources.json);
   version = sources.version;
 
+  repo = "https://github.com/nicheerfeng/Codev";
+  release = "${repo}/releases/download/v${version}";
   srcMap = {
     x86_64-linux = fetchurl {
-      url = "https://github.com/teague/codev/releases/download/v${version}/Codev_${version}_amd64.deb";
+      url = "${release}/Codev_${version}_amd64.deb";
       hash = sources.hashes.x86_64-linux;
     };
     x86_64-darwin = fetchurl {
-      url = "https://github.com/teague/codev/releases/download/v${version}/Codev_x64.app.tar.gz";
+      url = "${release}/Codev_x64.app.tar.gz";
       hash = sources.hashes.x86_64-darwin;
     };
     aarch64-darwin = fetchurl {
-      url = "https://github.com/teague/codev/releases/download/v${version}/Codev_aarch64.app.tar.gz";
+      url = "${release}/Codev_aarch64.app.tar.gz";
       hash = sources.hashes.aarch64-darwin;
     };
   };
@@ -69,7 +71,7 @@ stdenv.mkDerivation {
 
   meta = with lib; {
     description = "Lightweight cross-platform code and document reader with an integrated terminal";
-    homepage = "https://github.com/teague/codev";
+    homepage = repo;
     license = licenses.asl20;
     platforms = [ "x86_64-linux" "x86_64-darwin" "aarch64-darwin" ];
   };

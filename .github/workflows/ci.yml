@@ -96,7 +96,7 @@ jobs:
         run: cargo nextest run --workspace --locked
 
       - name: fish shell integration
-        run: fish --no-config src-tauri/src/modules/pty/scripts/init.test.fish
+        run: fish --no-config crates/codev-host/src/pty/scripts/init.test.fish
 
   rust-platforms:
     name: rust-test (${{ matrix.os }})

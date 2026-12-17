@@ -296,6 +296,10 @@ pub(super) fn native_session_key(binding: &SessionBinding) -> String {
 }
 impl Host {
     pub fn open(directory: PathBuf, web_directory: PathBuf) -> Result<Arc<Self>, String> {
+        Self::open_with_pty(directory, web_directory, Arc::new(crate::pty::PtyManager::new()))
+    }
+
+    pub fn open_with_pty(directory: PathBuf, web_directory: PathBuf, pty: Arc<crate::pty::PtyManager>) -> Result<Arc<Self>, String> {
         let store = MetadataStore::open(&directory)?;
         let workspaces: BTreeMap<String, Workspace> = store
             .workspaces()?
@@ -350,7 +354,7 @@ impl Host {
         }
         let app_db = Arc::new(crate::app_db::HostAppDb::open_in(&directory)?);
         let fs = Arc::new(crate::fs::FsService::new());
-        let pty = Arc::new(crate::pty::PtyManager::new());
+
         Ok(Arc::new(Self {
             id: new_id(),
             desktop_token: super::auth::secret(),
@@ -539,6 +543,21 @@ impl Host {
     }
     pub fn start_background(self: &Arc<Self>) {
         self.start_vcs_and_forge();
+        let mut changes = self.pty.changed.subscribe();
+        let weak = Arc::downgrade(self);
+        let stop = self.shutdown.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = stop.notified() => break,
+                    changed = changes.changed() => {
+                        let Some(host) = weak.upgrade() else { break };
+                        if changed.is_err() {break;}
+                        host.emit_event(crate::pty::PTY_CHANGED, json!({"sessions":host.pty.list()}));
+                    }
+                }
+            }
+        });
         // Forward debounced FsWatch batches to the host event stream.
         {
             let weak = Arc::downgrade(self);

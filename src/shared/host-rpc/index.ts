@@ -1,3 +1,4 @@
+export type { GrepMatch, SearchHit, TextLinePreview, TextLinePreviewWindow, PtySessionInfo } from "./generated/contracts";
 export {
   AgentHostClient,
   agentClient,

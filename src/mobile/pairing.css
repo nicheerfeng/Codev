@@ -1,0 +1,43 @@
+.agent-pair-page {
+  display: flex;
+  height: 100dvh;
+  overflow: auto;
+  padding: 16px;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.agent-pair-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: auto;
+  width: 100%;
+  max-width: 400px;
+  padding: clamp(18px, 5vw, 26px);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 6%);
+  font-size: 14px;
+}
+
+.agent-pair-form h1 {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.agent-pair-form :is(p, small) {
+  color: var(--muted-foreground);
+  line-height: 1.6;
+}
+
+.agent-pair-form input {
+  margin-top: -6px;
+  font-size: 16px;
+}
+
+.agent-pair-form [role="alert"] {
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}

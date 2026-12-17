@@ -2,7 +2,7 @@
 name = "codev"
 version.workspace = true
 description = "Codev — a minimal code and document reader with an integrated terminal"
-authors = ["teague"]
+authors = ["Codev Contributors"]
 license.workspace = true
 edition.workspace = true
 default-run = "codev"

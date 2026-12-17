@@ -43,6 +43,7 @@ export type SlotAdapter = {
 };
 
 type LeafBridge = {
+  claimPty(): void;
   writeToPty(data: string): void;
   interrupt(): void;
   resizePty(cols: number, rows: number): void;
@@ -348,6 +349,13 @@ function createSlot(): Slot {
     }
     return true;
   });
+
+  const claim = () => {
+    if (slot.currentLeafId !== null) adapter?.resolveLeaf(slot.currentLeafId)?.claimPty();
+  };
+  for (const event of ["pointerdown", "keydown", "paste", "compositionstart"]) {
+    host.addEventListener(event, claim, true);
+  }
 
   term.onData((data) => {
     const leafId = slot.currentLeafId;

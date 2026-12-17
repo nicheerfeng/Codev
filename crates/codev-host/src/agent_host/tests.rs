@@ -2690,11 +2690,11 @@ async fn remote_config_persists_across_host_reopen_and_resets_via_command() {
 #[tokio::test]
 async fn workspace_remove_preserves_metadata_recovers_pi_rust_across_deployments_and_delete_hides_uniformly() {
     let tmp = TempDir::new().unwrap();
-    let repo = tmp.path().join("teague-life-dev");
+    let repo = tmp.path().join("example-project");
     std::fs::create_dir_all(&repo).unwrap();
 
-    let installed_dir = tmp.path().join("app.teague.codev");
-    let portable_dir = tmp.path().join("app.teague.codev.portable");
+    let installed_dir = tmp.path().join("app.codev.desktop");
+    let portable_dir = tmp.path().join("app.codev.desktop.portable");
     std::fs::create_dir_all(&installed_dir).unwrap();
     std::fs::create_dir_all(&portable_dir).unwrap();
 

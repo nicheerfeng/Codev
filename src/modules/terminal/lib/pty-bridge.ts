@@ -10,6 +10,7 @@ export type PtyHandlers = {
 
 export type PtySession = {
   id: number;
+  claim: (cols: number, rows: number) => void;
   write: (data: string) => Promise<void>;
   resize: (cols: number, rows: number) => Promise<void>;
   close: () => Promise<void>;
@@ -39,21 +40,30 @@ async function openTerminal(
 ): Promise<PtySession> {
   // Raw bytes — no base64/JSON round-trip; messages arrive as ArrayBuffer.
   const onData = new Channel<ArrayBuffer>();
-  const onExit = new Channel<number>();
+  let closed = false;
+  let owns = true;
+  let taking: Promise<void> | undefined;
+  let controlVersion = 0;
+  let writes = Promise.resolve();
+  const releaseHandlers = () => { onData.onmessage = () => {}; };
 
-  let released = false;
-  const noop = () => {};
-  const releaseHandlers = () => {
-    if (released) return;
-    released = true;
-    onData.onmessage = noop;
-    onExit.onmessage = noop;
-  };
-
-  onData.onmessage = (buf) => handlers.onData(new Uint8Array(buf));
-  onExit.onmessage = (code) => {
-    handlers.onExit?.(code);
-    releaseHandlers();
+  // Ordered frames from the same Channel prevent exit overtaking the last output.
+  onData.onmessage = (buf) => {
+    const frame = new DataView(buf);
+    switch (frame.getUint8(0)) {
+      case 0:
+        handlers.onData(new Uint8Array(buf, 1));
+        break;
+      case 1:
+        closed = true;
+        handlers.onExit?.(frame.getInt32(1, true));
+        releaseHandlers();
+        break;
+      case 2:
+        controlVersion++;
+        owns = Boolean(frame.getUint8(1));
+        break;
+    }
   };
 
   const id = await ptyOpen({
@@ -66,16 +76,36 @@ async function openTerminal(
       paneId?: number | null;
     }),
     onData,
-    onExit,
   });
-
-  let closed = false;
 
   return {
     id,
     // Raw bytes + id header: no JSON round-trip on the per-keystroke path.
-    write: (data) => ptyWrite(id, textEncoder.encode(data)),
-    resize: (c, r) => ptyResize(id, c, r),
+    claim: (cols, rows) => {
+      if (closed || owns || taking || !cols || !rows) return;
+      const version = controlVersion;
+      taking = ptyResize(id, cols, rows, true)
+        .then((ok) => {
+          // A newer control frame can already have transferred ownership away.
+          if (ok && controlVersion === version) owns = true;
+        })
+        .catch(() => {})
+        .finally(() => { taking = undefined; });
+    },
+    write: (data) => {
+      // Blocking workers may start out of order. Keep one in-flight write per PTY.
+      const claim = taking;
+      const pending = writes.then(async () => {
+        if (claim) await claim;
+        if (!closed) await ptyWrite(id, textEncoder.encode(data));
+      });
+      writes = pending.catch(() => {});
+      return pending;
+    },
+    resize: async (c, r) => {
+      if (taking) await taking;
+      if (!closed && owns) await ptyResize(id, c, r, false);
+    },
     close: async () => {
       if (closed) return;
       closed = true;

@@ -16,7 +16,8 @@ pub(super) fn parse_semver3(version: &str) -> Option<(u32, u32, u32)> {
 pub(super) async fn detect_agy_cli_version() -> Option<(u32, u32, u32)> {
     use std::sync::Mutex;
     use std::time::UNIX_EPOCH;
-    static CACHED: OnceLock<Mutex<Option<(String, u64, u64, (u32, u32, u32))>>> = OnceLock::new();
+    type VersionCacheEntry = (String, u64, u64, (u32, u32, u32));
+    static CACHED: OnceLock<Mutex<Option<VersionCacheEntry>>> = OnceLock::new();
     let bin = super::super::runtime_updates::resolve_tool_binary("agy")?;
     let meta = std::fs::metadata(&bin).ok()?;
     let len = meta.len();

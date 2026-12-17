@@ -554,9 +554,6 @@ pub(crate) fn shutdown_app_states(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<agent_host::AgentHostState>() {
         state.shutdown();
     }
-    if let Some(state) = app.try_state::<pty::PtyState>() {
-        state.shutdown();
-    }
     if let Some(state) = app.try_state::<fs::watch::FsWatchState>() {
         state.shutdown();
     }
@@ -760,7 +757,6 @@ pub fn run() {
             }
             Ok(())
         })
-        .manage(pty::PtyState::default())
         .manage(fs::watch::FsWatchState::default())
         .manage(fs::search::SearchState::default())
         .manage(fs::properties::PropertiesScanState::default())

@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(
             detect_install_mode_for(
                 "windows",
-                "app.teague.codev.portable",
+                "app.codev.desktop.portable",
                 Path::new(r"D:\Tools\Codev.exe"),
                 false,
                 None,
@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(
             detect_install_mode_for(
                 "windows",
-                "app.teague.codev",
+                "app.codev.desktop",
                 Path::new(r"C:\Users\u\AppData\Local\Codev\codev.exe"),
                 true,
                 None,
@@ -408,7 +408,7 @@ mod tests {
         assert_eq!(
             detect_install_mode_for(
                 "linux",
-                "app.teague.codev",
+                "app.codev.desktop",
                 Path::new("/tmp/.mount_Codev/usr/bin/codev"),
                 false,
                 Some("/home/u/Applications/Codev.AppImage"),
@@ -419,7 +419,7 @@ mod tests {
         assert_eq!(
             detect_install_mode_for(
                 "macos",
-                "app.teague.codev",
+                "app.codev.desktop",
                 Path::new("/Applications/Codev.app/Contents/MacOS/Codev"),
                 false,
                 None,
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(
             detect_install_mode_for(
                 "windows",
-                "app.teague.codev.portable",
+                "app.codev.desktop.portable",
                 Path::new(r"C:\dev\debug\codev.exe"),
                 false,
                 None,

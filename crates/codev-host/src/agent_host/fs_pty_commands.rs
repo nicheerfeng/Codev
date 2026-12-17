@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 impl Host {
-    fn resolve_authorized_fs_path(&self, raw: &str) -> Result<PathBuf, String> {
+    pub(super) fn resolve_authorized_fs_path(&self, raw: &str) -> Result<PathBuf, String> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return Err("路径不能为空".into());
@@ -280,44 +280,10 @@ impl Host {
                     .map(str::to_string);
                 let pty = self.pty.clone();
                 let registry = self.workspace_registry.clone();
-                let owner = principal.id.clone();
                 let info = tokio::task::spawn_blocking(move || {
-                    pty.open(
-                        &registry,
-                        cols,
-                        rows,
-                        cwd.as_deref(),
-                        shell.as_deref(),
-                        Some(&owner),
-                    )
-                    .map(|s| s.info())
-                })
-                .await
-                .map_err(|e| e.to_string())??;
-                self.emit_event("pty.changed", json!({ "sessions": self.pty.list() }));
+                    pty.open_remote(&registry, cols, rows, cwd.as_deref(), shell).map(|s| s.info())
+                }).await.map_err(|e| e.to_string())??;
                 Ok(json!(info))
-            }
-            "pty.resize" => {
-                self.require_device_write(principal)?;
-                let id = payload
-                    .get("id")
-                    .and_then(Value::as_u64)
-                    .ok_or("缺少终端会话 ID")? as u32;
-                let cols = payload
-                    .get("cols")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(100) as u16;
-                let rows = payload
-                    .get("rows")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(30) as u16;
-                let force = payload
-                    .get("force")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let session = self.pty.get(id).ok_or("终端会话不存在")?;
-                let applied = session.resize(cols, rows, Some(&principal.id), force)?;
-                Ok(json!({ "applied": applied }))
             }
             "pty.close" => {
                 self.require_device_write(principal)?;
@@ -326,7 +292,7 @@ impl Host {
                     .and_then(Value::as_u64)
                     .ok_or("缺少终端会话 ID")? as u32;
                 self.pty.close(id)?;
-                self.emit_event("pty.changed", json!({ "sessions": self.pty.list() }));
+
                 Ok(json!({ "closed": true }))
             }
             op => Err(format!("不支持的终端操作：{op}")),

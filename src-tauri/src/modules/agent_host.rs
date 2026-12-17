@@ -13,6 +13,7 @@ pub struct NetworkService {
 #[derive(Default)]
 pub struct AgentHostState {
     core: OnceLock<Arc<Host>>,
+    pub pty: Arc<codev_host::pty::PtyManager>,
     network: tokio::sync::OnceCell<NetworkService>,
 }
 
@@ -23,7 +24,7 @@ impl AgentHostState {
         if let Some(existing) = self.core.get() {
             return Ok(existing.clone());
         }
-        let host = Host::open(directory, server::find_web_directory())?;
+        let host = Host::open_with_pty(directory, server::find_web_directory(), self.pty.clone())?;
         host.start_background();
         let _ = self.core.set(host.clone());
         Ok(self.core.get().cloned().unwrap_or(host))
@@ -36,6 +37,8 @@ impl AgentHostState {
     pub fn shutdown(&self) {
         if let Some(host) = self.core.get() {
             host.close_all();
+        } else {
+            self.pty.shutdown_all();
         }
     }
 }

@@ -1,3 +1,5 @@
+import type { TextLinePreview, TextLinePreviewWindow } from "@/shared/host-rpc";
+import { TextPreviewRow } from "@/shared/text-search";
 import { bindFileScroll } from "@/modules/reader";
 import { ImageViewport } from "@/modules/reader";
 import { ParquetPreview } from "@/modules/reader";
@@ -47,21 +49,6 @@ type Props = {
 };
 
 type PreviewKind = "asset" | "text" | "parquet";
-
-type TextLinePreview = {
-  preview: string;
-  offset: number;
-  nextOffset: number;
-  truncated: boolean;
-};
-
-type TextLinePreviewWindow = {
-  startLine: number;
-  lines: TextLinePreview[];
-  nextOffset: number;
-  totalBytes: number;
-  hasMore: boolean;
-};
 
 type TextMatch = {
   offset: number;
@@ -593,20 +580,13 @@ const TextWindowPreview = forwardRef<
                 const preview = row?.preview ?? "";
                 const match = matchesRef.current[currentMatchRef.current];
                 return (
-                  <div
+                  <TextPreviewRow
                     key={item.key}
-                    data-line-index={item.index}
-                    data-search-current={
-                      matchesRef.current[currentMatchRef.current]?.line ===
-                      item.index + 1
-                        ? "true"
-                        : undefined
-                    }
-                    className={`absolute top-0 left-0 min-w-[120ch] w-max whitespace-pre px-3 select-text ${match?.line === item.index + 1 ? "border-l-2 border-primary bg-primary/10" : ""}`}
-                    style={{
-                      height: `${item.size}px`,
-                      transform: `translateY(${item.start}px)`,
-                    }}
+                    index={item.index}
+                    active={match?.line === item.index + 1}
+                    truncated={row?.truncated}
+                    style={{ height: item.size, transform: `translateY(${item.start}px)` }}
+                    className="absolute top-0 left-0 min-w-[120ch]"
                   >
                     {renderWindowSearchText(
                       preview,
@@ -617,10 +597,7 @@ const TextWindowPreview = forwardRef<
                       ),
                       match?.line === item.index + 1 ? columnToIndex(preview, match.column) : undefined,
                     )}
-                    {row?.truncated ? (
-                      <span className="text-muted-foreground">…</span>
-                    ) : null}
-                  </div>
+                  </TextPreviewRow>
                 );
               })}
             </div>

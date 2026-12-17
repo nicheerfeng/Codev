@@ -219,7 +219,7 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     // PTY (Control Plane)
     ("ptyList", "pty.list"),
     ("ptyOpen", "pty.open"),
-    ("ptyResize", "pty.resize"),
+
     ("ptyClose", "pty.close"),
 ];
 
@@ -241,6 +241,12 @@ pub fn render_ts_contracts() -> String {
     );
     out.push_str("// Do not edit manually; run `pnpm contracts:gen` after changing Rust contracts.\n\n");
     for decl in [
+        export_decl::<crate::fs::SearchHit>(&cfg),
+        export_decl::<crate::fs::GrepMatch>(&cfg),
+        export_decl::<crate::fs::text_rows::TextLinePreview>(&cfg),
+        export_decl::<crate::fs::text_rows::TextLinePreviewWindow>(&cfg),
+        export_decl::<crate::pty::PtyOrigin>(&cfg),
+        export_decl::<crate::pty::PtySessionInfo>(&cfg),
         export_decl::<HostErrorCode>(&cfg),
         export_decl::<HostErrorPayload>(&cfg),
         export_decl::<Capabilities>(&cfg),

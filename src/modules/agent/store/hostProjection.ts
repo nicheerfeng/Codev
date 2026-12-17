@@ -271,6 +271,11 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
   }
   if (frame.type !== "event") return;
   const event = frame.event;
+  if (event.kind === "pty.changed") {
+    const data = event.payload as { sessions: import("@/shared/host-rpc").PtySessionInfo[] };
+    if (Array.isArray(data?.sessions)) emitHostEvent("pty.changed", data);
+    return;
+  }
   if (event.kind === "vcs.changed") {
     const snap = (event.payload as { snapshot?: VcsSnapshot })?.snapshot;
     if (snap) emitHostEvent("vcs.changed", { snapshot: snap });

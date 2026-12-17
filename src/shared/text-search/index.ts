@@ -1,3 +1,4 @@
+export { TextPreviewRow } from "./TextPreviewRow";
 export {
   collectLineOffsets,
   formatPreviewBytes,

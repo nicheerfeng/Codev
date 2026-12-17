@@ -11,7 +11,7 @@ use tempfile::NamedTempFile;
 
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
-use super::text_rows::TextRows;
+use codev_host::fs::text_rows::{read_text_line_previews_sync, TextLinePreviewWindow, TextRows};
 use codev_host::fs::{text_codec::decode_file, DEFAULT_MAX_TEXT_BYTES as MAX_READ_BYTES};
 /// Ceiling for explicit "open anyway"; mirrored as FORCE_READ_LIMIT in useDocument.ts.
 const FORCE_MAX_READ_BYTES: u64 = 50 * 1024 * 1024;
@@ -19,9 +19,7 @@ const PREVIEW_MAX_BYTES: u64 = 512 * 1024;
 const PREVIEW_MAX_LINES: u64 = 300;
 const LINE_INDEX_MAX: usize = 2_000_000;
 const LINE_WINDOW_MAX: u64 = 400;
-const LINE_PREVIEW_MAX: u64 = 80;
 const LINE_PREVIEW_CHARS: usize = 240;
-const LINE_PREVIEW_SCAN_MAX: u64 = 2 * 1024 * 1024;
 const SEARCH_MAX_MATCHES: usize = 2_000;
 const ASSET_MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -83,25 +81,6 @@ pub struct TextLineWindow {
     pub start_line: u64,
     pub lines: Vec<String>,
     pub total_bytes: u64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TextLinePreview {
-    pub preview: String,
-    pub offset: u64,
-    pub next_offset: u64,
-    pub truncated: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TextLinePreviewWindow {
-    pub start_line: u64,
-    pub lines: Vec<TextLinePreview>,
-    pub next_offset: u64,
-    pub total_bytes: u64,
-    pub has_more: bool,
 }
 
 #[derive(Serialize)]
@@ -305,45 +284,6 @@ fn read_text_lines_sync(
         start_line,
         lines,
         total_bytes,
-    })
-}
-
-/// 普通文本按完整行分块；记录型预览可指定字符上限。
-fn read_text_line_previews_sync(
-    path: &Path,
-    start_line: u64,
-    start_offset: u64,
-    max_lines: u64,
-    preview_chars: usize,
-) -> Result<TextLinePreviewWindow, String> {
-    let mut rows = TextRows::new(path)?;
-    rows.seek(start_offset)?;
-    let start = rows.offset;
-    let mut bytes = Vec::new();
-    let mut lines = Vec::new();
-    let limit = max_lines.clamp(1, LINE_PREVIEW_MAX) as usize;
-    while lines.len() < limit && rows.offset - start < LINE_PREVIEW_SCAN_MAX {
-        let offset = rows.offset;
-        let Some(text) = rows.next(&mut bytes)? else { break };
-        let text = text.trim_end_matches(['\r', '\n']);
-        let cut = if preview_chars == 0 {
-            None
-        } else {
-            text.char_indices().nth(preview_chars.clamp(32, 512))
-        };
-        lines.push(TextLinePreview {
-            preview: text[..cut.map_or(text.len(), |(i, _)| i)].to_owned(),
-            offset,
-            next_offset: rows.offset,
-            truncated: cut.is_some(),
-        });
-    }
-    Ok(TextLinePreviewWindow {
-        start_line,
-        lines,
-        next_offset: rows.offset,
-        total_bytes: rows.size,
-        has_more: rows.offset < rows.size,
     })
 }
 

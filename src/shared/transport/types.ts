@@ -1,3 +1,7 @@
+import type { GrepMatch, SearchHit, TextLinePreviewWindow, PtySessionInfo } from "@/shared/host-rpc";
+
+export type HostPtySessionInfo = PtySessionInfo;
+
 export type TransportMode = "tauri-local" | "web-remote" | "remote-desktop";
 
 export interface HostDirEntry {
@@ -45,18 +49,6 @@ export class OptimisticLockConflictError extends Error {
   }
 }
 
-export interface HostPtySessionInfo {
-  id: number;
-  cwd: string;
-  shell: string;
-  cols: number;
-  rows: number;
-  totalWrittenBytes: number;
-  exited: boolean;
-  exitCode: number | null;
-  activeController: string | null;
-}
-
 export interface PtyStreamHandle {
   readonly sessionId: number;
   write(bytes: Uint8Array | string): void;
@@ -65,7 +57,8 @@ export interface PtyStreamHandle {
 }
 
 export interface PtyStreamCallbacks {
-  onData: (chunk: Uint8Array, endSeq: number) => void;
+  onData: (chunk: Uint8Array, endSeq: number, consumed: () => void) => void;
+  onControl: (owns: boolean, cols: number, rows: number) => void;
   onExit?: (code: number) => void;
   onLagged?: (resetSeq: number, message?: string) => void;
   onStateChange?: (state: "connecting" | "open" | "reconnecting" | "closed") => void;
@@ -84,6 +77,10 @@ export interface CodevTransport {
 
   readDir(path: string, showHidden?: boolean): Promise<HostDirEntry[]>;
   stat(path: string): Promise<HostFileStat>;
+  searchFiles(root: string, query: string, requestId: string): Promise<SearchHit[]>;
+  grep(root: string, pattern: string, requestId: string): Promise<GrepMatch[]>;
+  cancelSearch(requestId: string): Promise<void>;
+  previewText(path: string, line: number, offset: number, signal: AbortSignal): Promise<TextLinePreviewWindow>;
   readText(path: string, force?: boolean): Promise<HostTextDocument>;
   writeText(
     path: string,

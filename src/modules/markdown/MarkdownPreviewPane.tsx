@@ -9,7 +9,6 @@ import {
 import { fsReadFile, fsReplaceText } from "@/shared/ipc";
 import {
   forwardRef,
-  memo,
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
@@ -18,7 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
+import { MarkdownDocument } from "./MarkdownDocument";
 import { ZoomableImage } from "@/modules/reader";
 import { MarkdownLink } from "./MarkdownLink";
 import { MarkdownTable } from "./MarkdownTable";
@@ -142,30 +141,6 @@ const components = {
   img: ZoomableImage,
   table: MarkdownTable,
 };
-
-const MarkdownDocument = memo(function MarkdownDocument({
-  content,
-  outlineCollapsed,
-}: {
-  content: string;
-  outlineCollapsed: boolean;
-}) {
-  return (
-    <Streamdown
-      className={cn(
-        "markdown-rendered select-text [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-        outlineCollapsed &&
-          "[&>:not(h1):not(h2):not(h3):not(h4):not(h5):not(h6)]:hidden",
-      )}
-      components={components}
-      mode="static"
-      parseIncompleteMarkdown={false}
-      controls={{ code: { copy: true, download: false }, table: false }}
-    >
-      {content}
-    </Streamdown>
-  );
-});
 
 export const MarkdownPreviewPane = forwardRef<EditorPaneHandle, Props>(
   function MarkdownPreviewPane({ path, visible, onSetView }, ref) {
@@ -554,6 +529,7 @@ export const MarkdownPreviewPane = forwardRef<EditorPaneHandle, Props>(
             )}
             {status.kind === "ready" && (
               <MarkdownDocument
+                components={components}
                 content={status.content}
                 outlineCollapsed={outlineCollapsed}
               />

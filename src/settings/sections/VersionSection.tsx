@@ -33,7 +33,7 @@ import {
 import { SettingCard, SettingRow } from "@/shared/ui-primitives";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { getIdentifier, getVersion } from "@tauri-apps/api/app";
+import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useState } from "react";
 
 /** 主设置负责 Codev 本机版本、更新策略以及后台预下载和原地重启更新控制。 */
@@ -52,7 +52,6 @@ export function VersionSection() {
   const installAndRestart = useUpdaterStore((state) => state.installAndRestart);
 
   const [installed, setInstalled] = useState<string | null>(null);
-  const [identifier, setIdentifier] = useState<string | null>(null);
   const [metaBusy, setMetaBusy] = useState(false);
   const [metaError, setMetaError] = useState("");
 
@@ -60,12 +59,8 @@ export function VersionSection() {
     setMetaBusy(true);
     setMetaError("");
     try {
-      const [version, id] = await Promise.all([
-        getVersion(),
-        getIdentifier().catch(() => null),
-      ]);
+      const version = await getVersion();
       setInstalled(parseDottedVersion(version) ?? version);
-      setIdentifier(id);
       await initUpdater().catch(() => undefined);
     } catch (value) {
       setMetaError(String(value));
@@ -102,7 +97,6 @@ export function VersionSection() {
   const channel: VersionChannelState = {
     ...EMPTY_VERSION_CHANNEL,
     installed: localVersion,
-    detail: identifier,
     latest: snapshot.latestVersion,
     name: snapshot.releaseName,
     publishedAt: snapshot.publishedAt,

@@ -1,3 +1,4 @@
+import { agentClient, onHostEvent } from "@/shared/host-rpc";
 import { Button } from "@/components/ui/button";
 import {
   getWebRemoteTransport,
@@ -30,22 +31,39 @@ export function RemoteTerminalWorkspace({
   const fitRef = useRef<FitAddon | null>(null);
   const streamRef = useRef<PtyStreamHandle | null>(null);
 
+  const [control, setControl] = useState("");
+  const revision = useRef(0);
+  const streaming = useRef<number | null>(null);
+  const applyList = useCallback((list: HostPtySessionInfo[]) => {
+    setSessions(list);
+    setActiveId((prev) => {
+      if (prev !== null && (streaming.current === prev || list.some((s) => s.id === prev))) return prev;
+      return list[0]?.id ?? null;
+    });
+  }, []);
   const refreshSessions = useCallback(async () => {
+    const request = ++revision.current;
     try {
       const list = await transport.listPtys();
-      setSessions(list);
-      setActiveId((prev) => {
-        if (prev !== null && list.some((s) => s.id === prev)) return prev;
-        return list[0]?.id ?? null;
-      });
+      if (request === revision.current) applyList(list);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      if (request === revision.current) toast.error(err instanceof Error ? err.message : String(err));
     }
-  }, [transport]);
+  }, [transport, applyList]);
 
   useEffect(() => {
+    const changed = onHostEvent("pty.changed", ({ sessions }) => {
+      revision.current++;
+      applyList(sessions);
+    });
+    const ready = agentClient.onReady(refreshSessions);
     void refreshSessions();
-  }, [refreshSessions]);
+    return () => {
+      revision.current++;
+      changed();
+      ready();
+    };
+  }, [applyList, refreshSessions]);
 
   const openNewTerminal = async () => {
     try {
@@ -64,6 +82,8 @@ export function RemoteTerminalWorkspace({
   };
 
   const closeTerminal = async (id: number) => {
+    const desktop = sessions.some((s) => s.id === id && s.origin === "desktop");
+    if (desktop && !window.confirm("结束这个桌面终端及其正在运行的任务？")) return;
     try {
       await transport.closePty(id);
       if (activeId === id) setActiveId(null);
@@ -104,23 +124,47 @@ export function RemoteTerminalWorkspace({
     termRef.current = term;
     fitRef.current = fit;
 
-    const decoder = new TextDecoder();
+    let owns = false;
+    let claiming = false;
+    setControl("");
     const stream = transport.attachPtyStream(activeId, {
-      onData(chunk) {
-        term.write(decoder.decode(chunk, { stream: true }));
+      onData(chunk, _endSeq, consumed) {
+        term.write(chunk, consumed);
+      },
+      onControl(active, cols, rows) {
+        owns = active;
+        claiming = false;
+        setControl(`${active ? "本机控制" : "查看中"} · ${cols}×${rows}`);
       },
       onExit(code) {
         term.writeln(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`);
+        streaming.current = null;
         void refreshSessions();
       },
       onLagged(_seq, message) {
-        setLagNotice(message ?? "部分早期输出超出 256 KiB 缓冲已截断");
+        term.write("\x1bc");
+        setLagNotice(message ?? "输出超出 256 KiB 缓冲，已从可用内容恢复");
       },
       onStateChange(st) {
         setConnState(st);
+        streaming.current = st === "open" ? activeId : null;
+        if (st !== "open") {
+          claiming = false;
+          owns = false;
+          setControl("");
+          if (st === "reconnecting") void refreshSessions();
+        }
       },
     });
     streamRef.current = stream;
+    const claim = () => {
+      if (owns || claiming) return;
+      claiming = true;
+      stream.resize(term.cols, term.rows, true);
+    };
+    // Touch scrolling and text selection must never change the shared PTY size.
+    const gestures = ["keydown", "paste", "compositionstart"];
+    for (const name of gestures) hostEl.addEventListener(name, claim, true);
 
     const dataDisp = term.onData((data) => {
       stream.write(data);
@@ -138,6 +182,8 @@ export function RemoteTerminalWorkspace({
     ro.observe(hostEl);
 
     return () => {
+      for (const name of gestures) hostEl.removeEventListener(name, claim, true);
+      streaming.current = null;
       ro.disconnect();
       dataDisp.dispose();
       resizeDisp.dispose();
@@ -163,7 +209,7 @@ export function RemoteTerminalWorkspace({
                 onClick={() => setActiveId(s.id)}
                 className="font-mono text-[11px]"
               >
-                #{s.id} {s.shell.replace(/\.exe$/i, "")}
+                {s.origin === "desktop" ? "桌面" : "远端"} #{s.id} {s.shell.split(/[\\/]/).pop()?.replace(/\.exe$/i, "")}
               </button>
               <button
                 type="button"
@@ -192,7 +238,7 @@ export function RemoteTerminalWorkspace({
         )}
         <span className="shrink-0 text-[10px] text-muted-foreground">
           {connState === "open"
-            ? "已连接"
+            ? control || "已连接"
             : connState === "reconnecting"
               ? "重连中…"
               : ""}

@@ -15,13 +15,15 @@ import File01Icon from "@hugeicons/core-free-icons/File01Icon";
 import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { fileKey } from "./remoteTabs";
+import { useEffect, useRef, useState } from "react";
 import {
   type RemoteFileActions,
   RemoteFileMenuItems,
 } from "./RemoteFileMenuItems";
 
 type Props = {
+  reveal?: { path: string };
   roots: string[];
   activeRoot: string | null;
   selectedDirectory: string | null;
@@ -51,6 +53,7 @@ function TreeNode({
   autoExpand = false,
   ...tree
 }: NodeProps) {
+  const entryRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(autoExpand);
   const [loaded, setLoaded] = useState<{
     entries: HostDirEntry[];
@@ -59,7 +62,14 @@ function TreeNode({
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const { onReadDir, showHidden, refreshKey } = tree;
+  const { onReadDir, showHidden, refreshKey, reveal } = tree;
+  useEffect(() => {
+    if (!directory || !reveal) return;
+    const target = fileKey(reveal.path);
+    const key = fileKey(path).replace(/\/$/, "");
+    if (target === key || target.startsWith(`${key}/`)) setExpanded(true);
+    if (target === key) entryRef.current?.scrollIntoView({ block: "nearest" });
+  }, [directory, reveal, path]);
 
   useEffect(() => {
     if (autoExpand) setExpanded(true);
@@ -90,8 +100,8 @@ function TreeNode({
 
   const target = { path, directory };
   const selected = directory
-    ? tree.selectedDirectory === path
-    : tree.selectedPath === path;
+    ? fileKey(tree.selectedDirectory ?? "") === fileKey(path)
+    : fileKey(tree.selectedPath ?? "") === fileKey(path);
   return (
     <div>
       <ContextMenu>
@@ -101,6 +111,7 @@ function TreeNode({
           >
             <button
               type="button"
+              ref={entryRef}
               title={path}
               aria-expanded={directory ? expanded : undefined}
               onClick={() => {

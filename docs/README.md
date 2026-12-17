@@ -17,12 +17,12 @@
 
 ## 进行中的方案（`docs/plans/`）
 
-- [PTY 统一架构与落地方案](plans/pty-unification-architecture.md) — 桌面与远端单一 `PtyManager` 收口、安全边界隔离与 Phase 1 单向实时接管方案（待技术专家审核）
-- [远程全能力工作台宏观到微观架构与落地规划](plans/remote-workbench-architecture.md) — 远端能力主体已落地，前端已定型为 Shared Core + Dual Shell，保留后端双轨收口与 `M4-4` 差异及待办
+- [PTY 统一架构与落地方案](plans/pty-unification-architecture.md) — 桌面与远端单一 `PtyManager` 收口、安全边界隔离与 Phase 1 单向接管（代码已接入，待实机复审）
+- [远程全能力工作台宏观到微观架构与落地规划](plans/remote-workbench-architecture.md) — Shared Core + Dual Shell 的职责边界、分端验收与后续事项。第七节记录实际差距，`M4-4` 保留合入前复核
 
 ## 版本发布说明
 
-- [Codev 版本发布说明](Codev-版本发布说明/) — 历次正式版本发布记录（最新：[Codev 1.3.0](Codev-版本发布说明/Codev-1.3.0-发布说明.md)）
+- [Codev 版本发布说明](Codev-版本发布说明/) — 历次正式版本发布记录（最新：[Codev 1.3.1](Codev-版本发布说明/Codev-1.3.1-发布说明.md)）
 
 ## 历史归档（`docs/archive/`）
 

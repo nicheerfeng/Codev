@@ -172,6 +172,7 @@ fn router(host: Arc<Host>, source: ListenerSource) -> Router {
     // Plane C: large text, binary blob streaming, and file uploads have higher body caps.
     let data_routes = Router::new()
         .route("/v1/fs/blob", get(fs_blob))
+        .route("/v1/fs/preview", get(fs_preview))
         .route("/v1/fs/text", get(fs_text_get).put(fs_text_put))
         .route("/v1/fs/upload", post(fs_upload))
         .layer(DefaultBodyLimit::max(crate::fs::MAX_UPLOAD_BYTES));
@@ -202,6 +203,10 @@ async fn auth_session(State(host): State<Arc<Host>>, headers: HeaderMap) -> Resp
 async fn bootstrap(State(host): State<Arc<Host>>, headers: HeaderMap) -> Response {
     match authorize(&host, &headers) {
         Ok(principal) => Json(host.snapshot_for(&principal)).into_response(),
+        // A revoked credential must not trigger automatic Tailscale re-enrollment.
+        Err(_) if token(&headers).is_some_and(|t| {
+            lock(&host.store).device_revoked(&super::auth::hash(&t))
+        }) => StatusCode::FORBIDDEN.into_response(),
         Err(e) => e,
     }
 }
@@ -531,189 +536,10 @@ async fn connection(
 }
 
 // ---------------------------------------------------------------------------
-// Plane B: Binary PTY WebSocket `/v1/pty/{id}/ws?cursor=<u64>`
-// ---------------------------------------------------------------------------
+#[path = "pty_socket.rs"]
+mod pty_stream;
+use pty_stream::pty_socket;
 
-#[derive(Deserialize)]
-struct PtyWsQuery {
-    cursor: Option<u64>,
-}
-
-async fn pty_socket(
-    State(host): State<Arc<Host>>,
-    AxumPath(id): AxumPath<u32>,
-    Query(query): Query<PtyWsQuery>,
-    headers: HeaderMap,
-    ws: WebSocketUpgrade,
-) -> Response {
-    if !same_origin(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let principal = match authorize(&host, &headers) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    let Some(session) = host.pty.get(id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({"error":"终端会话不存在"})),
-        )
-            .into_response();
-    };
-    let cursor = query.cursor.unwrap_or(0);
-    ws.protocols(["codev-pty"])
-        .max_message_size(MAX_FRAME_BYTES)
-        .max_frame_size(MAX_FRAME_BYTES)
-        .on_upgrade(move |socket| pty_connection(host, principal, session, cursor, socket))
-}
-
-fn encode_pty_binary_frame(end_seq: u64, bytes: &[u8]) -> WsMessage {
-    let mut frame = Vec::with_capacity(8 + bytes.len());
-    frame.extend_from_slice(&end_seq.to_be_bytes());
-    frame.extend_from_slice(bytes);
-    WsMessage::Binary(frame.into())
-}
-
-async fn pty_connection(
-    host: Arc<Host>,
-    principal: Principal,
-    session: Arc<crate::pty::HostPtySession>,
-    cursor: u64,
-    socket: WebSocket,
-) {
-    let (mut send, mut receive) = socket.split();
-    let (initial_bytes, mut last_sent_seq, truncated, mut rx) =
-        session.replay_and_subscribe(cursor);
-    let mut acked_seq: u64 = cursor;
-
-    if truncated
-        && !ws_send(
-            &mut send,
-            WsMessage::Text(
-                json!({
-                    "type": "lagged",
-                    "resetSeq": last_sent_seq,
-                    "message": "早期终端输出已超出 256 KiB 缓冲窗口，已截断"
-                })
-                .to_string()
-                .into(),
-            ),
-        )
-        .await
-    {
-        return;
-    }
-    if !initial_bytes.is_empty()
-        && !ws_send(&mut send, encode_pty_binary_frame(last_sent_seq, &initial_bytes)).await
-    {
-        return;
-    }
-    if session.exited.load(std::sync::atomic::Ordering::Acquire) {
-        let code = session.exit_code.lock().unwrap().unwrap_or(0);
-        let _ = ws_send(
-            &mut send,
-            WsMessage::Text(json!({"type":"exit","code":code}).to_string().into()),
-        )
-        .await;
-    }
-
-    let mut tick = tokio::time::interval(Duration::from_secs(15));
-    let mut backpressured = false;
-    loop {
-        tokio::select! {
-            _ = host.shutdown.notified() => break,
-            _ = host.remote_disconnect.notified(), if !principal.desktop => break,
-            msg = receive.next() => {
-                match msg {
-                    Some(Ok(WsMessage::Binary(bytes))) => {
-                        if host.require_device_write(&principal).is_ok() {
-                            let _ = session.write_input(&bytes, Some(&principal.id));
-                        }
-                    }
-                    Some(Ok(WsMessage::Text(raw))) => {
-                        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-                            match val.get("type").and_then(Value::as_str) {
-                                Some("resize") => {
-                                    if host.require_device_write(&principal).is_ok() {
-                                        let cols = val.get("cols").and_then(Value::as_u64).unwrap_or(100) as u16;
-                                        let rows = val.get("rows").and_then(Value::as_u64).unwrap_or(30) as u16;
-                                        let force = val.get("force").and_then(Value::as_bool).unwrap_or(false);
-                                        let _ = session.resize(cols, rows, Some(&principal.id), force);
-                                    }
-                                }
-                                Some("ack") => {
-                                    if let Some(seq) = val.get("seq").and_then(Value::as_u64) {
-                                        acked_seq = acked_seq.max(seq);
-                                        if backpressured && last_sent_seq.saturating_sub(acked_seq) < (PTY_MAX_UNACKED_BYTES / 2) as u64 {
-                                            backpressured = false;
-                                        }
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    Some(Ok(WsMessage::Ping(bytes))) => {
-                        if !ws_send(&mut send, WsMessage::Pong(bytes)).await { break; }
-                    }
-                    Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
-                    _ => {}
-                }
-            }
-            ev = rx.recv() => {
-                match ev {
-                    Ok(crate::pty::PtyOutputEvent::Data { end_seq, bytes }) => {
-                        if end_seq <= last_sent_seq {
-                            continue;
-                        }
-                        if last_sent_seq.saturating_sub(acked_seq) > PTY_MAX_UNACKED_BYTES as u64 {
-                            if !backpressured {
-                                backpressured = true;
-                                let _ = ws_send(
-                                    &mut send,
-                                    WsMessage::Text(json!({"type":"lagged","resetSeq":end_seq}).to_string().into()),
-                                ).await;
-                            }
-                            last_sent_seq = end_seq;
-                            continue;
-                        }
-                        last_sent_seq = end_seq;
-                        if !ws_send(&mut send, encode_pty_binary_frame(end_seq, &bytes)).await {
-                            break;
-                        }
-                    }
-                    Ok(crate::pty::PtyOutputEvent::Exit { code }) => {
-                        let _ = ws_send(
-                            &mut send,
-                            WsMessage::Text(json!({"type":"exit","code":code}).to_string().into()),
-                        ).await;
-                        break;
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        let (snap, end_seq, _) = session.ring.lock().unwrap().replay_from(last_sent_seq);
-                        last_sent_seq = end_seq;
-                        let _ = ws_send(
-                            &mut send,
-                            WsMessage::Text(json!({"type":"lagged","resetSeq":end_seq}).to_string().into()),
-                        ).await;
-                        if !snap.is_empty() && !ws_send(&mut send, encode_pty_binary_frame(end_seq, &snap)).await {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-            _ = tick.tick() => {
-                if !host.principal_active(&principal) { break; }
-                if !principal.desktop && !host.remote_active() { break; }
-                if !ws_send(&mut send, WsMessage::Ping(Vec::new().into())).await { break; }
-            }
-        }
-    }
-    let _ = send.close().await;
-}
-
-// ---------------------------------------------------------------------------
 // Plane C: HTTP Blob Streaming, Optimistic-Lock Text I/O, and File Upload
 // ---------------------------------------------------------------------------
 
@@ -817,6 +643,37 @@ async fn fs_blob(
     builder
         .body(axum::body::Body::from(bytes))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[derive(Deserialize)]
+struct PreviewQuery {
+    path: String,
+    offset: u64,
+    line: u64,
+}
+
+async fn fs_preview(
+    State(host): State<Arc<Host>>,
+    Query(query): Query<PreviewQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(e) = authorize(&host, &headers) {
+        return e;
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let path = host.resolve_authorized_fs_path(&query.path)
+            .map_err(|e| (StatusCode::FORBIDDEN, e))?;
+        if !path.is_file() {
+            return Err((StatusCode::NOT_FOUND, "文件不存在".to_owned()));
+        }
+        crate::fs::text_rows::read_text_line_previews_sync(&path, query.line, query.offset, 80, 0)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e))
+    }).await;
+    match result {
+        Ok(Ok(page)) => Json(page).into_response(),
+        Ok(Err((status, error))) => (status, Json(json!({"error": error}))).into_response(),
+        Err(err) => error_response(err.to_string()),
+    }
 }
 
 async fn fs_text_get(
@@ -1316,6 +1173,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bootstrap_distinguishes_stale_and_revoked_credentials() {
+        let dir = TempDir::new().unwrap();
+        let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+        let (id, token) = host.issue_device_token("test").unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", HeaderValue::from_static("Bearer stale"));
+        let response = bootstrap(State(host.clone()), headers.clone()).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        lock(&host.store).revoke_device(&id).unwrap();
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        let response = bootstrap(State(host), headers).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn pair_options_and_tailscale_sso_enforce_source_and_config_gates() {
         let dir = TempDir::new().unwrap();
         let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
@@ -1450,6 +1322,20 @@ mod tests {
 
         let mut cookie_headers = HeaderMap::new();
         cookie_headers.insert(header::COOKIE, HeaderValue::from_str(&cookie_pair).unwrap());
+
+        let preview = |path: &std::path::Path, headers| fs_preview(
+            State(host.clone()),
+            Query(PreviewQuery { path: path.to_string_lossy().into_owned(), line: 0, offset: 0 }),
+            headers,
+        );
+        assert_eq!(preview(&file, HeaderMap::new()).await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(preview(&secret_file, cookie_headers.clone()).await.status(), StatusCode::FORBIDDEN);
+        let page = preview(&file, cookie_headers.clone()).await;
+        assert_eq!(page.status(), StatusCode::OK);
+        let body = to_bytes(page.into_body(), 4096).await.unwrap();
+        let page: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(page["lines"][0]["preview"], "initial content");
+        assert_eq!(page["hasMore"], false);
 
         // 2. GET /v1/fs/blob authenticates via Cookie and supports Range requests
         let mut range_headers = cookie_headers.clone();

@@ -1,4 +1,4 @@
-import { agentClient, HOST_OPS } from "@/shared/host-rpc";
+import { agentClient, HOST_OPS, type GrepMatch, type SearchHit, type TextLinePreviewWindow } from "@/shared/host-rpc";
 import {
   type CodevTransport,
   type HostDirEntry,
@@ -31,7 +31,7 @@ function getHttpBaseUrl(baseOrigin?: string): string {
  * Tri-plane remote transport:
  * - Plane A: JSON-RPC over `/v1/ws` via `agentClient`
  * - Plane B: Binary PTY WS over `/v1/pty/{id}/ws?cursor=<u64>` with auto-reconnect & ack backpressure
- * - Plane C: HTTP Streaming over `/v1/fs/blob`, `/v1/fs/text` (If-Match 409 lock), `/v1/fs/upload`
+ * - Plane C: HTTP blob, paged preview, text (If-Match) and upload
  */
 export class WebRemoteTransport implements CodevTransport {
   readonly mode: TransportMode;
@@ -94,6 +94,36 @@ export class WebRemoteTransport implements CodevTransport {
 
   async stat(path: string): Promise<HostFileStat> {
     return agentClient.request<HostFileStat>(HOST_OPS.fsStat, { path });
+  }
+
+  async searchFiles(root: string, query: string, requestId: string) {
+    const { hits } = await agentClient.request<{ hits: SearchHit[] }>(
+      HOST_OPS.fsSearch, { root, query, requestId, limit: 101 },
+    );
+    return hits;
+  }
+
+  async grep(root: string, pattern: string, requestId: string) {
+    const { matches } = await agentClient.request<{ matches: GrepMatch[] }>(
+      HOST_OPS.fsGrep, { root, pattern, requestId, limit: 101 },
+    );
+    return matches;
+  }
+
+  async cancelSearch(requestId: string) {
+    await agentClient.request(HOST_OPS.fsSearchCancel, { requestId });
+  }
+
+  async previewText(path: string, line: number, offset: number, signal: AbortSignal): Promise<TextLinePreviewWindow> {
+    const params = new URLSearchParams({ path, line: String(line), offset: String(offset) });
+    const res = await fetch(`${getHttpBaseUrl(this.baseOrigin)}/v1/fs/preview?${params}`, {
+      signal, credentials: "same-origin", headers: this.authHeaders(),
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => null);
+      throw new Error(error?.error ?? `读取预览失败 (${res.status})`);
+    }
+    return res.json();
   }
 
   async readText(path: string, force = false): Promise<HostTextDocument> {
@@ -229,11 +259,13 @@ export class WebRemoteTransport implements CodevTransport {
       ws = socket;
 
       socket.onopen = () => {
+        if (closed || ws !== socket) return;
         attempt = 0;
         callbacks.onStateChange?.("open");
       };
 
       socket.onmessage = (event) => {
+        if (closed || ws !== socket) return;
         if (event.data instanceof ArrayBuffer) {
           const buf = new Uint8Array(event.data);
           if (buf.byteLength < 8) return;
@@ -241,14 +273,14 @@ export class WebRemoteTransport implements CodevTransport {
           const hi = view.getUint32(0, false);
           const lo = view.getUint32(4, false);
           const endSeq = hi * 0x100000000 + lo;
-          cursor = Math.max(cursor, endSeq);
-          const payload = buf.subarray(8);
-          if (payload.byteLength > 0) {
-            callbacks.onData(payload, endSeq);
-          }
-          if (socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ type: "ack", seq: cursor }));
-          }
+          if (endSeq <= cursor) return;
+          callbacks.onData(buf.subarray(8), endSeq, () => {
+            if (closed || ws !== socket) return;
+            cursor = endSeq;
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: "ack", seq: endSeq }));
+            }
+          });
           return;
         }
         if (typeof event.data === "string") {
@@ -257,16 +289,18 @@ export class WebRemoteTransport implements CodevTransport {
               type?: string;
               code?: number;
               resetSeq?: number;
+              owns?: boolean;
+              cols?: number;
+              rows?: number;
               message?: string;
             };
             if (msg.type === "exit") {
               closed = true;
               callbacks.onExit?.(msg.code ?? 0);
+            } else if (msg.type === "control") {
+              callbacks.onControl(Boolean(msg.owns), Number(msg.cols), Number(msg.rows));
             } else if (msg.type === "lagged") {
-              if (typeof msg.resetSeq === "number") {
-                cursor = Math.max(cursor, msg.resetSeq);
-              }
-              callbacks.onLagged?.(cursor, msg.message);
+              callbacks.onLagged?.(msg.resetSeq ?? cursor, msg.message);
             }
           } catch {
             // ignore malformed control frames
@@ -275,7 +309,8 @@ export class WebRemoteTransport implements CodevTransport {
       };
 
       socket.onclose = () => {
-        if (ws === socket) ws = null;
+        if (ws !== socket) return;
+        ws = null;
         if (closed) {
           callbacks.onStateChange?.("closed");
           return;

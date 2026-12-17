@@ -2,21 +2,20 @@
 //! grep/search, watch with 100ms batch debounce, and MIME sniffing for Plane C streaming).
 
 pub mod text_codec;
+pub mod text_rows;
+mod search;
+pub use search::{GrepMatch, SearchHit};
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use grep_regex::RegexMatcherBuilder;
-use grep_searcher::sinks::UTF8;
-use grep_searcher::{BinaryDetection, SearcherBuilder};
-use ignore::WalkBuilder;
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -94,23 +93,6 @@ impl std::fmt::Display for WriteFileError {
             Self::Io(e) => write!(f, "{e}"),
         }
     }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchHit {
-    pub path: String,
-    pub rel_path: String,
-    pub name: String,
-    pub is_dir: bool,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GrepMatch {
-    pub path: String,
-    pub line_number: u64,
-    pub line: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -495,149 +477,6 @@ impl FsService {
         trash::delete(target).map_err(|e| format!("移入回收站失败：{e}"))
     }
 
-    pub fn cancel_search(&self, request_id: &str) {
-        if let Some(flag) = self.search_cancels.lock().unwrap().remove(request_id) {
-            flag.store(true, AtomicOrdering::Release);
-        }
-    }
-
-    pub fn search_files(
-        &self,
-        root: &Path,
-        query: &str,
-        limit: usize,
-        request_id: Option<&str>,
-    ) -> Result<Vec<SearchHit>, String> {
-        let cancel = Arc::new(AtomicBool::new(false));
-        if let Some(rid) = request_id {
-            self.search_cancels
-                .lock()
-                .unwrap()
-                .insert(rid.to_string(), cancel.clone());
-        }
-        let needle = query.trim().to_ascii_lowercase();
-        let cap = limit.clamp(1, 500);
-        let mut hits = Vec::new();
-        let walker = WalkBuilder::new(root)
-            .hidden(false)
-            .git_ignore(true)
-            .max_depth(Some(12))
-            .build();
-        for entry in walker.flatten() {
-            if cancel.load(AtomicOrdering::Acquire) {
-                break;
-            }
-            if entry.depth() == 0 {
-                continue;
-            }
-            let path = entry.path();
-            let rel = path.strip_prefix(root).unwrap_or(path);
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if needle.is_empty()
-                || name.to_ascii_lowercase().contains(&needle)
-                || rel_str.to_ascii_lowercase().contains(&needle)
-            {
-                hits.push(SearchHit {
-                    path: to_canon(path),
-                    rel_path: rel_str,
-                    name,
-                    is_dir: entry.file_type().is_some_and(|ft| ft.is_dir()),
-                });
-                if hits.len() >= cap {
-                    break;
-                }
-            }
-        }
-        if let Some(rid) = request_id {
-            self.search_cancels.lock().unwrap().remove(rid);
-        }
-        Ok(hits)
-    }
-
-    pub fn grep(
-        &self,
-        root: &Path,
-        pattern: &str,
-        case_sensitive: bool,
-        regex: bool,
-        limit: usize,
-        request_id: Option<&str>,
-    ) -> Result<Vec<GrepMatch>, String> {
-        if pattern.is_empty() {
-            return Ok(Vec::new());
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        if let Some(rid) = request_id {
-            self.search_cancels
-                .lock()
-                .unwrap()
-                .insert(rid.to_string(), cancel.clone());
-        }
-        let raw_pattern = if regex {
-            pattern.to_string()
-        } else {
-            regex_escape_literal(pattern)
-        };
-        let matcher = RegexMatcherBuilder::new()
-            .case_insensitive(!case_sensitive)
-            .build(&raw_pattern)
-            .map_err(|e| format!("无效匹配表达式：{e}"))?;
-        let mut searcher = SearcherBuilder::new()
-            .binary_detection(BinaryDetection::quit(0))
-            .line_number(true)
-            .build();
-        let cap = limit.clamp(1, 500);
-        let mut matches = Vec::new();
-        let walker = WalkBuilder::new(root)
-            .hidden(false)
-            .git_ignore(true)
-            .max_depth(Some(12))
-            .build();
-        for entry in walker.flatten() {
-            if cancel.load(AtomicOrdering::Acquire) || matches.len() >= cap {
-                break;
-            }
-            if !entry.file_type().is_some_and(|ft| ft.is_file()) {
-                continue;
-            }
-            let path = entry.path();
-            let canon = to_canon(path);
-            let _ = searcher.search_path(
-                &matcher,
-                path,
-                UTF8(|line_number, line| {
-                    if matches.len() >= cap || cancel.load(AtomicOrdering::Acquire) {
-                        return Ok(false);
-                    }
-                    matches.push(GrepMatch {
-                        path: canon.clone(),
-                        line_number,
-                        line: line.trim_end_matches(&['\r', '\n'][..]).chars().take(400).collect(),
-                    });
-                    Ok(true)
-                }),
-            );
-        }
-        if let Some(rid) = request_id {
-            self.search_cancels.lock().unwrap().remove(rid);
-        }
-        Ok(matches)
-    }
-}
-
-fn regex_escape_literal(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 8);
-    for ch in s.chars() {
-        if matches!(
-            ch,
-            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
-        ) {
-            out.push('\\');
-        }
-        out.push(ch);
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+export { MarkdownDocument } from "./MarkdownDocument";
 export { MarkdownLink } from "./MarkdownLink";
 export { MarkdownPreviewPane } from "./MarkdownPreviewPane";
 export { MarkdownStack } from "./MarkdownStackLazy";
