@@ -4,6 +4,7 @@ import type {
   Harness,
   HostOperation,
   PiPathAttachment,
+  SessionReference,
   SessionSummary,
   SessionView,
   Workspace,
@@ -13,6 +14,7 @@ export type Draft = {
   text: string;
   images: AgentImage[];
   files?: PiPathAttachment[];
+  sessionRefs?: SessionReference[];
   localCommand?: "compact" | "fork" | null;
 };
 

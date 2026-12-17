@@ -395,8 +395,9 @@ fn serialize_queue<S: serde::Serializer>(
             serde_json::json!({
                 "id": item.get("id").and_then(Value::as_str).unwrap_or(""),
                 "index": index,
-                "text": text(item, "text").chars().take(2000).collect::<String>(),
+                "text": super::session_refs::body(&text(item, "text")).chars().take(2000).collect::<String>(),
                 "imageCount": images.len(),
+                "sessionRefs": item.get("sessionRefs"),
                 "images": images,
                 "steer": item.get("steer").and_then(Value::as_bool).unwrap_or(false),
             })

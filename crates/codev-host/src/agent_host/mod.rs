@@ -28,6 +28,8 @@ mod providers;
 mod registry;
 mod runtime_updates;
 mod semver;
+mod session_refs;
+pub use session_refs::run_session_cli;
 mod tailscale;
 #[cfg(test)]
 mod tests;

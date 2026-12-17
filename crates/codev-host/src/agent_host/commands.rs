@@ -282,6 +282,8 @@ impl Host {
             }
             "session.prompt" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                let prepared = self.prepare_references(id, payload).await?;
+                let payload = prepared.as_ref();
                 let _providers = tokio::time::timeout(Duration::from_secs(20), self.provider_gate.read())
                     .await.map_err(|_| "等待代理供应商配置超时，消息未发送")?;
                 let runtime = self.start_runtime(id, false, false, command.instance_id.as_deref()).await?;
@@ -310,7 +312,7 @@ impl Host {
                         return Ok(json!({"accepted": true}));
                     }
                 }
-                self.accept_prompt(id, payload.clone())?;
+                self.accept_prompt(id, prepared.into_owned())?;
                 drop(_gate);
                 self.flush();
                 Ok(json!({"accepted": true}))
@@ -391,7 +393,8 @@ impl Host {
             }
             "session.queue.update" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                let next_text = text(payload, "text");
+                let edited = self.prepare_references(id, payload).await?;
+                let next_text = text(&edited, "text");
                 if next_text.trim().is_empty() {
                     return Err("内容不能为空".into());
                 }
@@ -409,6 +412,7 @@ impl Host {
                     if let Some(item) = target {
                         if let Some(obj) = item.as_object_mut() {
                             obj.insert("text".into(), json!(next_text));
+                            obj.insert("sessionRefs".into(), edited["sessionRefs"].clone());
                         }
                     }
                 });
@@ -1068,6 +1072,7 @@ impl Host {
                     return Err("会话正在运行，请加入队列或先停止".into());
                 }
             } else {
+                runtime.references.clear();
                 view.state = SessionPhase::Working.as_str().into();
                 view.queue_paused = false;
                 view.binding.archived = false;
@@ -1150,6 +1155,9 @@ impl Host {
             if let Err(error) = host.prompt_now(&id, &runtime, payload, pi_gate).await {
                 if runtime.bridge.wire == Wire::Pi && runtime.cancel_seq.load(std::sync::atomic::Ordering::Acquire) != cancel_seq {
                     return;
+                }
+                if runtime.active_prompts.load(std::sync::atomic::Ordering::Acquire) == 0 {
+                    runtime.references.clear();
                 }
                 host.update(&id, Some(&runtime.instance), |v| {
                     if !error.ends_with("响应超时") && !error.contains("长时间无响应") {
@@ -1574,7 +1582,7 @@ impl Host {
                 m.streaming = false;
             }
             if v.binding.title == "新会话" {
-                let truncated = super::coordinator::truncate_prompt_title(&message);
+                let truncated = super::coordinator::truncate_prompt_title(super::session_refs::body(&message));
                 if !truncated.is_empty() {
                     v.binding.title = truncated;
                     v.binding.title_is_placeholder = true;
@@ -1612,6 +1620,7 @@ impl Host {
             });
         }
         self.capture_initial_session_preferences(id);
+        runtime.references.grant(&payload);
         self.adapter_execute_prompt(id, runtime, &turn_id, message, images, pi_gate).await
     }
 

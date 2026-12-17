@@ -85,6 +85,7 @@ function discardEmptySession(
     draft?.text.trim() ||
     draft?.images.length ||
     draft?.files?.length ||
+    draft?.sessionRefs?.length ||
     view?.messages.some((message) => message.role === "user") ||
     isBusy(view)
   )

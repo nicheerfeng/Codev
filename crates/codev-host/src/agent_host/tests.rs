@@ -17,7 +17,7 @@ fn test_host(dir: &TempDir) -> Arc<Host> {
     Host::open(dir.path().join("host"), dir.path().join("web")).expect("open host")
 }
 
-fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std::sync::mpsc::Receiver<serde_json::Value>) {
+pub(super) fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std::sync::mpsc::Receiver<serde_json::Value>) {
     let (bridge, rx) = Bridge::for_test(wire);
     let driver_state = if wire == Wire::Pi {
         super::coordinator::DriverRuntimeState::Pi(super::coordinator::PiRuntimeState {
@@ -37,6 +37,7 @@ fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Runtime>, std
         })
     };
     let runtime = Arc::new(Runtime {
+        references: host.references.runtime(&mut Vec::new()),
         instance: "inst-1".into(),
         bridge,
         native_id: Mutex::new(Some("native-1".into())),

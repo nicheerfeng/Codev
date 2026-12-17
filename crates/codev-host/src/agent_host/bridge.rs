@@ -88,7 +88,7 @@ impl Bridge {
             events: events.clone(),
             process: Mutex::new(Some(child)),
             diagnostics: Mutex::new(VecDeque::new()),
-            secrets: Mutex::new(env.iter().filter(|(key, _)| *key == "GEMINI_API_KEY").filter_map(|(_, value)| value.clone()).filter(|value| !value.is_empty()).collect()),
+            secrets: Mutex::new(env.iter().filter(|(key, _)| matches!(*key, "GEMINI_API_KEY" | super::session_refs::ACCESS_ENV)).filter_map(|(_, value)| value.clone()).filter(|value| !value.is_empty()).collect()),
             temp_dir: Mutex::new(None),
             closed: std::sync::atomic::AtomicBool::new(false),
             #[cfg(windows)]

@@ -150,6 +150,7 @@ export type SessionView = SessionSummary & {
     index?: number;
     text: string;
     imageCount?: number;
+    sessionRefs?: import("./generated/contracts").SessionReference[];
     images?: AgentImage[];
     steer?: boolean;
   }>;

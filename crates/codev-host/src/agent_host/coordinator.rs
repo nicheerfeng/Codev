@@ -110,6 +110,7 @@ pub enum DriverRuntimeState {
 }
 
 pub struct Runtime {
+    pub(super) references: super::session_refs::Access,
     pub instance: String,
     pub bridge: Arc<Bridge>,
     pub native_id: Mutex<Option<String>>,
@@ -174,6 +175,7 @@ pub const SESSION_COOKIE_NAME: &str = "codev_session";
 const EVENT_REPLAY_CAP: usize = 128;
 
 pub struct Host {
+    pub(super) references: super::session_refs::Service,
     pub id: String,
     pub desktop_token: String,
     pub state: Mutex<State>,
@@ -358,6 +360,7 @@ impl Host {
         Ok(Arc::new(Self {
             id: new_id(),
             desktop_token: super::auth::secret(),
+            references: Default::default(),
             state: Mutex::new(State {
                 sequence: 0,
                 workspaces,
@@ -1848,6 +1851,7 @@ impl Host {
             Some(self.refresh_pi_model_catalog()?.config)
         } else { None };
         let instance = new_id();
+        let references = self.references.runtime(&mut environment);
         if descriptor.id == "acp:antigravity" {
             let short_key: String = instance.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
             let temp_root = std::env::temp_dir().join(format!("cv-agy-{short_key}"));
@@ -1912,6 +1916,7 @@ impl Host {
             })
         };
         let runtime = Arc::new(Runtime {
+            references,
             instance: instance.clone(),
             bridge,
             native_id: Mutex::new(view.binding.native_session_id),
@@ -2191,5 +2196,5 @@ pub(super) fn remote_harness(harness: &HarnessDescriptor) -> Value {
 }
 
 pub fn summary(view: &SessionView) -> Value {
-    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|m.text.chars().take(100).collect::<String>()).unwrap_or_default()})
+    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|super::session_refs::body(&m.text).chars().take(100).collect::<String>()).unwrap_or_default()})
 }

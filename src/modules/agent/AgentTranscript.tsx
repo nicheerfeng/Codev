@@ -78,6 +78,8 @@ import {
 } from "./turnTimeline";
 import { onHostEvent } from "@/shared/host-rpc";
 import { useAgentStore } from "./store";
+import { SessionReferences } from "./SessionReferenceChips";
+import { splitReferences } from "./sessionReferences";
 import {
   isBusy,
   isChatWorkspace,
@@ -461,7 +463,8 @@ const Message = memo(function Message({
     );
   }
   const user = message.role === "user";
-  const userParsed = user ? splitUserAttachmentText(message.text) : null;
+  const referenced = user ? splitReferences(message.text) : null;
+  const userParsed = referenced ? splitUserAttachmentText(referenced.text) : null;
   const resolved = user
     ? { thinking: message.thinking, text: userParsed?.body ?? message.text }
     : splitInlineThinking(message.text, message.thinking, message.streaming);
@@ -503,6 +506,7 @@ const Message = memo(function Message({
         </details>
       )}
       {user && imageList}
+      {!!referenced?.refs.length && <SessionReferences items={referenced.refs} />}
       {resolved.text && (
         <div className={user ? "agent-user-bubble" : "agent-markdown"}>
           {user ? (
@@ -1233,7 +1237,8 @@ export function AgentTranscript({
       return;
     const idx = current.messages.findIndex((m) => m.id === lastUserMessageId);
     const lastMessage = idx >= 0 ? current.messages[idx] : undefined;
-    const attachments = splitUserAttachmentText(lastMessage?.text ?? text);
+    const parsed = splitReferences(lastMessage?.text ?? text);
+    const attachments = splitUserAttachmentText(parsed.text);
     const rawImages = lastMessage?.images ?? [];
     editingLast.current = true;
     setEditingLast(true);
@@ -1266,6 +1271,7 @@ export function AgentTranscript({
       }
       store.setDraft(session.id, {
         text: attachments.body,
+        sessionRefs: parsed.refs,
         files: attachments.attachments,
         images: images.filter((image): image is AgentImage => !!image),
       });

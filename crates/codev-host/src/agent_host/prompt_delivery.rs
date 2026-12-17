@@ -81,11 +81,13 @@ impl Host {
         };
         self.flush();
         let images = item["images"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let added = runtime.references.grant(&item);
         let result = runtime.bridge.request("steer", json!({
             "message": item["text"], "images": history::prompt_wire_images(images),
         }), Duration::from_secs(8)).await;
         // A command handled by an extension has no native user echo. A rejected item goes back.
         if result.is_err() || result.as_ref().is_ok_and(|r| r["disposition"] == "handled") {
+            runtime.references.revoke(&added);
             self.update(id, Some(&runtime.instance), |v| {
                 lock(&pi.steering).retain(|q| q["id"] != key);
                 let Some(idx) = v.messages.iter().position(|m| m.id == key && m.raw_kind == "pending_steer") else { return };

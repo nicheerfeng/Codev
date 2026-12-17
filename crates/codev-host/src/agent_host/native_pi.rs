@@ -852,6 +852,7 @@ impl Host {
         }
     }
     pub fn turn_finished(self: &Arc<Self>, id: &str, runtime: &Arc<Runtime>) {
+        runtime.references.clear();
         let _ = self.persist(id);
         let host = self.clone();
         let id = id.to_string();

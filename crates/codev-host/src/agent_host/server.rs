@@ -178,6 +178,7 @@ fn router(host: Arc<Host>, source: ListenerSource) -> Router {
         .layer(DefaultBodyLimit::max(crate::fs::MAX_UPLOAD_BYTES));
 
     control_routes
+        .merge(super::session_refs::routes())
         .merge(data_routes)
         .layer(Extension(source))
         .fallback_service(static_files)
@@ -800,6 +801,7 @@ pub async fn start_local(host: Arc<Host>) -> Result<u16, String> {
         .await
         .map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    host.references.set_port(port);
     tokio::spawn(async move {
         let cloned = host.clone();
         let result = axum::serve(
@@ -1130,6 +1132,12 @@ pub async fn run_standalone() -> Result<(), String> {
     } else {
         ListenerSource::All
     };
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    if addr.ip().is_unspecified() || addr.ip() == Ipv4Addr::LOCALHOST {
+        host.references.set_port(addr.port());
+    } else {
+        super::session_refs::bind_local(host.clone()).await?;
+    }
     let result = axum::serve(
         listener,
         router(cloned, source).into_make_service_with_connect_info::<SocketAddr>(),

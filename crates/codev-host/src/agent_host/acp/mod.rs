@@ -12,6 +12,7 @@ mod session;
 mod tests;
 
 pub(super) use antigravity::refresh_view_provider_scope;
+pub(super) use codex::find_codex_rollout_path;
 #[cfg(test)]
 pub(super) use codex::build_codex_fork_meta;
 #[cfg(test)]

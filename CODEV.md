@@ -46,6 +46,8 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 
 - **原生代理配置与历史保持原样**：Pi JSONL、Pi Rust 托管会话目录、Codex 历史及各 CLI 的认证文件均由原运行器维护，不复制为第二份消息真相。
 - **统一元数据与本地库**：`codev.sqlite3` 保存工作区、会话绑定、偏好、设备令牌哈希、记事本与 Shell 历史；内存中的消息列表为有界展示投影，实时连接仅推送增量 patch。
+- **跨线程引用**　桌面和远端共用 `@` 选择器，`session.prompt` 携带 `sessionRefs`。Host 将标题、`codev://session/{id}`、CLI 与指南路径随用户消息交给运行器，原生历史保存这段引用。引用不产生独立消息库或关系表。草稿沿用设备本地存储，检索授权只在当前运行实例的本轮内有效。
+- **只读检索**　[session_refs](crates/codev-host/src/agent_host/session_refs/) 在本机回环上校验运行实例和选中的线程，按 `HarnessDriver` 读取原生历史。桌面和无头服务共用 `session` 子命令，首次引用时将内置指南写入应用数据目录的 `skills/session/SKILL.md`。见[输入区使用说明](docs/guides/agent-usage.md)。
 - **状态分层**：Agent 会话、VCS/Forge 状态与主机已注册工作区归 `codev-host` 权威持有并跨端同步；窗口尺寸、分栏比例、字号与当前焦点面板归设备本地持久化；桌面启动时创建空的 PTY 管理器，Host 按需复用。记事本尚未完全跨端同步。
 
 ## 前端模块地图（`src/`）

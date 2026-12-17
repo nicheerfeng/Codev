@@ -232,7 +232,7 @@ fn parse_user_media(value: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn read_transcript(path: &Path, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+fn read_transcript(path: &Path, native_id: &str) -> Result<Vec<Message>, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("无法读取 Antigravity 对话记录：{e}"))?;
     if file.metadata().map_err(|e| e.to_string())?.len() > 128 * 1024 * 1024 {
         return Err("Antigravity 会话超过 128 MiB，暂不支持直接全量读取".into());
@@ -393,9 +393,7 @@ fn read_transcript(path: &Path, native_id: &str, before: Option<usize>) -> Resul
             _ => {}
         }
     }
-    let end = before.unwrap_or(messages.len()).min(messages.len());
-    let start = end.saturating_sub(200);
-    Ok((messages[start..end].to_vec(), start))
+    Ok(messages)
 }
 
 fn offsets(value: ValueRef<'_>) -> Result<Vec<(i64, usize)>, String> {
@@ -409,21 +407,21 @@ fn offsets(value: ValueRef<'_>) -> Result<Vec<(i64, usize)>, String> {
     serde_json::from_slice(bytes).map_err(|e| format!("Antigravity 历史索引偏移无效：{e}"))
 }
 
-fn read_from_root(app_root: &Path, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+fn read_from_root(app_root: &Path, native_id: &str) -> Result<Vec<Message>, String> {
     if let Some(path) = transcript_path(app_root, native_id) {
-        return read_transcript(&path, native_id, before);
+        return read_transcript(&path, native_id);
     }
     if !index_path(app_root).is_file() {
-        return Ok((vec![], 0));
+        return Ok(vec![]);
     }
     let db = open_index(app_root)?;
     if !table_exists(&db, "conversations_fts") {
-        return Ok((vec![], 0));
+        return Ok(vec![]);
     }
-    read_index(&db, native_id, before)
+    read_index(&db, native_id)
 }
 
-fn read_index(db: &Connection, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+fn read_index(db: &Connection, native_id: &str) -> Result<Vec<Message>, String> {
     let mut query = db.prepare(
         "SELECT user_body, agent_body, user_step_byte_offsets, agent_step_byte_offsets \
          FROM conversations_fts WHERE conversation_id = ?1 ORDER BY chunk_index",
@@ -450,17 +448,19 @@ fn read_index(db: &Connection, native_id: &str, before: Option<usize>) -> Result
     }
     let messages: Vec<Message> = messages.into_values().collect();
     if messages.is_empty() { return Err("Antigravity CLI 会话暂无可读取的历史正文".into()); }
-    let end = before.unwrap_or(messages.len()).min(messages.len());
-    let start = end.saturating_sub(200);
-    Ok((messages[start..end].to_vec(), start))
+    Ok(messages)
 }
 
 pub fn read_for_session_path(session_path: &Path, native_id: &str, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+    Ok(history::history_page(transcript(session_path, native_id)?, before))
+}
+
+pub(super) fn transcript(session_path: &Path, native_id: &str) -> Result<Vec<Message>, String> {
     let app_root = session_path
         .parent()
         .and_then(Path::parent)
         .ok_or("Antigravity 会话路径无效")?;
-    read_from_root(app_root, native_id, before)
+    read_from_root(app_root, native_id)
 }
 
 pub fn is_legacy_desktop_path(path: &str) -> bool {
@@ -517,12 +517,11 @@ mod tests {
             "INSERT INTO conversations_fts VALUES (?1, 0, ?2, ?3, ?4, ?5)",
             params!["session", "你好再见", "答复", b"[[1,0],[5,6]]".as_slice(), b"[[3,0]]".as_slice()],
         ).unwrap();
-        let (messages, offset) = read_index(&db, "session", None).unwrap();
-        assert_eq!(offset, 0);
+        let messages = read_index(&db, "session").unwrap();
         assert_eq!(messages.iter().map(|m| (m.role.as_str(), m.text.as_str())).collect::<Vec<_>>(),
             vec![("user", "你好"), ("assistant", "答复"), ("user", "再见")]);
         db.execute("UPDATE conversations_fts SET user_step_byte_offsets = ?1", [b"[[1,1]]".as_slice()]).unwrap();
-        assert!(read_index(&db, "session", None).is_err());
+        assert!(read_index(&db, "session").is_err());
     }
 
     #[test]

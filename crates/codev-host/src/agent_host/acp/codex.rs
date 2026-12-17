@@ -101,7 +101,7 @@ fn codex_sessions_root() -> Option<PathBuf> {
         .map(|home| home.join("sessions"))
 }
 
-pub(super) fn find_codex_rollout_path(native_id: &str) -> Option<PathBuf> {
+pub(in crate::agent_host) fn find_codex_rollout_path(native_id: &str) -> Option<PathBuf> {
     fn scan(dir: &Path, depth: usize, suffix: &str, exact: &str) -> Option<PathBuf> {
         if depth == 0 {
             return None;

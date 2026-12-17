@@ -1,8 +1,10 @@
 import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
 import type { HostOperation } from "@/shared/host-rpc";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import {
   Select,
   SelectContent,
@@ -11,6 +13,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { VoiceInputButton } from "@/modules/voice";
+import { SessionReferences } from "./SessionReferenceChips";
+import { mergeReferences, referenceChoices, referenceTrigger, splitReferences } from "./sessionReferences";
 import { SkillMentionInput } from "@/modules/agent/SkillMentionInput";
 import { ZoomableImage } from "@/modules/reader";
 import {
@@ -61,12 +65,12 @@ type Invocation = {
   token: string;
   label: string;
   description?: string;
-  group: "命令" | "技能";
+  group: "命令" | "技能" | "线程";
   source: string;
   local?: "compact" | "fork";
 };
 type InvocationTrigger = {
-  prefix: "/" | "$";
+  prefix: "/" | "$" | "@";
   start: number;
   end: number;
   query: string;
@@ -87,11 +91,12 @@ function invocationTrigger(
       end: cursor,
       query: dollar[1],
     };
-  return null;
+  return referenceTrigger(before);
 }
 
 const EMPTY: Draft = {
   text: "",
+  sessionRefs: [],
   images: [] as AgentImage[],
   files: [] as Array<{ kind: "file" | "dir"; path: string; name: string }>,
   localCommand: null,
@@ -121,8 +126,21 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [trigger, setTrigger] = useState<InvocationTrigger | null>(null);
-  const invocationOpen = trigger !== null;
+  const pickingThread = trigger?.prefix === "@";
+  const invocationOpen = trigger !== null && !pickingThread;
+  const [allWorkspaces, setAllWorkspaces] = useState(false);
+  const sessions = useAgentStore((s) => pickingThread ? s.sessions : null);
+  const workspaces = useAgentStore((s) => pickingThread ? s.workspaces : null);
   const [menuIndex, setMenuIndex] = useState(0);
+  const menu = useRef<HTMLDivElement>(null);
+  const threadSearch = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!pickingThread) setAllWorkspaces(false);
+    else if (!ime) threadSearch.current?.focus({ preventScroll: true });
+  }, [pickingThread, ime]);
+  useEffect(() => {
+    menu.current?.querySelectorAll('[role="option"]')[menuIndex]?.scrollIntoView({ block: "nearest" });
+  }, [menuIndex]);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const historyIndex = useRef(-1);
   const historyDraft = useRef<typeof EMPTY | null>(null);
@@ -188,7 +206,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
     }
     for (let i = session.messages.length - 1; i >= 0; i -= 1) {
       const m = session.messages[i];
-      if (m.role === "user") push(m.text);
+      if (m.role === "user") push(splitReferences(m.text).text);
     }
     return merged.slice(0, 50);
   };
@@ -216,12 +234,14 @@ export function AgentComposer({ session }: { session: SessionView }) {
       if (historyIndex.current === -1)
         historyDraft.current = {
           text: draft.text,
+          sessionRefs: draft.sessionRefs,
           images: [...draft.images],
           files: [...(draft.files ?? [])],
           localCommand: draft.localCommand ?? null,
         };
       update({
         text: prompts[next],
+        sessionRefs: [],
         images: [],
         files: [],
         localCommand: null,
@@ -392,7 +412,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
       local: "fork",
     });
   }
-  const matches = trigger
+  const matches: Invocation[] = pickingThread && sessions && workspaces
+    ? referenceChoices(session, sessions, workspaces, draft.sessionRefs ?? [], trigger.query, allWorkspaces)
+    : trigger
     ? entries
         .filter((entry) => trigger.prefix === "/" || entry.group === "技能")
         .filter((entry) =>
@@ -406,7 +428,20 @@ export function AgentComposer({ session }: { session: SessionView }) {
     if (!trigger || (entry.local && busy)) return;
     let before = draft.text.slice(0, trigger.start);
     const after = draft.text.slice(trigger.end);
-    if (
+    if (entry.group === "线程") {
+      if ((draft.sessionRefs?.length ?? 0) >= 8) {
+        setSendError("每条消息最多引用 8 个线程");
+        return;
+      }
+      update({
+        text: before + after,
+        sessionRefs: mergeReferences(draft.sessionRefs, [{ id: entry.token, title: entry.label }]),
+      });
+      requestAnimationFrame(() => {
+        input.current?.focus();
+        input.current?.setSelectionRange(before.length, before.length);
+      });
+    } else if (
       entry.group === "技能" &&
       session.capabilities.supportsSlashSkillInvocation !== false
     ) {
@@ -438,6 +473,30 @@ export function AgentComposer({ session }: { session: SessionView }) {
     }
     setTrigger(null);
   };
+  const handleMenuKey = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (!trigger || ime || e.nativeEvent.isComposing) return false;
+    if (e.key === "Backspace" && e.currentTarget === threadSearch.current && !trigger.query) {
+      update({ text: draft.text.slice(0, trigger.start) + draft.text.slice(trigger.end) });
+      setTrigger(null);
+      requestAnimationFrame(() => {
+        input.current?.focus();
+        input.current?.setSelectionRange(trigger.start, trigger.start);
+      });
+    } else if (e.key === "Escape") {
+      setTrigger(null);
+      input.current?.focus();
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && matches.length) {
+      const direction = e.key === "ArrowDown" ? 1 : -1;
+      setMenuIndex((index) => (index + direction + matches.length) % matches.length);
+    } else if ((e.key === "Enter" || e.key === "Tab") && matches.length) {
+      chooseInvocation(matches[menuIndex % matches.length]);
+    } else if (!pickingThread || e.key !== "Enter") {
+      return false;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  };
   const addImages = async (files: File[]) => {
     try {
       const images = await Promise.all(files.map(prepareAgentImageFromFile));
@@ -464,7 +523,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
       !connected ||
       session.readOnly ||
       modelUnavailable ||
-      !draftHasPayload(draft)
+      (!draftHasPayload(draft) && !draft.sessionRefs?.length)
     )
       return;
     setSendError(null);
@@ -499,7 +558,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         report(new Error("当前会话正在运行，请稍后执行命令"));
         return;
       }
-      if (original.images.length || original.files.length) {
+      if (original.images.length || original.files.length || draft.sessionRefs?.length) {
         report(new Error("请先移除附件再执行会话命令"));
         return;
       }
@@ -567,6 +626,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         "session.prompt",
         {
           text: finalText,
+          ...(draft.sessionRefs?.length ? { sessionRefs: draft.sessionRefs } : {}),
           images: original.images,
           queue: busy && (!steerNow || nativePi),
           steer: steerNow,
@@ -574,6 +634,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         session.id,
       );
       recordPrompt(original.text);
+      setTrigger(null);
       setPasteNotice(null);
       if (useAgentStore.getState().drafts[session.id] === draft)
         update({ ...EMPTY, localCommand: null });
@@ -706,6 +767,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                     <span className="agent-queue-badge">插队</span>
                   )}
                   <span>
+                    {item.sessionRefs?.map((r) => `@${r.title} `)}
                     {item.text ||
                       (item.imageCount ? `图片附件 (${item.imageCount})` : "")}
                   </span>
@@ -741,9 +803,8 @@ export function AgentComposer({ session }: { session: SessionView }) {
                           session.id,
                         )
                         .then((entry) => {
-                          const { body, attachments } = splitUserAttachmentText(
-                            entry.text,
-                          );
+                          const parsed = splitReferences(entry.text);
+                          const { body, attachments } = splitUserAttachmentText(parsed.text);
                           const current =
                             useAgentStore.getState().drafts[session.id] ??
                             EMPTY;
@@ -751,6 +812,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                             text: [current.text, body]
                               .filter(Boolean)
                               .join("\n"),
+                            sessionRefs: mergeReferences(current.sessionRefs, parsed.refs),
                             files: [...(current.files ?? []), ...attachments],
                             images: [...current.images, ...entry.images],
                           });
@@ -851,6 +913,12 @@ export function AgentComposer({ session }: { session: SessionView }) {
             })}
           </div>
         )}
+        {!!draft.sessionRefs?.length && (
+          <SessionReferences
+            items={draft.sessionRefs}
+            remove={(id) => update({ sessionRefs: draft.sessionRefs?.filter((r) => r.id !== id) })}
+          />
+        )}
         {!!draft.files?.length && (
           <div className="agent-draft-files">
             {draft.files.map((item) => (
@@ -897,8 +965,8 @@ export function AgentComposer({ session }: { session: SessionView }) {
             session.readOnly
               ? "这份原生历史当前只读"
               : session.instanceId
-                ? "输入任务；输入 / 查看命令与技能…"
-                : "输入任务，发送时连接原生代理…"
+                ? "输入任务，@ 引用线程，/ 查看命令与技能…"
+                : "输入任务，@ 引用线程，发送时连接代理…"
           }
           className="agent-prompt reader-scrollbar min-h-24 rounded-none border-0! bg-transparent! px-3 py-3 text-[13px]! shadow-none! outline-none! ring-0! focus-visible:border-0! focus-visible:ring-0! [field-sizing:fixed]"
           value={draft.text}
@@ -917,6 +985,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
               invocationTrigger(text, e.target.selectionStart ?? text.length),
             );
             setMenuIndex(0);
+          }}
+          onSelect={(event) => {
+            if (trigger && event.currentTarget.selectionStart !== trigger.end) setTrigger(null);
           }}
           onCompositionStart={() => setIme(true)}
           onCompositionEnd={() => setIme(false)}
@@ -947,30 +1018,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
               recall(e.key === "ArrowUp" ? 1 : -1);
               return;
             }
-            if (trigger && !ime && !e.nativeEvent.isComposing) {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setTrigger(null);
-                return;
-              }
-              if (
-                (e.key === "ArrowDown" || e.key === "ArrowUp") &&
-                matches.length
-              ) {
-                e.preventDefault();
-                const direction = e.key === "ArrowDown" ? 1 : -1;
-                setMenuIndex(
-                  (index) =>
-                    (index + direction + matches.length) % matches.length,
-                );
-                return;
-              }
-              if ((e.key === "Enter" || e.key === "Tab") && matches.length) {
-                e.preventDefault();
-                chooseInvocation(matches[menuIndex % matches.length]);
-                return;
-              }
-            }
+            if (handleMenuKey(e)) return;
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
@@ -1003,44 +1051,85 @@ export function AgentComposer({ session }: { session: SessionView }) {
         {trigger && (
           <div
             data-web-overlay="true"
-            className="agent-invocation-menu reader-scrollbar"
-            role="listbox"
-            aria-label={trigger.prefix === "$" ? "技能" : "命令与技能"}
+            className="agent-invocation-menu flex flex-col"
+            ref={menu}
           >
-            {session.state === "starting" || skillsLoading ? (
-              <div className="agent-invocation-empty">正在加载…</div>
-            ) : !session.instanceId ? (
-              <div className="agent-invocation-empty">代理未连接</div>
-            ) : matches.length === 0 ? (
-              <div className="agent-invocation-empty">
-                没有匹配的{trigger.prefix === "$" ? "技能" : "命令或技能"}
-              </div>
-            ) : (
-              matches.map((entry, index) => (
-                <button
-                  key={`${entry.source}:${entry.token}`}
-                  type="button"
-                  role="option"
-                  aria-selected={index === menuIndex % matches.length}
-                  disabled={!!entry.local && busy}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setMenuIndex(index)}
-                  onClick={() => chooseInvocation(entry)}
+            {pickingThread && (
+              <div className="mb-1 flex shrink-0 items-center gap-3 border-b border-border/70 px-1.5 pt-1 pb-2">
+                <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 text-muted-foreground focus-within:border-ring">
+                  <HugeiconsIcon icon={Search01Icon} size={14} className="shrink-0" />
+                  <input
+                    ref={threadSearch}
+                    type="search"
+                    aria-label="搜索引用线程"
+                    placeholder="搜索线程关键词"
+                    className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+                    value={trigger.query}
+                    onChange={(e) => {
+                      setTrigger({ ...trigger, query: e.target.value });
+                      setMenuIndex(0);
+                    }}
+                    onKeyDown={handleMenuKey}
+                  />
+                </label>
+                <label
+                  className="flex shrink-0 cursor-pointer items-center gap-2 pr-1 text-[11px] text-muted-foreground"
+                  title="开启后搜索全部工作区，关闭后仅搜索当前工作区"
                 >
-                  <span className="agent-invocation-name">{entry.label}</span>
-                  <span className="agent-invocation-description">
-                    {entry.description}
-                  </span>
-                  <span className="agent-invocation-source">
-                    {entry.local
-                      ? "Codev"
-                      : entry.group === "技能"
-                        ? `${entry.source} · 技能`
-                        : entry.source}
-                  </span>
-                </button>
-              ))
+                  <Switch
+                    size="sm"
+                    aria-label="全局搜索"
+                    checked={allWorkspaces}
+                    onCheckedChange={(checked) => {
+                      setAllWorkspaces(checked);
+                      setMenuIndex(0);
+                      threadSearch.current?.focus();
+                    }}
+                  />
+                  {allWorkspaces ? "全部工作区" : "当前工作区"}
+                </label>
+              </div>
             )}
+            <div
+              className="reader-scrollbar min-h-0 overflow-y-auto"
+              role="listbox"
+              aria-label={pickingThread ? "引用线程" : trigger.prefix === "$" ? "技能" : "命令与技能"}
+            >
+              {!pickingThread && (session.state === "starting" || skillsLoading) ? (
+                <div className="agent-invocation-empty">正在加载…</div>
+              ) : !pickingThread && !session.instanceId ? (
+                <div className="agent-invocation-empty">代理未连接</div>
+              ) : matches.length === 0 ? (
+                <div className="agent-invocation-empty">
+                  没有匹配的{pickingThread ? "线程" : trigger.prefix === "$" ? "技能" : "命令或技能"}
+                </div>
+              ) : (
+                matches.map((entry, index) => (
+                  <button
+                    key={`${entry.source}:${entry.token}`}
+                    type="button"
+                    role="option"
+                    aria-selected={index === menuIndex % matches.length}
+                    disabled={!!entry.local && busy}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setMenuIndex(index)}
+                    onClick={() => chooseInvocation(entry)}
+                  >
+                    <span className="agent-invocation-name max-w-[55%] truncate" title={entry.label}>{entry.label}</span>
+                    <span className="agent-invocation-description">
+                      {entry.description}
+                    </span>
+                    <span className="agent-invocation-source">
+                      {entry.local
+                        ? "Codev"
+                        : entry.group === "技能"
+                          ? `${entry.source} · 技能`
+                          : entry.source}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
         )}
         <div className="agent-composer-controls">
@@ -1307,7 +1396,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                 !connected ||
                 session.readOnly ||
                 modelUnavailable ||
-                !draftHasPayload(draft)
+                (!draftHasPayload(draft) && !draft.sessionRefs?.length)
               }
               onClick={() => void send(false)}
             >

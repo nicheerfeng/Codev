@@ -252,6 +252,7 @@ pub fn render_ts_contracts() -> String {
         export_decl::<Capabilities>(&cfg),
         export_decl::<Workspace>(&cfg),
         export_decl::<SessionPreferences>(&cfg),
+        export_decl::<super::session_refs::SessionReference>(&cfg),
         export_decl::<HarnessRuntimeComponent>(&cfg),
         export_decl::<HarnessRuntimeStatus>(&cfg),
     ] {

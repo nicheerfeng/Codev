@@ -10,9 +10,9 @@ function serializeDraftsForStorage(drafts: Record<string, Draft>): string {
   const sanitized: Record<string, Draft> = {};
   for (const [id, draft] of Object.entries(drafts)) {
     const files = draft.files ?? [];
-    if (!draft.text && files.length === 0) continue;
+    if (!draft.text && files.length === 0 && !draft.sessionRefs?.length) continue;
     // Strip binary/base64 images from localStorage to avoid main-thread stalls & quota exhaustion.
-    sanitized[id] = { text: draft.text, images: [], files };
+    sanitized[id] = { text: draft.text, images: [], files, sessionRefs: draft.sessionRefs };
   }
   return JSON.stringify(sanitized);
 }

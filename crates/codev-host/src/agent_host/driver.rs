@@ -4,16 +4,24 @@
 use super::{
     bridge::Wire,
     metadata,
-    protocol::{Capabilities, HarnessDescriptor},
+    protocol::{Capabilities, HarnessDescriptor, Message, SessionBinding},
     registry,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub trait HarnessDriver: Send + Sync {
     #[allow(dead_code)]
     fn id(&self) -> &'static str;
     fn wire(&self) -> Wire;
+    fn transcript(
+        &self,
+        _data: &Path,
+        _binding: &SessionBinding,
+        _cwd: &str,
+    ) -> Result<Option<Vec<Message>>, String> {
+        Ok(None)
+    }
     fn baseline_capabilities(&self) -> Capabilities;
     fn auto_connect_on_create(&self) -> bool {
         self.baseline_capabilities().auto_connect_on_create
@@ -69,6 +77,15 @@ pub fn driver_for_kind(harness_id: &str, kind: &str) -> &'static dyn HarnessDriv
 }
 
 impl HarnessDriver for PiDriver {
+    fn transcript(
+        &self,
+        _data: &Path,
+        binding: &SessionBinding,
+        _cwd: &str,
+    ) -> Result<Option<Vec<Message>>, String> {
+        binding.native_session_path.as_deref().map(|p| super::history::pi_transcript(p.as_ref())).transpose()
+    }
+
     fn id(&self) -> &'static str {
         "pi"
     }
@@ -130,6 +147,15 @@ impl HarnessDriver for PiDriver {
 }
 
 impl HarnessDriver for PiRustDriver {
+    fn transcript(
+        &self,
+        data: &Path,
+        binding: &SessionBinding,
+        cwd: &str,
+    ) -> Result<Option<Vec<Message>>, String> {
+        super::pi_rust::recover(data, binding, cwd)?.map(|p| super::history::pi_transcript(&p)).transpose()
+    }
+
     fn id(&self) -> &'static str {
         "pi-rust"
     }
@@ -179,6 +205,18 @@ impl HarnessDriver for PiRustDriver {
 }
 
 impl HarnessDriver for CodexDriver {
+    fn transcript(
+        &self,
+        _data: &Path,
+        binding: &SessionBinding,
+        _cwd: &str,
+    ) -> Result<Option<Vec<Message>>, String> {
+        let path = binding.native_session_path.as_ref().map(PathBuf::from).or_else(|| {
+            binding.native_session_id.as_deref().and_then(super::acp::find_codex_rollout_path)
+        });
+        path.map(|p| super::history::codex_transcript(&p)).transpose()
+    }
+
     fn id(&self) -> &'static str {
         "acp:codex"
     }
@@ -276,6 +314,20 @@ impl HarnessDriver for CodexDriver {
 }
 
 impl HarnessDriver for AntigravityDriver {
+    fn transcript(
+        &self,
+        _data: &Path,
+        binding: &SessionBinding,
+        _cwd: &str,
+    ) -> Result<Option<Vec<Message>>, String> {
+        if !super::antigravity_history::has_indexed_history(binding) {
+            return Ok(None);
+        }
+        let native = binding.native_session_id.as_deref().ok_or("缺少原生会话标识")?;
+        binding.native_session_path.as_deref()
+            .map(|p| super::antigravity_history::transcript(p.as_ref(), native)).transpose()
+    }
+
     fn id(&self) -> &'static str {
         "acp:antigravity"
     }

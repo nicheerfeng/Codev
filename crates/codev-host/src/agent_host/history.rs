@@ -743,11 +743,24 @@ fn read_pi_tail_window(
     Ok(Some((page, offset)))
 }
 
+pub(super) fn pi_transcript(path: &Path) -> Result<Vec<Message>, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > 128 * 1024 * 1024 {
+        return Err("Pi history exceeds 128 MiB".into());
+    }
+    pi_chain(file, None)
+}
+
 fn read_pi_full(
     file: std::fs::File,
     before: Option<usize>,
     anchor_entry_id: Option<&str>,
 ) -> Result<(Vec<Message>, usize), String> {
+    let messages = pi_chain(file, anchor_entry_id)?;
+    Ok(history_page(messages, if anchor_entry_id.is_some() { None } else { before }))
+}
+
+fn pi_chain(file: std::fs::File, anchor_entry_id: Option<&str>) -> Result<Vec<Message>, String> {
     let mut records: HashMap<String, (Option<String>, usize, Value)> = HashMap::new();
     let mut leaf = None;
     for (line_idx, line) in BufReader::new(file).lines().enumerate() {
@@ -773,28 +786,29 @@ fn read_pi_full(
         if !seen.insert(id.clone()) {
             break;
         }
-        let Some((parent, line_idx, value)) = records.get(&id) else {
+        let Some((parent, line_idx, value)) = records.remove(&id) else {
             break;
         };
         if !seen_anchor {
             if anchor_entry_id == Some(id.as_str()) {
                 seen_anchor = true;
             }
-            leaf = parent.clone();
+            leaf = parent;
             continue;
         }
-        chain.push((id, *line_idx, value.clone()));
-        leaf = parent.clone();
+        chain.push((id, line_idx, value));
+        leaf = parent;
     }
     chain.reverse();
-    let messages = build_pi_chain_messages(&chain, 0);
-    let end = if anchor_entry_id.is_some() {
-        messages.len()
-    } else {
-        before.unwrap_or(messages.len()).min(messages.len())
-    };
-    let start = end.saturating_sub(200);
-    Ok((messages[start..end].to_vec(), start))
+    Ok(build_pi_chain_messages(&chain, 0))
+}
+
+pub(super) fn history_page(mut messages: Vec<Message>, before: Option<usize>) -> (Vec<Message>, usize) {
+    if let Some(end) = before {
+        messages.truncate(end);
+    }
+    let start = messages.len().saturating_sub(200);
+    (messages.split_off(start), start)
 }
 
 pub(crate) fn usage_total_tokens(usage: &Value) -> u64 {
@@ -1107,6 +1121,10 @@ pub(super) fn tail_records_progressive(
     tail_records_window(path, file_len)
 }
 pub fn read_codex(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, usize), String> {
+    Ok(history_page(codex_transcript(path)?, before))
+}
+
+pub(super) fn codex_transcript(path: &Path) -> Result<Vec<Message>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     if file.metadata().map_err(|e| e.to_string())?.len() > 128 * 1024 * 1024 {
         return Err("历史过大，请在原生命令行中打开".into());
@@ -1242,7 +1260,5 @@ pub fn read_codex(path: &Path, before: Option<usize>) -> Result<(Vec<Message>, u
             }
         }
     }
-    let end = before.unwrap_or(output.len()).min(output.len());
-    let start = end.saturating_sub(200);
-    Ok((output[start..end].to_vec(), start))
+    Ok(output)
 }

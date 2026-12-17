@@ -135,12 +135,14 @@ impl NativeHistory {
     }
 }
 
-fn user_text(value: &Value) -> Option<String> {
-    let is_message = |text: &&str| {
+pub(super) fn is_user_text(text: &str) -> bool {
         !text.is_empty() && !["<environment_context>", "<permissions instructions>",
             "<user_instructions>", "<collaboration_mode>", "<recommended_plugins>",
             "<system-reminder>", "# AGENTS.md"].iter().any(|prefix| text.starts_with(prefix))
-    };
+}
+
+fn user_text(value: &Value) -> Option<String> {
+    let is_message = |text: &&str| is_user_text(text);
     if let Some(text) = value.as_str().map(str::trim).filter(is_message) {
         return Some(text.chars().take(120).collect());
     }
