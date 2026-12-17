@@ -53,6 +53,8 @@ pub async fn agent_host_bootstrap(
         .app_data_dir()
         .map_err(|e| e.to_string())?;
     let host = state.ensure_core(directory)?;
+    #[cfg(windows)]
+    host.browser.install(Arc::new(super::browser::Browser(app.clone())));
     let network = state
         .network
         .get_or_try_init(|| async {

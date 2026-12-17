@@ -1,3 +1,4 @@
+export { WebAgentControl } from "./BrowserControls";
 export { AgentPane } from "./AgentPaneLazy";
 export { composeExplorerPathDropTargets, createAgentComposerPathDropTarget, useNativeAgentDrop } from "./drop";
 export { useAgentReminderPreferences } from "./reminders/preferences";

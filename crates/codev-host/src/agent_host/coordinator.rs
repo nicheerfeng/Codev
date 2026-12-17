@@ -175,6 +175,7 @@ pub const SESSION_COOKIE_NAME: &str = "codev_session";
 const EVENT_REPLAY_CAP: usize = 128;
 
 pub struct Host {
+    pub browser: super::browser::BrowserService,
     pub(super) references: super::session_refs::Service,
     pub id: String,
     pub desktop_token: String,
@@ -361,6 +362,7 @@ impl Host {
             id: new_id(),
             desktop_token: super::auth::secret(),
             references: Default::default(),
+            browser: Default::default(),
             state: Mutex::new(State {
                 sequence: 0,
                 workspaces,
@@ -1356,6 +1358,7 @@ impl Host {
             })
         }).map(|session| session.binding.id.clone()).collect();
         for id in missing.into_iter().chain(legacy_desktop.iter().cloned()) {
+            self.browser.remove(&id);
             state.sessions.remove(&id);
             state.dirty.remove(&id);
             state.dirty_messages.remove(&id);
@@ -2083,6 +2086,7 @@ impl Host {
     }
 
     pub fn runtime_failed(&self, id: &str, runtime: &Arc<Runtime>, error: &str) {
+        self.browser.finish(id, &runtime.instance);
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
         runtime.active_prompts.store(0, Ordering::Release);
@@ -2119,6 +2123,7 @@ impl Host {
 
     fn prepare_stop_runtime(&self, id: &str) -> Option<(Arc<Runtime>, bool)> {
         let runtime = lock(&self.runtimes).remove(id)?;
+        self.browser.finish(id, &runtime.instance);
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
         runtime.active_prompts.store(0, Ordering::Release);

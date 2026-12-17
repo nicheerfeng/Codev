@@ -103,6 +103,7 @@ fn hydrate_idle_from_disk(state: &UpdaterState, identifier: &str) -> UpdaterSnap
         None
     };
 
+    let install_error = staged.as_ref().and_then(|(_, path)| apply::install_error(path));
     let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     guard.snapshot.current_version = current;
     guard.snapshot.install_mode = mode;
@@ -111,6 +112,7 @@ fn hydrate_idle_from_disk(state: &UpdaterState, identifier: &str) -> UpdaterSnap
     if matches!(guard.snapshot.phase, UpdaterPhase::Idle) {
         if let Some((manifest, staged_path)) = staged {
             guard.snapshot.phase = UpdaterPhase::Ready;
+            guard.snapshot.error = install_error;
             guard.snapshot.latest_version = Some(manifest.version.clone());
             guard.snapshot.release_name = Some(format!("Codev v{}", manifest.version));
             guard.snapshot.asset_name = Some(manifest.asset_name);
@@ -539,6 +541,9 @@ pub async fn updater_check(
         };
 
         let current_snap = hydrate_idle_from_disk(&state_cloned, &identifier);
+        if current_snap.phase == UpdaterPhase::Installing {
+            return current_snap;
+        }
         let current_version = current_snap.current_version.clone();
         let install_mode = current_snap.install_mode;
 
@@ -586,6 +591,7 @@ pub async fn updater_check(
             if let Some((staged_path, manifest)) =
                 check_existing_staged_version(install_mode, &release.version, &m.asset.name)
             {
+                let install_error = apply::install_error(&staged_path);
                 return update_and_emit(&app, &state_cloned, |inner| {
                     inner.snapshot.phase = UpdaterPhase::Ready;
                     inner.snapshot.latest_version = Some(release.version);
@@ -598,7 +604,7 @@ pub async fn updater_check(
                     inner.snapshot.total_bytes = Some(manifest.total_bytes);
                     inner.snapshot.sha256_verified = manifest.sha256_verified;
                     inner.snapshot.staged_path = Some(staged_path.to_string_lossy().to_string());
-                    inner.snapshot.error = None;
+                    inner.snapshot.error = install_error;
                     inner.expected_sha256 = manifest.sha256;
                     inner.matched_asset = matched;
                 });
@@ -656,7 +662,7 @@ pub async fn updater_download(
         let (Some(version), Some(matched)) = (version, matched) else {
             return current_snap;
         };
-        if !current_snap.can_in_place_update {
+        if !current_snap.can_in_place_update || current_snap.phase != UpdaterPhase::Available {
             return current_snap;
         }
 
@@ -688,26 +694,24 @@ pub async fn updater_install_and_restart(
     let state_cloned = state.inner().clone();
     let app_for_blocking = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let (phase, mode, staged_path, expected_sha, sha256_verified) = {
+        let _flight = try_acquire_flight(&state_cloned.in_flight)
+            .ok_or_else(|| "其他更新操作尚未结束，请稍后重试".to_string())?;
+        let (snapshot, expected_sha) = {
             let guard = state_cloned.inner.lock().unwrap_or_else(|e| e.into_inner());
-            (
-                guard.snapshot.phase,
-                guard.snapshot.install_mode,
-                guard.snapshot.staged_path.clone(),
-                guard.expected_sha256.clone(),
-                guard.snapshot.sha256_verified,
-            )
+            (guard.snapshot.clone(), guard.expected_sha256.clone())
         };
 
-        if phase != UpdaterPhase::Ready {
+        if snapshot.phase != UpdaterPhase::Ready {
             return Err("更新尚未下载就绪".to_string());
         }
-        if !sha256_verified {
+        if !snapshot.sha256_verified {
             return Err("更新包未通过 SHA-256 校验，禁止原地覆盖安装".to_string());
         }
         let expected = expected_sha
             .ok_or_else(|| "缺少更新包 SHA-256 摘要，请重新下载".to_string())?;
-        let staged = staged_path
+        let version = snapshot.latest_version.as_deref()
+            .ok_or_else(|| "缺少目标版本".to_string())?;
+        let staged = snapshot.staged_path
             .map(PathBuf::from)
             .ok_or_else(|| "找不到已下载的更新安装包".to_string())?;
 
@@ -719,12 +723,18 @@ pub async fn updater_install_and_restart(
             inner.snapshot.phase = UpdaterPhase::Installing;
             inner.snapshot.error = None;
         });
-        spawn_in_place_update(mode, &staged, std::process::id())
+        if let Err(error) = spawn_in_place_update(snapshot.install_mode, &staged, version, std::process::id()) {
+            update_and_emit(&app_for_blocking, &state_cloned, |inner| {
+                inner.snapshot.phase = UpdaterPhase::Ready;
+                inner.snapshot.error = Some(error.clone());
+            });
+            return Err(error);
+        }
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())??;
 
-    crate::shutdown_app_states(&app);
-    app.exit(0);
+    crate::quit_app(&app);
     Ok(())
 }

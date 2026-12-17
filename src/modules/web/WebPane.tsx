@@ -1,3 +1,4 @@
+import { WebAgentControl } from "@/modules/agent";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { openExternalUrl } from "@/lib/external-link";
@@ -596,6 +597,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
             {t("Open in External Browser")}
           </span>
         </Button>
+        {nativeChildMode && active && <WebAgentControl tabId={tabId} url={url} />}
       </form>
 
       {blockedJump && !showBlockedNotice && !showUnreachableNotice && (

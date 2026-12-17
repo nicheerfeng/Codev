@@ -13,6 +13,7 @@ name = "export-contracts"
 path = "src/bin/export-contracts.rs"
 
 [dependencies]
+base64 = "0.22"
 codev-db = { path = "../codev-db" }
 axum = { version = "0.8", features = ["ws"] }
 chardetng = "0.1.17"

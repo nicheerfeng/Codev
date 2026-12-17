@@ -23,6 +23,18 @@ export type Workspace = { id: string, cwd: string, title: string, manual: boolea
 
 export type SessionPreferences = { modelId?: string, modelProvider?: string, thinkingLevel?: string, configs?: { [key in string]: string }, };
 
+export type TabOwner = "user" | "agent";
+
+export type BrowserTab = { id: number, owner: TabOwner, title: string, url: string, loading: boolean, };
+
+export type BrowserTask = { id: string, sessionId: string, agent: string, tabs: Array<BrowserTab>, active: number | null, paused: boolean, activity: string, };
+
+export type BrowserGrant = { tabId: number | null, url: string | null, };
+
+export type BrowserOpen = { request: string, url: string | null, tabId: number | null, close: boolean, };
+
+export type BrowserControl = "pause" | "resume" | "takeover";
+
 export type SessionReference = { id: string, title: string, };
 
 export type HarnessRuntimeComponent = { id: string, label: string, installed: boolean, currentVersion: string | null, latestVersion: string | null, updateAvailable: boolean, updatable: boolean, source: string | null, sourceLabel: string | null, path: string | null, note: string | null, };

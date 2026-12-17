@@ -22,6 +22,7 @@ import {
   pruneChildWebviews,
   rememberRecentWebUrl,
 } from "@/modules/web";
+import { browserFocus, listenBrowserOpen, onBrowserTabAction } from "@/shared/host-rpc";
 import { listen } from "@tauri-apps/api/event";
 import {
   type MutableRefObject,
@@ -76,7 +77,8 @@ type UseAppEditorTabsOptions = {
     path: string,
     options?: { activate?: boolean; allowDuplicate?: boolean },
   ) => number;
-  openWebTab: (url: string) => number | null;
+  disposeWebTab: (id: number) => void;
+  openWebTab: (url: string, options?: { allowDuplicate?: boolean }) => number | null;
   updateTab: (id: number, patch: Record<string, unknown>) => void;
   inheritedCwdForNewTab: () => string | undefined;
   selectDockTab: (tab: DockTab) => void;
@@ -100,6 +102,7 @@ export function useAppEditorTabs({
   newMarkdownTab,
   newHtmlTab,
   openWebTab,
+  disposeWebTab,
   updateTab,
   inheritedCwdForNewTab,
   selectDockTab,
@@ -199,6 +202,37 @@ export function useAppEditorTabs({
     },
     [secondaryEditorIdSet, selectPrimaryEditor, selectSecondaryEditor],
   );
+
+  useEffect(() => {
+    if (!isTauriWebRuntime()) return;
+    let disposed = false;
+    const change = (id: number, close: boolean) => {
+      if (!tabsRef.current.some((t) => t.id === id && isActiveWebTab(t))) return null;
+      if (close) disposeWebTab(id);
+      else focusEditor(id);
+      return id;
+    };
+    const local = onBrowserTabAction(change);
+    const stop = listenBrowserOpen(({ tabId, url, close }) => {
+      if (disposed) return;
+      if (tabId !== null) return change(tabId, close);
+      // Only explicit new tabs (or the first open) reach this branch.
+      const id = url ? openWebTab(url, { allowDuplicate: true }) : null;
+      if (id !== null) focusEditor(id);
+      return id;
+    });
+    return () => {
+      disposed = true;
+      local();
+      void stop.then((off) => off());
+    };
+  }, [focusEditor, openWebTab, disposeWebTab, tabsRef]);
+
+  const focusedWeb = isActiveWebTab(activeTab) ? activeId : null;
+  useEffect(() => {
+    if (focusedWeb !== null && isTauriWebRuntime())
+      void browserFocus(focusedWeb).catch(console.warn);
+  }, [focusedWeb]);
 
   const openGitDiffTab = useCallback(
     (input: Parameters<typeof createGitDiffTab>[0]) => {

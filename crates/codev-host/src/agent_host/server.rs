@@ -177,6 +177,9 @@ fn router(host: Arc<Host>, source: ListenerSource) -> Router {
         .route("/v1/fs/upload", post(fs_upload))
         .layer(DefaultBodyLimit::max(crate::fs::MAX_UPLOAD_BYTES));
 
+    let control_routes = if source == ListenerSource::Loopback {
+        control_routes.merge(super::browser::routes())
+    } else { control_routes };
     control_routes
         .merge(super::session_refs::routes())
         .merge(data_routes)

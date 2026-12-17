@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    codev_host::agent_host::browser::run_web_cli();
     codev_host::agent_host::run_session_cli();
     #[cfg(target_os = "macos")]
     {

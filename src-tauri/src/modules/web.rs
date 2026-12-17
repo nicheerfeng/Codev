@@ -397,6 +397,9 @@ pub async fn web_child_sync(
                 tauri::webview::PageLoadEvent::Started => "started",
                 tauri::webview::PageLoadEvent::Finished => "finished",
             };
+            if let Some(host) = app_for_load.state::<super::agent_host::AgentHostState>().core() {
+                host.browser.page_changed(tab_id, Some(load_url.to_string()), None, Some(load_state=="started"));
+            }
             let _ = app_for_load.emit_to(
                 "main",
                 "codev:web-child-load",
@@ -408,6 +411,8 @@ pub async fn web_child_sync(
             );
         });
 
+    #[cfg(windows)]
+    let builder = super::browser::observe(&app, tab_id, builder);
     let webview = main_window
         .add_child(
             builder,
@@ -483,6 +488,7 @@ pub async fn web_child_close(
     let _guard = state.op_lock.lock().await;
     let label = child_webview_label(tab_id);
     state.remove_label(&label);
+    super::browser::closed(&app, tab_id);
     if let Some(webview) = app.get_webview(&label) {
         let _ = webview.close();
     }
@@ -509,6 +515,9 @@ pub async fn web_child_prune(
         .map(|(_, webview)| webview)
         .collect();
     for webview in stale {
+        if let Some(id) = webview.label().strip_prefix("web-child-").and_then(|s| s.parse().ok()) {
+            super::browser::closed(&app, id);
+        }
         let _ = webview.close();
     }
     Ok(())

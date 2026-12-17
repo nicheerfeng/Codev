@@ -884,6 +884,7 @@ name = "codev-host"
 version = "1.3.1"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chardetng",
  "codev-db",
  "dirs",

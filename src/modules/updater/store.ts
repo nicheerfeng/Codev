@@ -15,12 +15,15 @@ import {
   updaterInstallAndRestart,
   type UpdaterSnapshot,
 } from "@/shared/ipc";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
 
 const UPDATER_EVENT = "codev://updater-state";
+const INSTALL_REQUEST = "codev://request-update-install";
+
+type ConfirmInstall = (version: string) => Promise<boolean>;
 
 export const EMPTY_UPDATER_SNAPSHOT: UpdaterSnapshot = {
   phase: "idle",
@@ -74,6 +77,7 @@ type UpdaterStoreState = {
   }) => Promise<UpdaterSnapshot>;
   downloadUpdate: () => Promise<UpdaterSnapshot>;
   cancelDownload: () => Promise<void>;
+  confirmInstall: ConfirmInstall | null;
   installAndRestart: () => Promise<void>;
   dismissVersion: (version: string) => void;
   clearDismissedVersion: () => void;
@@ -91,7 +95,7 @@ function maybeNotifyReady(
   readyToastEnabled: boolean,
   onRestart: () => void,
 ): string | null {
-  if (!readyToastEnabled) return toastedVersion;
+  if (!readyToastEnabled || snapshot.error) return toastedVersion;
   if (snapshot.phase !== "ready" || !snapshot.latestVersion) {
     return toastedVersion;
   }
@@ -101,19 +105,18 @@ function maybeNotifyReady(
   ) {
     return toastedVersion;
   }
-  toast.info(`Codev v${snapshot.latestVersion} 已下载就绪`, {
-    id: `codev-update-ready-${snapshot.latestVersion}`,
+  const version = snapshot.latestVersion;
+  toast.info(`Codev v${version} 已下载就绪`, {
+    id: `codev-update-ready-${version}`,
     duration: 15_000,
-    description: snapshot.sha256Verified
-      ? "已完成 SHA-256 校验，可点击立即原地更新并重启。"
-      : "后台安装包已缓存就绪，可点击立即重启并更新。",
+    description: "请先保存工作，确认后将退出 Codev 并安装更新。",
     action: {
       label: "立即重启更新",
       onClick: onRestart,
     },
     cancel: {
       label: "稍后",
-      onClick: () => {},
+      onClick: () => useUpdaterStore.getState().dismissVersion(version),
     },
   });
   return snapshot.latestVersion;
@@ -179,7 +182,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     const autoDownload = options.autoDownload ?? true;
     const current = get().snapshot;
     if (!isTauri()) return current;
-    if (current.phase === "checking" || current.phase === "downloading") {
+    if (get().busy || installInFlight) {
       return current;
     }
     if (manual && get().dismissedVersion) {
@@ -237,26 +240,33 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     await updaterCancelDownload();
   },
 
+  confirmInstall: null,
   installAndRestart: async () => {
     if (!isTauri()) return;
     if (installInFlight) return installInFlight;
-    if (get().snapshot.phase === "installing") return;
+    const { snapshot, confirmInstall } = get();
+    const version = snapshot.latestVersion;
+    if (snapshot.phase !== "ready" || !version) return;
     const run = (async () => {
-      flushPendingDraftSave();
-      await flushUiState().catch(() => undefined);
       try {
+        // Only the main window owns the editor buffers and live terminal state.
+        if (!confirmInstall) return await emitTo("main", INSTALL_REQUEST, version);
+        if (!(await confirmInstall(version))) return;
+        flushPendingDraftSave();
+        await flushUiState();
+        const current = get().snapshot;
+        if (current.phase !== "ready" || current.latestVersion !== version) {
+          throw new Error("更新状态已变化，请重新检查。");
+        }
         await updaterInstallAndRestart();
       } catch (error) {
-        toast.error("原地重启更新失败", {
+        toast.error("未能开始更新", {
           description: error instanceof Error ? error.message : String(error),
         });
-        throw error;
-      } finally {
-        installInFlight = null;
       }
     })();
-    installInFlight = run;
-    return run;
+    installInFlight = run.finally(() => { installInFlight = null; });
+    return installInFlight;
   },
 
   dismissVersion: (version) => {
@@ -276,17 +286,34 @@ export function useUpdaterScheduler(options: {
   enabled: boolean;
   autoDownload: boolean;
   hours: number;
+  confirmInstall: ConfirmInstall;
 }) {
-  const { hydrated, enabled, autoDownload, hours } = options;
+  const { hydrated, enabled, autoDownload, hours, confirmInstall } = options;
 
   useEffect(() => {
-    const store = useUpdaterStore.getState();
-    store.setReadyToastEnabled(true);
-    void store.init().catch(() => undefined);
+    if (!isTauri()) return;
+    useUpdaterStore.setState({ confirmInstall });
+    const stop = listen<string>(
+      INSTALL_REQUEST,
+      ({ payload }) => {
+        const store = useUpdaterStore.getState();
+        if (payload === store.snapshot.latestVersion) void store.installAndRestart();
+      },
+      { target: "main" },
+    );
     return () => {
-      useUpdaterStore.getState().setReadyToastEnabled(false);
+      useUpdaterStore.setState({ confirmInstall: null });
+      void stop.then((unlisten) => unlisten());
     };
-  }, []);
+  }, [confirmInstall]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const store = useUpdaterStore.getState();
+    store.setReadyToastEnabled(enabled);
+    void store.init().catch(() => undefined);
+    return () => store.setReadyToastEnabled(false);
+  }, [hydrated, enabled]);
 
   useEffect(() => {
     if (!hydrated || !enabled) return;
@@ -326,6 +353,7 @@ export function resetUpdaterStoreForTest(): void {
     snapshot: EMPTY_UPDATER_SNAPSHOT,
     hydrated: false,
     busy: false,
+    confirmInstall: null,
     dismissedVersion: null,
     toastedVersion: null,
     readyToastEnabled: false,

@@ -6,6 +6,7 @@ mod antigravity_history;
 mod asset_inventory;
 mod auth;
 mod bridge;
+pub mod browser;
 mod codex_discovery;
 mod commands;
 pub mod contracts;

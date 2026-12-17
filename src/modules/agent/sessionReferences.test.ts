@@ -50,5 +50,8 @@ it("round trips reference links without displaying the host path", () => {
     text: "请核对",
     refs: [{ title: "方案", id: "acp:codex-001" }],
   });
+  const browser = "\n\n<codev-browser>\nFor this turn use the shared Codev browser only. Run web help\n</codev-browser>";
+  expect(splitReferences(input + browser)).toEqual(splitReferences(input));
+  expect(splitReferences("浏览" + browser).text).toBe("浏览");
   expect(splitReferences("codev://session/123").refs).toEqual([]);
 });

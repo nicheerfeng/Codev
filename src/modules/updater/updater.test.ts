@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   updaterInstallAndRestart: vi.fn(),
   flushUiState: vi.fn(async () => undefined),
   flushPendingDraftSave: vi.fn(),
+  emitTo: vi.fn(async () => undefined),
   listen: vi.fn(async () => () => {}),
   toastInfo: vi.fn(),
   toastError: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("@/lib/uiState", () => ({
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: mocks.listen,
+  emitTo: mocks.emitTo,
 }));
 
 vi.mock("sonner", () => ({
@@ -156,7 +158,37 @@ describe("updater store", () => {
     expect(mocks.toastInfo).toHaveBeenCalledTimes(1);
   });
 
+  it("persists Later for this version and suppresses failed attempts only", () => {
+    const store = useUpdaterStore.getState();
+    store.setReadyToastEnabled(true);
+    store.applySnapshot(makeSnapshot({ phase: "ready", latestVersion: "1.3.1", error: "取消" }));
+    expect(mocks.toastInfo).not.toHaveBeenCalled();
+    store.applySnapshot(makeSnapshot({ phase: "ready", latestVersion: "1.3.2" }));
+    mocks.toastInfo.mock.calls[0][1].cancel.onClick();
+    expect(useUpdaterStore.getState().dismissedVersion).toBe("1.3.2");
+    store.clearDismissedVersion();
+  });
+
+  it("routes settings requests to main and does not exit if confirmation is declined", async () => {
+    const store = useUpdaterStore.getState();
+    store.applySnapshot(makeSnapshot({ phase: "ready", latestVersion: "1.3.2" }));
+    await store.installAndRestart();
+    expect(mocks.emitTo).toHaveBeenCalledWith("main", "codev://request-update-install", "1.3.2");
+    useUpdaterStore.setState({ confirmInstall: async () => false });
+    await store.installAndRestart();
+    expect(mocks.updaterInstallAndRestart).not.toHaveBeenCalled();
+  });
+
+  it("does not start a background check while installing", async () => {
+    const store = useUpdaterStore.getState();
+    store.applySnapshot(makeSnapshot({ phase: "installing" }));
+    await store.checkForUpdates();
+    expect(mocks.updaterCheck).not.toHaveBeenCalled();
+  });
+
   it("flushes drafts and UI state before invoking updater_install_and_restart and deduplicates concurrent calls", async () => {
+    useUpdaterStore.setState({ confirmInstall: async () => true });
+    useUpdaterStore.getState().applySnapshot(makeSnapshot({ phase: "ready", latestVersion: "1.3.2" }));
     const holder: { resolve: (() => void) | null } = { resolve: null };
     mocks.updaterInstallAndRestart.mockImplementation(
       () =>

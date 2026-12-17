@@ -852,6 +852,7 @@ impl Host {
         }
     }
     pub fn turn_finished(self: &Arc<Self>, id: &str, runtime: &Arc<Runtime>) {
+        self.browser.finish(id, &runtime.instance);
         runtime.references.clear();
         let _ = self.persist(id);
         let host = self.clone();

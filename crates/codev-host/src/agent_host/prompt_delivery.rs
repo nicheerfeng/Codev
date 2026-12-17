@@ -32,7 +32,9 @@ impl SessionView {
     }
 
     pub(super) fn echo_prompt(&mut self, item: &Value) {
-        if self.messages.iter().any(|m| m.raw_kind == "pending_user_echo" && item["id"] == m.id) {
+        if let Some(pending) = self.messages.iter_mut().find(|m| m.raw_kind == "pending_user_echo" && item["id"] == m.id) {
+            // A queued desktop prompt gets its browser instructions only when dispatched.
+            pending.text = text(item, "text");
             return;
         }
         self.messages.push(echo(item, new_id(), false));

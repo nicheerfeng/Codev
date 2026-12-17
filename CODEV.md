@@ -44,6 +44,8 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 
 ## 数据归属
 
+- **内嵌浏览器联动**　Windows 桌面从对话框或网页工具栏发起线程级授权，跨轮保留页面和暂停状态，接管、归档、删除或退出应用时解除。每轮只为当前桌面运行实例开放操作。[BrowserService](crates/codev-host/src/agent_host/browser/mod.rs) 在内存维护线程、运行实例、标签与控制权，复用运行实例的本机 CLI 通道。桌面 [WebView2 适配器](src-tauri/src/modules/browser/) 在现有子 WebView 执行固定操作，通过主窗口事件同步状态。标签授权相互隔离，浏览器登录状态共享。无头服务与远程外壳不提供浏览器控制。使用方式见[代理指南](docs/guides/agent-usage.md)。
+
 - **原生代理配置与历史保持原样**：Pi JSONL、Pi Rust 托管会话目录、Codex 历史及各 CLI 的认证文件均由原运行器维护，不复制为第二份消息真相。
 - **统一元数据与本地库**：`codev.sqlite3` 保存工作区、会话绑定、偏好、设备令牌哈希、记事本与 Shell 历史；内存中的消息列表为有界展示投影，实时连接仅推送增量 patch。
 - **跨线程引用**　桌面和远端共用 `@` 选择器，`session.prompt` 携带 `sessionRefs`。Host 将标题、`codev://session/{id}`、CLI 与指南路径随用户消息交给运行器，原生历史保存这段引用。引用不产生独立消息库或关系表。草稿沿用设备本地存储，检索授权只在当前运行实例的本轮内有效。

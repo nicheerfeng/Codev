@@ -766,6 +766,7 @@ pub fn run() {
         .manage(agent_host::AgentHostState::default())
         .manage(updater::UpdaterState::default())
         .manage(voice::VoiceState::default())
+        .manage(modules::browser::BrowserWindows::default())
         .manage(web::WebChildState::default())
         .manage(fs::grep::ContentSearchState::default())
         .manage(PendingOpenTargets::default())
@@ -861,6 +862,10 @@ pub fn run() {
             updater::updater_cancel_download,
             updater::updater_install_and_restart,
             web::web_probe_url,
+            modules::browser::browser_focus,
+            modules::browser::browser_tasks,
+            modules::browser::browser_control,
+            modules::browser::browser_tab_ready,
             web::web_child_sync,
             web::web_child_navigate,
             web::web_child_reload,

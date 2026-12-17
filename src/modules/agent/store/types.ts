@@ -15,6 +15,7 @@ export type Draft = {
   images: AgentImage[];
   files?: PiPathAttachment[];
   sessionRefs?: SessionReference[];
+  browser?: import("@/shared/host-rpc").BrowserGrant;
   localCommand?: "compact" | "fork" | null;
 };
 

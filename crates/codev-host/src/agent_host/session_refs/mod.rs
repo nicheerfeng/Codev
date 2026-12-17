@@ -27,7 +27,7 @@ pub(super) struct Service {
 }
 
 pub(super) struct Access {
-    key: String,
+    pub(super) key: String,
     targets: Mutex<HashSet<String>>,
 }
 
@@ -126,6 +126,9 @@ impl Host {
 }
 
 pub(super) fn body(text: &str) -> &str {
+    let text = text.strip_suffix("\n</codev-browser>")
+        .and_then(|s| s.rsplit_once("\n\n<codev-browser>\nFor this turn use the shared Codev browser only."))
+        .map_or(text, |(body, _)| body);
     if text.ends_with("\n</codev-references>") {
         if let Some((body, _)) = text.rsplit_once("\n\n<codev-references>\n") {
             return body;

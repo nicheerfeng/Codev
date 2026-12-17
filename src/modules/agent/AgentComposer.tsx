@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { VoiceInputButton } from "@/modules/voice";
+import { BrowserGrantButton, BrowserNotice, useThreadBrowser } from "./BrowserControls";
 import { SessionReferences } from "./SessionReferenceChips";
 import { mergeReferences, referenceChoices, referenceTrigger, splitReferences } from "./sessionReferences";
 import { SkillMentionInput } from "@/modules/agent/SkillMentionInput";
@@ -97,6 +98,7 @@ function invocationTrigger(
 const EMPTY: Draft = {
   text: "",
   sessionRefs: [],
+  browser: undefined,
   images: [] as AgentImage[],
   files: [] as Array<{ kind: "file" | "dir"; path: string; name: string }>,
   localCommand: null,
@@ -106,6 +108,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const draft = useAgentStore((s) => s.drafts[session.id] ?? EMPTY);
   const connected = useAgentStore((s) => s.connection === "connected");
   const mobile = useAgentStore((s) => s.mobile);
+  const browserTask = useThreadBrowser(session.id);
   const workspace = useAgentStore((s) =>
     s.workspaces.find((w) => w.id === session.workspaceId),
   );
@@ -235,6 +238,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         historyDraft.current = {
           text: draft.text,
           sessionRefs: draft.sessionRefs,
+          browser: draft.browser,
           images: [...draft.images],
           files: [...(draft.files ?? [])],
           localCommand: draft.localCommand ?? null,
@@ -242,6 +246,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
       update({
         text: prompts[next],
         sessionRefs: [],
+        browser: undefined,
         images: [],
         files: [],
         localCommand: null,
@@ -558,7 +563,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         report(new Error("当前会话正在运行，请稍后执行命令"));
         return;
       }
-      if (original.images.length || original.files.length || draft.sessionRefs?.length) {
+      if (original.images.length || original.files.length || draft.sessionRefs?.length || draft.browser) {
         report(new Error("请先移除附件再执行会话命令"));
         return;
       }
@@ -626,6 +631,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
         "session.prompt",
         {
           text: finalText,
+          ...(draft.browser ? { browser: draft.browser } : {}),
           ...(draft.sessionRefs?.length ? { sessionRefs: draft.sessionRefs } : {}),
           images: original.images,
           queue: busy && (!steerNow || nativePi),
@@ -638,6 +644,8 @@ export function AgentComposer({ session }: { session: SessionView }) {
       setPasteNotice(null);
       if (useAgentStore.getState().drafts[session.id] === draft)
         update({ ...EMPTY, localCommand: null });
+      else if (draft.browser && useAgentStore.getState().drafts[session.id]?.browser === draft.browser)
+        update({ browser: undefined });
       input.current?.focus();
     } catch (error) {
       setSendError(error instanceof Error ? error.message : String(error));
@@ -913,6 +921,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
             })}
           </div>
         )}
+        {!mobile && <BrowserNotice task={browserTask} sessionId={session.id} grant={draft.browser} />}
         {!!draft.sessionRefs?.length && (
           <SessionReferences
             items={draft.sessionRefs}
@@ -1349,6 +1358,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                 </Select>
               );
             })}
+          {!mobile && !browserTask && <BrowserGrantButton sessionId={session.id} grant={draft.browser} disabled={busy || !connected || session.readOnly} />}
           {!mobile && (
             <VoiceInputButton
               disabled={!connected || session.readOnly}

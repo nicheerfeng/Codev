@@ -36,18 +36,19 @@ import {
 } from "@/modules/spaces";
 import {
   DEFAULT_SPACE_ID,
+  hasTabUnsavedChanges,
   TabSwitcherHud,
   useTabs,
   useWindowTitle,
   useWorkspaceCwd,
   useWorkspaceRoots,
 } from "@/modules/tabs";
-import { useTerminalFileDrop } from "@/modules/terminal";
+import { leafHasForegroundProcess, leafIds, useTerminalFileDrop } from "@/modules/terminal";
 import { ThemeProvider, useThemeFileEditing } from "@/modules/theme";
 import { useUpdaterScheduler } from "@/modules/updater";
 import { VcsModal } from "@/modules/vcs";
 import { useWorkspaceEnvStore } from "@/modules/workspace";
-import { agentClient } from "@/shared/host-rpc";
+import { agentClient, isBusy } from "@/shared/host-rpc";
 import { codevInstallStamp } from "@/shared/ipc";
 import { useOverlayLock } from "@/shared/overlay-lock";
 import { onAction } from "@tauri-apps/plugin-notification";
@@ -115,12 +116,6 @@ export default function App() {
     (state) => state.autoDownloadUpdates,
   );
   const updateCheckHours = usePreferencesStore((state) => state.updateCheckHours);
-  useUpdaterScheduler({
-    hydrated: prefsHydrated,
-    enabled: autoCheckUpdates,
-    autoDownload: autoDownloadUpdates,
-    hours: updateCheckHours,
-  });
   const agentConnected = useAgentStore(
     (state) => state.connection === "connected",
   );
@@ -176,6 +171,27 @@ export default function App() {
   } = useTabs(getLaunchDir() ? { cwd: getLaunchDir() } : undefined);
 
   const tabsRef = useRef(tabs);
+  const confirmInstall = useCallback(async (version: string) => {
+    await showMainWindow();
+    const leaves = tabsRef.current.filter(isTerminalTabKind).flatMap((tab) => leafIds(tab.paneTree));
+    const terminals = await Promise.all(leaves.map(leafHasForegroundProcess));
+    if (tabsRef.current.some(hasTabUnsavedChanges)) {
+      throw new Error("请先保存未保存的文件，再安装更新。");
+    }
+    const { sessions, views } = useAgentStore.getState();
+    const running = terminals.some(Boolean) ||
+      Object.values(sessions).some((session) => isBusy(views[session.id] ?? session));
+    return window.confirm(
+      `${running ? "正在运行的 Agent 或终端任务会中断。\n" : ""}确认退出 Codev 并安装 v${version}？`,
+    );
+  }, []);
+  useUpdaterScheduler({
+    hydrated: prefsHydrated,
+    enabled: autoCheckUpdates,
+    autoDownload: autoDownloadUpdates,
+    hours: updateCheckHours,
+    confirmInstall,
+  });
   const activeIdRef = useRef(activeId);
   const activeTab = tabs.find((t) => t.id === activeId);
   const terminalTabs = useMemo(() => tabs.filter(isTerminalTabKind), [tabs]);
@@ -393,6 +409,7 @@ export default function App() {
     newMarkdownTab,
     newHtmlTab,
     openWebTab,
+    disposeWebTab: paneHandles.disposeTab,
     updateTab,
     inheritedCwdForNewTab,
     selectDockTab: dock.selectDockTab,

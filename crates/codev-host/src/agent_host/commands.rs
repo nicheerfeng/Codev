@@ -282,6 +282,12 @@ impl Host {
             }
             "session.prompt" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                if !payload["browser"].is_null() {
+                    principal.require_desktop()?;
+                    if payload["steer"] == true || payload["queue"] == true || self.view(id)?.busy() {
+                        return Err("请在当前回合结束后发起浏览任务".into());
+                    }
+                }
                 let prepared = self.prepare_references(id, payload).await?;
                 let payload = prepared.as_ref();
                 let _providers = tokio::time::timeout(Duration::from_secs(20), self.provider_gate.read())
@@ -312,7 +318,17 @@ impl Host {
                         return Ok(json!({"accepted": true}));
                     }
                 }
-                self.accept_prompt(id, prepared.into_owned())?;
+                let mut item = prepared.into_owned();
+                // This marker is minted only by the host, never by the caller.
+                if let Some(fields) = item.as_object_mut() {
+                    fields.remove("browserSession");
+                    if principal.desktop && (!view.busy() || fields.get("queue") == Some(&Value::Bool(true))) {
+                        if let Some(session) = self.browser.session(id) {
+                            fields.insert("browserSession".into(), json!(session));
+                        }
+                    }
+                }
+                self.accept_prompt(id, item)?;
                 drop(_gate);
                 self.flush();
                 Ok(json!({"accepted": true}))
@@ -327,6 +343,7 @@ impl Host {
                 if managed && !matches!(self.view(id)?.state.as_str(), "working" | "compacting") {
                     return Ok(json!({}));
                 }
+                self.browser.finish(id, &runtime.instance);
                 self.adapter_cancel_turn(id, runtime).await?;
                 self.flush();
                 Ok(json!({}))
@@ -540,6 +557,7 @@ impl Host {
                             .and_then(Value::as_bool)
                             .unwrap_or(!view.binding.archived)
                     });
+                    if self.view(id)?.binding.archived { self.browser.remove(id); }
                 }
                 self.persist(id)?;
                 Ok(json!(self.view(id)?))
@@ -732,6 +750,7 @@ impl Host {
     ) -> Result<(), String> {
         let _refresh = self.native_refresh.lock().await;
         self.stop_runtime_async(id, false).await?;
+        self.browser.remove(id);
         self.opening.lock().await.remove(id);
         {
             let store = lock(&self.store);
@@ -1021,6 +1040,7 @@ impl Host {
             }
             let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
             if view.busy() {
+                if !payload["browser"].is_null() { return Err("浏览任务不能排队或插队".into()); }
                 let mut item = payload;
                 if let Some(obj) = item.as_object_mut() {
                     obj.insert("id".into(), json!(new_id()));
@@ -1139,6 +1159,7 @@ impl Host {
                     host.update(&id, None, |view| {
                         let mut item = payload;
                         if let Some(fields) = item.as_object_mut() {
+                            fields.remove("browser");
                             fields.entry("id").or_insert_with(|| json!(new_id()));
                         }
                         view.messages.retain(|m| !(m.raw_kind == "pending_user_echo" && item["id"] == m.id));
@@ -1157,6 +1178,7 @@ impl Host {
                     return;
                 }
                 if runtime.active_prompts.load(std::sync::atomic::Ordering::Acquire) == 0 {
+                    host.browser.finish(&id, &runtime.instance);
                     runtime.references.clear();
                 }
                 host.update(&id, Some(&runtime.instance), |v| {
@@ -1567,7 +1589,15 @@ impl Host {
         if runtime.closing.load(std::sync::atomic::Ordering::Acquire) {
             return Err("代理已断开，请重新连接".into());
         }
-        let message = text(&payload, "text");
+        if runtime.bridge.wire != Wire::Pi {
+            runtime.cancelled.store(false, std::sync::atomic::Ordering::Release);
+        }
+        let mut payload = payload;
+        let mut message = text(&payload, "text");
+        if !payload["browser"].is_null() || payload["browserSession"].is_string() {
+            self.start_browser(id, runtime, &payload["browser"], payload["browserSession"].as_str(), &mut message).await?;
+            payload["text"] = json!(message);
+        }
         let images = payload
             .get("images")
             .and_then(Value::as_array)
@@ -1590,9 +1620,6 @@ impl Host {
             }
             v.echo_prompt(&payload);
         });
-        if runtime.bridge.wire != Wire::Pi {
-            runtime.cancelled.store(false, std::sync::atomic::Ordering::Release);
-        }
         self.persist(id)?;
         let turn_id = new_id();
         self.vcs.suppress_turn_baseline(id, &turn_id);

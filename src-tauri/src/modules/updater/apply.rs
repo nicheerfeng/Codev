@@ -196,96 +196,11 @@ pub fn write_manifest(dir: &Path, manifest: &StagedManifest) -> Result<(), Strin
 }
 
 #[cfg(target_os = "windows")]
-const WINDOWS_SWAP_SCRIPT: &str = r#"param(
-  [Parameter(Mandatory=$true)][int]$CurrentPid,
-  [Parameter(Mandatory=$true)][string]$Mode,
-  [Parameter(Mandatory=$true)][string]$TargetExe,
-  [Parameter(Mandatory=$true)][string]$StagedFile,
-  [Parameter(Mandatory=$true)][string]$BackupExe
-)
+const WINDOWS_SWAP_SCRIPT: &str = concat!("\u{feff}", include_str!("apply-windows.ps1"));
 
-$ErrorActionPreference = 'Stop'
-$deadline = (Get-Date).AddSeconds(30)
-$exited = $false
-while ((Get-Date) -lt $deadline) {
-  if (-not (Get-Process -Id $CurrentPid -ErrorAction SilentlyContinue)) {
-    $exited = $true
-    break
-  }
-  Start-Sleep -Milliseconds 150
+pub fn install_error(staged: &Path) -> Option<String> {
+    fs::read_to_string(staged.with_file_name("install-error.txt")).ok()
 }
-if (-not $exited) {
-  exit 1
-}
-Start-Sleep -Milliseconds 200
-
-function Invoke-WithRetry {
-  param(
-    [Parameter(Mandatory=$true)][scriptblock]$Action,
-    [int]$Attempts = 20,
-    [int]$DelayMs = 250
-  )
-  for ($i = 1; $i -le $Attempts; $i++) {
-    try {
-      & $Action
-      return
-    } catch {
-      if ($i -eq $Attempts) { throw }
-      Start-Sleep -Milliseconds $DelayMs
-    }
-  }
-}
-
-try {
-  if ($Mode -eq 'portable') {
-    if (Test-Path -LiteralPath $BackupExe) {
-      Invoke-WithRetry -Action { Remove-Item -LiteralPath $BackupExe -Force }
-    }
-    $targetDir = Split-Path -Parent $TargetExe
-    $tempTarget = Join-Path $targetDir ((Split-Path -Leaf $TargetExe) + '.new')
-    if (Test-Path -LiteralPath $tempTarget) {
-      Remove-Item -LiteralPath $tempTarget -Force -ErrorAction SilentlyContinue
-    }
-    # Copy onto the target volume first so the final swap is a same-volume rename.
-    Copy-Item -LiteralPath $StagedFile -Destination $tempTarget -Force
-
-    $movedOld = $false
-    try {
-      if (Test-Path -LiteralPath $TargetExe) {
-        Invoke-WithRetry -Action { Move-Item -LiteralPath $TargetExe -Destination $BackupExe -Force }
-        $movedOld = $true
-      }
-      Invoke-WithRetry -Action { Move-Item -LiteralPath $tempTarget -Destination $TargetExe -Force }
-      Remove-Item -LiteralPath $StagedFile -Force -ErrorAction SilentlyContinue
-    } catch {
-      if (Test-Path -LiteralPath $tempTarget) {
-        Remove-Item -LiteralPath $tempTarget -Force -ErrorAction SilentlyContinue
-      }
-      if ($movedOld -and (Test-Path -LiteralPath $BackupExe)) {
-        if (Test-Path -LiteralPath $TargetExe) {
-          Remove-Item -LiteralPath $TargetExe -Force -ErrorAction SilentlyContinue
-        }
-        Move-Item -LiteralPath $BackupExe -Destination $TargetExe -Force -ErrorAction SilentlyContinue
-      }
-      throw
-    }
-    if (Test-Path -LiteralPath $BackupExe) {
-      Remove-Item -LiteralPath $BackupExe -Force -ErrorAction SilentlyContinue
-    }
-    Start-Process -FilePath $TargetExe | Out-Null
-  } elseif ($Mode -eq 'nsis') {
-    $proc = Start-Process -FilePath $StagedFile -ArgumentList '/S' -PassThru -Wait
-    if ($proc.ExitCode -ne 0) {
-      Start-Process -FilePath $StagedFile -Wait | Out-Null
-    }
-    if (Test-Path -LiteralPath $TargetExe) {
-      Start-Process -FilePath $TargetExe | Out-Null
-    }
-  }
-} finally {
-  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-}
-"#;
 
 #[cfg(target_os = "linux")]
 const LINUX_SWAP_SCRIPT: &str = r#"#!/bin/sh
@@ -330,6 +245,7 @@ fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
 pub fn spawn_in_place_update(
     mode: InstallMode,
     staged_file: &Path,
+    _target_version: &str,
     current_pid: u32,
 ) -> Result<(), String> {
     if cfg!(debug_assertions) {
@@ -341,8 +257,6 @@ pub fn spawn_in_place_update(
     if !staged_file.is_file() {
         return Err("本地预下载安装包已丢失，请重新下载".to_string());
     }
-
-    let cache_root = stage_cache_dir()?;
 
     #[cfg(target_os = "windows")]
     {
@@ -357,8 +271,9 @@ pub fn spawn_in_place_update(
             &std::env::current_exe().map_err(|e| format!("无法获取当前程序路径：{e}"))?,
         );
         let staged_clean = strip_windows_verbatim_prefix(staged_file);
-        let backup_exe = backup_exe_path(&current_exe);
-        let script_path = strip_windows_verbatim_prefix(&cache_root.join("codev-apply-update.ps1"));
+        let script_path = staged_clean.with_file_name("codev-apply-update.ps1");
+        fs::write(staged_clean.with_file_name("install-error.txt"), "上次更新未完成，请检查安装窗口后手动重试。")
+            .map_err(|e| format!("无法记录更新状态：{e}"))?;
         fs::write(&script_path, WINDOWS_SWAP_SCRIPT)
             .map_err(|e| format!("写入更新脚本失败：{e}"))?;
 
@@ -386,8 +301,8 @@ pub fn spawn_in_place_update(
             .arg(&current_exe)
             .arg("-StagedFile")
             .arg(&staged_clean)
-            .arg("-BackupExe")
-            .arg(&backup_exe)
+            .arg("-TargetVersion")
+            .arg(_target_version)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -410,7 +325,7 @@ pub fn spawn_in_place_update(
             .filter(|v| !v.trim().is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| "未检测到 APPIMAGE 环境变量".to_string())?;
-        let script_path = cache_root.join("codev-apply-update.sh");
+        let script_path = stage_cache_dir()?.join("codev-apply-update.sh");
         fs::write(&script_path, LINUX_SWAP_SCRIPT)
             .map_err(|e| format!("写入更新脚本失败：{e}"))?;
 

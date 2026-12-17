@@ -61,6 +61,7 @@ export function mergeReferences(...groups: (SessionReference[] | undefined)[]) {
 
 // Only parse the complete host-formatted trailer. Pasted addresses don't grant access.
 export function splitReferences(raw: string) {
+  raw = raw.replace(/\r?\n\r?\n<codev-browser>\r?\nFor this turn use the shared Codev browser only\.[^\r\n]*\r?\n<\/codev-browser>\s*$/, "");
   const marker = "\n\n<codev-references>\n";
   const end = raw.trimEnd().replace(/\r\n/g, "\n");
   const at = end.lastIndexOf(marker);

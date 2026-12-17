@@ -1,4 +1,5 @@
-export type { SessionReference, GrepMatch, SearchHit, TextLinePreview, TextLinePreviewWindow, PtySessionInfo } from "./generated/contracts";
+export { browserFocus, browserTabAction, onBrowserTabAction, browserTasks, browserControl, listenBrowserTasks, listenBrowserOpen } from "./browser";
+export type { BrowserTask, BrowserOpen, BrowserGrant, BrowserControl, SessionReference, GrepMatch, SearchHit, TextLinePreview, TextLinePreviewWindow, PtySessionInfo } from "./generated/contracts";
 export {
   AgentHostClient,
   agentClient,
