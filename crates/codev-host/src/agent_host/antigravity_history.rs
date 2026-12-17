@@ -105,11 +105,21 @@ fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, Ses
          COALESCE(CAST(strftime('%s', s.last_modified_time) AS INTEGER), 0) \
          FROM conversation_summaries s",
     ).map_err(|e| format!("无法读取 Antigravity CLI 会话（{}）：{e}", app_root.display()))?;
-    let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, u64>(3)?)))
-        .map_err(|e| e.to_string())?;
+    let rows = query.query_map([], |row| {
+        // Antigravity 用 0001-01-01 表示未初始化时间；负 Unix 秒按未知时间处理。
+        let updated_at = row.get::<_, i64>(3)?.max(0) as u64;
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, updated_at))
+    }).map_err(|e| e.to_string())?;
     let mut found = Vec::new();
     for row in rows {
-        let (native_id, raw_title, uris, updated_at) = row.map_err(|e| e.to_string())?;
+        let (native_id, raw_title, uris, updated_at) = match row {
+            Ok(summary) => summary,
+            Err(error @ (rusqlite::Error::InvalidColumnType(..) | rusqlite::Error::FromSqlConversionFailure(..))) => {
+                log::warn!("跳过字段异常的 Antigravity 会话索引记录：{error}");
+                continue;
+            }
+            Err(error) => return Err(error.to_string()),
+        };
         let Some(cwd) = workspace_path(&uris) else { continue };
         let path = app_root.join("conversations").join(format!("{native_id}.db"));
         if !path.is_file() { continue; }
@@ -513,6 +523,30 @@ mod tests {
             vec![("user", "你好"), ("assistant", "答复"), ("user", "再见")]);
         db.execute("UPDATE conversations_fts SET user_step_byte_offsets = ?1", [b"[[1,1]]".as_slice()]).unwrap();
         assert!(read_index(&db, "session", None).is_err());
+    }
+
+    #[test]
+    fn discovers_valid_history_alongside_unset_dates_and_malformed_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let uri = json!([url::Url::from_directory_path(root).unwrap().to_string()]).to_string();
+        let db = Connection::open(index_path(root)).unwrap();
+        db.execute_batch(
+            "CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, last_modified_time TEXT);
+             CREATE TABLE conversations_fts (conversation_id TEXT, user_body TEXT, agent_body TEXT);
+             INSERT INTO conversation_summaries VALUES ('broken', '', NULL, NULL);",
+        ).unwrap();
+        std::fs::create_dir(root.join("conversations")).unwrap();
+        for (id, time) in [("unset", "0001-01-01 00:00:00+00:00"), ("valid", "2026-01-01T00:00:00Z")] {
+            std::fs::write(root.join("conversations").join(format!("{id}.db")), b"").unwrap();
+            db.execute("INSERT INTO conversation_summaries VALUES (?1, ?1, ?2, ?3)", params![id, uri, time]).unwrap();
+            db.execute("INSERT INTO conversations_fts VALUES (?1, 'hello', '')", [id]).unwrap();
+        }
+        let found = discover_source(root, "antigravity-cli").unwrap();
+        let times: BTreeMap<_, _> = found.into_iter().map(|(_, s)| (s.title, s.updated_at)).collect();
+        assert_eq!(times.len(), 2);
+        assert_eq!(times["unset"], 0);
+        assert_eq!(times["valid"], 1_767_225_600);
     }
 
     #[test]

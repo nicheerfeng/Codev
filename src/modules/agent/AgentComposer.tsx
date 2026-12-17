@@ -503,7 +503,8 @@ export function AgentComposer({ session }: { session: SessionView }) {
         report(new Error("请先移除附件再执行会话命令"));
         return;
       }
-      setSending(true);
+      // 压缩由主机异步执行，不占用普通消息的发送锁。
+      if (local === "fork") setSending(true);
       try {
         if (local === "compact") {
           recordPrompt(original.text);
@@ -551,14 +552,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
           setTrigger(null);
         }
       } catch (error) {
-        if (
-          local === "compact" &&
-          !useAgentStore.getState().drafts[session.id]?.text
-        )
-          update({ ...EMPTY, text: original.text, localCommand: "compact" });
         report(error);
       } finally {
-        setSending(false);
+        if (local === "fork") setSending(false);
       }
       return;
     }

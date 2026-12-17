@@ -56,6 +56,7 @@ export function shareMessage(
     previous.text === next.text &&
     previous.thinking === next.thinking &&
     previous.status === next.status &&
+    previous.rawKind === next.rawKind &&
     previous.streaming === next.streaming &&
     previous.toolName === next.toolName &&
     previous.toolCallId === next.toolCallId &&

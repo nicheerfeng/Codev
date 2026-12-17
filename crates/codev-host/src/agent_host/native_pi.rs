@@ -1,7 +1,7 @@
 use super::{
     bridge::{lock, Wire},
     coordinator::{Host, Runtime},
-    history,
+    history, pi_compaction,
     protocol::*,
 };
 use serde_json::{json, Value};
@@ -299,7 +299,7 @@ impl Host {
             }
             let context_missing_or_zero = v.context.is_null()
                 || v.context.get("tokens").and_then(Value::as_u64) == Some(0);
-            if context_missing_or_zero {
+            if context_missing_or_zero && v.context["pendingUsage"] != true && v.context["estimated"] != true {
                 if let Some(usage) = tail_usage {
                     v.context = build_context_value(&usage, model_for_context(v));
                 }
@@ -556,26 +556,26 @@ impl Host {
                         if part.created_at == 0 {
                             part.created_at = now_ms();
                         }
-                        if let Some(pi) = runtime.pi_state() {
-                            let mut tracked = lock(&pi.steering);
-                            if let Some(index) = tracked.iter().position(|item| {
-                                item["text"].as_str() == Some(part.text.as_str()) && item["images"].as_array().map_or(0, Vec::len) == part.images.len()
-                            }) {
-                                tracked.remove(index);
-                            }
-                        }
                         part.raw_kind = "confirmed_user".into();
                         part.source_event_id = None;
                         if let Some(pending) = v.messages.iter_mut().find(|old| {
-                            old.role == "user"
-                                && old.raw_kind == "pending_user_echo"
-                                && old.text == part.text
-                                && old.images.len() == part.images.len()
+                            old.role == "user" && old.raw_kind == "pending_user_echo"
+                                && old.text == part.text && old.images.len() == part.images.len()
                         }) {
                             pending.raw_kind = "confirmed_user".into();
-                        } else {
-                            v.messages.push(part);
+                            continue;
                         }
+                        if let Some(pi) = runtime.pi_state() {
+                            let mut tracked = lock(&pi.steering);
+                            if let Some(index) = tracked.iter().position(|q| {
+                                q["text"] == part.text && q["images"].as_array().map_or(0, Vec::len) == part.images.len()
+                            }) {
+                                let item = tracked.remove(index);
+                                part.id = text(&item, "id");
+                                v.messages.retain(|m| m.id != part.id);
+                            }
+                        }
+                        v.messages.push(part);
                     }
                 }
             }
@@ -773,18 +773,35 @@ impl Host {
                     }
                 }
             }
+            "queue_update" => {
+                // A shrinking native queue is not proof of delivery. Wait for message_end.
+                if let Some(entries) = frame["steering"].as_array() {
+                    for m in v.messages.iter_mut().filter(|m| m.raw_kind == "pending_steer") {
+                        if entries.iter().any(|s| s == &m.text) { m.status = "queued".into(); }
+                    }
+                }
+            }
             "auto_compaction_start" | "compaction_start" => {
                 if let Some(pi) = runtime.pi_state() {
                     pi.compacting.store(true, std::sync::atomic::Ordering::Release);
                 }
-                if v.state != "stopping" { v.state = "compacting".into(); }
+                if v.state != "stopping" && !pi_compaction::manual(v) {
+                    pi_compaction::begin(v, false);
+                }
             }
             "auto_compaction_end" | "compaction_end" => {
+                if pi_compaction::manual(v) { return; }
                 if let Some(pi) = runtime.pi_state() {
                     pi.compacting.store(false, std::sync::atomic::Ordering::Release);
                 }
                 if v.state == "compacting" {
-                    if runtime.pi_state().is_some_and(|pi| pi.running.load(std::sync::atomic::Ordering::Acquire)) {
+                    let error = frame["errorMessage"].as_str().or_else(|| frame["error"].as_str());
+                    let aborted = frame["aborted"] == true;
+                    pi_compaction::finish(v, &frame["result"], aborted, error);
+                    if (aborted || error.is_some()) && frame["willRetry"] != true && !v.queue.is_empty() {
+                        v.queue_paused = true;
+                    }
+                    if frame["willRetry"] == true || runtime.pi_state().is_some_and(|pi| pi.running.load(std::sync::atomic::Ordering::Acquire)) {
                         v.state = "working".into();
                     } else {
                         v.state = "idle".into();
@@ -886,7 +903,7 @@ impl Host {
                                     view.state = "working".into();
                                     view.binding.updated_at = now();
                                     view.revision += 1;
-                                    view.queue.remove(0)
+                                    view.take_next_prompt()
                                 });
                             if popped.is_some() {
                                 state.dirty.insert(id.clone());

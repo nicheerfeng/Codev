@@ -106,8 +106,8 @@ impl Host {
                     .get("content")
                     .and_then(Value::as_str)
                     .ok_or("缺少文件内容")?
-                    .as_bytes()
-                    .to_vec();
+                    .to_owned();
+                let encoding = payload.get("encoding").and_then(Value::as_str).map(str::to_owned);
                 let expected_etag = payload
                     .get("expectedEtag")
                     .and_then(Value::as_str)
@@ -115,9 +115,10 @@ impl Host {
                 let expected_mtime = payload.get("expectedMtime").and_then(Value::as_u64);
                 let fs = self.fs.clone();
                 let res = tokio::task::spawn_blocking(move || {
-                    fs.write_file(
+                    fs.write_text(
                         &canonical,
                         &content,
+                        encoding.as_deref(),
                         expected_etag.as_deref(),
                         expected_mtime,
                     )

@@ -168,6 +168,9 @@ impl Host {
                 }
             }
             self.update(id, Some(&runtime.instance), |v| {
+                if v.state == "compacting" {
+                    super::pi_compaction::finish(v, &Value::Null, true, None);
+                }
                 v.state = SessionPhase::Stopping.as_str().into();
                 if adapter == HarnessAdapter::Pi {
                     // 仅当队列中已有待发送消息时暂停自动出队，避免空队列停止留下“永久暂停”暗雷。
@@ -239,6 +242,7 @@ impl Host {
         }
         if !restored.is_empty() {
             self.update(id, Some(&runtime.instance), |view| {
+                view.messages.retain(|m| !(m.raw_kind == "pending_steer" && restored.iter().any(|q| q["id"] == m.id)));
                 view.queue.splice(..0, restored).for_each(drop);
                 view.queue_paused = true;
             });
@@ -266,22 +270,7 @@ impl Host {
         let view = self.view(id)?;
         let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
         match adapter {
-            HarnessAdapter::Pi => {
-                if view.state != SessionPhase::Working.as_str() || view.queue_paused {
-                    return Ok(false);
-                }
-                let msg_text = text(&item, "text");
-                let imgs = item.get("images").and_then(Value::as_array).cloned().unwrap_or_default();
-                let wire_imgs = super::history::prompt_wire_images(&imgs);
-                let pi = runtime.pi_state().ok_or("非 Pi 运行时")?;
-                let id = new_id();
-                lock(&pi.steering).push(json!({"id": id, "text": msg_text, "images": imgs, "steer": true}));
-                if let Err(error) = runtime.bridge.request("steer", json!({"message": msg_text, "images": wire_imgs}), Duration::from_secs(8)).await {
-                    lock(&pi.steering).retain(|item| item["id"].as_str() != Some(id.as_str()));
-                    return Err(error);
-                }
-                Ok(true)
-            }
+            HarnessAdapter::Pi => self.steer_pi(id, runtime, &item, false).await,
             _ if adapter.supports_live_steer(runtime) => {
                 self.schedule_prompt(id.into(), item);
                 Ok(true)

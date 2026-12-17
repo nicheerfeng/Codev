@@ -1,4 +1,6 @@
 pub mod modules;
+mod window_activation;
+use window_activation::show_main_window;
 #[cfg(target_os = "windows")]
 mod window_material;
 
@@ -544,19 +546,8 @@ fn queue_open_target(app: &tauri::AppHandle, target: LaunchTarget) {
             .expect("PendingOpenTargets mutex poisoned")
             .push(payload);
     }
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.set_focus();
-    }
+    show_main_window(app);
     let _ = app.emit("codev:open-target", ());
-}
-
-fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.unminimize();
-        let _ = main.set_focus();
-    }
 }
 
 pub(crate) fn shutdown_app_states(app: &tauri::AppHandle) {
@@ -714,6 +705,11 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let launch = parse_launch_target();
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "windows")]
+    if launch.dir.is_some() || !launch.files.is_empty() {
+        window_activation::allow_existing_instance_foreground(&context.config().identifier);
+    }
     let cli_dir = launch.dir.clone();
     workspace::init_launch_cwd(cli_dir.as_deref());
 
@@ -877,7 +873,7 @@ pub fn run() {
             web::web_child_prune,
             codev_quit,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, event| {
             match event {

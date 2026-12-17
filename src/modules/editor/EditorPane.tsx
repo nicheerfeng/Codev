@@ -50,7 +50,6 @@ import {
   FilePreviewPane,
   getPreviewKind,
 } from "./FilePreviewPane";
-import { shouldUseLargeStructuredTextPreview } from "./lib/largeStructuredText";
 
 export type { EditorPaneHandle };
 
@@ -119,7 +118,7 @@ export const EditorPane = memo(
       onDirtyChange,
     });
     useEffect(() => {
-      if (doc.status === "binary" || doc.status === "ready") {
+      if (doc.status === "binary" || doc.status === "ready" || doc.status === "toolarge") {
         rememberFilePreview(
           path,
           doc.status === "binary" && !getPreviewKind(path),
@@ -367,7 +366,7 @@ export const EditorPane = memo(
     }, [doc.status, emitSearchStatus]);
 
     useImperativeHandle(
-      ref,
+      doc.status === "toolarge" ? null : ref,
       () => ({
         setQuery: (query: string, options = { caseSensitive: false }) => {
           const changed =
@@ -519,21 +518,19 @@ export const EditorPane = memo(
         </div>
       );
     }
-    if (doc.status === "binary" || doc.status === "toolarge") {
+    if (doc.status === "toolarge") {
+      return (
+        <FilePreviewPane
+          ref={ref}
+          path={path}
+          textOnly
+          onOpenFull={doc.size <= FORCE_READ_LIMIT ? openAnyway : undefined}
+          onDirtyChange={onDirtyChange}
+        />
+      );
+    }
+    if (doc.status === "binary") {
       const ext = path.split(".").pop()?.toLowerCase() ?? "";
-      const isLargeStructuredText =
-        doc.status === "toolarge" &&
-        shouldUseLargeStructuredTextPreview(path, doc.size);
-      if (isLargeStructuredText) {
-        return (
-          <FilePreviewPane
-            ref={ref}
-            path={path}
-            textOnly
-            onDirtyChange={onDirtyChange}
-          />
-        );
-      }
       const isImage = [
         "png",
         "jpg",
@@ -591,18 +588,11 @@ export const EditorPane = memo(
         );
       }
 
-      const canForce =
-        doc.status === "toolarge" && doc.size <= FORCE_READ_LIMIT;
       return (
         <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-          <div className="text-sm text-foreground">
-            {doc.status === "binary"
-              ? "无法在 Codev 中预览此文件"
-              : "File too large"}
-          </div>
+          <div className="text-sm text-foreground">无法在 Codev 中预览此文件</div>
           <div className="text-xs text-muted-foreground">
-            {formatBytes(doc.size)} ·{" "}
-            {canForce ? "syntax features disabled" : "可使用系统默认应用打开"}
+            {formatBytes(doc.size)} · 可使用系统默认应用打开
           </div>
           <button
             type="button"
@@ -611,15 +601,6 @@ export const EditorPane = memo(
           >
             用默认应用打开
           </button>
-          {canForce && (
-            <button
-              type="button"
-              onClick={openAnyway}
-              className="mt-2 rounded-md border border-border bg-muted/60 px-3 py-1 text-xs text-foreground hover:bg-accent"
-            >
-              Open anyway
-            </button>
-          )}
         </div>
       );
     }

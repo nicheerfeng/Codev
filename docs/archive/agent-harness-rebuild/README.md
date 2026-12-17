@@ -1,12 +1,13 @@
-# Codev Agent Harness 重构
+# Codev Agent Harness 重构（历史归档）
 
-本目录保存用户批准的三段设计、实施记录和审核使用说明。
+> **归档说明**：本目录记录 1.2.x 期间 Agent Harness 三段重构、优化升级与 Pi Rust 初版接入的历史设计与核验记录，仅用于追溯演进原因，**不作为当前架构或开发约束**。当前架构请见 [CODEV.md](../../../CODEV.md)，现行 Agent 使用说明请见 [docs/guides/agent-usage.md](../../guides/agent-usage.md)。
 
 - [方案一：Rust 主机底座](01-底座重置与Rust-Agent-Host.md)
 - [方案二：统一 Agent 界面](02-统一Agent-UI与Harness适配层.md)
 - [方案三：手机远程与历史兼容](03-手机远程与兼容迁移.md)
 - [实施与核验记录](04-开发与核验记录.md)
-- [Pi Rust 独立运行器接入设计（待排期）](07-Pi-Rust独立运行器接入设计.md)
+- [Agent 系统优化升级方案](05-Agent系统优化升级方案.md)
+- [Pi Rust 独立运行器初版接入设计（已落地）](07-Pi-Rust独立运行器接入设计.md)
 
 ## 当前架构
 

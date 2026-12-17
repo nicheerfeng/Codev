@@ -1,6 +1,6 @@
 import { ContextMenuItem } from "@/components/ui/context-menu";
+import { useAgentStore } from "@/modules/agent";
 import { usePluginStore } from "@/modules/plugins";
-import { agentClient, HOST_OPS, type Workspace } from "@/shared/host-rpc";
 import { COMPACT_ITEM } from "@/shared/ui-primitives";
 import { requestAgentProject } from "@/shared/workspace-org";
 import { toast } from "sonner";
@@ -15,8 +15,9 @@ export function AgentProjectMenuItems({
   const enabled = usePluginStore((state) => state.enabled["agent-host"]);
   const handleSelect = () => {
     requestAgentProject(cwd);
-    void agentClient
-      .request<Workspace>(HOST_OPS.workspaceAdd, { path: cwd })
+    void useAgentStore
+      .getState()
+      .addWorkspace(cwd)
       .then((workspace) => {
         if (workspace?.cwd) requestAgentProject(workspace.cwd);
       })

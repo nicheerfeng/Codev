@@ -1,10 +1,10 @@
 # Codev 远程全能力工作台：宏观到微观架构与落地规划
 
-- **文档状态**：定稿待审（作为 `Twork-rebuild` 远程全能力长程迭代的唯一权威实施蓝图）
+- **文档状态**：M1–M4 远端能力主体已落地；架构定型已修订为 **Shared Core + Dual Shell**（见 1.2 节与第七节），后端 PTY 单核收口专项方案已独立拆分至 **[pty-unification-architecture.md](./pty-unification-architecture.md)**（待技术专家审核）
 - **所属分支**：`Twork-rebuild`（基线 `600f673`）
 - **前序关联**：
-  - [00-重构总览与断点记录.md](./00-重构总览与断点记录.md)
-  - [01-远程全能力映射与无限制交互设计方案.md](./01-远程全能力映射与无限制交互设计方案.md)（Phase 1 根因定位完整继承，Phase 2 架构升级收口至本文档）
+  - [00-重构总览与断点记录.md](../archive/twork-rebuild/00-重构总览与断点记录.md)
+  - [01-远程全能力映射与无限制交互设计方案.md](../archive/twork-rebuild/01-远程全能力映射与无限制交互设计方案.md)（Phase 1 根因定位完整继承，Phase 2 架构升级收口至本文档）
 
 ---
 
@@ -19,9 +19,11 @@ Codev 的远程访问不是「只读手机旁观看板」，而是把主力机�
 3. **跨端真共享**：主力机与另一台电脑共享同一个 `Arc<Host>` 运行态——工作区、Agent 会话、打开的终端 PTY 均可实时镜像接管，远端断网不杀进程、恢复后无损续传。
 4. **单核心、单前端壳、零双轨漂移**：拒绝“桌面一套后端、远端另一套后端”与“桌面一套 UI、远端另拼一套残血 UI”的维护债。
 
-### 1.2 最终架构定型：**Single Core + Direct Local / Tri-Plane Remote + Unified Shell**
+### 1.2 最终架构定型：**Single Core + Direct Local / Tri-Plane Remote + Shared Core / Dual Shell（2026-12 修订）**
 
-放弃“强行让桌面端也全部走 HTTP/WS”的形式统一，也放弃“双后端 + 双前端”的局部补丁，定型为经过业界同栈项目验证的全局最优形态：
+> **口径锁定说明**：原方案曾规划将前端合并为单一 `CodevApp` 壳并废弃 `MobileApp.tsx`。经对照实际源码耦合度（桌面 `App.tsx` 与 `explorer`/`editor`/`tabs` 深度绑定 30+ 处 Tauri 原生 API，`src/mobile/` 仅 ~1,634 行且已 100% 复用 Agent/VCS/Forge/Theme/语言高亮）权衡后，**正式定型为「后端单核收口 + 前端 Shared Core + Dual Shell（共享业务与渲染组件 + 桌面/远端双外壳）」**，避免为强拆桌面壳引入大范围功能回归。后续前端演进聚焦下沉共享阅读预览组件与补齐远端高频体验（多文件标签、接通已有 `fs.search`/`fs.grep`），不再以删除 `MobileApp.tsx` 为目标。
+
+以下架构图保留后端单核与三数据平面北极星形态（前端由原 Unified Shell 演进为 Dual Shell 共享同一 Transport/Core 层）：
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -414,18 +416,31 @@ pnpm cargo build -p codev-host --bin codev-server
 - [x] **M1-5** 补齐 M1 回归测试并通过全部门禁（`pnpm contracts:check`、`pnpm check-types`、`pnpm check-boundaries`、`pnpm test` 95/511、`pnpm build`、`pnpm cargo clippy -D warnings`、`pnpm cargo test --workspace` 253 tests、`codev-server` 构建全绿）
 
 ### Milestone 2：后端核心下沉 `codev-host` + 三数据平面（P1）
-- [x] **M2-A** 拆分 `CodevCore` 与 `NetworkService` 初始化解耦 + `WorkspaceRegistry` / `FsService` 下沉 `codev-host`（含桌面+远端统一乐观锁）+ 控制面 `fs.*` 契约 + HTTP `/v1/fs/blob` & `/v1/fs/text` & `/v1/fs/upload` + `HttpOnly` Cookie + `FsWatch` 100ms 防抖
-- [x] **M2-B** `PtyManager` 下沉 `codev-host` + 256 KiB 有界回放 RingBuffer + 单控制端防 `resize` 互抢 + 二进制 `/v1/pty/{id}/ws` + 桌面端进程内直通复用
-- [x] **M2-C** `HostAppDb` 下沉 `codev-host` + `/v1/ws` 有界背压（64 帧）与 `sinceSeq` 增量回放 + `host.remote.disconnect_all` 熔断开关
+- [x] **M2-A** 拆分 `CodevCore` 与 `NetworkService` 初始化解耦 + `crates/codev-host` 新增 `WorkspaceRegistry` / `FsService` + 控制面 `fs.*` 契约 + HTTP `/v1/fs/blob` & `/v1/fs/text` & `/v1/fs/upload` + `HttpOnly` Cookie + `FsWatch` 100ms 防抖 + 桌面 `fs_write_file` 接入 `FsService` 乐观锁（注：桌面其余 `fs`/`workspace` 尚未删除切换，见第七节）
+- [x] **M2-B** `crates/codev-host` 新增 `PtyManager` + 256 KiB 有界回放 RingBuffer + 单控制端防 `resize` 互抢 + 二进制 `/v1/pty/{id}/ws`（注：仅接通远端 PTY，桌面 `PtyState` 尚未切入 `PtyManager`，见第七节）
+- [x] **M2-C** `crates/codev-host` 新增 `HostAppDb` + `/v1/ws` 有界背压（64 帧）与 `sinceSeq` 增量回放 + `host.remote.disconnect_all` 熔断开关（注：桌面 `AppDb` 与 `HostAppDb` 尚未合并，见第七节）
 - [x] **M2-D** M2 全量单测/集成测试与 `codev-server` 独立构建验收（Rust clippy 零警告、260 tests 全绿、`codev-server` 独立构建、`pnpm contracts:check` 一致）
 
-### Milestone 3：前端统一壳（`Transport` + `PlatformAdapter` + `CodevApp`）（P1）
-- [x] **M3-A** `src/shared/transport/` 三态抽象（`WebRemoteTransport` 三数据平面 + `configureRemoteDesktopTransport`）
+### Milestone 3：远端传输层与全能力前端工作台（P1）
+- [x] **M3-A** `src/shared/transport/` 抽象（`WebRemoteTransport` 三数据平面 + `configureRemoteDesktopTransport`；注：`TauriLocalTransport` 与 `src/shared/ipc/*` 收口尚未落地，见第七节）
 - [x] **M3-B** `src/shared/platform/`（能力探测与 Host/Device 状态分层）+ `RemoteDirectoryPickerModal` + 编辑器 `409 Conflict` 冲突处理条
-- [x] **M3-C** 响应式远端全能力工作台（`MobileApp.tsx` + `RemoteFilesWorkspace.tsx` + `RemoteTerminalWorkspace.tsx`：保活切换 Agent/文件/终端/Git/Forge、宽窄屏自适应、Cookie 自动签发、明文 HTTP 安全提示）
+- [x] **M3-C** 响应式远端全能力工作台（`MobileApp.tsx` + `RemoteFilesWorkspace.tsx` + `RemoteTerminalWorkspace.tsx`：保活切换 Agent/文件/终端/Git/Forge、宽窄屏自适应、Cookie 自动签发、明文 HTTP 安全提示；注：未合并入 `App.tsx` 为统一 `CodevApp`，见第七节）
 
 ### Milestone 4：Tailscale Serve HTTPS + 纵深安全 + 远端桌面壳（P2）
 - [x] **M4-1** `tailscale.rs` 强化（Windows 3.5s 超时/进程组清理/stderr 脱敏/`tailscale serve` 探测）+ `server.rs` 可信 Serve 本地代理 SSO 身份校验适配
 - [x] **M4-2** `RemoteSettingsPanel.tsx` HTTPS 优先入口、一键复制 `tailscale serve` 命令与一键熔断断开（`host.remote.disconnect_all`）
-- [x] **M4-3**（可选）预留 `configureRemoteDesktopTransport` 原生桌面壳连远端主机传输入口
+- [x] **M4-3**（可选）预留 `configureRemoteDesktopTransport` 原生桌面壳连远端主机传输入口（UI 切换入口尚未接入）
 - [ ] **M4-4** 合入主干前 `be08fb8` 历史清洗复核（保留至正式合并 `main` 前由用户确认）
+
+---
+
+## 七、原设计与实际落地差异（真实技术债）
+
+> **校准说明**：Milestone 1–4 实施时优先保证了“远端功能可用 + 桌面零回归”，因此在 `crates/codev-host` 与 `src/mobile/` 中**并行实现了新能力**，而未对 `src-tauri` 原有桌面底座与 `src/app/App.tsx` 做破坏性替换。以下技术债需如实保留，防止后续误以为已完成“单核心 + 单壳”收口：
+
+| 目标维度 | 原方案设计 | 实际落地现状（1.3.0） | 遗留差距与后续收口条件 |
+| --- | --- | --- | --- |
+| **后端单一实现（FS / Workspace / AppDb）** | `fs`、`workspace`、`app_db` 全部下沉 `crates/codev-host`，`src-tauri` 仅保留薄转发 | `crates/codev-host` 新建了一套 `fs`/`workspace`/`app_db`，但 `src-tauri/src/modules/{fs,workspace.rs,app_db.rs}` 仍完整保留并服务桌面端；桌面仅 `fs_write_file` 与 `text_codec` 复用 `codev-host` | 需先补齐 `codev-host` 对桌面独有能力（WSL 路径/环境变量、文件传输队列、属性增量扫描、Parquet、结构化记事本表）的支持，再逐步替换 `src-tauri` 实现并合并单一 `WorkspaceRegistry` |
+| **桌面与远端 PTY 跨端复用** | 桌面 `pty_open` 复用 `codev-host::pty::PtyManager`，实现主力机与远端实时镜像同一终端 | 桌面仍由 `src-tauri/src/modules/pty/`（`PtyState` + `Session` + `da_filter` + `shell_init`）独立管理；远端由 `crates/codev-host/src/pty/`（`PtyManager`）独立管理；两者仅共用 `codev_host::proc::job::ProcessJob` | **已产出专项落地方案**：详见 [pty-unification-architecture.md](./pty-unification-architecture.md)（含 Phase 1 单向实时接管、`resolve_shell` 安全白名单、`WorkspaceRegistry` 权限隔离、OSC 133/UTF-8 保护与 ANSI 安全背压），待技术专家审核后执行 |
+| **前端形态（已修订为 Shared Core + Dual Shell）** | 原方案计划废弃 `MobileApp.tsx`，将 `src/app/App.tsx` 改造为响应式统一 `CodevApp`，`/` 直接返回 `index.html` | 桌面走 `index.html` → `src/app/App.tsx` → `src/shared/ipc/*`；远端走 `server.rs` `/` 307 重定向至 `mobile.html` → `src/mobile/MobileApp.tsx` + `RemoteFilesWorkspace` + `RemoteTerminalWorkspace` → `WebRemoteTransport`，且 Agent/VCS/Forge/Theme 已 100% 复用 | **架构口径已正式修订为 Shared Core + Dual Shell**（不再强删 `MobileApp.tsx`）：后续只需下沉共享 Markdown/大文本/HTML 预览组件，并为 `RemoteFilesWorkspace` 补齐多文件标签与已有 `fs.search`/`fs.grep` 接入 |
+| **原生桌面壳连远端（`RemoteDesktopTransport`）** | 桌面壳提供切换远程主机入口 | 仅在 `src/shared/transport/index.ts` 预留 `configureRemoteDesktopTransport()` 函数，无桌面 UI 切换入口，也未接通桌面主工作区组件 | 依赖上述前端统一 `Transport` 收口完成后再接通 |

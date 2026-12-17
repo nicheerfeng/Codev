@@ -1,6 +1,8 @@
 //! Shared host filesystem service (tree, file I/O with optimistic locking, mutate,
 //! grep/search, watch with 100ms batch debounce, and MIME sniffing for Plane C streaming).
 
+pub mod text_codec;
+
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -59,6 +61,7 @@ pub struct TextReadResult {
     pub mtime: u64,
     pub etag: String,
     pub binary: bool,
+    pub encoding: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -374,12 +377,11 @@ impl FsService {
         }
         let bytes = fs::read(path).map_err(|e| e.to_string())?;
         let etag = sha256_hex(&bytes);
-        let is_binary = bytes.iter().take(8192).any(|&b| b == 0) || std::str::from_utf8(&bytes).is_err();
-        let content = if is_binary {
-            String::new()
-        } else {
-            String::from_utf8(bytes).unwrap_or_default()
-        };
+        let decoded = text_codec::decode_file(bytes);
+        let is_binary = decoded.is_none();
+        let (content, encoding) = decoded
+            .map(|(text, encoding)| (text, Some(encoding)))
+            .unwrap_or_default();
         Ok(TextReadResult {
             path: to_canon(path),
             content,
@@ -387,7 +389,27 @@ impl FsService {
             mtime: mtime_millis(&meta),
             etag,
             binary: is_binary,
+            encoding,
         })
+    }
+
+    pub fn write_text(
+        &self,
+        target: &Path,
+        content: &str,
+        encoding: Option<&str>,
+        expected_etag: Option<&str>,
+        expected_mtime: Option<u64>,
+    ) -> Result<WriteFileResult, WriteFileError> {
+        let bytes = match encoding {
+            None | Some("UTF-8") => std::borrow::Cow::Borrowed(content.as_bytes()),
+            Some(label) => std::borrow::Cow::Owned(
+                text_codec::TextCodec::from_label(label)
+                    .and_then(|codec| codec.encode_file(content))
+                    .map_err(WriteFileError::Io)?,
+            ),
+        };
+        self.write_file(target, &bytes, expected_etag, expected_mtime)
     }
 
     /// Unified atomic write with optional optimistic concurrency check (`expected_etag` / `expected_mtime`).

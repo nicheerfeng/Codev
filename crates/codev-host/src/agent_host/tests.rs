@@ -2378,7 +2378,7 @@ async fn pi_manual_compact_allows_queuing_without_blocking_and_auto_dispatches_o
                         let _ = tx.send(req_id.clone());
                     }
                     let _ = rx_release_compact.recv();
-                    responder.resolve_test(&req_id, Ok(json!({"compacted": true})));
+                    responder.resolve_test(&req_id, Ok(json!({"tokensBefore":800,"estimatedTokensAfter":120})));
                 }
                 "get_state" => responder.resolve_test(&req_id, Ok(json!({"isStreaming": false, "isCompacting": false, "model": {"provider": "openai", "id": "gpt-5", "name": "GPT-5"}}))),
                 "get_available_models" => responder.resolve_test(&req_id, Ok(json!({"models": [{"provider": "openai", "id": "gpt-5", "name": "GPT-5"}]}))),
@@ -2444,7 +2444,10 @@ async fn pi_manual_compact_allows_queuing_without_blocking_and_auto_dispatches_o
     assert_eq!(host.view(&sid).unwrap().queue.len(), 1);
     assert!(!host.view(&sid).unwrap().queue_paused);
 
-    // Complete compaction; queued prompt must auto-dispatch immediately.
+    // Pi Rust emits compaction_end before returning the manual RPC response.
+    host.handle_frame(&sid, &runtime, json!({"type":"compaction_end", "reason":"manual", "result":{"estimatedTokensAfter":120}}));
+    assert_eq!(host.view(&sid).unwrap().state, "compacting");
+    assert_eq!(host.view(&sid).unwrap().queue.len(), 1);
     tx_release_compact.send(()).unwrap();
     compact_task.await.unwrap().expect("compact should succeed");
 
@@ -2453,6 +2456,46 @@ async fn pi_manual_compact_allows_queuing_without_blocking_and_auto_dispatches_o
         .expect("queued prompt should auto-dispatch after manual compact finishes")
         .expect("prompt text");
     assert_eq!(dispatched, "run-after-compact");
+    let view = host.view(&sid).unwrap();
+    assert_eq!(view.context["tokens"], 120);
+    assert_eq!(view.messages.iter().filter(|m| m.text == dispatched).count(), 1);
+}
+
+#[tokio::test]
+async fn pi_queue_steer_projects_until_native_echo_and_restores_rejected_item() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "pi", "queue").unwrap();
+    let (runtime, rx) = attach_runtime(&host, &sid, Wire::Pi);
+    host.handle_frame(&sid, &runtime, json!({"type":"agent_start"}));
+    for fail in [false, true] {
+        host.accept_prompt(&sid, json!({"queue":true,"text":"next"})).unwrap();
+        let item = host.view(&sid).unwrap().queue[0].clone();
+        let send = host.steer_pi(&sid, &runtime, &item, true);
+        let respond = async {
+            tokio::task::yield_now().await;
+            let req = rx.try_recv().unwrap();
+            let view = host.view(&sid).unwrap();
+            assert!(view.queue.is_empty());
+            assert_eq!(view.messages.last().unwrap().id, item["id"]);
+            runtime.bridge.resolve_test(req["id"].as_str().unwrap(), if fail {
+                Err("rejected".into())
+            } else { Ok(json!({"disposition":"queued"})) });
+        };
+        let (result, _) = tokio::join!(biased; send, respond);
+        assert_eq!(result.is_err(), fail);
+        if fail {
+            assert_eq!(host.view(&sid).unwrap().queue, vec![item]);
+        } else {
+            host.handle_frame(&sid, &runtime, json!({"type":"queue_update","steering":["next"]}));
+            assert_eq!(host.view(&sid).unwrap().messages[0].status, "queued");
+            host.handle_frame(&sid, &runtime, json!({"type":"message_end","message":{"role":"user","content":"next"}}));
+        }
+        let messages = host.view(&sid).unwrap().messages;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].raw_kind, "confirmed_user");
+    }
 }
 
 #[tokio::test]

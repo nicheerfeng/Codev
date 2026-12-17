@@ -14,6 +14,7 @@ import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import BookOpen01Icon from "@hugeicons/core-free-icons/BookOpen01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import CheckListIcon from "@hugeicons/core-free-icons/CheckListIcon";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import DragDropVerticalIcon from "@hugeicons/core-free-icons/DragDropVerticalIcon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
@@ -309,6 +310,15 @@ function NoteRow({
           <NoteInlineMarkdown text={item.text} done={item.done} clamp />
         </button>
       )}
+      <button
+        type="button"
+        aria-label="复制文本"
+        title="复制文本"
+        className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+        onClick={() => void copyToClipboard(item.text)}
+      >
+        <HugeiconsIcon icon={Copy01Icon} size={11} />
+      </button>
       <button
         type="button"
         aria-label="软删除待办"

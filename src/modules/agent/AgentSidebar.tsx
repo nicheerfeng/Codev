@@ -22,6 +22,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
 import {
   Dialog,
   DialogContent,
@@ -1001,8 +1002,9 @@ export function AgentSidebar({
             )}
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent className="rounded-xl">
+        <ContextMenuContent className={COMPACT_CONTENT}>
           <ContextMenuItem
+            className={COMPACT_ITEM}
             onSelect={() => {
               setRenaming(session.id);
               setName(session.title);
@@ -1016,6 +1018,7 @@ export function AgentSidebar({
             isPiHarness(session.harnessId)) &&
             !session.readOnly && (
               <ContextMenuItem
+                className={COMPACT_ITEM}
                 disabled={isBusy(liveSession)}
                 onSelect={() => {
                   const state = useAgentStore.getState();
@@ -1053,6 +1056,7 @@ export function AgentSidebar({
             )}
           {!isChatSession(session) && (
             <ContextMenuItem
+              className={COMPACT_ITEM}
               onSelect={() =>
                 void loadSession(session.id)
                   .then((view) => {
@@ -1069,6 +1073,7 @@ export function AgentSidebar({
             </ContextMenuItem>
           )}
           <ContextMenuItem
+            className={COMPACT_ITEM}
             onSelect={() =>
               void loadSession(session.id)
                 .then((view) => exportSessionMarkdown(view, session))
@@ -1079,6 +1084,7 @@ export function AgentSidebar({
           </ContextMenuItem>
           {!mobile && isPiHarness(session.harnessId) && (
             <ContextMenuItem
+              className={COMPACT_ITEM}
               onSelect={() =>
                 void (async () => {
                   const title = (session.title || "Pi 会话").replace(
@@ -1101,8 +1107,9 @@ export function AgentSidebar({
               导出完整网页
             </ContextMenuItem>
           )}
-          <ContextMenuSeparator />
+          <ContextMenuSeparator className="my-0.5" />
           <ContextMenuItem
+            className={COMPACT_ITEM}
             onSelect={() =>
               command("session.pin", { value: !session.pinned }, session.id)
             }
@@ -1110,6 +1117,7 @@ export function AgentSidebar({
             {session.pinned ? "取消置顶" : "置顶"}
           </ContextMenuItem>
           <ContextMenuItem
+            className={COMPACT_ITEM}
             disabled={isBusy(liveSession)}
             onSelect={() =>
               command(
@@ -1122,6 +1130,7 @@ export function AgentSidebar({
             {session.archived ? "恢复线程" : "归档线程"}
           </ContextMenuItem>
           <ContextMenuItem
+            className={COMPACT_ITEM}
             onSelect={() => {
               if (
                 isBusy(liveSession) &&
@@ -1138,7 +1147,7 @@ export function AgentSidebar({
             {isBusy(liveSession) ? "强制断开并终止任务" : "断开代理进程"}
           </ContextMenuItem>
           <ContextMenuItem
-            className="text-destructive"
+            className={`${COMPACT_ITEM} text-destructive`}
             disabled={isBusy(liveSession)}
             onSelect={() => {
               if (window.confirm(`确认永久删除「${session.title}」？`)) {
@@ -1257,11 +1266,15 @@ export function AgentSidebar({
                 </div>
               </ContextMenuTrigger>
               {!!group.id && (
-                <ContextMenuContent>
-                  <ContextMenuItem onSelect={() => setGroupEdit(group)}>
+                <ContextMenuContent className={COMPACT_CONTENT}>
+                  <ContextMenuItem
+                    className={COMPACT_ITEM}
+                    onSelect={() => setGroupEdit(group)}
+                  >
                     重命名组
                   </ContextMenuItem>
                   <ContextMenuItem
+                    className={COMPACT_ITEM}
                     onSelect={() =>
                       updateOrganization(
                         dissolveAgentGroup(organization, group.id),
@@ -1431,12 +1444,13 @@ export function AgentSidebar({
                             </div>
                           </div>
                         </ContextMenuTrigger>
-                        <ContextMenuContent>
+                        <ContextMenuContent className={COMPACT_CONTENT}>
                           {harnesses
                             .filter((harness) => harness.id === "pi-rust")
                             .map((harness) => (
                               <ContextMenuItem
                                 key={harness.id}
+                                className={COMPACT_ITEM}
                                 disabled={
                                   creating || (mobile && !harness.installed)
                                 }
@@ -1470,13 +1484,14 @@ export function AgentSidebar({
                             ))}
                           {!mobile && (
                             <ContextMenuSub>
-                              <ContextMenuSubTrigger>
+                              <ContextMenuSubTrigger className={COMPACT_ITEM}>
                                 移到组
                               </ContextMenuSubTrigger>
-                              <ContextMenuSubContent>
+                              <ContextMenuSubContent className={COMPACT_CONTENT}>
                                 {visibleProjectGroups.map((target) => (
                                   <ContextMenuItem
                                     key={target.id || "__default__"}
+                                    className={COMPACT_ITEM}
                                     onSelect={() => {
                                       updateOrganization(
                                         assignAgentProjectGroup(
@@ -1500,6 +1515,7 @@ export function AgentSidebar({
                           )}
                           {onAddWorkspaceRoot && (
                             <ContextMenuItem
+                              className={COMPACT_ITEM}
                               onSelect={() => {
                                 const targetKey = normalizeWorkspaceRoot(
                                   workspace.cwd,
@@ -1526,6 +1542,7 @@ export function AgentSidebar({
                           )}
                           {!mobile && (
                             <ContextMenuItem
+                              className={COMPACT_ITEM}
                               onSelect={() =>
                                 void revealItemInDir(workspace.cwd).catch(
                                   report,
@@ -1536,6 +1553,7 @@ export function AgentSidebar({
                             </ContextMenuItem>
                           )}
                           <ContextMenuItem
+                            className={COMPACT_ITEM}
                             onSelect={() =>
                               void navigator.clipboard
                                 .writeText(workspace.cwd)
@@ -1544,8 +1562,9 @@ export function AgentSidebar({
                           >
                             复制路径
                           </ContextMenuItem>
-                          <ContextMenuSeparator />
+                          <ContextMenuSeparator className="my-0.5" />
                           <ContextMenuItem
+                            className={COMPACT_ITEM}
                             onSelect={() =>
                               requestRemoveWorkspace(
                                 workspace.id,
@@ -1641,10 +1660,11 @@ export function AgentSidebar({
                 </div>
               </div>
             </ContextMenuTrigger>
-            <ContextMenuContent>
+            <ContextMenuContent className={COMPACT_CONTENT}>
               {harnesses.map((harness) => (
                 <ContextMenuItem
                   key={harness.id}
+                  className={COMPACT_ITEM}
                   disabled={
                     creating ||
                     (mobile && harness.id === "pi-rust" && !harness.installed)

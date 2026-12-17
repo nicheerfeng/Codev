@@ -55,10 +55,12 @@ docs/**
 !docs/**/readme.md
 !docs/Codev-版本发布说明/
 !docs/Codev-版本发布说明/**
-!docs/agent-harness-rebuild/
-!docs/agent-harness-rebuild/**
-!docs/twork-rebuild/
-!docs/twork-rebuild/**
+!docs/guides/
+!docs/guides/**
+!docs/plans/
+!docs/plans/**
+!docs/archive/
+!docs/archive/**
 !docs/readme-main.png
 !docs/**/*.png
 !docs/**/*.jpg

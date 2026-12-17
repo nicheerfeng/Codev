@@ -350,7 +350,7 @@ impl Host {
                             v.error = None;
                             v.binding.updated_at = now();
                             v.revision += 1;
-                            v.queue.remove(0)
+                            v.take_next_prompt()
                         });
                     if popped.is_some() {
                         state.dirty.insert(id.into());
@@ -435,6 +435,13 @@ impl Host {
                 let qid = text(payload, "id");
                 let active_runtime = { lock(&self.runtimes).get(id).cloned() };
                 let _gate = if let Some(runtime) = &active_runtime { Some(runtime.gate.lock().await) } else { None };
+                if let Some(runtime) = active_runtime.as_ref().filter(|rt| rt.bridge.wire == Wire::Pi) {
+                    return if self.steer_pi(id, runtime, payload, true).await? {
+                        Ok(json!({"steered": true}))
+                    } else {
+                        Ok(json!({"prioritized": true}))
+                    };
+                }
                 let mut extracted: Option<(usize, Value)> = None;
                 self.update(id, None, |v| {
                     let pos = if !qid.is_empty() {
@@ -628,64 +635,7 @@ impl Host {
                     self.check_pi_rust_provider_concurrency(id, Some(&text(payload, "provider")))?;
                 }
                 if operation == "session.compact" {
-                    if runtime.bridge.wire != Wire::Pi {
-                        return Err("该代理没有声明压缩能力".into());
-                    }
-                    {
-                        let _gate = runtime.gate.lock().await;
-                        let view = self.view(id)?;
-                        if view.busy() {
-                            return Err("当前会话正在运行，请稍后压缩上下文".into());
-                        }
-                        if let Some(pi) = runtime.pi_state() {
-                            pi.compacting
-                                .store(true, std::sync::atomic::Ordering::Release);
-                        }
-                        self.update(id, Some(&runtime.instance), |v| {
-                            v.state = SessionPhase::Compacting.as_str().into();
-                            v.error = None;
-                        });
-                    }
-                    self.flush();
-
-                    // 在不持有 runtime.gate 的情况下等待耗时压缩，允许用户在压缩期间正常排队消息。
-                    let rpc_result = runtime
-                        .bridge
-                        .request(
-                            "compact",
-                            json!({"customInstructions": payload.get("instructions")}),
-                            Duration::from_secs(3600),
-                        )
-                        .await;
-                    let refresh_result = if rpc_result.is_ok() {
-                        self.refresh_pi(id, &runtime, true).await
-                    } else {
-                        Ok(())
-                    };
-
-                    let should_drain = {
-                        let _gate = runtime.gate.lock().await;
-                        if let Some(pi) = runtime.pi_state() {
-                            pi.compacting
-                                .store(false, std::sync::atomic::Ordering::Release);
-                        }
-                        let mut became_idle = false;
-                        self.update(id, Some(&runtime.instance), |v| {
-                            if v.state == SessionPhase::Compacting.as_str() {
-                                v.state = SessionPhase::Idle.as_str().into();
-                                became_idle = true;
-                            }
-                        });
-                        became_idle && rpc_result.is_ok() && refresh_result.is_ok()
-                    };
-                    self.flush();
-
-                    let result = rpc_result?;
-                    refresh_result?;
-                    if should_drain {
-                        self.turn_finished(id, &runtime);
-                    }
-                    return Ok(result);
+                    return self.compact_pi(id, &runtime, &payload["instructions"]).await;
                 }
                 let _gate = runtime.gate.lock().await;
                 let view = self.view(id)?;
@@ -1069,7 +1019,7 @@ impl Host {
             if view.busy() {
                 let mut item = payload;
                 if let Some(obj) = item.as_object_mut() {
-                    obj.entry("id").or_insert_with(|| json!(new_id()));
+                    obj.insert("id".into(), json!(new_id()));
                 }
                 if adapter != HarnessAdapter::Pi
                     && item.get("steer").and_then(Value::as_bool) == Some(true)
@@ -1083,7 +1033,7 @@ impl Host {
                     }
                     state.dirty.insert(id.into());
                     (cleared, Some(item))
-                } else if item.get("queue").and_then(Value::as_bool) == Some(true)
+                } else if (view.state == "compacting" || item.get("queue").and_then(Value::as_bool) == Some(true))
                     && view.capabilities.supports_queue
                 {
                     if view.queue.len() >= 20 {
@@ -1186,6 +1136,7 @@ impl Host {
                         if let Some(fields) = item.as_object_mut() {
                             fields.entry("id").or_insert_with(|| json!(new_id()));
                         }
+                        view.messages.retain(|m| !(m.raw_kind == "pending_user_echo" && item["id"] == m.id));
                         view.queue.insert(0, item);
                         view.queue_paused = true;
                     });
@@ -1629,17 +1580,7 @@ impl Host {
                     v.binding.title_is_placeholder = true;
                 }
             }
-            v.messages.push(Message {
-                id: new_id(),
-                kind: "message".into(),
-                role: "user".into(),
-                text: message.clone(),
-                images: images.clone(),
-                status: "completed".into(),
-                created_at: now_ms(),
-                raw_kind: "pending_user_echo".into(),
-                ..Message::default()
-            });
+            v.echo_prompt(&payload);
         });
         if runtime.bridge.wire != Wire::Pi {
             runtime.cancelled.store(false, std::sync::atomic::Ordering::Release);

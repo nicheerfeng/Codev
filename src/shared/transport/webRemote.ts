@@ -116,11 +116,12 @@ export class WebRemoteTransport implements CodevTransport {
   async writeText(
     path: string,
     content: string,
-    options?: { expectedEtag?: string; expectedMtime?: number },
+    options?: { expectedEtag?: string; expectedMtime?: number; encoding?: string },
   ): Promise<HostWriteResult> {
     const base = getHttpBaseUrl(this.baseOrigin);
     const params = new URLSearchParams({ path });
     const headers = this.authHeaders({ "Content-Type": "text/plain; charset=utf-8" });
+    if (options?.encoding) headers["X-Codev-Encoding"] = options.encoding;
     if (options?.expectedEtag) {
       headers["If-Match"] = `"${options.expectedEtag.replace(/^"|"$/g, "")}"`;
     }

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { detectEol, type Eol, normalizeToLf, restoreEol } from "./eol";
 
 type ReadResult =
-  | { kind: "text"; content: string; size: number; mtime: number }
+  | { kind: "text"; content: string; size: number; mtime: number; encoding: string }
   | { kind: "binary"; size: number }
   | { kind: "toolarge"; size: number; limit: number };
 
@@ -37,6 +37,7 @@ export function useDocument({ path, onDirtyChange }: Options) {
   // Track the saved buffer so we can detect changes cheaply.
   const savedRef = useRef<string>("");
   const bufferRef = useRef<string>("");
+  const encodingRef = useRef("UTF-8");
   const eolRef = useRef<Eol>("\n");
   const dirtyRef = useRef(false);
   useEffect(() => {
@@ -61,9 +62,13 @@ export function useDocument({ path, onDirtyChange }: Options) {
     const content = bufferRef.current;
     const mtime = await fsWriteFile({
       path,
+      encoding: encodingRef.current,
       content: restoreEol(content, eolRef.current),
       workspace: currentWorkspaceEnv(),
       source: "editor",
+    }).catch((error) => {
+      toast.error(`保存失败：${String(error)}`, { id: `save-error:${path}` });
+      throw error;
     });
     diskMtimeRef.current = mtime;
     savedRef.current = content;
@@ -111,6 +116,7 @@ export function useDocument({ path, onDirtyChange }: Options) {
   // watcher event); initial loads must always publish a state.
   const adoptRead = useCallback((res: ReadResult, skipIfUnchanged = false) => {
     if (res.kind === "text") {
+      encodingRef.current = res.encoding;
       eolRef.current = detectEol(res.content);
       diskMtimeRef.current = res.mtime;
       const content = normalizeToLf(res.content);

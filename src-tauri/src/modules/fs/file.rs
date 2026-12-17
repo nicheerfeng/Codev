@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    io::{BufReader, Read, Seek, SeekFrom, Write},
 };
 
 use serde::Serialize;
@@ -11,10 +11,10 @@ use tempfile::NamedTempFile;
 
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
-const MAX_READ_BYTES: u64 = 10 * 1024 * 1024; // 10 MB
+use super::text_rows::TextRows;
+use codev_host::fs::{text_codec::decode_file, DEFAULT_MAX_TEXT_BYTES as MAX_READ_BYTES};
 /// Ceiling for explicit "open anyway"; mirrored as FORCE_READ_LIMIT in useDocument.ts.
 const FORCE_MAX_READ_BYTES: u64 = 50 * 1024 * 1024;
-const BINARY_SNIFF_BYTES: usize = 8 * 1024;
 const PREVIEW_MAX_BYTES: u64 = 512 * 1024;
 const PREVIEW_MAX_LINES: u64 = 300;
 const LINE_INDEX_MAX: usize = 2_000_000;
@@ -30,6 +30,7 @@ const ASSET_MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 pub enum ReadResult {
     Text {
         content: String,
+        encoding: String,
         size: u64,
         mtime: u64,
     },
@@ -307,7 +308,7 @@ fn read_text_lines_sync(
     })
 }
 
-/// 从指定偏移扫下一窗行，每行只保留短预览，剩余字节丢弃直到换行。
+/// 普通文本按完整行分块；记录型预览可指定字符上限。
 fn read_text_line_previews_sync(
     path: &Path,
     start_line: u64,
@@ -315,119 +316,35 @@ fn read_text_line_previews_sync(
     max_lines: u64,
     preview_chars: usize,
 ) -> Result<TextLinePreviewWindow, String> {
-    let total_bytes = fs::metadata(path).map_err(|e| e.to_string())?.len();
-    let start = start_offset.min(total_bytes);
-    let line_limit = max_lines.clamp(1, LINE_PREVIEW_MAX) as usize;
-    let char_limit = preview_chars.clamp(32, 512);
-    if start >= total_bytes {
-        return Ok(TextLinePreviewWindow {
-            start_line,
-            lines: Vec::new(),
-            next_offset: total_bytes,
-            total_bytes,
-            has_more: false,
-        });
-    }
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
-    reader
-        .seek(SeekFrom::Start(start))
-        .map_err(|e| e.to_string())?;
+    let mut rows = TextRows::new(path)?;
+    rows.seek(start_offset)?;
+    let start = rows.offset;
+    let mut bytes = Vec::new();
     let mut lines = Vec::new();
-    let mut offset = start;
-    let mut scanned = 0_u64;
-    let mut saw_nul = false;
-    while lines.len() < line_limit && scanned < LINE_PREVIEW_SCAN_MAX && offset < total_bytes {
-        let line_start = offset;
-        let mut preview = Vec::new();
-        let mut chars = 0_usize;
-        let mut truncated = false;
-        loop {
-            let buffer = reader.fill_buf().map_err(|e| e.to_string())?;
-            if buffer.is_empty() {
-                break;
-            }
-            if buffer.contains(&0) {
-                saw_nul = true;
-            }
-            if let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
-                if !truncated {
-                    append_preview_chars(&mut preview, &buffer[..newline], &mut chars, char_limit, &mut truncated);
-                }
-                reader.consume(newline + 1);
-                offset += newline as u64 + 1;
-                scanned += newline as u64 + 1;
-                break;
-            }
-            if !truncated {
-                append_preview_chars(&mut preview, buffer, &mut chars, char_limit, &mut truncated);
-            }
-            let consumed = buffer.len();
-            reader.consume(consumed);
-            offset += consumed as u64;
-            scanned += consumed as u64;
-        }
-        if saw_nul {
-            return Err("该文件包含二进制内容，无法按文本窗口预览".to_string());
-        }
-        if preview.is_empty() && offset == line_start {
-            break;
-        }
-        let preview = String::from_utf8(preview).map_err(|_| {
-            "该文件不是 UTF-8 文本，无法按文本窗口预览".to_string()
-        })?;
+    let limit = max_lines.clamp(1, LINE_PREVIEW_MAX) as usize;
+    while lines.len() < limit && rows.offset - start < LINE_PREVIEW_SCAN_MAX {
+        let offset = rows.offset;
+        let Some(text) = rows.next(&mut bytes)? else { break };
+        let text = text.trim_end_matches(['\r', '\n']);
+        let cut = if preview_chars == 0 {
+            None
+        } else {
+            text.char_indices().nth(preview_chars.clamp(32, 512))
+        };
         lines.push(TextLinePreview {
-            preview,
-            offset: line_start,
-            next_offset: offset,
-            truncated,
+            preview: text[..cut.map_or(text.len(), |(i, _)| i)].to_owned(),
+            offset,
+            next_offset: rows.offset,
+            truncated: cut.is_some(),
         });
     }
     Ok(TextLinePreviewWindow {
         start_line,
         lines,
-        next_offset: offset,
-        total_bytes,
-        has_more: offset < total_bytes,
+        next_offset: rows.offset,
+        total_bytes: rows.size,
+        has_more: rows.offset < rows.size,
     })
-}
-
-fn append_preview_chars(
-    preview: &mut Vec<u8>,
-    bytes: &[u8],
-    chars: &mut usize,
-    char_limit: usize,
-    truncated: &mut bool,
-) {
-    let mut index = 0;
-    while index < bytes.len() {
-        if *chars >= char_limit {
-            *truncated = true;
-            return;
-        }
-        let width = utf8_char_width(bytes[index]);
-        if width == 0 || index + width > bytes.len() {
-            *truncated = true;
-            return;
-        }
-        preview.extend_from_slice(&bytes[index..index + width]);
-        *chars += 1;
-        index += width;
-    }
-}
-
-fn utf8_char_width(first: u8) -> usize {
-    if first < 0x80 {
-        1
-    } else if first & 0xE0 == 0xC0 {
-        2
-    } else if first & 0xF0 == 0xE0 {
-        3
-    } else if first & 0xF8 == 0xF0 {
-        4
-    } else {
-        0
-    }
 }
 
 /// 按行起点读取完整原文，只用于复制，不进入预览 DOM。
@@ -435,27 +352,14 @@ fn read_full_text_lines_sync(path: &Path, offsets: &[u64]) -> Result<String, Str
     if offsets.is_empty() {
         return Ok(String::new());
     }
-    let total_bytes = fs::metadata(path).map_err(|e| e.to_string())?.len();
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut rows = TextRows::new(path)?;
+    let mut bytes = Vec::new();
     let mut output = String::new();
-    for start in offsets {
-        let start = (*start).min(total_bytes);
-        reader
-            .seek(SeekFrom::Start(start))
-            .map_err(|e| e.to_string())?;
-        let mut bytes = Vec::new();
-        reader
-            .read_until(b'\n', &mut bytes)
-            .map_err(|e| e.to_string())?;
-        if bytes.contains(&0) {
-            return Err("该文件包含二进制内容，无法按文本窗口预览".to_string());
+    for &offset in offsets {
+        rows.seek(offset)?;
+        if let Some(line) = rows.next(&mut bytes)? {
+            output.push_str(&line);
         }
-        output.push_str(
-            std::str::from_utf8(&bytes).map_err(|_| {
-                "该文件不是 UTF-8 文本，无法按文本窗口预览".to_string()
-            })?,
-        );
     }
     Ok(output)
 }
@@ -674,6 +578,9 @@ fn read_file_sync(p: &Path, force: bool) -> Result<ReadResult, String> {
         MAX_READ_BYTES
     };
     if size > limit {
+        if TextRows::open(p)?.is_none() {
+            return Ok(ReadResult::Binary { size });
+        }
         return Ok(ReadResult::TooLarge { size, limit });
     }
 
@@ -682,20 +589,14 @@ fn read_file_sync(p: &Path, force: bool) -> Result<ReadResult, String> {
         e.to_string()
     })?;
 
-    // Null-byte sniff on the first chunk. Not perfect (misses UTF-16 BOM
-    // cases) but catches the common "this is a PNG" mistake cheaply.
-    let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
-    if bytes[..sniff_len].contains(&0) {
-        return Ok(ReadResult::Binary { size });
-    }
-
-    match String::from_utf8(bytes) {
-        Ok(content) => Ok(ReadResult::Text {
+    match decode_file(bytes) {
+        Some((content, encoding)) => Ok(ReadResult::Text {
             content,
+            encoding,
             size,
             mtime: mtime_millis(&meta),
         }),
-        Err(_) => Ok(ReadResult::Binary { size }),
+        None => Ok(ReadResult::Binary { size }),
     }
 }
 
@@ -719,36 +620,26 @@ fn find_text_sync(
     case_sensitive: bool,
     max_matches: usize,
 ) -> Result<TextSearchResult, String> {
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut rows = TextRows::new(path)?;
     let mut line_bytes = Vec::with_capacity(8 * 1024);
-    let mut line_start = 0_u64;
+    let mut line_start = rows.offset;
     let mut line_number = 1_u64;
     let mut total = 0_u64;
     let mut matches = Vec::with_capacity(max_matches.min(128));
 
-    loop {
-        line_bytes.clear();
-        let read = reader
-            .read_until(b'\n', &mut line_bytes)
-            .map_err(|e| e.to_string())?;
-        if read == 0 {
-            break;
-        }
-        let line = std::str::from_utf8(&line_bytes)
-            .map_err(|_| "该文件不是 UTF-8 文本，无法搜索".to_string())?;
-        for offset in literal_positions(line, query, case_sensitive) {
+    while let Some(line) = rows.next(&mut line_bytes)? {
+        for offset in literal_positions(&line, query, case_sensitive) {
             total += 1;
             if matches.len() < max_matches {
                 matches.push(TextMatch {
-                    offset: line_start + offset as u64,
+                    offset: line_start + rows.codec.encode(&line[..offset])?.len() as u64,
                     line_start,
                     line: line_number,
                     column: line[..offset].chars().count() as u64 + 1,
                 });
             }
         }
-        line_start += read as u64;
+        line_start = rows.offset;
         line_number += 1;
     }
 
@@ -769,59 +660,49 @@ fn replace_text_sync(
     replace_all: bool,
 ) -> Result<u64, String> {
     let original_permissions = fs::metadata(target).ok().map(|m| m.permissions());
-    let file = fs::File::open(target).map_err(|e| e.to_string())?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut rows = TextRows::new(target)?;
     let parent = target
         .parent()
         .ok_or_else(|| "path has no parent".to_string())?;
     let mut temp = NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     let mut line_bytes = Vec::with_capacity(8 * 1024);
-    let mut line_start = 0_u64;
+    let mut line_start = rows.offset;
     let mut replaced = 0_u64;
-
-    loop {
-        line_bytes.clear();
-        let read = reader
-            .read_until(b'\n', &mut line_bytes)
-            .map_err(|e| e.to_string())?;
-        if read == 0 {
-            break;
-        }
-        let line = std::str::from_utf8(&line_bytes)
-            .map_err(|_| "该文件不是 UTF-8 文本，无法替换".to_string())?;
-        let positions = literal_positions(line, query, case_sensitive);
-        let mut cursor = 0_usize;
-        let mut output = Vec::with_capacity(line.len());
-        for offset in &positions {
-            let absolute = line_start + *offset as u64;
-            let selected = match match_offset {
-                Some(target_offset) => target_offset == absolute,
-                None => replaced == 0,
-            };
-            if !replace_all && !selected {
-                continue;
-            }
-            output.extend_from_slice(&line.as_bytes()[cursor..*offset]);
-            output.extend_from_slice(replacement.as_bytes());
-            cursor = *offset + query.len();
-            replaced += 1;
+    temp.write_all(rows.codec.bom()).map_err(|e| e.to_string())?;
+    while let Some(line) = rows.next(&mut line_bytes)? {
+        let mut cursor = 0;
+        let mut output = String::new();
+        for offset in literal_positions(&line, query, case_sensitive) {
             if !replace_all {
-                break;
+                if let Some(expected) = match_offset {
+                    if expected < line_start || expected >= rows.offset ||
+                        expected != line_start + rows.codec.encode(&line[..offset])?.len() as u64 {
+                        continue;
+                    }
+                } else if replaced != 0 {
+                    continue;
+                }
             }
+            output.push_str(&line[cursor..offset]);
+            output.push_str(replacement);
+            cursor = offset + query.len();
+            replaced += 1;
+            if !replace_all { break; }
         }
-        if replaced == 0 && positions.is_empty() {
-            temp.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+        if cursor == 0 {
+            let read = (rows.offset - line_start) as usize;
+            temp.write_all(&line_bytes[..read]).map_err(|e| e.to_string())?;
         } else {
-            output.extend_from_slice(&line.as_bytes()[cursor..]);
-            temp.write_all(&output).map_err(|e| e.to_string())?;
+            output.push_str(&line[cursor..]);
+            temp.write_all(&rows.codec.encode(&output)?).map_err(|e| e.to_string())?;
         }
-        line_start += read as u64;
+        line_start = rows.offset;
     }
 
     if replaced == 0 {
         return Ok(0);
     }
-    drop(reader);
+    drop(rows);
     temp.as_file_mut().sync_all().map_err(|e| e.to_string())?;
     temp.persist(target).map_err(|e| e.error.to_string())?;
     if let Some(permissions) = original_permissions {
@@ -855,9 +736,11 @@ fn write_atomic(target: &Path, content: &[u8]) -> std::io::Result<()> {
 /// detection without a follow-up stat. Delegates atomic write + optional optimistic
 /// concurrency check (`expected_mtime` / `expected_etag`) to shared `codev_host::fs::FsService`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn fs_write_file(
     path: String,
     content: String,
+    encoding: Option<String>,
     workspace: Option<WorkspaceEnv>,
     source: Option<String>,
     expected_mtime: Option<u64>,
@@ -870,9 +753,10 @@ pub async fn fs_write_file(
         let target = resolve_path(&path_for_io, &workspace);
         let svc = codev_host::fs::FsService::new();
         let res = svc
-            .write_file(
+            .write_text(
                 &target,
-                content.as_bytes(),
+                &content,
+                encoding.as_deref(),
                 expected_etag.as_deref(),
                 expected_mtime,
             )
@@ -951,6 +835,7 @@ mod tests {
                 content,
                 size,
                 mtime,
+                ..
             } => {
                 assert_eq!(content, "hello world");
                 assert_eq!(size, 11);
@@ -972,11 +857,10 @@ mod tests {
     }
 
     #[test]
-    fn read_file_detects_binary_via_invalid_utf8() {
+    fn rejects_invalid_utf16_after_bom() {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("a.bin");
-        // Invalid UTF-8 with no null byte: must still classify as binary.
-        std::fs::write(&f, [0xff, 0xfe, 0xfd, 0xfc]).unwrap();
+        std::fs::write(&f, [0xff, 0xfe, 0xfd]).unwrap();
         assert!(matches!(
             read_file_sync(&f, false).unwrap(),
             ReadResult::Binary { .. }

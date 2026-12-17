@@ -18,12 +18,14 @@ Examples: feat(terminal): add split panes / fix(explorer): close button alignmen
 
 - [ ] `pnpm lint` clean
 - [ ] `pnpm check-types` clean
+- [ ] `pnpm check-boundaries` clean
 - [ ] `pnpm test` clean
+- [ ] (If you changed host contracts) `pnpm contracts:check` clean
 - [ ] Manual smoke-test of the affected feature
-- [ ] (If you touched `src-tauri/`) `cargo clippy --all-targets --locked -- -D warnings` clean
-- [ ] (If you touched `src-tauri/`) `cargo nextest run --locked` clean (or `cargo test --locked`)
-- [ ] (If you changed a `#[tauri::command]` signature) called out below so the FE caller can be updated in lockstep
-- [ ] (If UI) tested in `pnpm tauri dev`
+- [ ] (If you touched `crates/` or `src-tauri/`) `pnpm cargo clippy --workspace --all-targets --locked -- -D warnings` clean
+- [ ] (If you touched `crates/` or `src-tauri/`) `pnpm cargo test --workspace --locked` clean
+- [ ] (If you changed a `#[tauri::command]` signature) called out below so the `src/shared/ipc/` caller is updated in lockstep
+- [ ] (If UI) tested in `pnpm tauri dev --config src-tauri/tauri.portable.conf.json`
 - [ ] Platforms tested: <!-- macOS / Linux / Windows -->
 - [ ] Shells tested (if relevant): <!-- bash / zsh / fish / pwsh / cmd -->
 

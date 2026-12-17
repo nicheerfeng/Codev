@@ -113,25 +113,21 @@ Codev 基于 Tauri 2。Rust 负责文件系统、监听、迁移、内容搜索�
 ```text
 本地文件系统 / Shell / WSL / Pi CLI / Pi Rust / Codex CLI / agy
              │
-Rust: fs · watch · transfer · grep · workspace · PTY · git · agent_host
-             │ IPC
-React: 多根文件树 · 双阅读器 · 顶部检索 · 终端导航 · 插件系统
+crates/codev-db (SQLite) · crates/codev-host (agent_host · fs · pty · vcs · forge · workspace)
+             │ 桌面进程内直通 (src-tauri)  /  远端三数据平面 (WS + Binary PTY + HTTP Blob)
+React: 多根文件树 · 双阅读器 · 顶部检索 · 终端导航 · 插件系统 · 远端工作台
 ```
 
-架构约定与模块边界见 [CODEV.md](CODEV.md)，测试和贡献说明见 [docs/README.md](docs/README.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。插件系统与 Pi 的专项边界见 [docs/development/pi-agent-plugin/README.md](docs/development/pi-agent-plugin/README.md)。
+架构约定与模块边界见 [CODEV.md](CODEV.md)，开发与贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)，文档总览与使用指南见 [docs/README.md](docs/README.md) 与 [Agent 使用说明书](docs/guides/agent-usage.md)。
 
 ## 从源码运行
 
 前置条件：Rust stable、Node.js 22+、pnpm，以及当前系统的 Tauri 构建依赖。启用对应 Agent 时，Pi Rust 可在 Agent 设置内托管安装，Pi 需要 Pi Coding Agent，Codex 需要本机 Codex CLI，Antigravity 需要 `agy` CLI；不启用对应插件则不必安装。
 
+开发启动请使用带独立 identifier 的便携配置，避免与本机已安装的 Codev 抢占单实例锁：
+
 ```bash
 pnpm install
-pnpm tauri dev
-```
-
-日常界面核验请用独立 identifier，避免和已安装的 Codev 抢单实例锁：
-
-```bash
 pnpm tauri dev --config src-tauri/tauri.portable.conf.json
 ```
 
@@ -139,9 +135,10 @@ pnpm tauri dev --config src-tauri/tauri.portable.conf.json
 
 ```bash
 pnpm check-types
+pnpm check-boundaries
 pnpm test
 pnpm build
-cd src-tauri && cargo check --all-targets --locked
+pnpm cargo check --workspace --all-targets --locked
 ```
 
 构建 Windows 便携版：

@@ -534,6 +534,11 @@ const Message = memo(function Message({
           ))}
         </div>
       )}
+      {user && message.rawKind === "pending_steer" && (
+        <span className="text-[11px] text-muted-foreground">
+          {message.status === "queued" ? "已插队 · 等待接收" : "插队中…"}
+        </span>
+      )}
       {!user && imageList}
       {!activelyStreaming && (resolved.text || clock) && (
         <div className="agent-message-actions">
@@ -1006,10 +1011,18 @@ export function AgentTranscript({
   const turnGit = gitUiEnabled
     ? ((session.statuses?.turnGit as VcsTurnDiffSummary | undefined) ?? null)
     : null;
-  const blocks = useMemo(
-    () => buildTranscriptBlocks(session.messages, turnRunning, cwd, turnGit),
-    [session.messages, turnRunning, cwd, turnGit],
-  );
+  const blocks = useMemo(() => {
+    // 插队尚未被原生运行器消费时，显示在流末尾，但不截断当前工具轮次。
+    const pending = session.messages.filter((m) => m.rawKind === "pending_steer");
+    const messages = pending.length
+      ? session.messages.filter((m) => m.rawKind !== "pending_steer")
+      : session.messages;
+    const result = buildTranscriptBlocks(messages, turnRunning, cwd, turnGit);
+    for (const message of pending) {
+      result.push({ kind: "message", id: message.id, message });
+    }
+    return result;
+  }, [session.messages, turnRunning, cwd, turnGit]);
   const blockIndexByMessageId = useMemo(() => {
     const map = new Map<string, number>();
     blocks.forEach((block, index) => {

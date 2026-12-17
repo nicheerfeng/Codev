@@ -27,6 +27,7 @@ export function fsReadFile<
 export function fsWriteFile(args: {
   path: string;
   content: string;
+  encoding?: string;
   workspace?: IpcWorkspaceEnv;
   source?: string;
 }): Promise<number> {

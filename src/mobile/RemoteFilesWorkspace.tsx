@@ -135,7 +135,7 @@ export function RemoteFilesWorkspace({
         const res = await transport.writeText(
           selectedPath,
           draft,
-          force ? undefined : { expectedEtag: doc.etag },
+          { expectedEtag: force ? undefined : doc.etag, encoding: doc.encoding ?? undefined },
         );
         setDoc({
           ...doc,

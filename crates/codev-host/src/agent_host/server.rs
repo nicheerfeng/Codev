@@ -874,9 +874,11 @@ async fn fs_text_put(
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     let fs = host.fs.clone();
-    let payload = body.to_vec();
+    let encoding = headers.get("x-codev-encoding").and_then(|v| v.to_str().ok()).map(str::to_owned);
     match tokio::task::spawn_blocking(move || {
-        fs.write_file(&canonical, &payload, expected_etag.as_deref(), None)
+        let text = std::str::from_utf8(&body)
+            .map_err(|e| crate::fs::WriteFileError::Io(e.to_string()))?;
+        fs.write_text(&canonical, text, encoding.as_deref(), expected_etag.as_deref(), None)
     })
     .await
     {

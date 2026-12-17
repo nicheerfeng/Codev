@@ -20,6 +20,7 @@ export interface HostTextDocument {
   mtime: number;
   etag: string;
   binary: boolean;
+  encoding?: string | null;
 }
 
 export interface HostWriteResult {
@@ -87,7 +88,7 @@ export interface CodevTransport {
   writeText(
     path: string,
     content: string,
-    options?: { expectedEtag?: string; expectedMtime?: number },
+    options?: { expectedEtag?: string; expectedMtime?: number; encoding?: string },
   ): Promise<HostWriteResult>;
   createFile(path: string): Promise<void>;
   createDir(path: string): Promise<void>;

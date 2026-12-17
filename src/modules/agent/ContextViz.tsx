@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -42,45 +42,21 @@ export function ContextViz({
   session: SessionView;
   onCompact: () => void;
 }) {
-  const [compactStartedAt, setCompactStartedAt] = useState<number | null>(null);
-  const [compactPendingUsage, setCompactPendingUsage] = useState(false);
+  const compact = session.statuses?.compaction;
+  const compactStartedAt = session.state === "compacting" ? compact?.startedAt : undefined;
+  const estimated = session.context?.estimated === true;
+  const pendingUsage = session.context?.pendingUsage === true;
   const [elapsedSec, setElapsedSec] = useState(0);
-  const prevState = useRef(session.state);
-  const prevTokens = useRef(session.context?.tokens);
-
   useEffect(() => {
-    if (session.state === "compacting" && prevState.current !== "compacting") {
-      setCompactStartedAt(Date.now());
-      setCompactPendingUsage(false);
-      setElapsedSec(0);
-    } else if (
-      session.state !== "compacting" &&
-      prevState.current === "compacting"
-    ) {
-      setCompactStartedAt(null);
-      setCompactPendingUsage(true);
-    }
-    prevState.current = session.state;
-  }, [session.state]);
-
-  useEffect(() => {
-    if (session.context?.tokens !== prevTokens.current) {
-      prevTokens.current = session.context?.tokens;
-      if (compactPendingUsage && session.state !== "compacting") {
-        setCompactPendingUsage(false);
-      }
-    }
-  }, [session.context?.tokens, compactPendingUsage, session.state]);
-
-  useEffect(() => {
+    setElapsedSec(0);
     if (!compactStartedAt) return;
     const timer = setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - compactStartedAt) / 1000));
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - compactStartedAt) / 1000)));
     }, 500);
     return () => clearInterval(timer);
   }, [compactStartedAt]);
 
-  const percent = resolveContextPercent(session.context);
+  const percent = pendingUsage ? null : resolveContextPercent(session.context);
 
   const usage =
     session.context?.usage && typeof session.context.usage === "object"
@@ -103,10 +79,10 @@ export function ContextViz({
   const labelText =
     session.state === "compacting"
       ? `压缩中 ${elapsedSec}s`
-      : compactPendingUsage
+      : pendingUsage
         ? "已压缩 · 待更新"
         : percent !== null
-          ? `${percent.toFixed(0)}%`
+          ? `${estimated ? "≈" : ""}${percent.toFixed(0)}%`
           : "0%";
 
   return (
@@ -124,21 +100,30 @@ export function ContextViz({
       <PopoverContent align="end" className="w-64 p-3 text-xs">
         <div className="mb-2 flex items-center justify-between font-medium">
           <span>上下文窗口使用情况</span>
-          {percent !== null && <span>{percent.toFixed(1)}%</span>}
+          {percent !== null && <span>{estimated ? "≈" : ""}{percent.toFixed(1)}%</span>}
         </div>
         {session.state === "compacting" ? (
           <p className="mb-2 text-[11px] text-muted-foreground">
             正在压缩历史上下文（已用时 {elapsedSec} 秒）…
           </p>
-        ) : compactPendingUsage ? (
+        ) : compact?.outcome === "failed" ? (
+          <p className="mb-2 text-[11px] text-destructive">压缩失败：{compact.error}</p>
+        ) : compact?.outcome === "aborted" ? (
+          <p className="mb-2 text-[11px] text-muted-foreground">上次压缩已取消</p>
+        ) : pendingUsage ? (
           <p className="mb-2 text-[11px] text-muted-foreground">
             上下文已压缩，用量将在下一次模型响应后精确更新。
           </p>
+        ) : compact?.outcome === "completed" && compact.estimatedTokensAfter != null ? (
+          <p className="mb-2 text-[11px] text-muted-foreground">
+            最近压缩：{compact.tokensBefore != null && `${formatTokens(compact.tokensBefore)} → `}
+            ≈{formatTokens(compact.estimatedTokensAfter)}
+          </p>
         ) : null}
         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-          <dt>累计 Token</dt>
+          <dt>上下文 Token</dt>
           <dd className="text-right text-foreground">
-            {formatTokens(session.context?.tokens ?? session.context?.used)}
+            {pendingUsage ? "—" : `${estimated ? "≈" : ""}${formatTokens(session.context?.tokens ?? session.context?.used)}`}
           </dd>
           <dt>模型上限</dt>
           <dd className="text-right text-foreground">
@@ -163,7 +148,7 @@ export function ContextViz({
             variant="secondary"
             size="sm"
             className="mt-3 h-7 w-full text-xs"
-            disabled={session.state !== "idle"}
+            disabled={session.state !== "idle" && session.state !== "stopped"}
             onClick={onCompact}
           >
             {session.state === "compacting" ? "正在压缩…" : "立即压缩上下文"}

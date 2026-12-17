@@ -5,6 +5,7 @@ pub mod mutate;
 pub mod parquet;
 pub mod properties;
 pub mod search;
+mod text_rows;
 pub mod transfer;
 pub mod tree;
 pub mod watch;
