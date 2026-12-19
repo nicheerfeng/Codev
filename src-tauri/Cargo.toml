@@ -2,7 +2,7 @@
 name = "codev"
 version.workspace = true
 description = "Codev — a minimal code and document reader with an integrated terminal"
-authors = ["Codev Contributors"]
+authors = ["teague"]
 license.workspace = true
 edition.workspace = true
 default-run = "codev"
@@ -91,6 +91,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_System_LibraryLoader",
   "Win32_Security",
   "Win32_Security_Credentials",

@@ -54,7 +54,10 @@ function Install-Nsis {
 try {
   $app = Get-Process -Id $CurrentPid -ErrorAction SilentlyContinue
   if ($app -and -not $app.WaitForExit(30000)) {
-    throw 'Codev 未能在 30 秒内退出，未开始安装。请保存工作并从托盘退出。'
+    if ($Mode -ne 'nsis' -or $app.Path -ne $TargetExe) {
+      throw 'Codev 未能退出，未替换程序文件。请稍后重试。'
+    }
+    # Setup checks the exact executable and asks before forcing a stalled exit.
   }
   if ($Mode -eq 'nsis') { Install-Nsis } else { Install-Portable }
   Start-Process -FilePath $TargetExe | Out-Null

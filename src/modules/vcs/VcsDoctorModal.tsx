@@ -65,10 +65,10 @@ export function VcsDoctorModal({
     <div
       role="dialog"
       aria-modal="true"
-      data-web-overlay="true"
+      data-web-backdrop="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
     >
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl">
+      <div data-web-overlay="true" className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl">
         <header className="flex h-11 shrink-0 items-center justify-between border-b border-border/70 px-4">
           <div className="flex items-center gap-2">
             <span className="text-[13px] font-semibold">Git 环境体检与配置向导</span>

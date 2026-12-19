@@ -125,7 +125,7 @@ function NotepadTriggerIcon({ pending }: { pending: number }) {
     <>
       <HugeiconsIcon icon={CheckListIcon} size={14} />
       {pending > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-3 rounded-sm bg-muted px-0.5 text-center text-[9px] leading-3 text-muted-foreground">
+        <span data-web-overlay="true" className="absolute -top-1 -right-1 min-w-3 rounded-sm bg-muted px-0.5 text-center text-[9px] leading-3 text-muted-foreground">
           {pending > 99 ? "99+" : pending}
         </span>
       )}
@@ -289,6 +289,7 @@ export function NotepadPopover({
     >
       <button
         ref={triggerRef}
+        data-web-overlay="true"
         type="button"
         data-note-trigger="true"
         aria-label="记事本"

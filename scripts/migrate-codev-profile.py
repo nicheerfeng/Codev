@@ -28,7 +28,8 @@ def profiles(roaming, local):
     for suffix in ('', '.portable'):
         name = f'tauri{suffix}.conf.json'
         target = json.loads((config / name).read_text(encoding='utf-8'))['identifier']
-        sources = [d for d in roaming.iterdir() if LEGACY.fullmatch(d.name)
+        sources = [d for d in roaming.iterdir() if d.name.casefold() != target.casefold()
+                   and LEGACY.fullmatch(d.name)
                    and d.name.lower().endswith('.portable') == bool(suffix)
                    and not linked(d) and (d / DB).is_file()]
         if len(sources) > 1:

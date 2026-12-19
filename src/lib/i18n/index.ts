@@ -282,8 +282,7 @@ const ZH: Record<string, string> = {
   "Unified Rust agent host with native Pi sessions, standalone runtimes, and mobile remote control.":
     "统一的 Rust 代理主机，支持 Pi 原生会话、独立代理与手机连接。",
   Notepad: "记事本",
-  "Floating project todo notepad; automatically docks near the explorer when native web views are open.":
-    "在主界面悬浮记录项目待办；原生网页展示时自动收靠至顶栏文件树旁以防遮挡，切回文件或终端后自动还原。",
+  "Floating project todo notepad.": "在主界面悬浮记录项目待办。",
   "Refresh local version": "刷新本机版本",
   "Auto-check updates": "自动检查更新",
   "Periodically check GitHub for the latest release.":
@@ -428,10 +427,6 @@ const ZH: Record<string, string> = {
   "Latest version": "最新版本",
   "Go back": "后退",
   "Go forward": "前进",
-  "Web view paused while menu or dialog is open":
-    "浮层菜单或弹窗展开中，网页已暂隐",
-  "Restore automatically when closed": "关闭浮层后自动恢复显示",
-  "Force show web view": "强制显示网页",
   "Loading embedded web view...": "正在加载内嵌网页视图...",
 };
 

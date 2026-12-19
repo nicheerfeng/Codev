@@ -2690,8 +2690,8 @@ async fn workspace_remove_preserves_metadata_recovers_pi_rust_across_deployments
     let repo = tmp.path().join("example-project");
     std::fs::create_dir_all(&repo).unwrap();
 
-    let installed_dir = tmp.path().join("app.codev.desktop");
-    let portable_dir = tmp.path().join("app.codev.desktop.portable");
+    let installed_dir = tmp.path().join("app.teague.codev");
+    let portable_dir = tmp.path().join("app.teague.codev.portable");
     std::fs::create_dir_all(&installed_dir).unwrap();
     std::fs::create_dir_all(&portable_dir).unwrap();
 

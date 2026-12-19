@@ -404,14 +404,32 @@ export function MobileApp() {
             </div>
           </nav>
         ) : (
-          <header className="flex h-11 shrink-0 items-center border-b border-border/60 bg-card px-3">
-            <span className="flex-1 text-sm font-semibold">
-              {REMOTE_PANELS.find(({ id }) => id === mobileTab)?.label}
-            </span>
+          <header className="shrink-0 border-b border-border/60 bg-card pt-[env(safe-area-inset-top)]">
+            <div className="flex items-center gap-1 pr-2">
+              <nav aria-label="工作区" className="grid h-14 min-w-0 flex-1 grid-cols-5">
+                {REMOTE_PANELS.map(({ id, label, icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-current={mobileTab === id ? "page" : undefined}
+                    onClick={() => setMobileTab(id)}
+                    className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] ${mobileTab === id ? "font-semibold text-primary" : "text-muted-foreground"}`}
+                  >
+                    <HugeiconsIcon icon={icon} size={17} />
+                    <span className="max-w-full truncate">{label}</span>
+                    {id === "forge" && totalUnread > 0 && (
+                      <span className="absolute mb-7 ml-6 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">
+                        {totalUnread}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </nav>
+              <RemoteThemeButton />
+            </div>
             {agentConnection !== "connected" && (
-              <span className="mr-2 text-[10px] text-amber-600">重连中…</span>
+              <div className="pb-1 text-center text-[10px] text-amber-600">重连中…</div>
             )}
-            <RemoteThemeButton />
           </header>
         )}
 
@@ -427,29 +445,6 @@ export function MobileApp() {
             select={setMobileTab}
             layout={layout}
           />
-          {!wideViewport && (
-            <nav
-              aria-label="工作区"
-              className="grid h-[58px] shrink-0 grid-cols-5 border-t border-border/60 bg-card pb-[env(safe-area-inset-bottom)]"
-            >
-              {REMOTE_PANELS.map(({ id, label, icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setMobileTab(id)}
-                  className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] ${mobileTab === id ? "font-semibold text-primary" : "text-muted-foreground"}`}
-                >
-                  <HugeiconsIcon icon={icon} size={17} />
-                  <span>{label}</span>
-                  {id === "forge" && totalUnread > 0 && (
-                    <span className="absolute mb-7 ml-6 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">
-                      {totalUnread}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </nav>
-          )}
         </div>
 
         <RemoteDirectoryPickerModal

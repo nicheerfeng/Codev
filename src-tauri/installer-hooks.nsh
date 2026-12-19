@@ -2,6 +2,9 @@
 ; HKCU matches installer currentUser scope. %V = clicked path.
 ; NoWorkingDirectory keeps Explorer from overriding %V (System32 on Drive).
 
+!define CODEV_CLOSE_SCRIPT "${__FILEDIR__}\installer-close.ps1"
+Var CodevManualUpdate
+
 ; Tauri includes this after utils.nsh. PREINSTALL is too late to repair
 ; PageReinstall: it could already have invoked the old uninstaller with _?=.
 !macroundef SetContext
@@ -39,15 +42,21 @@
       ${EndIf}
       StrCpy $INSTDIR $2
       ReadRegStr $3 HKCU "${MANUPRODUCTKEY}" ""
-      ${If} $3 != $2
+      ReadRegStr $4 HKCU "${UNINSTKEY}" "DisplayVersion"
+      ; Skip the old uninstaller on upgrades, including 1.3.0's legacy /S path.
+      nsis_tauri_utils::SemverCompare "${VERSION}" $4
+      Pop $5
+      ${If} $5 = 1
+      ${OrIf} $3 != $2
       ${OrIfNot} ${FileExists} "$2\${MAINBINARYNAME}.exe"
       ${OrIfNot} ${FileExists} "$2\uninstall.exe"
       ${OrIf} ${Silent}
-        ; Old publisher or /S updater: show progress and skip uninstall.
+        ; Legacy /S updates also need visible progress, without a second prompt.
         ${IfNot} ${Silent}
         ${AndIf} $PassiveMode != 1
-          MessageBox MB_OKCANCEL "Update Codev in $2?" IDOK +2
+          MessageBox MB_OKCANCEL|MB_DEFBUTTON2 "Update Codev in place without uninstalling? If Codev is running, it will close automatically, forcibly if necessary. Unsaved changes may be lost and tasks will stop.$\r$\n$2" IDOK +2
           Abort
+          StrCpy $CodevManualUpdate 1
         ${EndIf}
         SetSilent normal
         StrCpy $UpdateMode 1
@@ -64,9 +73,27 @@
   nsis_tauri_utils::FindProcessCurrentUser "${executableName}"
   Pop $R0
   ${If} $R0 = 0
-    MessageBox MB_ICONSTOP "Exit ${productName} from the tray and close any other ${executableName} windows, then retry." /SD IDOK
-    SetErrorLevel 2
-    Abort
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\installer-close.ps1" "${CODEV_CLOSE_SCRIPT}"
+    StrCpy $R1 ""
+    ${If} $CodevManualUpdate = 1
+      StrCpy $R1 "-Confirmed"
+    ${EndIf}
+    ; The NSIS stub is 32-bit. Its redirected PowerShell cannot read x64 Process.Path.
+    StrCpy $R2 "$SYSDIR"
+    ${If} ${RunningX64}
+      StrCpy $R2 "$WINDIR\Sysnative"
+    ${EndIf}
+    nsExec::ExecToStack '"$R2\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-close.ps1" -TargetExe "$INSTDIR\${executableName}" $R1'
+    Pop $R0
+    Pop $R1
+    ${If} $R0 != "0"
+      ${If} $R0 != "2"
+        MessageBox MB_ICONSTOP "Could not close $INSTDIR\${executableName}. No files have been replaced." /SD IDOK
+      ${EndIf}
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -119,6 +146,10 @@ codev_refresh_start_menu_icon:
   CreateShortcut "$SMPROGRAMS\Codev.lnk" "$INSTDIR\codev.exe" "" "$INSTDIR\codev.exe" 0
   !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\Codev.lnk"
 codev_start_menu_icon_done:
+  ; /S and /UPDATE callers own the restart; a manual in-place upgrade has no finish page.
+  ${If} $CodevManualUpdate = 1
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

@@ -29,9 +29,11 @@ import {
   navigateChildWebview,
   reloadChildWebview,
   syncChildWebview,
+  windowLayoutScale,
 } from "./childWebview";
 import { normalizeWebUrl } from "@/shared/web-url";
-import { useWebOverlayBlocked } from "./useWebOverlayBlocked";
+import { IS_WINDOWS } from "@/lib/platform";
+import { observeWebOverlays } from "./webOverlays";
 
 export type WebProbeResult = {
   reachable: boolean;
@@ -91,7 +93,7 @@ function boundsEqual(
 /**
  * 渲染主视口网页接入容器：
  * - 在 Tauri 桌面环境中，将下方内容区域绑定为主窗口内的原生子 WebView（顶级第一方上下文），
- *   彻底支持 Cookie、`SameSite=Lax`、本地存储与 OAuth 跳转，并配合浮层互斥避让避免遮挡 Codev 菜单弹窗。
+ *   彻底支持 Cookie、`SameSite=Lax`、本地存储与 OAuth 跳转，Windows 下按浮层轮廓裁剪子窗口。
  * - 在纯浏览器 / QA 预览环境下，优雅回退至可控 `<iframe>`。
  */
 export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
@@ -103,7 +105,6 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
   const [loading, setLoading] = useState(true);
   const [probe, setProbe] = useState<WebProbeResult | null>(null);
   const [dismissedNotice, setDismissedNotice] = useState(false);
-  const [forceVisible, setForceVisible] = useState(false);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [syncNonce, setSyncNonce] = useState(0);
   const [blockedJump, setBlockedJump] = useState<{
@@ -118,20 +119,9 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
   const lastSyncRef = useRef<{
     bounds: ChildWebviewBounds | null;
     visible: boolean;
+    overlayKey: string;
   } | null>(null);
   const loadingTimeoutRef = useRef<number | null>(null);
-
-  const overlayBlocked = useWebOverlayBlocked(
-    viewportRef,
-    nativeChildMode && active,
-  );
-  useEffect(() => {
-    if (!overlayBlocked || !active) {
-      setForceVisible(false);
-    }
-  }, [active, overlayBlocked]);
-  const effectivelyVisible =
-    nativeChildMode && active && (!overlayBlocked || forceVisible);
 
   const armLoadingTimeout = useCallback(() => {
     if (loadingTimeoutRef.current !== null) {
@@ -184,25 +174,24 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
       rafId = null;
       const shouldForce = force || pendingForce;
       pendingForce = false;
-      const bounds = effectivelyVisible
-        ? measureElementInWindow(viewportRef.current)
-        : null;
-      const canShow = effectivelyVisible && bounds !== null;
+      const scale = active ? windowLayoutScale() : 1;
+      const bounds = active ? measureElementInWindow(viewportRef.current, scale) : null;
+      const overlay = bounds ? overlays?.measure(bounds, scale) : undefined;
+      // Only WebView2 supports native region clipping. Other desktop engines
+      // still need to yield to overlapping UI.
+      const canShow = !!bounds && (IS_WINDOWS || !overlay?.holes.length);
+      const overlayKey = IS_WINDOWS && overlay ? JSON.stringify(overlay) : "";
       const prev = lastSyncRef.current;
-      if (
-        !shouldForce &&
-        prev &&
-        prev.visible === canShow &&
-        (!canShow || boundsEqual(prev.bounds, bounds))
-      ) {
-        return;
-      }
-      lastSyncRef.current = { bounds, visible: canShow };
+      const sameView = !shouldForce && prev?.visible === canShow &&
+        (!canShow || boundsEqual(prev.bounds, bounds));
+      if (sameView && prev?.overlayKey === overlayKey) return;
+      lastSyncRef.current = { bounds, visible: canShow, overlayKey };
       void syncChildWebview(
         tabId,
         lastChildUrlRef.current,
-        bounds,
+        canShow ? bounds : null,
         canShow,
+        IS_WINDOWS && overlay ? { ...overlay, clipOnly: sameView } : undefined,
       ).then((load) => {
         // A background child may have finished redirecting before this pane mounted.
         if (cancelled || !canShow || observedLoad.current || !load || load.tabId !== tabId) return;
@@ -223,6 +212,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
       rafId = window.requestAnimationFrame(() => pushSync(pendingForce));
     };
 
+    const overlays = active ? observeWebOverlays(() => scheduleSync()) : null;
     pushSync(true);
 
     const el = viewportRef.current;
@@ -252,6 +242,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
     return () => {
       cancelled = true;
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      overlays?.disconnect();
       ro?.disconnect();
       unlistenRestored?.();
       window.removeEventListener("resize", onLayoutSync);
@@ -259,7 +250,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
       window.removeEventListener("focus", onRestoreSync);
       document.removeEventListener("visibilitychange", onRestoreSync);
     };
-  }, [effectivelyVisible, nativeChildMode, syncNonce, tabId]);
+  }, [active, nativeChildMode, syncNonce, tabId]);
 
   // 组件卸载时（比如切换 dockSide 导致重建）仅隐藏，真实关闭由 App 层统一清理。
   useEffect(() => {
@@ -668,26 +659,14 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
               className="text-muted-foreground/60"
             />
             <div className="text-xs font-medium text-foreground/80">
-              {overlayBlocked
-                ? t("Web view paused while menu or dialog is open")
-                : hasLoadedOnce && !loading
-                  ? "内嵌网页视图正在恢复显示"
-                  : t("Loading embedded web view...")}
+              {hasLoadedOnce && !loading
+                ? "内嵌网页视图正在恢复显示"
+                : t("Loading embedded web view...")}
             </div>
             <div className="max-w-sm truncate font-mono text-[11px] text-muted-foreground">
-              {overlayBlocked ? t("Restore automatically when closed") : url}
+              {url}
             </div>
-            {overlayBlocked ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setForceVisible(true)}
-                className="mt-1 h-7 text-xs"
-              >
-                {t("Force show web view")}
-              </Button>
-            ) : hasLoadedOnce && !loading ? (
+            {hasLoadedOnce && !loading ? (
               <Button
                 type="button"
                 variant="outline"

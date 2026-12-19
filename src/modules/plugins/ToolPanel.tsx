@@ -54,6 +54,8 @@ type ToolRenderContext = {
   workspaceRoots: string[];
   activeRoot?: string | null;
   onAddWorkspaceRoot?: (path: string) => void;
+  onOpenTerminal?: (path: string) => void;
+  onOpenGit?: (path: string) => void;
 };
 
 const TOOL_PANEL_RENDERERS: Record<
@@ -77,6 +79,8 @@ const TOOL_PANEL_RENDERERS: Record<
         onOpenDiff={ctx.onOpenDiff}
         workspaceRoots={ctx.workspaceRoots}
         onAddWorkspaceRoot={ctx.onAddWorkspaceRoot}
+        onOpenTerminal={ctx.onOpenTerminal}
+        onOpenGit={ctx.onOpenGit}
       />
     ) : null,
 };
@@ -90,6 +94,8 @@ export function ToolPanel({
   workspaceRoots = [],
   activeRoot,
   onAddWorkspaceRoot,
+  onOpenTerminal,
+  onOpenGit,
 }: {
   tool?: ToolId;
   active?: boolean;
@@ -103,6 +109,8 @@ export function ToolPanel({
   workspaceRoots?: string[];
   activeRoot?: string | null;
   onAddWorkspaceRoot?: (path: string) => void;
+  onOpenTerminal?: (path: string) => void;
+  onOpenGit?: (path: string) => void;
 }) {
   const agentEnabled = usePluginStore((s) => s.enabled[AGENT_HOST_PLUGIN_ID]);
   const [visited, setVisited] = useState<Record<ToolId, boolean>>(() =>
@@ -152,6 +160,8 @@ export function ToolPanel({
               workspaceRoots,
               activeRoot,
               onAddWorkspaceRoot,
+              onOpenTerminal,
+              onOpenGit,
             })}
           </Suspense>
         ) : null;

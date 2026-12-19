@@ -261,7 +261,7 @@ fn resolve_checksum_for_asset(matched: &MatchedAsset) -> Option<String> {
 fn check_existing_staged_version(
     mode: InstallMode,
     version: &str,
-    expected_asset: &str,
+    matched: &MatchedAsset,
 ) -> Option<(PathBuf, StagedManifest)> {
     let cache_root = stage_cache_dir().ok()?;
     let dir = version_stage_dir(&cache_root, mode, version).ok()?;
@@ -269,12 +269,16 @@ fn check_existing_staged_version(
     let manifest = serde_json::from_str::<StagedManifest>(&manifest_raw).ok()?;
     if manifest.version != version
         || manifest.install_mode != mode
-        || manifest.asset_name != expected_asset
+        || manifest.asset_name != matched.asset.name
         || !manifest.sha256_verified
     {
         return None;
     }
-    let expected = manifest.sha256.as_ref()?;
+    // A release asset can be replaced without changing its filename or version.
+    let expected = resolve_checksum_for_asset(matched)?;
+    if manifest.sha256.as_ref() != Some(&expected) {
+        return None;
+    }
     let safe = sanitize_asset_filename(&manifest.file_name).ok()?;
     let staged = dir.join(safe);
     let meta = fs::metadata(&staged).ok()?;
@@ -589,7 +593,7 @@ pub async fn updater_check(
         );
         if let Some(ref m) = matched {
             if let Some((staged_path, manifest)) =
-                check_existing_staged_version(install_mode, &release.version, &m.asset.name)
+                check_existing_staged_version(install_mode, &release.version, m)
             {
                 let install_error = apply::install_error(&staged_path);
                 return update_and_emit(&app, &state_cloned, |inner| {
@@ -618,6 +622,7 @@ pub async fn updater_check(
             inner.snapshot.published_at = release.published_at;
             inner.snapshot.notes = release.notes;
             inner.snapshot.release_url = release.release_url;
+            inner.snapshot.can_in_place_update = matched.is_some();
             inner.snapshot.asset_name = matched.as_ref().map(|m| m.asset.name.clone());
             inner.snapshot.downloaded_bytes = 0;
             inner.snapshot.total_bytes = matched.as_ref().and_then(|m| m.asset.size);

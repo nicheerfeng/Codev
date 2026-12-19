@@ -204,8 +204,8 @@ pub fn display_path(path: &Path) -> String {
     }
 }
 pub fn sibling_app_data_dirs(data: &Path) -> Vec<PathBuf> {
-    const INSTALLED_ID: &str = "app.codev.desktop";
-    const PORTABLE_ID: &str = "app.codev.desktop.portable";
+    const INSTALLED_ID: &str = "app.teague.codev";
+    const PORTABLE_ID: &str = "app.teague.codev.portable";
     let Some(name) = data.file_name().and_then(|s| s.to_str()) else {
         return Vec::new();
     };

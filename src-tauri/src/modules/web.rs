@@ -217,8 +217,29 @@ fn validate_http_url(raw_url: &str) -> Result<Url, String> {
     }
 }
 
+#[cfg(windows)]
+mod clip;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct WebChildHole {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    radius: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct WebChildOverlay {
+    holes: Vec<WebChildHole>,
+    modal: bool,
+    #[serde(default, rename = "clipOnly")]
+    clip_only: bool,
+}
+
 #[derive(Clone)]
 struct TrackedChildView {
+    overlay: WebChildOverlay,
     last_load: Option<WebChildLoadPayload>,
     bounds: WebChildBounds,
     visible: bool,
@@ -233,12 +254,13 @@ pub struct WebChildState {
 }
 
 impl WebChildState {
-    fn record_sync(&self, label: &str, bounds: Option<WebChildBounds>, visible: bool) {
+    fn record_sync(&self, label: &str, bounds: Option<WebChildBounds>, visible: bool, overlay: &WebChildOverlay) {
         let mut map = self.tracked.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(valid_bounds) = bounds.filter(|b| b.is_valid()) {
             let entry = map.entry(label.to_owned()).or_insert(TrackedChildView {
-                bounds: valid_bounds, visible, last_load: None,
+                bounds: valid_bounds, visible, last_load: None, overlay: WebChildOverlay::default(),
             });
+            entry.overlay = overlay.clone();
             entry.bounds = valid_bounds;
             entry.visible = visible;
         } else if let Some(entry) = map.get_mut(label) {
@@ -259,15 +281,15 @@ impl WebChildState {
     /// 主窗口重新获焦、移动、缩放或从最小化恢复后，重申所有应显示的子 WebView 的边界与可见性，
     /// 避免 Windows 下主 WebView `set_bounds` 或最小化 `hide()` 导致子视图停留在隐藏态/被遮压。
     pub(crate) fn restore_visible_children(&self, app: &tauri::AppHandle) {
-        let visible_entries: Vec<(String, WebChildBounds)> = {
+        let visible_entries: Vec<_> = {
             let map = self.tracked.lock().unwrap_or_else(|e| e.into_inner());
             map.iter()
                 .filter(|(_, entry)| entry.visible && entry.bounds.is_valid())
-                .map(|(label, entry)| (label.clone(), entry.bounds))
+                .map(|(label, entry)| (label.clone(), entry.bounds, entry.overlay.clone()))
                 .collect()
         };
 
-        for (label, rect) in visible_entries {
+        for (label, rect, overlay) in visible_entries {
             let Some(webview) = app.get_webview(&label) else {
                 continue;
             };
@@ -277,6 +299,8 @@ impl WebChildState {
                 position: tauri::LogicalPosition::new(rect.x, rect.y).into(),
                 size: tauri::LogicalSize::new(rect.width, rect.height).into(),
             });
+            #[cfg(windows)]
+            clip::apply(&webview, overlay);
             let _ = webview.show();
         }
     }
@@ -334,8 +358,9 @@ pub async fn web_child_sync(
     url: String,
     bounds: Option<WebChildBounds>,
     visible: bool,
+    overlay: Option<WebChildOverlay>,
 ) -> Result<Option<WebChildLoadPayload>, String> {
-    sync_child(app, state.clone(), tab_id, url, bounds, visible, false).await?;
+    sync_child(app, state.clone(), tab_id, url, bounds, visible, false, overlay.unwrap_or_default()).await?;
     let map = state.tracked.lock().unwrap_or_else(|e| e.into_inner());
     Ok(map.get(&child_webview_label(tab_id)).and_then(|v| v.last_load.clone()))
 }
@@ -343,12 +368,13 @@ pub async fn web_child_sync(
 #[cfg(windows)]
 pub(super) async fn prepare_background(app: tauri::AppHandle, tab_id: i64, url: String) -> Result<(), String> {
     let bounds = WebChildBounds { x: 0., y: 0., width: 1120., height: 760. };
-    sync_child(app.clone(), app.state::<WebChildState>(), tab_id, url, Some(bounds), false, true).await
+    sync_child(app.clone(), app.state::<WebChildState>(), tab_id, url, Some(bounds), false, true, WebChildOverlay::default()).await
 }
 
 async fn sync_child(
     app: tauri::AppHandle, state: State<'_, WebChildState>, tab_id: i64,
     url: String, bounds: Option<WebChildBounds>, visible: bool, background: bool,
+    overlay: WebChildOverlay,
 ) -> Result<(), String> {
     let _guard = state.op_lock.lock().await;
     let label = child_webview_label(tab_id);
@@ -361,9 +387,14 @@ async fn sync_child(
     let bounds_valid = bounds.is_some_and(WebChildBounds::is_valid);
     let should_show = visible && bounds_valid && !minimized;
 
-    state.record_sync(&label, bounds, visible && bounds_valid);
+    state.record_sync(&label, bounds, visible && bounds_valid, &overlay);
 
     if let Some(webview) = app.get_webview(&label) {
+        #[cfg(windows)]
+        if should_show && overlay.clip_only {
+            clip::apply(&webview, overlay);
+            return Ok(());
+        }
         if let Some(rect) = bounds.filter(|b| b.is_valid()) {
             #[cfg(windows)]
             super::browser::pointer::hide(&webview);
@@ -373,6 +404,8 @@ async fn sync_child(
             });
         }
         if should_show {
+            #[cfg(windows)]
+            clip::apply(&webview, overlay);
             let _ = webview.show();
         } else {
             #[cfg(windows)]
@@ -442,7 +475,13 @@ async fn sync_child(
     #[cfg(windows)]
     super::browser::pointer::watch_user_input(&webview, app_for_input, tab_id);
 
-    if should_show { let _ = webview.show(); } else { let _ = webview.hide(); }
+    if should_show {
+        #[cfg(windows)]
+        clip::apply(&webview, overlay);
+        let _ = webview.show();
+    } else {
+        let _ = webview.hide();
+    }
     Ok(())
 }
 

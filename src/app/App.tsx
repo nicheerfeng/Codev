@@ -7,7 +7,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getLaunchDir } from "@/lib/launchDir";
-import { USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
+import { IS_WINDOWS, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import {
   composeExplorerPathDropTargets,
   createAgentComposerPathDropTarget,
@@ -513,6 +513,14 @@ export default function App() {
     terminalTabs.length,
   ]);
 
+  const openWorkspaceGit = gitUiEnabled
+    ? (root: string) => {
+        if (workspaceRoots.includes(root)) void setActiveRoot(root);
+        setVcsModalRoot(root);
+        setVcsModalOpen(true);
+      }
+    : undefined;
+
   const sidebarPanel = (
     <AppSidebarPane
       sidebarRef={sidebarRef}
@@ -531,15 +539,7 @@ export default function App() {
       renameWorkspaceRoot={renameWorkspaceRoot}
       reorderRoot={reorderRoot}
       setActiveRoot={setActiveRoot}
-      onOpenGit={
-        gitUiEnabled
-          ? (root) => {
-              void setActiveRoot(root);
-              setVcsModalRoot(root);
-              setVcsModalOpen(true);
-            }
-          : undefined
-      }
+      onOpenGit={openWorkspaceGit}
       onOpenGitDiff={(input) => editorTabs.openGitDiffTab(input)}
       activeFilePath={explorerActiveFilePath}
       onOpenFile={editorTabs.handleOpenFile}
@@ -622,6 +622,8 @@ export default function App() {
       workspaceRoots={workspaceRoots}
       activeRoot={activeRoot}
       onAddWorkspaceRoot={handleAddWorkspaceRootFromTool}
+      onOpenTerminal={editorTabs.cdInNewTab}
+      onOpenGit={openWorkspaceGit}
     />
   );
 
@@ -637,7 +639,7 @@ export default function App() {
           {!zenMode && (
             <Header
               onToggleSidebar={toggleSidebar}
-              dockNotepad={notepadEnabled && editorTabs.hasActiveWebTab}
+              dockNotepad={notepadEnabled && !IS_WINDOWS && editorTabs.hasActiveWebTab}
               onOpenSettings={() => void openSettingsWindow()}
               terminalPanelCollapsed={dock.terminalPanelCollapsed}
               onToggleTerminalPanel={() => {
@@ -744,7 +746,7 @@ export default function App() {
           )}
 
           {notepadEnabled && (
-            <NotepadPopover dockedToHeader={editorTabs.hasActiveWebTab} />
+            <NotepadPopover dockedToHeader={!IS_WINDOWS && editorTabs.hasActiveWebTab} />
           )}
           <GlobalTitleTooltip />
           <ImageLightbox />

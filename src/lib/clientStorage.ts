@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
   agentSessionOrder: "codev.agent.sessionOrder",
   agentSessionManualOrder: "codev.agent.sessionManualOrder",
   agentProjectOrganization: "codev.agent.projectOrganization",
+  agentBrowserEnabled: "codev.agent.browserEnabled",
   agentProjectColorSync: "codev.agent.projectColorSync",
   agentProjectHarnesses: "codev.agent.projectHarnesses",
   agentSidebarWidth: "codev.agent.sidebar.width",

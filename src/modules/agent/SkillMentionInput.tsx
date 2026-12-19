@@ -142,11 +142,18 @@ export function SkillMentionInput({
     if (previous.composerKey === composerKey && previous.value && !value)
       resetComposerHeight(composerKey);
     previousDraft.current = { composerKey, value };
+    const singleLine = !!textarea.closest(".agent-mobile");
+    textarea.rows = singleLine ? 1 : 2;
     applyComposerHeight(textarea, composerHeight(composerKey));
     sizing.current = false;
     const overlay = overlayRef.current;
     if (overlay) syncOverlay(textarea, overlay);
+    let lastWidth = textarea.clientWidth;
     const observer = new ResizeObserver(() => {
+      if (singleLine && lastWidth !== textarea.clientWidth) {
+        lastWidth = textarea.clientWidth;
+        if (lastWidth) applyComposerHeight(textarea, composerHeight(composerKey));
+      }
       const next = overlayRef.current;
       if (next) syncOverlay(textarea, next);
     });

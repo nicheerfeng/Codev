@@ -1,4 +1,5 @@
 import {
+  type WebChildOverlay,
   webChildClose,
   webChildHistory,
   webChildNavigate,
@@ -22,15 +23,8 @@ export function isTauriWebRuntime(): boolean {
   );
 }
 
-/**
- * 计算容器元素相对于主窗口客户区左上角的逻辑像素边界，
- * 并自动兼容 `.zoom-content` 的 CSS `zoom` 缩放偏移。
- */
-export function measureElementInWindow(
-  element: HTMLElement | null,
-): ChildWebviewBounds | null {
-  if (!element || typeof window === "undefined") return null;
-  const raw = element.getBoundingClientRect();
+/** 网页与浮层共用同一套窗口逻辑像素换算。 */
+export function windowLayoutScale() {
   let scale = 1;
   const mainEl = document.querySelector<HTMLElement>("main.zoom-content");
   if (mainEl) {
@@ -41,6 +35,15 @@ export function measureElementInWindow(
     }
   }
 
+  return scale;
+}
+
+export function measureElementInWindow(
+  element: HTMLElement | null,
+  scale: number,
+): ChildWebviewBounds | null {
+  if (!element) return null;
+  const raw = element.getBoundingClientRect();
   const vw = document.documentElement.clientWidth || window.innerWidth;
   const vh = document.documentElement.clientHeight || window.innerHeight;
   const left = Math.max(0, Math.round(raw.left * scale));
@@ -76,9 +79,10 @@ export async function syncChildWebview(
   url: string,
   bounds: ChildWebviewBounds | null,
   visible: boolean,
+  overlay?: WebChildOverlay,
 ) {
   if (!isTauriWebRuntime()) return null;
-  return webChildSync({ tabId, url, bounds, visible });
+  return webChildSync({ tabId, url, bounds, visible, overlay });
 }
 
 /** 驱动已存在的原生子 WebView 导航到新地址。 */

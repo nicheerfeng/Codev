@@ -24,6 +24,7 @@ export function resolveBrowserGrantForSend(
   grant?: BrowserGrant,
   existingTask?: BrowserTask,
 ): BrowserGrant | undefined {
+  if (!useAgentStore.getState().browserEnabled) return undefined;
   // Also auto-attach a free open web tab when the existing browser task has no working tab yet.
   if (!grant && (!existingTask || existingTask.workingTab != null || existingTask.tabs.length > 0)) {
     return undefined;
@@ -43,7 +44,8 @@ export function resolveBrowserGrantForSend(
 export function BrowserGrantButton({ sessionId, grant, task, disabled }: {
   sessionId: string; grant?: BrowserGrant; task?: BrowserTask; disabled: boolean;
 }) {
-  if (!supported()) return null;
+  const enabled = useAgentStore(s => s.browserEnabled);
+  if (!enabled || !supported()) return null;
   const active = Boolean(task || grant);
   const toggle = () => {
     if (task) {
@@ -103,7 +105,7 @@ function PickElementButton({ tabId, sessionId }: { tabId: number; sessionId: str
     } catch (error) { useAgentStore.getState().report(error); }
     finally { setPending(false); }
   };
-  return <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-1 text-xs" disabled={pending}
+  return <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 px-1.5 text-xs" disabled={pending}
     title="选择网页元素，添加到草稿" onClick={() => void pick()}>
     {pending ? "选择元素 · Esc 取消" : "指给 Agent"}
   </Button>;
@@ -113,7 +115,8 @@ export function WebAgentControl({ tabId, url }: { tabId: number; url: string }) 
   const task = useBrowserView(s => s.tasks.find(t => t.tabs.some(page => page.id === tabId)));
   const session = useAgentStore(s => s.selected ? s.views[s.selected] : null);
   const selected = useAgentStore(s => s.selected ? s.drafts[s.selected]?.browser?.tabId === tabId : false);
-  if (!supported()) return null;
+  const enabled = useAgentStore(s => s.browserEnabled);
+  if (!enabled || !supported()) return null;
   const canAttach = session && !session.readOnly;
   return <>
     {canAttach && (!task?.running || task.paused) && <PickElementButton key={session.id} tabId={tabId} sessionId={session.id} />}

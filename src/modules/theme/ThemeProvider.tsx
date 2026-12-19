@@ -12,14 +12,8 @@ import {
   type ThemePref,
 } from "@/modules/settings";
 import { isTauri, setWindowMaterial } from "@/shared/ipc";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ThemeProviderContext, type ThemeProviderState } from "./themeContext";
 import { applyTheme, clearTheme } from "./applyTheme";
 import { listCustomThemes, onCustomThemesChange } from "./customThemes";
 import { SurfaceLayer } from "./SurfaceLayer";
@@ -30,20 +24,6 @@ type ThemeProviderProps = {
   children: React.ReactNode;
   defaultMode?: ThemePref;
 };
-
-type ThemeProviderState = {
-  mode: ThemePref;
-  resolvedMode: "dark" | "light";
-  themeId: string;
-  activeTheme: Theme;
-  customThemes: Theme[];
-  setMode: (mode: ThemePref) => void;
-  setThemeId: (id: string) => void;
-  /** Apply a theme transiently without persisting; null reverts to committed. */
-  previewThemeId: (id: string | null) => void;
-};
-
-const ThemeProviderContext = createContext<ThemeProviderState | null>(null);
 
 function readFastMode(fallback: ThemePref): ThemePref {
   if (typeof window === "undefined") return fallback;
@@ -235,10 +215,4 @@ export function ThemeProvider({
       {children}
     </ThemeProviderContext.Provider>
   );
-}
-
-export function useTheme(): ThemeProviderState {
-  const ctx = useContext(ThemeProviderContext);
-  if (!ctx) throw new Error("useTheme must be used within a <ThemeProvider>");
-  return ctx;
 }

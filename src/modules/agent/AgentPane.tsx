@@ -102,6 +102,8 @@ export function AgentPane({
   onOpenFile,
   onOpenDiff,
   onAddWorkspaceRoot,
+  onOpenTerminal,
+  onOpenGit,
   onRequestDirectory,
   mobile = false,
 }: {
@@ -115,6 +117,8 @@ export function AgentPane({
     options?: { activate?: boolean },
   ) => void;
   onAddWorkspaceRoot?: (cwd: string) => void;
+  onOpenTerminal?: (cwd: string) => void;
+  onOpenGit?: (cwd: string) => void;
   onRequestDirectory?: () => void;
   mobile?: boolean;
 }) {
@@ -497,7 +501,7 @@ export function AgentPane({
           <Button
             variant="ghost"
             size="icon-sm"
-            title="代理命令、环境诊断、手机连接与语音设置"
+            title="代理命令、环境诊断、语音、远程连接与浏览器设置"
             aria-label="代理与手机设置"
             onClick={() => setSettings("pi")}
           >
@@ -928,6 +932,8 @@ export function AgentPane({
                 onViewportHover={state.slots.length > 1 ? setHover : undefined}
                 workspaceRoots={workspaceRoots}
                 onAddWorkspaceRoot={!mobile ? onAddWorkspaceRoot : undefined}
+                onOpenTerminal={onOpenTerminal}
+                onOpenGit={onOpenGit}
               />
             </div>
           </>

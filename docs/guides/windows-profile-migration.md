@@ -1,6 +1,6 @@
 # Windows：Codev 应用标识切换时迁移本机数据
 
-安装版使用 `app.codev.desktop`，便携版与开发审核窗口使用 `app.codev.desktop.portable`。标识改变后，旧数据不会自动出现在新目录里。**这是一份离线迁移工具，不是安装程序的自动升级步骤。**
+安装版使用 `app.teague.codev`，便携版与开发审核窗口使用 `app.teague.codev.portable`。**从 1.3.0 升级时直接沿用原数据目录，不要运行迁移工具。** 使用过 `app.codev.desktop` 系列标识的版本，其独立数据不会自动合并。以下工具仅用于其他旧 `app.<名称>.codev` 目录的离线迁移。
 
 1. 在仓库根目录使用 Python 3.10+ 运行 `python scripts/migrate-codev-profile.py`，核对列出的 `%APPDATA%` 与 `%LOCALAPPDATA%` 来源、目标。没有 `--apply` 时只预览。
 2. 保存工作，等待运行中的任务结束，从托盘退出新旧安装版、便携版和开发窗口。停止任何使用这些目录的独立服务。按预览中的来源目录大小预留复制空间。

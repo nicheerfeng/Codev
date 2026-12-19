@@ -320,6 +320,17 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   drafts: readStored<Record<string, Draft>>(STORAGE_KEYS.agentDrafts, {}),
   sendRevisions: {},
   inflightPrompts: {},
+  browserEnabled: readLocal(STORAGE_KEYS.agentBrowserEnabled) === "1",
+  setBrowserEnabled: (enabled) => {
+    saveLocal(STORAGE_KEYS.agentBrowserEnabled, enabled ? "1" : "0");
+    set({ browserEnabled: enabled });
+    if (!enabled) {
+      const { drafts, setDraft } = get();
+      for (const [id, draft] of Object.entries(drafts)) {
+        if (draft.browser) setDraft(id, { browser: undefined });
+      }
+    }
+  },
   quickHarnesses: ["pi", "acp:codex", "acp:antigravity"],
   projectHarnesses: {},
   unread: [],

@@ -14,7 +14,7 @@ function TaskControls({ task }: { task: BrowserTask }) {
     <span role="status" className="max-w-44 truncate" title={task.activity}>
       {task.agent.replace(/^acp:/, "")} · {task.activity}
     </span>
-    <Button type="button" variant="ghost" size="sm" className={small}
+    <Button type="button" variant="outline" size="sm" className={small}
       onClick={() => control(task, task.paused ? "resume" : "pause")}>
       {!task.paused ? "我来操作" : task.running ? "继续任务" : "交还网页"}
     </Button>

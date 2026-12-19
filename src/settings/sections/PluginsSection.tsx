@@ -65,7 +65,7 @@ export function PluginsSection() {
       <SettingRow
         title={t("Notepad")}
         description={t(
-          "Floating project todo notepad; automatically docks near the explorer when native web views are open.",
+          "Floating project todo notepad.",
         )}
       >
         <Switch

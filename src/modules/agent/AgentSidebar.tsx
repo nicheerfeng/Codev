@@ -1,3 +1,4 @@
+import { useT } from "@/lib/i18n";
 import { useShallow } from "zustand/react/shallow";
 import { STORAGE_KEYS, readJson, writeJson } from "@/lib/clientStorage";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -172,6 +173,8 @@ export function AgentSidebar({
   onPiRustSettings,
   workspaceRoots = [],
   onAddWorkspaceRoot,
+  onOpenTerminal,
+  onOpenGit,
 }: {
   onAdd?: () => void;
   onPiRustSettings?: () => void;
@@ -179,7 +182,10 @@ export function AgentSidebar({
   onViewportHover?: (index: number | null) => void;
   workspaceRoots?: string[];
   onAddWorkspaceRoot?: (cwd: string) => void;
+  onOpenTerminal?: (cwd: string) => void;
+  onOpenGit?: (cwd: string) => void;
 }) {
+  const t = useT();
   const {
     workspaces,
     sessions,
@@ -1540,6 +1546,22 @@ export function AgentSidebar({
                               添加到左侧工作区
                             </ContextMenuItem>
                           )}
+                          {onOpenTerminal && (
+                            <ContextMenuItem
+                              className={COMPACT_ITEM}
+                              onSelect={() => onOpenTerminal(workspace.cwd)}
+                            >
+                              {t("Open in Terminal")}
+                            </ContextMenuItem>
+                          )}
+                          {onOpenGit && (
+                            <ContextMenuItem
+                              className={COMPACT_ITEM}
+                              onSelect={() => onOpenGit(workspace.cwd)}
+                            >
+                              Git 管理…
+                            </ContextMenuItem>
+                          )}
                           {!mobile && (
                             <ContextMenuItem
                               className={COMPACT_ITEM}
@@ -1549,7 +1571,7 @@ export function AgentSidebar({
                                 )
                               }
                             >
-                              在目录中显示
+                              {t("Reveal in Finder")}
                             </ContextMenuItem>
                           )}
                           <ContextMenuItem

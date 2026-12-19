@@ -39,6 +39,8 @@ export type AgentState = {
   drafts: Record<string, Draft>;
   sendRevisions: Record<string, number>;
   inflightPrompts: Record<string, number>;
+  browserEnabled: boolean;
+  setBrowserEnabled: (enabled: boolean) => void;
   quickHarnesses: string[];
   projectHarnesses: Record<string, string[]>;
   unread: string[];

@@ -87,6 +87,8 @@ type AppDockPaneProps = {
   workspaceRoots: string[];
   activeRoot: string | null;
   onAddWorkspaceRoot: (path: string) => void;
+  onOpenTerminal: (path: string) => void;
+  onOpenGit?: (path: string) => void;
 };
 
 /** 渲染包含终端面板和插件工具面板的可拖拽调宽 Dock 面板。 */
@@ -128,6 +130,8 @@ export function AppDockPane({
   workspaceRoots,
   activeRoot,
   onAddWorkspaceRoot,
+  onOpenTerminal,
+  onOpenGit,
 }: AppDockPaneProps) {
   return (
     <ResizablePanel
@@ -278,6 +282,8 @@ export function AppDockPane({
                 workspaceRoots={workspaceRoots}
                 activeRoot={activeRoot}
                 onAddWorkspaceRoot={onAddWorkspaceRoot}
+                onOpenTerminal={onOpenTerminal}
+                onOpenGit={onOpenGit}
               />
             </div>
           )}

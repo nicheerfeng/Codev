@@ -1,0 +1,98 @@
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import Infinity01Icon from "@hugeicons/core-free-icons/Infinity01Icon";
+import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { type Diagnosis, verdictMeta } from "./AgentSettingsPanels";
+import { HarnessIcon } from "./HarnessIcon";
+
+export const HARNESS_PANELS = [
+  { id: "pi", label: "Pi" },
+  { id: "pi-rust", label: "Pi Rust" },
+  { id: "acp:codex", label: "Codex" },
+  { id: "acp:antigravity", label: "Antigravity" },
+] as const;
+
+const WORKSPACE_PANELS = [
+  { id: "general", label: "通用", icon: Settings01Icon },
+  { id: "evolution", label: "无限进化", icon: Infinity01Icon },
+] as const;
+
+export function AgentSettingsNavigation({ panel, diagnoses, remoteEnabled, onSelect }: {
+  panel: string;
+  diagnoses: Record<string, Diagnosis>;
+  remoteEnabled: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const itemProps = (id: string) => ({
+    variant: panel === id ? "secondary" as const : "ghost" as const,
+    className: cn(
+      "w-full justify-start gap-2 px-2.5 text-xs",
+      panel === id ? "font-medium text-foreground" : "text-muted-foreground",
+    ),
+    onClick: () => onSelect(id),
+  });
+  return (
+    <nav className="agent-settings-nav reader-scrollbar" aria-label="Agent 设置导航">
+      <div className="agent-settings-brand">
+        <h2>Agent 设置</h2>
+        <p>代理 · 工作区</p>
+      </div>
+      <div className="agent-settings-nav-section">
+        <span className="agent-settings-nav-label">代理</span>
+        {HARNESS_PANELS.map(({ id, label }) => (
+          <Button key={id} size="sm" {...itemProps(id)}>
+            <HarnessIcon harnessId={id} size={15} />
+            <span className="flex-1 truncate text-left">{label}</span>
+            {diagnoses[id] && (
+              <span aria-hidden="true" className={cn(
+                "size-1.5 shrink-0 rounded-full", verdictMeta(diagnoses[id]).dot,
+              )} />
+            )}
+          </Button>
+        ))}
+      </div>
+      <div className="agent-settings-nav-section">
+        <span className="agent-settings-nav-label">工作区</span>
+        {WORKSPACE_PANELS.map(({ id, label, icon }) => (
+          <Button key={id} size="sm" {...itemProps(id)}>
+            <HugeiconsIcon icon={icon} size={15} />
+            <span className="flex-1 truncate text-left">{label}</span>
+            {id === "evolution" && remoteEnabled && (
+              <span title="远程连接已开启" className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+            )}
+          </Button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+export function AgentSettingsTabs<T extends string>({ title, tabs, value, onSelect }: {
+  title: string;
+  tabs: ReadonlyArray<readonly [T, string]>;
+  value: T;
+  onSelect: (id: T) => void;
+}) {
+  return (
+    <div
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border/75 bg-muted/40 p-0.5"
+      role="tablist"
+      aria-label={title}
+    >
+      {tabs.map(([id, label]) => (
+        <Button
+          key={id}
+          role="tab"
+          aria-selected={value === id}
+          size="xs"
+          variant={value === id ? "secondary" : "ghost"}
+          className={cn("px-2.5 text-xs", value === id ? "font-medium shadow-xs" : "text-muted-foreground")}
+          onClick={() => onSelect(id)}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+}

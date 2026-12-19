@@ -57,7 +57,10 @@ export function applyComposerHeight(node: HTMLTextAreaElement, cap: number) {
   node.style.maxHeight = `${next}px`;
   // 先释放旧高度，否则 scrollHeight 至少等于上一次拉伸后的可视高度。
   node.style.height = "auto";
-  node.style.height = `${Math.min(next, Math.max(COMPOSER_MIN_HEIGHT, node.scrollHeight))}px`;
+  const singleLine = node.rows === 1;
+  if (singleLine && !node.value) return;
+  const min = singleLine ? 0 : COMPOSER_MIN_HEIGHT;
+  node.style.height = `${Math.min(next, Math.max(min, node.scrollHeight))}px`;
 }
 
 export function restoreComposer(

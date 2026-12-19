@@ -79,6 +79,7 @@ export {
   voiceTtsStart,
 } from "./voice";
 export {
+  type WebChildOverlay,
   webChildClose,
   webChildHistory,
   webChildNavigate,
