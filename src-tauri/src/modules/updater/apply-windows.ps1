@@ -51,13 +51,19 @@ function Install-Nsis {
   }
 }
 
+$accepted = $false
 try {
-  $app = Get-Process -Id $CurrentPid -ErrorAction SilentlyContinue
-  if ($app -and -not $app.WaitForExit(30000)) {
-    if ($Mode -ne 'nsis' -or $app.Path -ne $TargetExe) {
-      throw 'Codev 未能退出，未替换程序文件。请稍后重试。'
-    }
-    # Setup checks the exact executable and asks before forcing a stalled exit.
+  # The parent stays open until we hold its process handle and acknowledge readiness.
+  $app = [Diagnostics.Process]::GetProcessById($CurrentPid)
+  $null = $app.Handle
+  if ($app.Path -ne $TargetExe -or -not [IO.File]::Exists($StagedFile)) {
+    throw '更新目标或安装包已变化，请重新检查。'
+  }
+  [Console]::Out.WriteLine('READY')
+  if ([Console]::In.ReadLine() -ne 'APPLY') { exit 1 }
+  $accepted = $true
+  if (-not $app.WaitForExit(30000) -and $Mode -ne 'nsis') {
+    throw 'Codev 未能退出，未替换程序文件。请稍后重试。'
   }
   if ($Mode -eq 'nsis') { Install-Nsis } else { Install-Portable }
   Start-Process -FilePath $TargetExe | Out-Null
@@ -65,8 +71,9 @@ try {
 } catch {
   $reason = $_.Exception.Message
   [IO.File]::WriteAllText($resultPath, $reason)
+  if (-not $accepted) { exit 1 } # Parent is still running and reports the failure.
   Add-Type -AssemblyName System.Windows.Forms
-  [Windows.Forms.MessageBox]::Show($reason, 'Codev 更新未完成') | Out-Null
+  [void][Windows.Forms.MessageBox]::Show($reason, 'Codev 更新未完成')
   exit 1
 } finally {
   Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue

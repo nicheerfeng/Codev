@@ -1,7 +1,6 @@
 # Called by the per-user installer only if a process with this basename exists.
 param(
-    [Parameter(Mandatory=$true)][string]$TargetExe,
-    [switch]$Confirmed
+    [Parameter(Mandatory=$true)][string]$TargetExe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,12 +12,10 @@ foreach ($app in [Diagnostics.Process]::GetProcessesByName($name)) {
         # Keep the original process handle across the prompt and wait, never kill by name.
         $null = $app.Handle
         if ($app.HasExited) { continue }
-        if (-not $Confirmed) {
-            Add-Type -AssemblyName System.Windows.Forms
-            $message = "Close Codev to continue? If it does not exit, it will be forced to close. Unsaved changes may be lost and running tasks will stop.`n`n$TargetExe"
-            $answer = [Windows.Forms.MessageBox]::Show($message, 'Codev Setup', 'OKCancel', 'Warning', 'Button2')
-            if ($answer -ne 'OK') { exit 2 }
-        }
+        Add-Type -AssemblyName System.Windows.Forms
+        $message = "Close Codev to continue? If it does not exit, it will be forced to close. Unsaved changes may be lost and running tasks will stop.`n`n$TargetExe"
+        $answer = [Windows.Forms.MessageBox]::Show($message, 'Codev Setup', 'OKCancel', 'Warning', 'Button2')
+        if ($answer -ne 'OK') { exit 2 }
         if ($app.HasExited) { continue }
         $null = $app.CloseMainWindow()
         if (-not $app.WaitForExit(5000)) {

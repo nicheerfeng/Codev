@@ -74,12 +74,11 @@ pub fn cleanup_previous_swap_backup() {
             let _ = fs::remove_file(backup);
         }
     }
+    #[cfg(target_os = "linux")]
     if let Ok(cache_root) = stage_cache_dir() {
-        for script_name in ["codev-apply-update.ps1", "codev-apply-update.sh"] {
-            let script = cache_root.join(script_name);
-            if script.exists() {
-                let _ = fs::remove_file(script);
-            }
+        let script = cache_root.join("codev-apply-update.sh");
+        if script.exists() {
+            let _ = fs::remove_file(script);
         }
     }
 }
@@ -247,6 +246,51 @@ fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
     }
 }
 
+/// Wait for the actual script, not just CreateProcess. If the caller drops the
+/// pipe or times out, the helper must not install anything on a later exit.
+#[cfg(windows)]
+fn start_windows_helper(mut command: std::process::Command) -> Result<(), String> {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::windows::process::CommandExt,
+        process::Stdio,
+        sync::mpsc,
+        time::Duration,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+    };
+
+    // DETACHED_PROCESS breaks Windows PowerShell 5.1 even when spawn succeeds.
+    let flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut helper = command
+        .creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB)
+        .spawn()
+        .or_else(|_| command.creation_flags(flags).spawn())
+        .map_err(|e| format!("启动更新助手失败：{e}"))?;
+    let output = helper.stdout.take().expect("piped updater stdout");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let ready = BufReader::new(output).read_line(&mut line).is_ok() && line.trim() == "READY";
+        let _ = tx.send(ready);
+    });
+    match rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(true) => helper
+            .stdin
+            .take()
+            .expect("piped updater stdin")
+            .write_all(b"APPLY\r\n")
+            .map_err(|e| format!("更新助手交接失败：{e}")),
+        Ok(false) => Err("更新助手未就绪，Codev 已保留运行。请检查 PowerShell 是否可用。".into()),
+        Err(_) => Err("更新助手启动超时，已取消本次更新。".into()),
+    }
+}
+
 pub fn spawn_in_place_update(
     mode: InstallMode,
     staged_file: &Path,
@@ -265,13 +309,6 @@ pub fn spawn_in_place_update(
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        use std::process::Stdio;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-
         let current_exe = strip_windows_verbatim_prefix(
             &std::env::current_exe().map_err(|e| format!("无法获取当前程序路径：{e}"))?,
         );
@@ -288,18 +325,16 @@ pub fn spawn_in_place_update(
             _ => return Err("不支持的 Windows 安装模式".to_string()),
         };
 
-        let base_flags = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-        let build_cmd = |flags: u32| {
-            let mut cmd = std::process::Command::new("powershell.exe");
-            cmd.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-File",
-            ])
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+        ])
             .arg(&script_path)
             .args(["-CurrentPid", &current_pid.to_string(), "-Mode", mode_arg])
             .arg("-TargetExe")
@@ -307,20 +342,8 @@ pub fn spawn_in_place_update(
             .arg("-StagedFile")
             .arg(&staged_clean)
             .arg("-TargetVersion")
-            .arg(_target_version)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(flags);
-            cmd
-        };
-
-        build_cmd(base_flags | CREATE_BREAKAWAY_FROM_JOB)
-            .spawn()
-            .or_else(|_| build_cmd(base_flags).spawn())
-            .map_err(|e| format!("启动更新助手失败：{e}"))?;
-
-        Ok(())
+            .arg(_target_version);
+        start_windows_helper(cmd)
     }
 
     #[cfg(target_os = "linux")]
@@ -347,7 +370,7 @@ pub fn spawn_in_place_update(
 
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
-        let _ = (cache_root, current_pid);
+        let _ = current_pid;
         Err("当前平台不支持自动原地更新".to_string())
     }
 }
@@ -355,6 +378,28 @@ pub fn spawn_in_place_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn helper_must_acknowledge_before_parent_exits() {
+        let mut empty = std::process::Command::new("powershell.exe");
+        empty.args(["-NoProfile", "-NonInteractive", "-Command", "exit 0"]);
+        assert!(start_windows_helper(empty).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("marker");
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.current_dir(dir.path()).args([
+            "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+            "[Console]::Out.WriteLine('READY'); if ([Console]::In.ReadLine() -eq 'APPLY') { [IO.File]::WriteAllText('marker', 'applied') }",
+        ]);
+        start_windows_helper(cmd).unwrap();
+        for _ in 0..100 {
+            if fs::read_to_string(&marker).as_deref().ok() == Some("applied") { return; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("helper never received APPLY");
+    }
 
     #[test]
     fn sanitize_asset_filename_rejects_traversal() {
