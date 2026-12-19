@@ -4,7 +4,17 @@ use codev_host::agent_host::browser::{BrowserControl, BrowserTask};
 use tauri::{Manager, State};
 
 #[cfg(windows)]
+mod actions;
+#[cfg(windows)]
+mod ax;
+#[cfg(windows)]
 mod cdp;
+#[cfg(windows)]
+mod input;
+#[cfg(windows)]
+pub(crate) mod pointer;
+#[cfg(windows)]
+mod snapshot;
 #[cfg(windows)]
 use {
     super::web::child_webview_label,
@@ -53,6 +63,8 @@ pub fn browser_tab_ready(webview: tauri::Webview, state: State<'_, BrowserWindow
 }
 
 pub fn closed(app: &tauri::AppHandle, tab: i64) {
+    #[cfg(windows)]
+    snapshot::clear_tab(tab);
     if let Some(host) = app.state::<AgentHostState>().core() { host.browser.closed(tab); }
 }
 
@@ -78,14 +90,33 @@ fn child(app: &tauri::AppHandle, id: i64) -> Result<tauri::Webview, String> {
 #[cfg(windows)]
 impl DesktopBrowser for Browser {
     fn publish(&self, tasks: Vec<BrowserTask>) {
+        pointer::retain(&self.0, &tasks);
+        // Reset any CDP viewport override when a tab is no longer actively driven by an unpaused task.
+        let active_tabs: std::collections::HashSet<i64> = tasks.iter()
+            .filter(|t| t.running && !t.paused)
+            .filter_map(|t| t.working_tab)
+            .collect();
+        let overridden: Vec<i64> = snapshot::viewport_overrides()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .copied()
+            .filter(|tab| !active_tabs.contains(tab))
+            .collect();
+        for tab in overridden {
+            if let Ok(view) = child(&self.0, tab) {
+                cdp::Page::reset_viewport_sync(&view, tab);
+            } else {
+                snapshot::clear_tab(tab);
+            }
+        }
         let _ = self.0.emit_to("main", "codev:browser-tasks", tasks);
     }
 
-    fn validate(&self, tab: i64, url: &str) -> Result<(), String> {
-        safe_url(url)?;
+    fn validate(&self, tab: i64, _url: &str) -> Result<String, String> {
         let current = child(&self.0, tab)?.url().map_err(|e| e.to_string())?;
-        if current.as_str() != url { return Err("网页已变化，请重新选择".into()); }
-        Ok(())
+        safe_url(current.as_str())?;
+        Ok(current.to_string())
     }
 
     fn execute(&self, task: BrowserTask, action: Action, permit: Permit) -> Response {
@@ -98,11 +129,17 @@ impl DesktopBrowser for Browser {
                 // Removing the workspace tab also prunes its native child WebView.
                 Action::Close(id) => (None, Some(id)),
                 Action::New(url) => { safe_url(&url)?; (Some(url), None) }
-                Action::Switch(id) => { child(&app, id)?; (None, Some(id)) }
+                Action::Switch(id) => {
+                    child(&app, id)?;
+                    let _ = app.emit_to("main", "codev:browser-open", BrowserOpen {
+                        request: String::new(), url: None, tab_id: Some(id), close: false,
+                    });
+                    return Ok(json!({"tabId":id}));
+                }
                 other => return cdp::perform(&app, &task, other, permit).await,
             };
             let request = codev_host::agent_host::protocol::new_id();
-            let event = BrowserOpen { request: request.clone(), url, tab_id, close };
+            let event = BrowserOpen { request: request.clone(), url: url.clone(), tab_id, close };
             let state = app.state::<BrowserWindows>();
             let (tx, rx) = oneshot::channel();
             state.requests.lock().unwrap().insert(request.clone(), tx);
@@ -118,7 +155,16 @@ impl DesktopBrowser for Browser {
                     }
                     return Err("标签尚未完成关闭，请重新查看页面列表".into());
                 }
-                if tab_id.is_some() { return Ok(json!({"tabId":id})); }
+                permit.check()?;
+                // Wait briefly for the foreground WebPane to mount the native child WebView at its real bounds;
+                // only fall back to prepare_background if the pane didn't mount it (e.g. window minimized).
+                for _ in 0..16 {
+                    if child(&app, id).is_ok() { break; }
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                }
+                if child(&app, id).is_err() {
+                    super::web::prepare_background(app.clone(), id, url.ok_or("缺少网址")?).await?;
+                }
                 for _ in 0..120 {
                     permit.check()?;
                     if child(&app, id).is_ok_and(|v| v.url().is_ok_and(|url| safe_url(url.as_str()).is_ok())) {
@@ -137,10 +183,16 @@ impl DesktopBrowser for Browser {
 }
 
 #[tauri::command]
-pub fn browser_focus(webview: tauri::Webview, state: State<'_, AgentHostState>, tab_id: i64) -> Result<(), String> {
+pub async fn browser_excerpt(webview: tauri::Webview, state: State<'_, AgentHostState>, tab_id: i64, mode: String) -> Result<String, String> {
     trusted(&webview)?;
-    if let Some(host) = state.core() { host.browser.focused(tab_id); }
-    Ok(())
+    if !matches!(mode.as_str(), "pick" | "selection" | "page") { return Err("无效引用方式".into()); }
+    if state.core().is_some_and(|host| host.browser.list().iter().any(|t| t.running && !t.paused && t.tabs.iter().any(|p| p.id == tab_id))) {
+        return Err("请先选择「我来操作」".into());
+    }
+    #[cfg(windows)]
+    return cdp::excerpt(child(webview.app_handle(),tab_id)?, mode).await;
+    #[cfg(not(windows))]
+    Err("仅支持 Windows".into())
 }
 
 #[cfg(windows)]

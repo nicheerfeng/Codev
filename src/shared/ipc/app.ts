@@ -8,12 +8,12 @@ export function appDbUiSet(key: string, value: string): Promise<void> {
   return invokeIpc<void>("app_db_ui_set", { key, value });
 }
 
-export function appDbNotepadLoad<T>(): Promise<T> {
+export function appDbNotepadLoad<T>() {
   return invokeIpc<T>("app_db_notepad_load");
 }
 
-export function appDbNotepadSave(pad: unknown): Promise<void> {
-  return invokeIpc<void>("app_db_notepad_save", { pad });
+export function appDbNotepadSave(pad: unknown) {
+  return invokeIpc<number>("app_db_notepad_save", { pad });
 }
 
 export function agentHostBootstrap<T>(): Promise<T> {

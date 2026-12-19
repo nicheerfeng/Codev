@@ -4,6 +4,8 @@
 //! behind a single WAL-enabled connection configuration and monotonic `PRAGMA user_version`
 //! migrations, ensuring read queries never run DDL or seed writes.
 
+pub mod notepad;
+
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

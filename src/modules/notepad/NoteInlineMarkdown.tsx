@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternalUrl as openUrl } from "@/shared/ipc";
 
 const INLINE_RE =
   /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|#[\p{L}\p{N}_-]+|https?:\/\/[^\s)]+)/gu;

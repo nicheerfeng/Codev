@@ -76,9 +76,9 @@ export async function syncChildWebview(
   url: string,
   bounds: ChildWebviewBounds | null,
   visible: boolean,
-): Promise<void> {
-  if (!isTauriWebRuntime()) return;
-  await webChildSync({ tabId, url, bounds, visible });
+) {
+  if (!isTauriWebRuntime()) return null;
+  return webChildSync({ tabId, url, bounds, visible });
 }
 
 /** 驱动已存在的原生子 WebView 导航到新地址。 */

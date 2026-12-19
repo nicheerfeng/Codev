@@ -241,6 +241,10 @@ pub fn render_ts_contracts() -> String {
     );
     out.push_str("// Do not edit manually; run `pnpm contracts:gen` after changing Rust contracts.\n\n");
     for decl in [
+        export_decl::<codev_db::notepad::NoteItemRecord>(&cfg),
+        export_decl::<codev_db::notepad::NoteProjectRecord>(&cfg),
+        export_decl::<codev_db::notepad::NotepadSnapshot>(&cfg),
+        export_decl::<codev_db::notepad::NotepadChanged>(&cfg),
         export_decl::<crate::fs::SearchHit>(&cfg),
         export_decl::<crate::fs::GrepMatch>(&cfg),
         export_decl::<crate::fs::text_rows::TextLinePreview>(&cfg),
@@ -254,6 +258,8 @@ pub fn render_ts_contracts() -> String {
         export_decl::<SessionPreferences>(&cfg),
         export_decl::<super::browser::TabOwner>(&cfg),
         export_decl::<super::browser::BrowserTab>(&cfg),
+        export_decl::<super::browser::BrowserSource>(&cfg),
+        export_decl::<super::browser::BrowserStep>(&cfg),
         export_decl::<super::browser::BrowserTask>(&cfg),
         export_decl::<super::browser::BrowserGrant>(&cfg),
         export_decl::<super::browser::BrowserOpen>(&cfg),

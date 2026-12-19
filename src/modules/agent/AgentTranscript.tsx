@@ -17,6 +17,7 @@ import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import File01Icon from "@hugeicons/core-free-icons/File01Icon";
 import GitForkIcon from "@hugeicons/core-free-icons/GitForkIcon";
+import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
 import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
 import StopIcon from "@hugeicons/core-free-icons/StopIcon";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
@@ -522,9 +523,32 @@ const Message = memo(function Message({
           )}
         </div>
       )}
-      {!!userParsed?.attachments.length && (
+      {(!!userParsed?.attachments.length || !!referenced?.browser) && (
         <div className="agent-file-chips mt-1 justify-end">
-          {userParsed.attachments.map((att) => (
+          {referenced?.browser && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="agent-draft-file-chip cursor-default">
+                  <HugeiconsIcon
+                    icon={Globe02Icon}
+                    size={12}
+                    className="shrink-0 text-teal-500"
+                  />
+                  <span className="agent-file-chip-kind">浏览器</span>
+                  <span>已授权本轮操作</span>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent
+                side="bottom"
+                align="end"
+                className="block max-w-md whitespace-pre-wrap break-words text-left leading-relaxed"
+              >
+                <div className="mb-1.5 font-medium">已随本轮注入浏览器协作指引</div>
+                <div className="text-[11px] opacity-85">{referenced.browser}</div>
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {userParsed?.attachments.map((att) => (
             <span
               key={att.path}
               title={att.path}
@@ -1095,7 +1119,7 @@ export function AgentTranscript({
     return () => clearInterval(timer);
   }, [turnRunning]);
   const openPath = (path: string) => {
-    if (onOpenFile && !useAgentStore.getState().mobile) {
+    if (onOpenFile) {
       onOpenFile(path);
       return;
     }

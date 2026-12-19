@@ -422,7 +422,7 @@ impl Host {
             | "harness.providers.discover" => {
                 principal.require_desktop()?;
                 let harness = text(payload, "harnessId");
-                let id = text(payload, "id");
+                let payload = payload.clone();
                 let host = self.clone();
                 let op = operation.to_owned();
                 let _gate = if operation == "harness.providers.discover" {
@@ -431,7 +431,7 @@ impl Host {
                     Some(self.provider_gate.write().await)
                 };
                 tokio::task::spawn_blocking(move || {
-                    super::providers::catalog_action(&host, &harness, &id, &op)
+                    super::providers::catalog_action(&host, &harness, &payload, &op)
                 })
                 .await
                 .map_err(|e| e.to_string())?
@@ -696,6 +696,10 @@ impl Host {
         }
     }
 
+    pub fn notepad_changed(&self, revision: u32) {
+        self.emit_event("host.notepad.changed", json!(codev_db::notepad::NotepadChanged { revision }));
+    }
+
     pub(super) async fn execute_host_admin_command(
         self: &Arc<Self>,
         principal: &Principal,
@@ -930,18 +934,20 @@ impl Host {
                 Ok(json!({ "disconnected": true }))
             }
             "host.notepad.load" => {
-                let content = self.app_db.load_notepad()?;
-                Ok(json!({ "content": content }))
+                let db = self.app_db.clone();
+                let mut pad = tokio::task::spawn_blocking(move || db.load_notepad())
+                    .await.map_err(|e| e.to_string())??;
+                pad.read_only = self.is_device_read_only(principal);
+                Ok(json!(pad))
             }
             "host.notepad.save" => {
                 self.require_device_write(principal)?;
-                let content = payload
-                    .get("content")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                self.app_db.save_notepad(content)?;
-                self.emit_event("host.notepad.changed", json!({ "content": content }));
-                Ok(json!({ "ok": true }))
+                let pad = serde_json::from_value(payload.clone()).map_err(|_| "记事本数据无效")?;
+                let db = self.app_db.clone();
+                let revision = tokio::task::spawn_blocking(move || db.save_notepad(&pad))
+                    .await.map_err(|e| e.to_string())??;
+                self.notepad_changed(revision);
+                Ok(json!(revision))
             }
             "host.org.get" => self.app_db.load_workspace_org(),
             "host.org.set" => {

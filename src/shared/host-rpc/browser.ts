@@ -1,31 +1,70 @@
 import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
 import type { BrowserControl, BrowserTask, BrowserOpen } from "./generated/contracts";
 import { invokeIpc } from "@/shared/ipc";
 
-export const browserTasks = () => invokeIpc<BrowserTask[]>("browser_tasks");
 export const browserControl = (id: string, command: BrowserControl) =>
   invokeIpc<void>("browser_control", { id, command });
-export const browserFocus = (tabId: number) => invokeIpc<void>("browser_focus", { tabId });
+export const pickBrowserElement = (tabId: number) =>
+  invokeIpc<string>("browser_excerpt", { tabId, mode: "pick" });
 
+type Page = { id: number; url: string; title: string };
+type View = {
+  tasks: BrowserTask[];
+  pages: Page[];
+  follow: string | null;
+  viewed: number | null;
+};
+// Host projections are immutable. Only the viewing preference belongs to this store.
+export const useBrowserView = create<View>(() => ({ tasks: [], pages: [], follow: null, viewed: null }));
+
+type TabAction = { tabId: number; close: boolean; reopen?: string };
 const local = "codev:browser-tab-action";
-export function browserTabAction(tabId: number, close: boolean) {
-  window.dispatchEvent(new CustomEvent(local, { detail: { tabId, close } }));
+export function browserTabAction(tabId: number, close = false, reopen?: string) {
+  window.dispatchEvent(new CustomEvent<TabAction>(local, { detail: { tabId, close, reopen } }));
 }
-export function onBrowserTabAction(handler: (id: number, close: boolean) => void) {
+export function onBrowserTabAction(handler: (id: number, close: boolean, reopen?: string) => void) {
   const listener = (e: Event) => {
-    const { tabId, close } = (e as CustomEvent<{ tabId: number; close: boolean }>).detail;
-    handler(tabId, close);
+    const { tabId, close, reopen } = (e as CustomEvent<TabAction>).detail;
+    handler(tabId, close, reopen);
   };
   window.addEventListener(local, listener);
   return () => window.removeEventListener(local, listener);
 }
 
-export const listenBrowserTasks = (receive: (tasks: BrowserTask[]) => void) =>
-  listen<BrowserTask[]>("codev:browser-tasks", ({ payload }) => receive(payload));
+export function followBrowser(task: BrowserTask | null) {
+  useBrowserView.setState({ follow: task?.id ?? null });
+  if (task?.workingTab != null) browserTabAction(task.workingTab);
+}
+export function updateBrowserView(pages: Page[], viewed: number | null) {
+  const { tasks, follow, viewed: previous } = useBrowserView.getState();
+  const target = tasks.find(t => t.id === follow)?.workingTab;
+  const left = previous !== viewed && viewed !== target;
+  useBrowserView.setState({ pages, viewed, follow: left ? null : follow });
+}
+export function projectBrowserTasks(tasks: BrowserTask[]) {
+  const { follow, tasks: previous } = useBrowserView.getState();
+  const task = tasks.find(t => t.id === follow);
+  useBrowserView.setState({ tasks, follow: task?.id ?? null });
+  if (task?.workingTab != null && previous.find(t => t.id === follow)?.workingTab !== task.workingTab)
+    browserTabAction(task.workingTab);
+}
+export function subscribeBrowserTasks() {
+  let disposed = false;
+  let received = false;
+  const listener = listen<BrowserTask[]>("codev:browser-tasks", ({ payload }) => {
+    received = true;
+    if (!disposed) projectBrowserTasks(payload);
+  });
+  void listener.then(() => invokeIpc<BrowserTask[]>("browser_tasks")).then(tasks => {
+    if (!disposed && !received) projectBrowserTasks(tasks);
+  }).catch(console.warn);
+  return () => { disposed = true; void listener.then(off => off()); };
+}
 export const listenBrowserOpen = (open: (request: BrowserOpen) => number | null | undefined) =>
   listen<BrowserOpen>("codev:browser-open", ({ payload }) => {
     const result = open(payload);
-    if (result === undefined) return;
+    if (result === undefined || !payload.request) return;
     const tabId = result ?? -1;
     void invokeIpc<void>("browser_tab_ready", { request: payload.request, tabId });
   });

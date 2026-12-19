@@ -114,6 +114,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const lastChildUrlRef = useRef(url);
+  const observedLoad = useRef(false);
   const lastSyncRef = useRef<{
     bounds: ChildWebviewBounds | null;
     visible: boolean;
@@ -202,7 +203,16 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
         lastChildUrlRef.current,
         bounds,
         canShow,
-      ).catch((error) => {
+      ).then((load) => {
+        // A background child may have finished redirecting before this pane mounted.
+        if (cancelled || !canShow || observedLoad.current || !load || load.tabId !== tabId) return;
+        if (load.state === "finished") {
+          observedLoad.current = true;
+          setLoading(false);
+          setHasLoadedOnce(true);
+          commitLoadedUrl(load.url);
+        } else armLoadingTimeout();
+      }).catch((error) => {
         console.warn("[Codev] failed to sync child webview:", error);
       });
     };
@@ -302,6 +312,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
         (event) => {
           if (cancelled || event.payload?.tabId !== tabId) return;
           const nextUrl = event.payload.url;
+          observedLoad.current = true;
           if (event.payload.state === "started") {
             setLoading(true);
             armLoadingTimeout();
@@ -324,6 +335,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
         return;
       }
       unlisteners.push(unlistenLoad);
+      if (!observedLoad.current) setSyncNonce(n => n + 1);
     };
 
     void setupListeners().catch(() => {});

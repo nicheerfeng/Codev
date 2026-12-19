@@ -9,8 +9,8 @@ export function webChildSync(args: {
   url: string;
   bounds: { x: number; y: number; width: number; height: number } | null;
   visible: boolean;
-}): Promise<void> {
-  return invokeIpc<void>("web_child_sync", args);
+}) {
+  return invokeIpc<{ tabId: number; url: string; state: "started" | "finished" } | null>("web_child_sync", args);
 }
 
 export function webChildNavigate(tabId: number, url: string): Promise<void> {

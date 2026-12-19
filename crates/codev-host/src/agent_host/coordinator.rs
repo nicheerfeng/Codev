@@ -10,7 +10,7 @@ use super::{
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -216,15 +216,6 @@ pub struct Host {
     pub fs: Arc<crate::fs::FsService>,
     pub pty: Arc<crate::pty::PtyManager>,
     pub app_db: Arc<crate::app_db::HostAppDb>,
-}
-fn normalize_path_key(path: &Path) -> String {
-    let raw = metadata::display_path(path);
-    let trimmed = raw.trim_end_matches('/');
-    if cfg!(windows) {
-        trimmed.to_ascii_lowercase()
-    } else {
-        trimmed.to_string()
-    }
 }
 
 fn utc_date_folder() -> String {
@@ -626,7 +617,7 @@ impl Host {
         });
         let host = self.clone();
         tokio::spawn(async move {
-            let _ = tokio::task::spawn_blocking(move || host.gc_orphan_chat_dirs(Duration::from_secs(600))).await;
+            let _ = tokio::task::spawn_blocking(move || host.prune_unused_chat_workspaces()).await;
         });
         let host = self.clone();
         tokio::spawn(async move {
@@ -1468,9 +1459,9 @@ impl Host {
         Ok(())
     }
 
-    /// Removes a hidden `chat` workspace and its scratch directory once no live session references it.
+    /// Retire only metadata. Files in the workspace belong to the user.
     pub fn retire_chat_workspace_if_unused(&self, workspace_id: &str) {
-        let retired_cwd = {
+        {
             let mut state = lock(&self.state);
             let is_chat = state
                 .workspaces
@@ -1484,38 +1475,14 @@ impl Host {
             {
                 return;
             }
-            let removed = state.workspaces.remove(workspace_id);
-            if removed.is_some() {
-                state.global_dirty = true;
-            }
-            removed.map(|w| w.cwd)
-        };
+            state.workspaces.remove(workspace_id);
+            state.global_dirty = true;
+        }
         let _ = lock(&self.store).remove_workspace(workspace_id);
-        if let Some(cwd) = retired_cwd {
-            self.remove_chat_scratch_dir(Path::new(&cwd));
-        }
     }
 
-    fn remove_chat_scratch_dir(&self, dir: &Path) {
-        let root = self.chat_sessions_root();
-        let norm_root = metadata::display_path(&root).to_ascii_lowercase();
-        let norm_dir = metadata::display_path(dir).to_ascii_lowercase();
-        if norm_dir == norm_root || !norm_dir.starts_with(&format!("{norm_root}/")) {
-            return;
-        }
-        if dir.exists() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-        if let Some(parent) = dir.parent() {
-            if parent != root && std::fs::read_dir(parent).is_ok_and(|mut it| it.next().is_none()) {
-                let _ = std::fs::remove_dir(parent);
-            }
-        }
-    }
-
-    /// Prunes orphaned chat workspaces and stale unreferenced directories under `chat-sessions/`.
-    pub fn gc_orphan_chat_dirs(&self, max_age: Duration) {
-        let (orphan_ws, live_cwds): (Vec<(String, String)>, HashSet<String>) = {
+    fn prune_unused_chat_workspaces(&self) {
+        let orphan_ids = {
             let mut state = lock(&self.state);
             let used_ids: HashSet<String> = state
                 .sessions
@@ -1528,62 +1495,17 @@ impl Host {
                 .filter(|(id, ws)| ws.is_chat() && !used_ids.contains(*id))
                 .map(|(id, _)| id.clone())
                 .collect();
-            let mut orphan_ws = Vec::new();
-            for id in orphan_ids {
-                if let Some(ws) = state.workspaces.remove(&id) {
-                    orphan_ws.push((id, ws.cwd));
-                    state.global_dirty = true;
+            if !orphan_ids.is_empty() {
+                for id in &orphan_ids {
+                    state.workspaces.remove(id);
                 }
+                state.global_dirty = true;
             }
-            let live_cwds = state
-                .workspaces
-                .values()
-                .filter(|ws| ws.is_chat())
-                .map(|ws| normalize_path_key(Path::new(&ws.cwd)))
-                .collect();
-            (orphan_ws, live_cwds)
+            orphan_ids
         };
-        if !orphan_ws.is_empty() {
-            let store = lock(&self.store);
-            for (id, _) in &orphan_ws {
-                let _ = store.remove_workspace(id);
-            }
-        }
-        for (_, cwd) in orphan_ws {
-            self.remove_chat_scratch_dir(Path::new(&cwd));
-        }
-
-        let root = self.chat_sessions_root();
-        let Ok(date_entries) = std::fs::read_dir(&root) else {
-            return;
-        };
-        let now_time = std::time::SystemTime::now();
-        for date_entry in date_entries.flatten() {
-            let date_path = date_entry.path();
-            if !date_path.is_dir() {
-                continue;
-            }
-            if let Ok(session_entries) = std::fs::read_dir(&date_path) {
-                for entry in session_entries.flatten() {
-                    let path = entry.path();
-                    if !path.is_dir() || live_cwds.contains(&normalize_path_key(&path)) {
-                        continue;
-                    }
-                    let stale = max_age.is_zero()
-                        || entry
-                            .metadata()
-                            .and_then(|m| m.modified())
-                            .ok()
-                            .and_then(|modified| now_time.duration_since(modified).ok())
-                            .is_some_and(|age| age >= max_age);
-                    if stale {
-                        let _ = std::fs::remove_dir_all(&path);
-                    }
-                }
-            }
-            if std::fs::read_dir(&date_path).is_ok_and(|mut it| it.next().is_none()) {
-                let _ = std::fs::remove_dir(&date_path);
-            }
+        let store = lock(&self.store);
+        for id in orphan_ids {
+            let _ = store.remove_workspace(&id);
         }
     }
     pub async fn load_history(&self, id: &str, before: Option<usize>) -> Result<Value, String> {

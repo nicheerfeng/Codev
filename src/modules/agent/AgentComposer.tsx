@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { VoiceInputButton } from "@/modules/voice";
-import { BrowserGrantButton, BrowserNotice, useThreadBrowser } from "./BrowserControls";
+import { BrowserGrantButton, BrowserNotice, resolveBrowserGrantForSend, useThreadBrowser } from "./BrowserControls";
 import { SessionReferences } from "./SessionReferenceChips";
 import { mergeReferences, referenceChoices, referenceTrigger, splitReferences } from "./sessionReferences";
 import { SkillMentionInput } from "@/modules/agent/SkillMentionInput";
@@ -626,12 +626,13 @@ export function AgentComposer({ session }: { session: SessionView }) {
     setSending(true);
     const steerNow =
       busy && !starting && (steer || liveSteerAwaitingBackground);
+    const browserGrant = resolveBrowserGrantForSend(draft.browser, browserTask);
     try {
       await useAgentStore.getState().command(
         "session.prompt",
         {
           text: finalText,
-          ...(draft.browser ? { browser: draft.browser } : {}),
+          ...(browserGrant ? { browser: browserGrant } : {}),
           ...(draft.sessionRefs?.length ? { sessionRefs: draft.sessionRefs } : {}),
           images: original.images,
           queue: busy && (!steerNow || nativePi),
@@ -1358,7 +1359,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
                 </Select>
               );
             })}
-          {!mobile && !browserTask && <BrowserGrantButton sessionId={session.id} grant={draft.browser} disabled={busy || !connected || session.readOnly} />}
+          {!mobile && <BrowserGrantButton sessionId={session.id} grant={draft.browser} task={browserTask} disabled={busy || !connected || session.readOnly} />}
           {!mobile && (
             <VoiceInputButton
               disabled={!connected || session.readOnly}

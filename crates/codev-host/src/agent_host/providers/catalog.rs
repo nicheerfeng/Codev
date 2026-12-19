@@ -234,9 +234,20 @@ pub(super) fn fetch_catalog_models(base_url: &str, key: &str, gemini: bool) -> R
         .unwrap_or_else(|| "无法连接模型目录".into()))
 }
 
-pub(super) fn discover(host: &Host, harness: &str, id: &str) -> Result<Value, String> {
-    let (provider, key) = connection(&read(host, harness)?, harness, id)?;
-    let models = fetch_catalog_models(&provider.base_url, &key, harness == "acp:antigravity")?;
+pub(super) fn discover(host: &Host, harness: &str, id: &str, payload: &Value) -> Result<Value, String> {
+    let gemini = harness == "acp:antigravity";
+    let models = if let Some(base) = payload.get("baseUrl") {
+        // A draft URL must never receive a stored resource's key.
+        preference(harness)?;
+        let base = base.as_str().unwrap_or_default().trim();
+        let key = payload["apiKey"].as_str().unwrap_or_default().trim();
+        if key.is_empty() { return Err("请输入 API Key".into()); }
+        if key.contains(['\r', '\n']) { return Err("密钥不能包含换行".into()); }
+        fetch_catalog_models(base, key, gemini)?
+    } else {
+        let (provider, key) = connection(&read(host, harness)?, harness, id)?;
+        fetch_catalog_models(&provider.base_url, &key, gemini)?
+    };
     Ok(json!({ "models": models }))
 }
 
@@ -279,6 +290,26 @@ mod tests {
             }
         });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn discover_unsaved_provider_without_creating_a_resource() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+        let base = spawn_mock_catalog(|path, headers| {
+            if path == "/v1/models" && headers.to_ascii_lowercase().contains("authorization: bearer test-only") {
+                ("200 OK", r#"{"data":[{"id":"example-model"}]}"#)
+            } else {
+                ("404 Not Found", "{}")
+            }
+        });
+        for harness in ["acp:codex", "acp:antigravity"] {
+            let draft = json!({"baseUrl": format!("{base}/v1"), "apiKey": "test-only"});
+            let result = catalog_action(&host, harness, &draft, "harness.providers.discover").unwrap();
+            assert_eq!(result["models"], json!(["example-model"]));
+            assert!(read(&host, harness).unwrap().items.is_empty());
+        }
+        host.close_all();
     }
 
     #[test]

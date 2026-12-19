@@ -404,8 +404,7 @@ export function PiModelsPanel({
               <HugeiconsIcon icon={PlusSignIcon} size={14} /> 新增模型
             </Button>
           </div>
-          <div className="reader-scrollbar min-w-0 overflow-x-auto pb-1">
-            <div className="agent-model-grid">
+          <div className="agent-model-grid pb-1">
             <section
               key={provider.key}
               className="agent-model-public-card"
@@ -576,7 +575,6 @@ export function PiModelsPanel({
                 />
               );
             })}
-            </div>
           </div>
         </>
       )}

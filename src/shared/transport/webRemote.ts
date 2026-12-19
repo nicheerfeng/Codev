@@ -1,4 +1,4 @@
-import { agentClient, HOST_OPS, type GrepMatch, type SearchHit, type TextLinePreviewWindow } from "@/shared/host-rpc";
+import { agentClient, HOST_OPS, type GrepMatch, type NotepadSnapshot, type SearchHit, type TextLinePreviewWindow } from "@/shared/host-rpc";
 import {
   type CodevTransport,
   type HostDirEntry,
@@ -350,15 +350,11 @@ export class WebRemoteTransport implements CodevTransport {
     };
   }
 
-  async loadHostNotepad(): Promise<string> {
-    const res = await agentClient.request<{ content: string }>(
-      HOST_OPS.hostNotepadLoad,
-      {},
-    );
-    return res.content ?? "";
+  loadHostNotepad() {
+    return agentClient.request<NotepadSnapshot>(HOST_OPS.hostNotepadLoad);
   }
 
-  async saveHostNotepad(content: string): Promise<void> {
-    await agentClient.request(HOST_OPS.hostNotepadSave, { content });
+  saveHostNotepad(pad: NotepadSnapshot) {
+    return agentClient.request<number>(HOST_OPS.hostNotepadSave, pad);
   }
 }

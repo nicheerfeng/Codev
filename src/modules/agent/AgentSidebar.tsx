@@ -1054,7 +1054,7 @@ export function AgentSidebar({
                 分叉线程
               </ContextMenuItem>
             )}
-          {!isChatSession(session) && (
+          {!mobile && (
             <ContextMenuItem
               className={COMPACT_ITEM}
               onSelect={() =>

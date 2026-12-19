@@ -1322,7 +1322,7 @@ async fn antigravity_disables_official_login_and_strips_legacy_desktop_sessions(
 }
 
 #[tokio::test]
-async fn chat_workspace_uses_lazy_isolated_dir_retires_on_discard_and_gcs_orphans() {
+async fn chat_workspace_keeps_files_after_discard_and_delete() {
     let dir = TempDir::new().expect("tmp");
     let host = test_host(&dir);
     let desktop = Principal { id: "desktop".into(), desktop: true };
@@ -1350,8 +1350,10 @@ async fn chat_workspace_uses_lazy_isolated_dir_retires_on_discard_and_gcs_orphan
     assert!(ws.cwd.contains("chat-sessions"));
     assert!(!std::path::Path::new(&ws.cwd).exists(), "scratch dir must be lazy until runtime starts");
 
-    // 2. Discarding the empty chat session removes both the session and its hidden chat workspace + dir
+    // Discard retires the workspace record, never the user's files.
     std::fs::create_dir_all(&ws.cwd).unwrap();
+    let draft = std::path::Path::new(&ws.cwd).join("draft.txt");
+    std::fs::write(&draft, "draft").unwrap();
     host.dispatch(
         &desktop,
         Command {
@@ -1366,21 +1368,15 @@ async fn chat_workspace_uses_lazy_isolated_dir_retires_on_discard_and_gcs_orphan
     .unwrap();
     assert!(host.view(&sid).is_err());
     assert!(!lock(&host.state).workspaces.contains_key(&wid));
-    assert!(!std::path::Path::new(&ws.cwd).exists());
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), "draft");
 
-    // 3. gc_orphan_chat_dirs keeps live chat dirs and removes stale unreferenced dirs
+    // Explicit deletion also preserves the working directory and its contents.
     let live = host.create_chat_session("acp:antigravity", "Live Chat").unwrap();
     let live_wid = host.view(&live).unwrap().binding.workspace_id;
     let live_cwd = lock(&host.state).workspaces.get(&live_wid).unwrap().cwd.clone();
     std::fs::create_dir_all(&live_cwd).unwrap();
-    let orphan_dir = host.chat_sessions_root().join("2026-01-01").join("orphan-chat");
-    std::fs::create_dir_all(&orphan_dir).unwrap();
-
-    host.gc_orphan_chat_dirs(std::time::Duration::ZERO);
-    assert!(std::path::Path::new(&live_cwd).exists());
-    assert!(!orphan_dir.exists());
-
-    // 4. session.delete removes an existing chat session and retires its workspace + scratch dir
+    let output = std::path::Path::new(&live_cwd).join("output.txt");
+    std::fs::write(&output, "keep").unwrap();
     host.dispatch(
         &desktop,
         Command {
@@ -1395,7 +1391,7 @@ async fn chat_workspace_uses_lazy_isolated_dir_retires_on_discard_and_gcs_orphan
     .unwrap();
     assert!(host.view(&live).is_err());
     assert!(!lock(&host.state).workspaces.contains_key(&live_wid));
-    assert!(!std::path::Path::new(&live_cwd).exists());
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), "keep");
 }
 
 #[tokio::test]

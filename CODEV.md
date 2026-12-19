@@ -8,7 +8,7 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 
 - **核心工作台**：多项目空间与多根目录文件树、CodeMirror 6 编辑与语法高亮、Markdown/HTML/PDF/图片/大文本/Parquet 轻量阅读、双阅读器对照、统一顶部检索、Rust PTY 多分屏终端与 WSL、工作区 Git（状态/Diff/提交图/Worktree）、块级记事本、玻璃感等三套内置主题、后台预下载与一键原地热更新。
 - **内置插件与统一 Agent 工作区**：默认关闭，开启后挂载在可左右镜像的 Dock 中；包含统一 Agent 工作区（原生 `Pi`、`Pi Rust`、`Codex (ACP)`、`Antigravity (ACP)` 与自定义 ACP）、GitHub 收件箱（Forge）、JSON 格式化和文本对照。
-- **跨设备远程工作台**：通过 Tailscale 专网（优先 `tailscale serve` HTTPS + SSO）或受控局域网，将主机的 Agent、文件浏览/编辑、终端与 Git/Forge 能力映射到远端浏览器或移动设备。
+- **跨设备远程工作台**：通过 Tailscale 专网（优先 `tailscale serve` HTTPS + SSO）或受控局域网，远端提供 Agent、文件、Git 收件箱、终端和记事本。
 - **明确不在边界内**：第三方插件市场/扩展宿主、LSP 语言服务器、代码诊断、自动格式化、独立全功能 Git 客户端、常驻全盘索引和账号遥测。
 
 ## Rust Workspace 与运行模型
@@ -31,7 +31,7 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 | **终端（PTY）** | `src-tauri/src/modules/pty/` 负责 IPC、Channel 和 WSL 启动准备 | `crates/codev-host/src/pty/` 管理进程、回放及尺寸 | 同一进程共用一个 `Arc<PtyManager>`。桌面终端可由远端接续。远端创建的终端暂不出现在桌面 |
 | **文件系统（FS）** | `src-tauri/src/modules/fs/` | `crates/codev-host/src/fs/` | 两端复用编解码、乐观锁写入和 `text_rows` 分页读取。桌面目录、搜索、监听、迁移和 Parquet 仍走本机实现 |
 | **工作区授权** | `src-tauri/src/modules/workspace.rs`（`WorkspaceRegistry`） | `crates/codev-host/src/workspace/`（`WorkspaceRegistry`） | **两套独立注册表实例**：桌面 `lib.rs` 托管的 `WorkspaceRegistry` 与 `Host` 内注册表分别维护 |
-| **本地库（AppDb）** | `src-tauri/src/modules/app_db.rs`（`AppDb`，含结构化记事本与 Shell 历史） | `crates/codev-host/src/app_db.rs`（`HostAppDb`，读写 `ui_state_kv`） | 共用 `crates/codev-db`（`codev.sqlite3`），但访问层与记事本存储键尚未统一 |
+| **本地库（AppDb）** | `src-tauri/src/modules/app_db.rs`（`AppDb`，含结构化记事本与 Shell 历史） | `crates/codev-host/src/app_db.rs`（`HostAppDb`） | 记事本共用 `crates/codev-db/src/notepad.rs` 结构化存储和版本校验，Shell 历史仍由桌面管理 |
 
 ### 核心初始化与传输平面
 
@@ -44,13 +44,13 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 
 ## 数据归属
 
-- **内嵌浏览器联动**　Windows 桌面从对话框或网页工具栏发起线程级授权，跨轮保留页面和暂停状态，接管、归档、删除或退出应用时解除。每轮只为当前桌面运行实例开放操作。[BrowserService](crates/codev-host/src/agent_host/browser/mod.rs) 在内存维护线程、运行实例、标签与控制权，复用运行实例的本机 CLI 通道。桌面 [WebView2 适配器](src-tauri/src/modules/browser/) 在现有子 WebView 执行固定操作，通过主窗口事件同步状态。标签授权相互隔离，浏览器登录状态共享。无头服务与远程外壳不提供浏览器控制。使用方式见[代理指南](docs/guides/agent-usage.md)。
+- **桌面浏览器协作**　Windows 桌面从对话框或网页工具栏发起线程级授权，跨轮保留页面和暂停状态，结束协作、归档、删除或退出应用时解除。每轮只为当前桌面运行实例开放操作。[BrowserService](crates/codev-host/src/agent_host/browser/mod.rs) 权威管理工作页、动作许可、一次性审批、人工交接、步骤与来源，复用运行实例的本机 CLI 通道。[WebView2 适配器](src-tauri/src/modules/browser/) 复用原生子视图，隔离环境负责页面观察、目标复核与指针，CDP 负责输入。主窗口只投影视图与跟随偏好，查看不改工作页，静态引用不授予控制权。标签授权隔离，登录状态共享。无头与远程外壳不提供浏览器控制。使用方式见[代理指南](docs/guides/agent-usage.md)。
 
 - **原生代理配置与历史保持原样**：Pi JSONL、Pi Rust 托管会话目录、Codex 历史及各 CLI 的认证文件均由原运行器维护，不复制为第二份消息真相。
 - **统一元数据与本地库**：`codev.sqlite3` 保存工作区、会话绑定、偏好、设备令牌哈希、记事本与 Shell 历史；内存中的消息列表为有界展示投影，实时连接仅推送增量 patch。
 - **跨线程引用**　桌面和远端共用 `@` 选择器，`session.prompt` 携带 `sessionRefs`。Host 将标题、`codev://session/{id}`、CLI 与指南路径随用户消息交给运行器，原生历史保存这段引用。引用不产生独立消息库或关系表。草稿沿用设备本地存储，检索授权只在当前运行实例的本轮内有效。
 - **只读检索**　[session_refs](crates/codev-host/src/agent_host/session_refs/) 在本机回环上校验运行实例和选中的线程，按 `HarnessDriver` 读取原生历史。桌面和无头服务共用 `session` 子命令，首次引用时将内置指南写入应用数据目录的 `skills/session/SKILL.md`。见[输入区使用说明](docs/guides/agent-usage.md)。
-- **状态分层**：Agent 会话、VCS/Forge 状态与主机已注册工作区归 `codev-host` 权威持有并跨端同步；窗口尺寸、分栏比例、字号与当前焦点面板归设备本地持久化；桌面启动时创建空的 PTY 管理器，Host 按需复用。记事本尚未完全跨端同步。
+- **状态分层**：Agent 会话、VCS/Forge 状态与主机已注册工作区归 `codev-host` 权威持有并跨端同步；窗口尺寸、分栏比例、字号与当前焦点面板归设备本地持久化；桌面启动时创建空的 PTY 管理器，Host 按需复用。记事本经 IPC / Host RPC 写入同一份数据，提交后通过 `host.notepad.changed` 通知其他端刷新。
 
 ## 前端模块地图（`src/`）
 
@@ -72,7 +72,7 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
   - `plugins`：声明式 `DOCK_PANEL_DESCRIPTORS` 与右侧工具容器（JSON 格式化、文本对照）。
   - `notepad`、`voice`、`updater`、`web`、`command-palette`、`header`、`sidebar`、`settings`、`shortcuts`、`theme`：桌面体验与辅助模块。
 - **桌面外壳**　`index.html` → `src/main.tsx` → `src/app/App.tsx`，组织原生窗口、Dock、分屏和标签，通过 `src/app/registries/` 引用 `TAB_REGISTRY` 与 Dock 面板描述符。
-- **远端 Web 外壳**　主机根路径 `/` 跳转到 `/mobile.html`，由 `src/mobile.tsx` 挂载 `src/mobile/MobileApp.tsx`。桌面浏览器、平板和手机共用该入口，按视口布局。文件和终端分别由 `RemoteFilesWorkspace` 与 `RemoteTerminalWorkspace` 承载，Agent、VCS、Forge 复用已有 Store 和面板。
+- **远端 Web 外壳**　主机根路径 `/` 跳转到 `/mobile.html`，由 `src/mobile.tsx` 挂载 `src/mobile/MobileApp.tsx`。桌面浏览器、平板和手机共用该入口，按视口布局。`RemoteWorkbench` 组织文件树、阅读区和 Agent，宽屏可拖拽调宽、折叠和左右换位，窄屏按页切换；记事本复用 `NotepadPanel`。
   - 文件区按工作区搜索路径和内容，每个标签独立保留草稿和保存冲突。两端共用 `MarkdownDocument` 和 `TextPreviewRow`，文件访问、链接处理和标签导航由各自外壳负责。
 
 ## 构建、契约与审核

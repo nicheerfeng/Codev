@@ -108,7 +108,8 @@ export function normalizeNotePad(value: unknown): NotePad {
 }
 
 export function createId(): string {
-  return crypto.randomUUID();
+  return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function createItem(text = "", done = false): NoteItem {
@@ -129,6 +130,7 @@ export function createProject(name: string): NoteProject {
   return {
     id: createId(),
     name,
+    locked: false,
     items: [],
     collapsed: false,
     doneCollapsed: true,

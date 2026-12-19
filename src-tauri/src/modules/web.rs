@@ -217,8 +217,9 @@ fn validate_http_url(raw_url: &str) -> Result<Url, String> {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone)]
 struct TrackedChildView {
+    last_load: Option<WebChildLoadPayload>,
     bounds: WebChildBounds,
     visible: bool,
 }
@@ -235,13 +236,11 @@ impl WebChildState {
     fn record_sync(&self, label: &str, bounds: Option<WebChildBounds>, visible: bool) {
         let mut map = self.tracked.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(valid_bounds) = bounds.filter(|b| b.is_valid()) {
-            map.insert(
-                label.to_string(),
-                TrackedChildView {
-                    bounds: valid_bounds,
-                    visible,
-                },
-            );
+            let entry = map.entry(label.to_owned()).or_insert(TrackedChildView {
+                bounds: valid_bounds, visible, last_load: None,
+            });
+            entry.bounds = valid_bounds;
+            entry.visible = visible;
         } else if let Some(entry) = map.get_mut(label) {
             entry.visible = visible;
         }
@@ -272,6 +271,8 @@ impl WebChildState {
             let Some(webview) = app.get_webview(&label) else {
                 continue;
             };
+            #[cfg(windows)]
+            super::browser::pointer::hide(&webview);
             let _ = webview.set_bounds(tauri::Rect {
                 position: tauri::LogicalPosition::new(rect.x, rect.y).into(),
                 size: tauri::LogicalSize::new(rect.width, rect.height).into(),
@@ -310,7 +311,7 @@ struct WebChildNavigatedPayload {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WebChildLoadPayload {
+pub struct WebChildLoadPayload {
     tab_id: i64,
     url: String,
     state: &'static str,
@@ -333,9 +334,25 @@ pub async fn web_child_sync(
     url: String,
     bounds: Option<WebChildBounds>,
     visible: bool,
+) -> Result<Option<WebChildLoadPayload>, String> {
+    sync_child(app, state.clone(), tab_id, url, bounds, visible, false).await?;
+    let map = state.tracked.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(map.get(&child_webview_label(tab_id)).and_then(|v| v.last_load.clone()))
+}
+
+#[cfg(windows)]
+pub(super) async fn prepare_background(app: tauri::AppHandle, tab_id: i64, url: String) -> Result<(), String> {
+    let bounds = WebChildBounds { x: 0., y: 0., width: 1120., height: 760. };
+    sync_child(app.clone(), app.state::<WebChildState>(), tab_id, url, Some(bounds), false, true).await
+}
+
+async fn sync_child(
+    app: tauri::AppHandle, state: State<'_, WebChildState>, tab_id: i64,
+    url: String, bounds: Option<WebChildBounds>, visible: bool, background: bool,
 ) -> Result<(), String> {
     let _guard = state.op_lock.lock().await;
     let label = child_webview_label(tab_id);
+    if background && app.get_webview(&label).is_some() { return Ok(()); }
 
     let main_window = app
         .get_window("main")
@@ -348,6 +365,8 @@ pub async fn web_child_sync(
 
     if let Some(webview) = app.get_webview(&label) {
         if let Some(rect) = bounds.filter(|b| b.is_valid()) {
+            #[cfg(windows)]
+            super::browser::pointer::hide(&webview);
             let _ = webview.set_bounds(tauri::Rect {
                 position: tauri::LogicalPosition::new(rect.x, rect.y).into(),
                 size: tauri::LogicalSize::new(rect.width, rect.height).into(),
@@ -356,12 +375,14 @@ pub async fn web_child_sync(
         if should_show {
             let _ = webview.show();
         } else {
+            #[cfg(windows)]
+            super::browser::pointer::hide(&webview);
             let _ = webview.hide();
         }
         return Ok(());
     }
 
-    if !should_show {
+    if !should_show && !background {
         return Ok(());
     }
 
@@ -400,28 +421,28 @@ pub async fn web_child_sync(
             if let Some(host) = app_for_load.state::<super::agent_host::AgentHostState>().core() {
                 host.browser.page_changed(tab_id, Some(load_url.to_string()), None, Some(load_state=="started"));
             }
-            let _ = app_for_load.emit_to(
-                "main",
-                "codev:web-child-load",
-                WebChildLoadPayload {
-                    tab_id,
-                    url: load_url.as_str().to_string(),
-                    state: load_state,
-                },
-            );
+            let event = WebChildLoadPayload { tab_id, url: load_url.to_string(), state: load_state };
+            if let Some(entry) = app_for_load.state::<WebChildState>().tracked.lock()
+                .unwrap_or_else(|e| e.into_inner()).get_mut(&child_webview_label(tab_id)) {
+                entry.last_load = Some(event.clone());
+            }
+            let _ = app_for_load.emit_to("main", "codev:web-child-load", event);
         });
 
     #[cfg(windows)]
+    let app_for_input = app.clone();
     let builder = super::browser::observe(&app, tab_id, builder);
     let webview = main_window
         .add_child(
             builder,
-            tauri::LogicalPosition::new(rect.x, rect.y),
+            if background { tauri::LogicalPosition::new(-4096., -4096.) } else { tauri::LogicalPosition::new(rect.x, rect.y) },
             tauri::LogicalSize::new(rect.width, rect.height),
         )
         .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    super::browser::pointer::watch_user_input(&webview, app_for_input, tab_id);
 
-    let _ = webview.show();
+    if should_show { let _ = webview.show(); } else { let _ = webview.hide(); }
     Ok(())
 }
 
@@ -490,6 +511,8 @@ pub async fn web_child_close(
     state.remove_label(&label);
     super::browser::closed(&app, tab_id);
     if let Some(webview) = app.get_webview(&label) {
+        #[cfg(windows)]
+        super::browser::pointer::hide(&webview);
         let _ = webview.close();
     }
     Ok(())
@@ -515,6 +538,8 @@ pub async fn web_child_prune(
         .map(|(_, webview)| webview)
         .collect();
     for webview in stale {
+        #[cfg(windows)]
+        super::browser::pointer::hide(&webview);
         if let Some(id) = webview.label().strip_prefix("web-child-").and_then(|s| s.parse().ok()) {
             super::browser::closed(&app, id);
         }
@@ -580,7 +605,7 @@ mod tests {
     #[test]
     fn validates_http_urls() {
         assert!(validate_http_url("http://127.0.0.1:8770/auth/login").is_ok());
-        assert!(validate_http_url("https://cp.pharmcube.com/project/demo").is_ok());
+        assert!(validate_http_url("https://app.example.com/project/demo").is_ok());
         assert!(validate_http_url("javascript:alert(1)").is_err());
         assert!(validate_http_url("file:///C:/a.html").is_err());
     }
@@ -611,7 +636,7 @@ mod tests {
         .is_valid());
 
         assert!(is_allowed_child_scheme(&url::Url::parse("http://127.0.0.1:2341/").unwrap()));
-        assert!(is_allowed_child_scheme(&url::Url::parse("https://cp.pharmcube.com/").unwrap()));
+        assert!(is_allowed_child_scheme(&url::Url::parse("https://app.example.com/").unwrap()));
         assert!(is_allowed_child_scheme(&url::Url::parse("about:blank").unwrap()));
         assert!(!is_allowed_child_scheme(&url::Url::parse("file:///C:/secret.txt").unwrap()));
         assert!(!is_allowed_child_scheme(&url::Url::parse("tauri://localhost").unwrap()));

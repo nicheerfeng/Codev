@@ -150,7 +150,7 @@ Web 外壳经 Tailscale SSO、配对码或设备令牌连接主机。当前视�
 | **主机状态** | 已注册工作区、Agent 会话和队列、VCS/Forge 状态 | Rust Host | 两端根据主机快照与事件更新界面 |
 | **终端会话** | 进程、输出回放和实际行列 | 进程内共享的 `PtyManager` | 桌面走 Channel，远端走专用 WS。会话可见方向见第七节 |
 | **设备状态** | 窗口尺寸、分栏比例、字号、激活标签、焦点和侧栏折叠 | 各自外壳 | 本设备独立维护，跨端切换保留各自布局 |
-| **仍有差异** | 记事本、Shell 历史及相关存储 | 桌面 AppDb 与 HostAppDb | 实际同步范围以 [CODEV.md](../../CODEV.md) 为准 |
+| **仍有差异** | Shell 历史及相关存储 | 桌面 AppDb 与 HostAppDb | 实际同步范围以 [CODEV.md](../../CODEV.md) 为准 |
 
 ---
 
@@ -203,7 +203,7 @@ Web 外壳经 Tailscale SSO、配对码或设备令牌连接主机。当前视�
   - 移除「仓库与收件箱 (只读)」静态列表；
   - 挂载 `VcsPanel`（L48），并为其接好工作区切换以及 `onOpenDiff`（挂载 `VcsDiffView`）和 `onOpenHistory`（挂载 `VcsHistoryView`）回调，提供完整 Diff、暂存/取消暂存、Commit、分支切换/新建、Worktree、Push/Pull 体验；
   - 挂载 `ForgeInboxPanel`（完整 PR/Issue/评论/CI 检查交互）；
-  - 远端 Web 外壳提供「Agent」「Git」「Forge」标签切换。
+  - 远端 Web 仅保留 Agent、文件、Git 收件箱、终端、记事本五个入口。
 
 #### M1-5：M1 回归测试
 - **`crates/codev-host/src/agent_host/tests.rs`**：
@@ -229,7 +229,7 @@ Web 外壳经 Tailscale SSO、配对码或设备令牌连接主机。当前视�
 
 #### M2-C · 本地库与控制面增量同步
 
-桌面 AppDb 和 HostAppDb 共用 SQLite 底座，数据访问仍有差异。Host 提供 `host.notepad.load`、`host.notepad.save`、`host.org.get` 和 `host.org.set`。桌面结构化记事本与 Shell 历史沿用现有本机实现。同步边界见第七节。
+桌面 AppDb 和 HostAppDb 共用 SQLite 底座，数据访问仍有差异。Host 提供 `host.notepad.load`、`host.notepad.save`、`host.org.get` 和 `host.org.set`。桌面和远端通过 `codev-db` 共用结构化记事本及版本号；Shell 历史沿用本机实现。同步边界见第七节。
 
 控制连接的有界出站队列、重连游标和快照恢复见第 2.2 节。
 
@@ -326,7 +326,7 @@ pnpm cargo build -p codev-host --bin codev-server
 - **Milestone 1 验收**：
   1. 新设备经 Tailscale SSO / 配对码 / 令牌连接后，无需桌面二次解锁，默认处于完整读写状态；
   2. 远端打开或新建 `Pi`、`pi-rust`、`Codex`、`Antigravity` 会话，底部输入框完整显示不被遮挡，发送/排队/停止/分叉/删除/切换分支全通；
-  3. 远端 Git/Forge 面板可直接查看 Diff、暂存、提交、切换分支、Push/Pull、处理 PR/Issue；
+  3. 远端 Git 收件箱可处理 PR/Issue，不提供独立 Git 管理页；
   4. 桌面端把该设备手动切换为「仅只读」后，远端全部写操作立即被准确拦截。
 - **Milestone 2 验收**：
   1. 本机网络监听器模拟启动失败时，桌面端文件树、编辑器、本地终端仍可正常使用；桌面端 `fs`/`pty`/`workspace` 稳定性与性能无退化，全部既有 Rust 单测通过；
@@ -364,7 +364,7 @@ pnpm cargo build -p codev-host --bin codev-server
 ### Milestone 3：共享模块与远端 Web 工作台（P1）
 - [x] **M3-A** 桌面本机走 `src/shared/ipc/`，远端 `WebRemoteTransport` 接入三个数据平面。
 - [x] **M3-B** 已接通平台能力探测、远端目录选择器和保存冲突处理。
-- [x] **M3-C** 桌面外壳与远端 Web 外壳分别运行。Web 支持宽窄屏布局与 Agent、文件、终端、Git、Forge 切换。
+- [x] **M3-C** 桌面外壳与远端 Web 外壳分别运行。Web 支持宽窄屏布局与 Agent、文件、Git 收件箱、终端、记事本切换。
 - [x] **M3-C 文件区** 已接入文件与内容搜索、多文件标签、Markdown 预览和大文本分页。
 
 ### Milestone 4：Tailscale Serve HTTPS + 纵深安全 + 桌面远程连接预留（P2）
@@ -381,7 +381,7 @@ pnpm cargo build -p codev-host --bin codev-server
 
 | 范围 | 目标 | 当前实现 | 后续事项 |
 | --- | --- | --- | --- |
-| **FS / Workspace / AppDb** | 按需复用共享核心，保持本机与远端权限隔离 | 文件编解码、版本校验与 SQLite 底座已复用。工作区授权、本机文件操作及记事本存储仍有差异 | 分项评估 WSL、文件迁移、属性扫描、Parquet 和结构化记事本的复用需求 |
+| **FS / Workspace / AppDb** | 按需复用共享核心，保持本机与远端权限隔离 | 文件编解码、版本校验、SQLite 底座与结构化记事本已复用。工作区授权、本机文件操作仍有差异 | 分项评估 WSL、文件迁移、属性扫描和 Parquet 的复用需求 |
 | **桌面与远端 PTY 共享** | 同一进程共用一张会话表 | Phase 1 已接入桌面 IPC 与远端 WS，远端可以查看和操作桌面会话 | [专项说明](./pty-unification-architecture.md) · 待实机复审。远端新建终端回到桌面属于 Phase 2 |
 | **前端 Shared Core + Dual Shell** | 桌面与远端 Web 分别组织交互，复用业务模块与可移植组件 | 桌面入口 `index.html`，远端入口 `mobile.html`。两端复用 Agent、VCS、Forge、主题和预览组件。远端文件区已接入搜索与多文件标签 | 按第 5.2 节核验跨设备冲突和触屏交互。后续按实际功能需求提取共享模块 |
 | **原生桌面连接远端（`remote-desktop`）** | 桌面壳提供切换远程主机入口 | 仅在 `src/shared/transport/index.ts` 预留 `configureRemoteDesktopTransport()` 函数，无桌面 UI 切换入口，也未接通桌面主工作区组件 | 按桌面远程连接的实际需求确定范围，复用已有 Web 远端传输 |

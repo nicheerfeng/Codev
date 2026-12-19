@@ -77,8 +77,8 @@ const HARNESS_PANELS = [
 ] as const;
 
 const HARNESS_TABS: ReadonlyArray<readonly [HarnessTab, string]> = [
-  ["general", "通用"],
   ["models", "模型"],
+  ["general", "通用"],
   ["skills", "技能"],
   ["plugins", "插件"],
 ];
@@ -102,10 +102,10 @@ export function AgentSettings({
   const quickHarnesses = useAgentStore((s) => s.quickHarnesses);
   const setQuickHarnesses = useAgentStore((s) => s.setQuickHarnesses);
   const [panel, setPanel] = useState<string>(initialPanel);
-  const [piTab, setPiTab] = useState<HarnessTab>("general");
+  const [piTab, setPiTab] = useState<HarnessTab>("models");
   const [generalTab, setGeneralTab] = useState<GeneralTab>("prefs");
   const [acpTabs, setAcpTabs] = useState<Record<string, HarnessTab>>({});
-  const [modelsOpened, setModelsOpened] = useState(false);
+  const [modelsOpened, setModelsOpened] = useState(initialPanel === "pi");
   const [modelsDirty, setModelsDirty] = useState(false);
   const [acpModelsDirty, setAcpModelsDirty] = useState(false);
   const [voiceOpened, setVoiceOpened] = useState(false);
@@ -330,7 +330,7 @@ export function AgentSettings({
     panel === "acp:codex" ||
     panel === "acp:antigravity";
   const activeTab: HarnessTab =
-    panel === "pi" ? piTab : (acpTabs[panel] ?? "general");
+    panel === "pi" ? piTab : (acpTabs[panel] ?? "models");
   const showPiModels = panel === "pi" && activeTab === "models";
 
   const headerInfo = (() => {
@@ -400,7 +400,10 @@ export function AgentSettings({
                         ? "font-medium text-foreground"
                         : "text-muted-foreground",
                     )}
-                    onClick={() => setPanel(id)}
+                    onClick={() => {
+                      if (id === "pi") setModelsOpened(true);
+                      setPanel(id);
+                    }}
                   >
                     <HarnessIcon harnessId={id} size={15} />
                     <span className="flex-1 truncate text-left">{label}</span>
@@ -467,8 +470,6 @@ export function AgentSettings({
                             : "text-muted-foreground",
                         )}
                         onClick={() => {
-                          if (id === "models" && panel === "pi")
-                            setModelsOpened(true);
                           if (panel === "pi") {
                             setPiTab(id);
                           } else {
@@ -571,7 +572,7 @@ export function AgentSettings({
                 )}
 
                 {(panel === "acp:codex" || panel === "acp:antigravity") &&
-                  acpTabs[panel] === "models" && (
+                  activeTab === "models" && (
                     <HarnessModelsPanel
                       key={panel}
                       harnessId={panel}
@@ -683,10 +684,7 @@ export function AgentSettings({
                                 ),
                             };
                     const isVisible =
-                      panel === harness.id &&
-                      (harness.id === "pi"
-                        ? piTab === "general"
-                        : (acpTabs[harness.id] ?? "general") === "general");
+                      panel === harness.id && activeTab === "general";
                     if (!isVisible) return null;
                     return (
                       <div key={harness.id}>

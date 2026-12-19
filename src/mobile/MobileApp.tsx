@@ -13,27 +13,24 @@ import {
   STORAGE_KEYS,
   writeString,
 } from "@/lib/clientStorage";
-import { AgentPane, useAgentStore } from "@/modules/agent";
+import { useAgentStore } from "@/modules/agent";
 import { RemoteDirectoryPickerModal } from "@/modules/explorer";
-import { ForgeInboxPanel, useForgeStore } from "@/modules/forge";
+import { useForgeStore } from "@/modules/forge";
 import { useTheme } from "@/modules/theme";
-import {
-  type OpenVcsDiffInput,
-  useVcsStore,
-  type VcsCommit,
-  VcsDiffView,
-  VcsHistoryView,
-  VcsPanel,
-} from "@/modules/vcs";
+import { useVcsStore } from "@/modules/vcs";
 import { agentClient } from "@/shared/host-rpc";
 import { getWebRemoteTransport } from "@/shared/transport";
 import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
 import Sun01Icon from "@hugeicons/core-free-icons/Sun01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { RemoteFilesWorkspace } from "./RemoteFilesWorkspace";
-import { RemoteTerminalWorkspace } from "./RemoteTerminalWorkspace";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { RemoteWorkbench } from "./RemoteWorkbench";
+import { REMOTE_PANELS, type RemotePanelId } from "./remotePanelRegistry";
+import { useRemoteLayout } from "./useRemoteLayout";
+import ArrowLeftRightIcon from "@hugeicons/core-free-icons/ArrowLeftRightIcon";
+import SidebarLeftIcon from "@hugeicons/core-free-icons/SidebarLeftIcon";
+import SidebarRightIcon from "@hugeicons/core-free-icons/SidebarRightIcon";
 
 const TOKEN_KEY = STORAGE_KEYS.agentDeviceToken;
 const nonceFromLink = () =>
@@ -86,14 +83,6 @@ function RemoteThemeButton() {
   );
 }
 
-const MOBILE_TABS = [
-  ["agent", "Agent"],
-  ["files", "文件"],
-  ["terminal", "终端"],
-  ["vcs", "Git"],
-  ["forge", "Forge"],
-] as const;
-
 export function MobileApp() {
   const [token, setToken] = useState(getToken);
   const [nonce] = useState(nonceFromLink);
@@ -115,9 +104,17 @@ export function MobileApp() {
   const [connecting, setConnecting] = useState(Boolean(token));
   const [hostOffline, setHostOffline] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
-  const [mobileTab, setMobileTab] = useState<
-    "agent" | "files" | "terminal" | "vcs" | "forge"
-  >("agent");
+  const [mobileTab, setMobileTab] = useState<RemotePanelId>("agent");
+  const layout = useRemoteLayout();
+  const split = mobileTab === "files" || mobileTab === "agent";
+  function selectPanel(id: RemotePanelId) {
+    setMobileTab(id);
+    if (id !== "agent" && id !== "files") return;
+    requestAnimationFrame(() => {
+      layout.toggle(id === "agent" ? "agent" : "tree", true);
+      document.getElementById(`remote-${id}`)?.focus({ preventScroll: true });
+    });
+  }
   const [wideViewport, setWideViewport] = useState<boolean>(
     () => typeof window !== "undefined" && window.innerWidth >= 960,
   );
@@ -131,12 +128,7 @@ export function MobileApp() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  const [selectedVcsRoot, setSelectedVcsRoot] = useState<string | null>(null);
-  const [activeDiff, setActiveDiff] = useState<OpenVcsDiffInput | null>(null);
-  const [activeHistory, setActiveHistory] = useState<{
-    repoRoot: string;
-    commits: VcsCommit[];
-  } | null>(null);
+  const [selectedRoot, setSelectedRoot] = useState<string | null>(null);
   const workspaces = useAgentStore((s) => s.workspaces);
   const activeAgentWorkspaceId = useAgentStore((s) => s.workspaceId);
   const snapshotsMap = useVcsStore((s) => s.snapshots);
@@ -161,14 +153,14 @@ export function MobileApp() {
     return roots;
   }, [workspaces, snapshotsMap]);
   const activeWorkspaceCwd = useMemo(() => {
-    if (selectedVcsRoot && workspaceRoots.includes(selectedVcsRoot)) {
-      return selectedVcsRoot;
+    if (selectedRoot && workspaceRoots.includes(selectedRoot)) {
+      return selectedRoot;
     }
     const ws = workspaces.find(
       (item) => item.id === activeAgentWorkspaceId && item.kind !== "chat",
     );
     return ws?.cwd ?? workspaceRoots[0] ?? null;
-  }, [selectedVcsRoot, workspaceRoots, workspaces, activeAgentWorkspaceId]);
+  }, [selectedRoot, workspaceRoots, workspaces, activeAgentWorkspaceId]);
   const save = useCallback((nextToken: string) => {
     writeString(TOKEN_KEY, nextToken);
     removeKey(STORAGE_KEYS.agentSkipAutoSso);
@@ -294,29 +286,26 @@ export function MobileApp() {
       clearInterval(timer);
     };
   }, [request, save]);
-  const connectViaTailscaleSso = useCallback(
-    async () => {
-      setSsoBusy(true);
-      setError("");
-      try {
-        const response = await fetch("/v1/tailscale/sso", {
-          method: "POST",
-        });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error ?? "Tailscale 同账号验证失败");
-        }
-        if (data.status === "approved" && typeof data.token === "string") {
-          save(data.token);
-        }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setSsoBusy(false);
+  const connectViaTailscaleSso = useCallback(async () => {
+    setSsoBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/v1/tailscale/sso", {
+        method: "POST",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error ?? "Tailscale 同账号验证失败");
       }
-    },
-    [save],
-  );
+      if (data.status === "approved" && typeof data.token === "string") {
+        save(data.token);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSsoBusy(false);
+    }
+  }, [save]);
   useEffect(() => {
     if (token) return;
     const abort = new AbortController();
@@ -362,34 +351,50 @@ export function MobileApp() {
       <div className="flex h-dvh w-screen flex-col overflow-hidden bg-background">
         {wideViewport ? (
           <nav className="flex h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-card px-2 text-xs">
-            {MOBILE_TABS.map(([id, label]) => (
+            {REMOTE_PANELS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => setMobileTab(id)}
+                onClick={() => selectPanel(id)}
                 className={`rounded-md px-3 py-1.5 font-medium ${mobileTab === id ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50"}`}
               >
                 {label}
                 {id === "forge" && totalUnread > 0 ? ` ${totalUnread}` : ""}
               </button>
             ))}
-            {mobileTab === "vcs" && workspaceRoots.length > 1 && (
-              <select
-                aria-label="切换 Git 仓库"
-                value={activeWorkspaceCwd ?? ""}
-                onChange={(e) => {
-                  setSelectedVcsRoot(e.target.value || null);
-                  setActiveDiff(null);
-                  setActiveHistory(null);
-                }}
-                className="ml-2 max-w-[35vw] truncate rounded border border-border/60 bg-background px-2 py-1 text-[11px]"
-              >
-                {workspaceRoots.map((cwd) => (
-                  <option key={cwd} value={cwd}>
-                    {cwd.replace(/\\/g, "/").split("/").pop() || cwd}
-                  </option>
-                ))}
-              </select>
+            {split && (
+              <>
+                {(["left", "right"] as const).map((side) => {
+                  const id = layout.side === side ? "agent" : "tree";
+                  const title = `${layout.collapsed[id] ? "展开" : "收起"}${id === "agent" ? "Agent" : "文件树"}`;
+                  return (
+                    <Button
+                      key={side}
+                      size="icon-xs"
+                      variant="ghost"
+                      title={title}
+                      aria-label={title}
+                      onClick={() => layout.toggle(id)}
+                    >
+                      <HugeiconsIcon
+                        icon={
+                          side === "left" ? SidebarLeftIcon : SidebarRightIcon
+                        }
+                        size={16}
+                      />
+                    </Button>
+                  );
+                })}
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  title="左右切换文件树与 Agent"
+                  aria-label="左右切换文件树与 Agent"
+                  onClick={layout.swap}
+                >
+                  <HugeiconsIcon icon={ArrowLeftRightIcon} size={16} />
+                </Button>
+              </>
             )}
             <div className="ml-auto flex items-center gap-2">
               {agentConnection !== "connected" && (
@@ -401,7 +406,7 @@ export function MobileApp() {
         ) : (
           <header className="flex h-11 shrink-0 items-center border-b border-border/60 bg-card px-3">
             <span className="flex-1 text-sm font-semibold">
-              {MOBILE_TABS.find(([id]) => id === mobileTab)?.[1]}
+              {REMOTE_PANELS.find(({ id }) => id === mobileTab)?.label}
             </span>
             {agentConnection !== "connected" && (
               <span className="mr-2 text-[10px] text-amber-600">重连中…</span>
@@ -411,135 +416,30 @@ export function MobileApp() {
         )}
 
         <div className="flex min-h-0 flex-1 flex-col">
-          <div
-            className={`relative min-h-0 flex-1 overflow-hidden ${wideViewport && (mobileTab === "agent" || mobileTab === "files") ? "flex" : ""}`}
-          >
-            <div
-              className={mobileTab === "files" || (wideViewport && mobileTab === "agent")
-                ? "h-full min-h-0 min-w-0 flex-1" : "hidden"}
-            >
-              <RemoteFilesWorkspace
-                connected={agentConnection === "connected"}
-                workspaceRoots={workspaceRoots}
-                activeRoot={activeWorkspaceCwd}
-                onSelectRoot={setSelectedVcsRoot}
-                onOpenDirectoryPicker={() => setDirPickerOpen(true)}
-                wideViewport={wideViewport}
-              />
-            </div>
-            {agentConnection === "connected" && (
-              <>
-                <div
-                  className={`${wideViewport ? (mobileTab === "agent" || mobileTab === "files" ? "h-full w-[40%] min-w-0 shrink-0 border-l border-border/60" : "hidden") : mobileTab === "agent" ? "h-full w-full" : "hidden"}`}
-                >
-                  <Suspense fallback={null}>
-                    <AgentPane mobile={!wideViewport} />
-                  </Suspense>
-                </div>
-                <div
-                  className={`${mobileTab === "terminal" ? "h-full min-w-0 flex-1" : "hidden"}`}
-                >
-                  <RemoteTerminalWorkspace activeRoot={activeWorkspaceCwd} />
-                </div>
-                {mobileTab === "vcs" &&
-                  (activeDiff ? (
-                    <div className="flex h-full flex-col overflow-hidden">
-                      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={() => setActiveDiff(null)}
-                        >
-                          ← 返回 Git
-                        </Button>
-                        <span className="truncate font-mono text-[11px] text-muted-foreground">
-                          {activeDiff.path}
-                        </span>
-                      </div>
-                      <div className="min-h-0 flex-1 overflow-hidden">
-                        <Suspense fallback={null}>
-                          <VcsDiffView
-                            repoRoot={activeDiff.repoRoot}
-                            path={activeDiff.path}
-                            diff={activeDiff.diff}
-                            staged={activeDiff.staged}
-                            conflict={activeDiff.conflict}
-                            commitHash={activeDiff.commitHash}
-                          />
-                        </Suspense>
-                      </div>
-                    </div>
-                  ) : activeHistory ? (
-                    <div className="flex h-full flex-col overflow-hidden">
-                      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 bg-card px-2 text-xs">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={() => setActiveHistory(null)}
-                        >
-                          ← 返回 Git
-                        </Button>
-                        <span className="truncate text-[11px] text-muted-foreground">
-                          提交历史
-                        </span>
-                      </div>
-                      <div className="min-h-0 flex-1 overflow-hidden">
-                        <Suspense fallback={null}>
-                          <VcsHistoryView
-                            repoRoot={activeHistory.repoRoot}
-                            initialCommits={activeHistory.commits}
-                            onOpenDiff={(input) => setActiveDiff(input)}
-                          />
-                        </Suspense>
-                      </div>
-                    </div>
-                  ) : (
-                    <VcsPanel
-                      root={activeWorkspaceCwd}
-                      hideBackButton
-                      onOpenDiff={(input) => setActiveDiff(input)}
-                      onOpenHistory={(input) => setActiveHistory(input)}
-                      onSwitchWorkspaceRoot={(cwd) => setSelectedVcsRoot(cwd)}
-                    />
-                  ))}
-                {mobileTab === "forge" && (
-                  <Suspense fallback={null}>
-                    <ForgeInboxPanel
-                      workspaceRoots={workspaceRoots}
-                      activeRoot={activeWorkspaceCwd}
-                    />
-                  </Suspense>
-                )}
-              </>
-            )}
-          </div>
+          <RemoteWorkbench
+            connected={agentConnection === "connected"}
+            workspaceRoots={workspaceRoots}
+            activeRoot={activeWorkspaceCwd}
+            onSelectRoot={setSelectedRoot}
+            onOpenDirectoryPicker={() => setDirPickerOpen(true)}
+            wideViewport={wideViewport}
+            tab={mobileTab}
+            select={setMobileTab}
+            layout={layout}
+          />
           {!wideViewport && (
             <nav
               aria-label="工作区"
               className="grid h-[58px] shrink-0 grid-cols-5 border-t border-border/60 bg-card pb-[env(safe-area-inset-bottom)]"
             >
-              {MOBILE_TABS.map(([id, label]) => (
+              {REMOTE_PANELS.map(({ id, label, icon }) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setMobileTab(id)}
-                  className={`flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] ${mobileTab === id ? "font-semibold text-primary" : "text-muted-foreground"}`}
+                  className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] ${mobileTab === id ? "font-semibold text-primary" : "text-muted-foreground"}`}
                 >
-                  <span>
-                    {id === "agent"
-                      ? "AI"
-                      : id === "files"
-                        ? "▤"
-                        : id === "terminal"
-                          ? "›_"
-                          : id === "vcs"
-                            ? "⑂"
-                            : "✦"}
-                  </span>
+                  <HugeiconsIcon icon={icon} size={17} />
                   <span>{label}</span>
                   {id === "forge" && totalUnread > 0 && (
                     <span className="absolute mb-7 ml-6 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">
@@ -559,7 +459,7 @@ export function MobileApp() {
             void useAgentStore
               .getState()
               .addWorkspace(cwd)
-              .then(() => setSelectedVcsRoot(cwd))
+              .then(() => setSelectedRoot(cwd))
               .catch(() => {});
           }}
         />
@@ -572,11 +472,7 @@ export function MobileApp() {
         <div className="agent-pair-form">
           <h1>Codev</h1>
           <p>暂时无法连接到代理主机，已保留本机设备凭证。</p>
-          {error && (
-            <div role="alert">
-              {error}
-            </div>
-          )}
+          {error && <div role="alert">{error}</div>}
           <div className="flex gap-2">
             <Button type="button" onClick={() => setRetryTick((v) => v + 1)}>
               重新连接
@@ -674,11 +570,7 @@ export function MobileApp() {
             )}
           </>
         )}
-        {error && (
-          <div role="alert">
-            {error}
-          </div>
-        )}
+        {error && <div role="alert">{error}</div>}
         <small>代理在电脑或服务器上运行，关闭手机页面不会停止任务。</small>
       </form>
     </main>

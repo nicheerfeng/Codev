@@ -167,6 +167,8 @@ fn keep_main_webview_on_minimize(
                     minimized || too_small
                 );
                 if minimized {
+                    #[cfg(windows)]
+                    modules::browser::pointer::hide_all(window.app_handle());
                     for (child_label, child_webview) in window.app_handle().webviews() {
                         if child_label.starts_with("web-child-") {
                             let _ = child_webview.hide();
@@ -208,6 +210,8 @@ fn keep_main_webview_on_minimize(
                 restore_web_children(true);
             }
             tauri::WindowEvent::Moved(_) => {
+                #[cfg(windows)]
+                modules::browser::pointer::hide_all(window.app_handle());
                 if window.is_minimized().unwrap_or(false) {
                     return;
                 }
@@ -862,7 +866,7 @@ pub fn run() {
             updater::updater_cancel_download,
             updater::updater_install_and_restart,
             web::web_probe_url,
-            modules::browser::browser_focus,
+            modules::browser::browser_excerpt,
             modules::browser::browser_tasks,
             modules::browser::browser_control,
             modules::browser::browser_tab_ready,

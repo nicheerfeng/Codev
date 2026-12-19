@@ -1,4 +1,4 @@
-import type { GrepMatch, SearchHit, TextLinePreviewWindow, PtySessionInfo } from "@/shared/host-rpc";
+import type { NotepadSnapshot, GrepMatch, SearchHit, TextLinePreviewWindow, PtySessionInfo } from "@/shared/host-rpc";
 
 export type HostPtySessionInfo = PtySessionInfo;
 
@@ -108,6 +108,6 @@ export interface CodevTransport {
     initialCursor?: number,
   ): PtyStreamHandle;
 
-  loadHostNotepad(): Promise<string>;
-  saveHostNotepad(content: string): Promise<void>;
+  loadHostNotepad(): Promise<NotepadSnapshot>;
+  saveHostNotepad(pad: NotepadSnapshot): Promise<number>;
 }

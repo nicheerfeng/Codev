@@ -2,7 +2,8 @@ import {
   open as openDialog,
   save as saveDialog,
 } from "@tauri-apps/plugin-dialog";
-import { fsReadFile, fsWriteFile } from "@/shared/ipc";
+import { fsReadFile, fsWriteFile, isTauri } from "@/shared/ipc";
+import { useRef } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { isActiveItem, isActiveProject, notepadToMarkdown } from "./model";
@@ -48,14 +49,20 @@ export function NoteTrashView() {
   }
   const hasTrash = deletedProjects.length > 0 || deletedItems.length > 0;
 
-  const handleImportFile = async () => {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const handleImportFile = async (file?: File) => {
     try {
-      const selected = await openDialog({
-        multiple: false,
-        filters: [{ name: "记事本文件", extensions: ["json", "md", "txt"] }],
-      });
+      if (!isTauri() && !file) return fileInput.current?.click();
+      const selected =
+        file?.name ??
+        (await openDialog({
+          multiple: false,
+          filters: [{ name: "记事本文件", extensions: ["json", "md", "txt"] }],
+        }));
       if (!selected || typeof selected !== "string") return;
-      const result = await fsReadFile({ path: selected });
+      const result = file
+        ? { kind: "text", content: await file.text() }
+        : await fsReadFile({ path: selected });
       if (result.kind !== "text" || typeof result.content !== "string") {
         toast.error("所选文件不是可读文本");
         return;
@@ -79,12 +86,20 @@ export function NoteTrashView() {
 
   const handleExportMarkdown = async () => {
     try {
+      const md = notepadToMarkdown({ projects });
+      if (!isTauri()) {
+        const a = document.createElement("a");
+        a.download = "codev-notepad.md";
+        a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        return;
+      }
       const target = await saveDialog({
         defaultPath: "codev-notepad.md",
         filters: [{ name: "Markdown", extensions: ["md"] }],
       });
       if (!target || typeof target !== "string") return;
-      const md = notepadToMarkdown({ projects });
       await fsWriteFile({ path: target, content: md });
       toast.success("已导出为 Markdown 文件");
     } catch (error) {
@@ -96,6 +111,17 @@ export function NoteTrashView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <input
+        hidden
+        ref={fileInput}
+        type="file"
+        accept=".json,.md,.txt"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleImportFile(file);
+          e.target.value = "";
+        }}
+      />
       <div className="flex items-center justify-between gap-1.5 border-b border-border/50 pb-1.5">
         <span className="text-[11px] font-medium text-muted-foreground">
           回收站（{deletedProjects.length} 组 · {deletedItems.length} 条）

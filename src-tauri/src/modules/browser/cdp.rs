@@ -2,14 +2,17 @@ use super::*;
 use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
 use windows::core::HSTRING;
 
-struct Page {
-    view: tauri::Webview,
-    permit: Permit,
+pub(super) struct Page {
+    pub(super) view: tauri::Webview,
+    pub(super) permit: Permit,
 }
 
 impl Page {
-    async fn call(&self, name: &'static str, args: Value) -> Result<Value, String> {
+    pub(super) async fn call(&self, name: &'static str, args: Value) -> Result<Value, String> {
         self.permit.check()?;
+        let mutating = matches!(name, "Input.insertText" | "Page.navigate" | "Page.reload" | "Page.navigateToHistoryEntry")
+            || (name == "Input.dispatchKeyEvent" && args["type"] == "keyDown")
+            || (name == "Input.dispatchMouseEvent" && args["type"] == "mousePressed");
         let (tx, rx) = tokio::sync::oneshot::channel();
         let permit = self.permit.clone();
         let args = args.to_string();
@@ -21,8 +24,9 @@ impl Page {
                 let _ = tx.send(status.map(|_| output).map_err(|e| e.to_string()));
                 Ok(())
             }));
-            unsafe {
-                let _ = core.CallDevToolsProtocolMethod(&HSTRING::from(name), &HSTRING::from(args), &callback);
+            if mutating { permit.mark_dispatched(); }
+            if let Err(error) = unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from(name), &HSTRING::from(args), &callback) } {
+                log::warn!("WebView2 {name}: {error}");
             }
         }).map_err(|e| e.to_string())?;
         let raw = rx.await.map_err(|_| format!("WebView2 无法执行 {name}"))??;
@@ -30,10 +34,26 @@ impl Page {
         serde_json::from_str(&raw).map_err(|e| e.to_string())
     }
 
-    async fn evaluate(&self, context: i64, args: Value) -> Result<Value, String> {
-        let script = format!("{}({})", include_str!("page.js"), args);
+    // Cleanup only: a cancelled drag must not turn into a click on the next document.
+    pub(super) fn cancel_press(&self) {
+        let _ = self.view.with_webview(|platform| unsafe {
+            let Ok(core) = platform.controller().CoreWebView2() else { return };
+            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+            let _ = core.CallDevToolsProtocolMethod(&HSTRING::from("Input.cancelDragging"), &HSTRING::from("{}"), &done);
+            let up = r#"{"type":"mouseReleased","button":"left","buttons":0,"x":-1,"y":-1,"clickCount":0}"#;
+            let _ = core.CallDevToolsProtocolMethod(&HSTRING::from("Input.dispatchMouseEvent"), &HSTRING::from(up), &done);
+        });
+    }
+
+    pub(super) async fn evaluate(&self, context: i64, mut args: Value) -> Result<Value, String> {
+        args["generation"] = json!(self.permit.generation());
+        let script = format!("{}({},{})", include_str!("page.js"), args, include_str!("observation.js"));
+        self.script(context, script).await
+    }
+
+    async fn script(&self, context: i64, script: String) -> Result<Value, String> {
         let mut data = self.call("Runtime.evaluate", json!({
-            "contextId":context, "returnByValue":true, "expression":script
+            "contextId":context, "returnByValue":true, "expression":script, "awaitPromise":true
         })).await?;
         let value = data["result"]["value"].take();
         if let Some(error) = value["error"].as_str() { return Err(error.to_string()); }
@@ -41,16 +61,43 @@ impl Page {
         Ok(value)
     }
 
-    async fn perform(&self, task: &str, action: Action) -> Result<Value, String> {
+    pub(super) async fn context(&self) -> Result<i64,String> {
+        let tree = self.call("Page.getFrameTree", json!({})).await?;
+        let frame = &tree["frameTree"]["frame"];
+        safe_url(frame["url"].as_str().ok_or("页面尚未加载")?)?;
+        self.call("Page.createIsolatedWorld", json!({"frameId":frame["id"],"worldName":"codev-browser"})).await?
+            ["executionContextId"].as_i64().ok_or_else(|| "无法建立网页隔离环境".into())
+    }
+
+    async fn effects(&self, action: &str) -> Result<Value,String> {
+        let mut last = Value::Null;
+        let mut stable = 0;
+        for _ in 0..32 {
+            tokio::time::sleep(Duration::from_millis(75)).await;
+            self.permit.check()?;
+            let Ok(ctx) = self.context().await else { continue };
+            let Ok(probe) = self.evaluate(ctx,json!({"op":"probe"})).await else { continue };
+            stable = if probe["ready"] == true && probe == last { stable + 1 } else { 0 };
+            last = probe;
+            if stable >= 2 {
+                if let Ok(mut effects) = self.evaluate(ctx,json!({"op":"effects","action":action})).await {
+                    effects["settled"] = json!(true);
+                    return Ok(effects);
+                }
+            }
+        }
+        Ok(json!({"outcome":"loading","settled":false}))
+    }
+
+    async fn perform(&self, tab_id: i64, action_id: &str, action: Action) -> Result<Value, String> {
         let frame = self.call("Page.getFrameTree", json!({})).await?;
         let frame = &frame["frameTree"]["frame"];
-        let url = frame["url"].as_str().ok_or("页面尚未加载")?;
-        safe_url(url)?;
+        let url = frame["url"].as_str().ok_or("页面尚未加载")?.to_string();
+        safe_url(&url)?;
         match action {
-            Action::Screenshot => {
-                let mut image = self.call("Page.captureScreenshot", json!({"format":"jpeg","quality":82})).await?;
-                return Ok(json!({"jpeg":image["data"].take()}));
-            }
+            Action::Screenshot { annotate } => return self.capture_screenshot(tab_id, annotate).await,
+            Action::Viewport(size) => return self.set_viewport(tab_id, size).await,
+            Action::WaitFor(cond) => return self.wait_for(&cond).await,
             Action::Navigate(url) => {
                 safe_url(&url)?;
                 let result = self.call("Page.navigate", json!({"url":url})).await?;
@@ -67,50 +114,48 @@ impl Page {
             Action::Reload => return self.call("Page.reload", json!({})).await,
             _ => {}
         }
-        let world = self.call("Page.createIsolatedWorld", json!({
-            "frameId":frame["id"], "worldName":"codev-browser"
-        })).await?;
-        let context = world["executionContextId"].as_i64().ok_or("无法建立网页隔离环境")?;
-        let (op, target) = match &action {
-            Action::Snapshot => return self.evaluate(context, json!({"op":"snapshot","task":task})).await,
-            Action::Scroll(n) => return self.evaluate(context, json!({"op":"scroll","delta":n})).await,
-            Action::Click(t) => ("click", t),
-            Action::Fill(t, _) => ("fill", t),
-            Action::Enter(t) => ("enter", t),
-            _ => return Err("无效网页操作".into()),
-        };
-        let point = self.evaluate(context, json!({"op":op,"target":target,"task":task})).await?;
-        tokio::time::sleep(Duration::from_millis(165)).await;
-        let current = self.evaluate(context, json!({"op":"check","target":target,"task":task,"focus":op!="click"})).await?;
-        if current != point { return Err("目标已移动，请重新 snapshot".into()); }
-        match action {
-            Action::Click(_) => {
-                for kind in ["mousePressed","mouseReleased"] {
-                    self.call("Input.dispatchMouseEvent", json!({"type":kind,"button":"left",
-                        "x":point["x"],"y":point["y"],"clickCount":1})).await?;
-                }
+        let context = self.context().await?;
+        let prepare = matches!(action, Action::Prepare(_));
+        let action = match action { Action::Prepare(a) => *a, other => other };
+        match &action {
+            Action::Find(query) => return self.find_controls(tab_id, context, &url, query).await,
+            Action::Reveal(t) => {
+                let _ = self.bind_ref_in_context(tab_id, context, t).await?;
+                return self.evaluate(context, json!({"op":"reveal","target":t})).await;
             }
-            Action::Fill(_, text) => {
-                self.call("Input.insertText", json!({"text":text})).await?;
+            Action::Delta => return self.evaluate(context, json!({"op":"delta"})).await,
+            Action::Inspect(t) => {
+                let _ = self.bind_ref_in_context(tab_id, context, t).await?;
+                return self.evaluate(context, json!({"op":"inspect","target":t})).await;
             }
-            Action::Enter(_) => {
-                for kind in ["keyDown","keyUp"] {
-                    self.call("Input.dispatchKeyEvent", json!({"type":kind,"key":"Enter","code":"Enter",
-                        "windowsVirtualKeyCode":13,"text":if kind=="keyDown" {"\r"} else {""}})).await?;
-                }
-            }
-            _ => unreachable!(),
+            Action::Snapshot => return self.build_ax_snapshot(tab_id, context, &url).await,
+            _ => self.input(tab_id, context, action_id, action, prepare).await,
         }
-        Ok(json!({"dispatched":true}))
     }
 }
 
 pub(super) async fn perform(app: &tauri::AppHandle, task: &BrowserTask, action: Action, permit: Permit) -> Result<Value,String> {
-    let tab = task.active.ok_or("没有选中的页面")?;
-    let view = child(app, tab)?;
-    Page { view, permit }.perform(&task.id, action).await
+    let tab = task.working_tab.ok_or("没有选中的页面")?;
+    let page = Page { view: child(app, tab)?, permit };
+    let observe = matches!(action, Action::Click(_) | Action::DoubleClick(_) | Action::Hover(_) | Action::Drag(_,_) |
+        Action::Fill(_,_) | Action::Enter(_) | Action::Key(_) | Action::Navigate(_) | Action::Scroll(_) |
+        Action::Mouse(codev_host::agent_host::browser::MouseAction::Click { .. } | codev_host::agent_host::browser::MouseAction::Wheel { .. }) |
+        Action::Back | Action::Forward | Action::Reload);
+    let id = task.action_id.as_deref().ok_or("缺少动作编号")?;
+    let mut result = page.perform(tab, id, action).await?;
+    if observe { result["effects"] = page.effects(id).await?; }
+    Ok(result)
 }
 
+
+pub(super) async fn excerpt(view: tauri::Webview, mode: String) -> Result<String, String> {
+    let page = Page { view, permit: Permit::new() };
+    let ctx = page.context().await?;
+    let script = format!("{}({},{})", include_str!("excerpt.js"), json!(mode), include_str!("observation.js"));
+    let value = tokio::time::timeout(Duration::from_secs(22), page.script(ctx, script)).await
+        .map_err(|_| "选择已超时")??;
+    Ok(value["text"].as_str().unwrap_or_default().chars().take(1800).collect())
+}
 
 pub(super) async fn details(app: &tauri::AppHandle, id: i64, permit: Permit) -> Result<Value,String> {
     let page = Page { view: child(app, id)?, permit };
@@ -138,8 +183,8 @@ pub(super) async fn tabs(app:&tauri::AppHandle, task:&BrowserTask, permit:Permit
         let mut item = details(app,tab.id,permit.clone()).await.unwrap_or_else(|_| json!({"id":tab.id,"unavailable":true}));
         item["owner"] = json!(tab.owner);
         item["loading"] = json!(tab.loading);
-        item["active"] = json!(Some(tab.id)==task.active);
+        item["working"] = json!(Some(tab.id)==task.working_tab);
         tabs.push(item);
     }
-    Ok(json!({"session":task.id,"active":task.active,"paused":task.paused,"tabs":tabs}))
+    Ok(json!({"session":task.id,"workingTab":task.working_tab,"paused":task.paused,"tabs":tabs}))
 }

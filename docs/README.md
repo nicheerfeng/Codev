@@ -17,6 +17,8 @@
 
 ## 进行中的方案（`docs/plans/`）
 
+- [桌面网页操作执行计划与续做记录](plans/web-execution-checklist.md) — 虚拟指针、目标定位、操作恢复与实机验收
+
 - [PTY 统一架构与落地方案](plans/pty-unification-architecture.md) — 桌面与远端单一 `PtyManager` 收口、安全边界隔离与 Phase 1 单向接管（代码已接入，待实机复审）
 - [远程全能力工作台宏观到微观架构与落地规划](plans/remote-workbench-architecture.md) — Shared Core + Dual Shell 的职责边界、分端验收与后续事项。第七节记录实际差距，`M4-4` 保留合入前复核
 

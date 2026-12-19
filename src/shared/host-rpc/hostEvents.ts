@@ -1,4 +1,4 @@
-import type { PtySessionInfo } from "./generated/contracts";
+import type { NotepadChanged, PtySessionInfo } from "./generated/contracts";
 /**
  * Lightweight typed event bus bridging `agent_host` WebSocket push events to domain stores
  * (`vcs`, `forge`, `agent`, etc.) without direct store-to-store imports.
@@ -11,6 +11,7 @@ import type {
 } from "./types";
 
 type HostEventMap = {
+  "host.notepad.changed": NotepadChanged;
   "pty.changed": { sessions: PtySessionInfo[] };
   "host.snapshot": {
     vcsSnapshots?: VcsSnapshot[];
@@ -30,6 +31,7 @@ type Listener<K extends keyof HostEventMap> = (
 const listeners: {
   [K in keyof HostEventMap]: Set<Listener<K>>;
 } = {
+  "host.notepad.changed": new Set(),
   "pty.changed": new Set(),
   "host.snapshot": new Set(),
   "vcs.changed": new Set(),

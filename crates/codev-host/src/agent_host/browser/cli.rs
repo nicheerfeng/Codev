@@ -37,7 +37,12 @@ pub(super) fn request(port: u16, key: &str, args: &[String]) -> Result<Value, St
             .tempfile().map_err(|e| e.to_string())?;
         std::io::Write::write_all(&mut file, &bytes).map_err(|e| e.to_string())?;
         let (_, path) = file.keep().map_err(|e| e.to_string())?;
-        value = serde_json::json!({"screenshot":path});
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("jpeg");
+            obj.insert("screenshot".into(), serde_json::json!(path));
+        } else {
+            value = serde_json::json!({"screenshot": path});
+        }
     }
     Ok(value)
 }

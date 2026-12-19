@@ -16,6 +16,7 @@ export const STORAGE_KEYS = {
   agentProjectColorSync: "codev.agent.projectColorSync",
   agentProjectHarnesses: "codev.agent.projectHarnesses",
   agentSidebarWidth: "codev.agent.sidebar.width",
+  remoteLayout: "codev.remote.layout",
   agentWelcomeDismissed: "codev.agent.welcomeDismissed",
   agentNotify: "codev.agent.notify",
   agentSound: "codev.agent.sound",

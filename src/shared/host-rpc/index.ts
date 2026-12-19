@@ -1,4 +1,5 @@
-export { browserFocus, browserTabAction, onBrowserTabAction, browserTasks, browserControl, listenBrowserTasks, listenBrowserOpen } from "./browser";
+export { pickBrowserElement, browserTabAction, onBrowserTabAction, browserControl, listenBrowserOpen, followBrowser, useBrowserView, updateBrowserView, subscribeBrowserTasks } from "./browser";
+export type { NoteItemRecord, NoteProjectRecord, NotepadSnapshot, NotepadChanged } from "./generated/contracts";
 export type { BrowserTask, BrowserOpen, BrowserGrant, BrowserControl, SessionReference, GrepMatch, SearchHit, TextLinePreview, TextLinePreviewWindow, PtySessionInfo } from "./generated/contracts";
 export {
   AgentHostClient,

@@ -290,11 +290,12 @@ pub fn list(host: &Host, harness: &str) -> Result<Value, String> {
     Ok(json!({"active": active, "items": items, "native": native, "canImport":can_import}))
 }
 
-pub fn catalog_action(host: &Host, harness: &str, id: &str, action: &str) -> Result<Value, String> {
+pub fn catalog_action(host: &Host, harness: &str, payload: &Value, action: &str) -> Result<Value, String> {
+    let id = payload["id"].as_str().unwrap_or_default();
     match action {
         "harness.providers.import" if harness == "acp:codex" => catalog::import_legacy(host),
         "harness.providers.duplicate" => catalog::duplicate(host, harness, id),
-        "harness.providers.discover" => catalog::discover(host, harness, id),
+        "harness.providers.discover" => catalog::discover(host, harness, id, payload),
         _ => Err("不支持此资源操作".into()),
     }
 }

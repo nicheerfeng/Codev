@@ -60,21 +60,29 @@ export function mergeReferences(...groups: (SessionReference[] | undefined)[]) {
 }
 
 // Only parse the complete host-formatted trailer. Pasted addresses don't grant access.
+const BROWSER_TRAILER =
+  /\r?\n\r?\n<codev-browser>\r?\n([\s\S]*?)\r?\n<\/codev-browser>\s*$/;
+
 export function splitReferences(raw: string) {
-  raw = raw.replace(/\r?\n\r?\n<codev-browser>\r?\nFor this turn use the shared Codev browser only\.[^\r\n]*\r?\n<\/codev-browser>\s*$/, "");
+  let browser: string | null = null;
+  const browserMatch = raw.match(BROWSER_TRAILER);
+  if (browserMatch) {
+    browser = browserMatch[1].trim();
+    raw = raw.slice(0, browserMatch.index);
+  }
   const marker = "\n\n<codev-references>\n";
   const end = raw.trimEnd().replace(/\r\n/g, "\n");
   const at = end.lastIndexOf(marker);
   const refs: SessionReference[] = [];
   if (at < 0 || !end.endsWith("\n</codev-references>"))
-    return { text: raw, refs };
+    return { text: raw, refs, browser };
   const lines = end.slice(at + marker.length).split("\n");
   if (!lines[lines.length - 2]?.startsWith("Read-only history. Use "))
-    return { text: raw, refs };
+    return { text: raw, refs, browser };
   for (const line of lines.slice(0, -2)) {
     const match = line.match(/^\[([^\]]*)\]\(codev:\/\/session\/([\w:.-]+)\)$/);
-    if (!match) return { text: raw, refs: [] };
+    if (!match) return { text: raw, refs: [], browser };
     refs.push({ title: match[1], id: match[2] });
   }
-  return { text: end.slice(0, at), refs };
+  return { text: end.slice(0, at), refs, browser };
 }

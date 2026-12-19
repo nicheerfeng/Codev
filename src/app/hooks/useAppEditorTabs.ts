@@ -22,7 +22,7 @@ import {
   pruneChildWebviews,
   rememberRecentWebUrl,
 } from "@/modules/web";
-import { browserFocus, listenBrowserOpen, onBrowserTabAction } from "@/shared/host-rpc";
+import { subscribeBrowserTasks, updateBrowserView, listenBrowserOpen, onBrowserTabAction, useBrowserView } from "@/shared/host-rpc";
 import { listen } from "@tauri-apps/api/event";
 import {
   type MutableRefObject,
@@ -78,7 +78,7 @@ type UseAppEditorTabsOptions = {
     options?: { activate?: boolean; allowDuplicate?: boolean },
   ) => number;
   disposeWebTab: (id: number) => void;
-  openWebTab: (url: string, options?: { allowDuplicate?: boolean }) => number | null;
+  openWebTab: (url: string, options?: { allowDuplicate?: boolean; activate?: boolean }) => number | null;
   updateTab: (id: number, patch: Record<string, unknown>) => void;
   inheritedCwdForNewTab: () => string | undefined;
   selectDockTab: (tab: DockTab) => void;
@@ -206,8 +206,12 @@ export function useAppEditorTabs({
   useEffect(() => {
     if (!isTauriWebRuntime()) return;
     let disposed = false;
-    const change = (id: number, close: boolean) => {
-      if (!tabsRef.current.some((t) => t.id === id && isActiveWebTab(t))) return null;
+    const change = (id: number, close: boolean, reopen?: string) => {
+      const tab = tabsRef.current.find(t => t.id === id);
+      if (reopen && (!isActiveWebTab(tab) || tab.url.split(/[?#]/)[0] !== reopen)) {
+        return openWebTab(reopen);
+      }
+      if (!isActiveWebTab(tab)) return null;
       if (close) disposeWebTab(id);
       else focusEditor(id);
       return id;
@@ -216,10 +220,23 @@ export function useAppEditorTabs({
     const stop = listenBrowserOpen(({ tabId, url, close }) => {
       if (disposed) return;
       if (tabId !== null) return change(tabId, close);
-      // Only explicit new tabs (or the first open) reach this branch.
-      const id = url ? openWebTab(url, { allowDuplicate: true }) : null;
-      if (id !== null) focusEditor(id);
-      return id;
+      if (!url) return null;
+      // Reuse an existing unoccupied web tab with the same URL instead of opening duplicates.
+      const tasks = useBrowserView.getState().tasks;
+      const normalize = (u: string) => u.split("#")[0].replace(/\/$/, "");
+      const targetUrl = normalize(url);
+      const reusable = tabsRef.current.find(
+        (t) =>
+          isActiveWebTab(t) &&
+          normalize(t.url) === targetUrl &&
+          !tasks.some((task) => task.tabs.some((p) => p.id === t.id)),
+      );
+      if (reusable) {
+        focusEditor(reusable.id);
+        return reusable.id;
+      }
+      // Open in foreground so the user immediately sees the page and virtual cursor.
+      return openWebTab(url, { allowDuplicate: true, activate: true });
     });
     return () => {
       disposed = true;
@@ -230,9 +247,11 @@ export function useAppEditorTabs({
 
   const focusedWeb = isActiveWebTab(activeTab) ? activeId : null;
   useEffect(() => {
-    if (focusedWeb !== null && isTauriWebRuntime())
-      void browserFocus(focusedWeb).catch(console.warn);
-  }, [focusedWeb]);
+    if (isTauriWebRuntime()) return subscribeBrowserTasks();
+  }, []);
+  useEffect(() => {
+    if (isTauriWebRuntime()) updateBrowserView(tabs.filter(isActiveWebTab), focusedWeb);
+  }, [tabs, focusedWeb]);
 
   const openGitDiffTab = useCallback(
     (input: Parameters<typeof createGitDiffTab>[0]) => {

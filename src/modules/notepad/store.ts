@@ -1,5 +1,5 @@
-import { createTauriLazyStore, isTauriRuntime } from "@/lib/tauriStore";
-import { appDbNotepadLoad, appDbNotepadSave } from "@/shared/ipc";
+import { createNotepadSync } from "./sync";
+import { mergeProjects } from "./merge";
 import { create } from "zustand";
 import {
   createItem,
@@ -20,34 +20,14 @@ import {
   type NotePad,
 } from "./types";
 
-const STORE_PATH = "codev-notepad.json";
-const DATA_KEY = "notepad";
-const store = createTauriLazyStore(STORE_PATH, { autoSave: false });
-let writes = Promise.resolve();
-
-function persist(pad: NotePad) {
-  writes = writes
-    .then(async () => {
-      if (isTauriRuntime()) {
-        try {
-          await appDbNotepadSave(pad);
-          return;
-        } catch (error) {
-          console.warn("SQLite 保存记事本失败，回落到文件存储", error);
-        }
-      }
-      await store.set(DATA_KEY, pad);
-      await store.save();
-    })
-    .catch((error) => console.error("保存记事本失败", error));
-}
-
 type NotePadState = NotePad & {
   ready: boolean;
   panelOpen: boolean;
   setPanelOpen: (open: boolean) => void;
   togglePanelOpen: () => void;
-  load: () => Promise<void>;
+  readOnly: boolean;
+  syncError: string;
+  saving: boolean;
   addInbox: (text?: string) => string | null;
   addProject: (name: string) => string | null;
   addProjectItem: (
@@ -77,7 +57,7 @@ type NotePadState = NotePad & {
   toggleProjectCollapsed: (projectId: string) => void;
   toggleDoneCollapsed: (projectId: string) => void;
   setAllCollapsed: (collapsed: boolean) => void;
-  replaceFromMarkdown: (markdown: string) => void;
+  replaceFromMarkdown: (markdown: string, base?: NotePad["projects"]) => void;
   importJsonPad: (raw: unknown) => {
     projectsAdded: number;
     itemsAdded: number;
@@ -105,9 +85,11 @@ function patch(
   get: () => NotePadState,
   updater: (pad: NotePad) => NotePad,
 ) {
-  const next = updater(snapshot(get()));
+  const state = get();
+  if (!state.ready || state.readOnly) return;
+  const next = updater(snapshot(state));
   set(next);
-  persist(next);
+  notepadSync.save();
 }
 
 function mapItems(
@@ -133,31 +115,9 @@ export const useNotePad = create<NotePadState>((set, get) => ({
   panelOpen: false,
   setPanelOpen: (panelOpen) => set({ panelOpen }),
   togglePanelOpen: () => set((state) => ({ panelOpen: !state.panelOpen })),
-  load: async () => {
-    if (get().ready) return;
-    if (isTauriRuntime()) {
-      try {
-        const fromDb = await appDbNotepadLoad<{ projects?: unknown[] }>();
-        if (Array.isArray(fromDb?.projects) && fromDb.projects.length > 0) {
-          set({ ...normalizeNotePad(fromDb), ready: true });
-          return;
-        }
-        const legacy = await store.get<unknown>(DATA_KEY).catch(() => null);
-        if (legacy) {
-          const normalized = normalizeNotePad(legacy);
-          await appDbNotepadSave(normalized);
-          set({ ...normalized, ready: true });
-          return;
-        }
-        set({ ...normalizeNotePad(fromDb), ready: true });
-        return;
-      } catch (error) {
-        console.warn("SQLite 读取记事本失败，回落到文件存储", error);
-      }
-    }
-    const saved = await store.get<unknown>(DATA_KEY);
-    set({ ...normalizeNotePad(saved), ready: true });
-  },
+  readOnly: false,
+  saving: false,
+  syncError: "",
 
   addInbox: (text = "") => {
     const item = createItem(text);
@@ -403,8 +363,12 @@ export const useNotePad = create<NotePadState>((set, get) => ({
       ),
     })),
 
-  replaceFromMarkdown: (markdown) =>
-    patch(set, get, (pad) => markdownToNotePad(markdown, pad)),
+  replaceFromMarkdown: (markdown, base) =>
+    patch(set, get, (pad) => {
+      if (!base || base === pad.projects) return markdownToNotePad(markdown, pad);
+      const draft = markdownToNotePad(markdown, { projects: base });
+      return { projects: mergeProjects(base, draft.projects, pad.projects) };
+    }),
 
   importJsonPad: (raw) => {
     const candidate =
@@ -484,3 +448,8 @@ export const useNotePad = create<NotePadState>((set, get) => ({
       };
     }),
 }));
+
+export const notepadSync = createNotepadSync(
+  () => useNotePad.getState().projects,
+  useNotePad.setState,
+);

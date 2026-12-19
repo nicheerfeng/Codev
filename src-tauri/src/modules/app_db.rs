@@ -3,7 +3,10 @@
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use codev_db::notepad::{self, NotepadSnapshot};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -25,49 +28,6 @@ fn infer_ui_category(key: &str) -> String {
     } else {
         head.chars().take(48).collect()
     }
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct NoteItemRecord {
-    pub id: String,
-    pub text: String,
-    pub done: bool,
-    #[serde(default)]
-    pub created_at: i64,
-    #[serde(default)]
-    pub updated_at: i64,
-    #[serde(default)]
-    pub done_at: Option<i64>,
-    #[serde(default)]
-    pub deleted_at: Option<i64>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct NoteProjectRecord {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub locked: bool,
-    #[serde(default)]
-    pub collapsed: bool,
-    #[serde(default)]
-    pub done_collapsed: bool,
-    #[serde(default)]
-    pub created_at: i64,
-    #[serde(default)]
-    pub updated_at: i64,
-    #[serde(default)]
-    pub deleted_at: Option<i64>,
-    #[serde(default)]
-    pub items: Vec<NoteItemRecord>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct NotePadPayload {
-    pub projects: Vec<NoteProjectRecord>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -116,224 +76,8 @@ impl AppDb {
         Ok(())
     }
 
-    pub fn load_notepad(&mut self) -> Result<NotePadPayload, String> {
-        self.maybe_migrate_legacy_notepad()?;
-        let mut proj_stmt = self
-            .connection
-            .prepare(
-                "SELECT id, name, locked, collapsed, done_collapsed, created_at, updated_at, deleted_at
-                 FROM notepad_projects ORDER BY sort_order ASC",
-            )
-            .map_err(|e| e.to_string())?;
-        let mut projects: Vec<NoteProjectRecord> = proj_stmt
-            .query_map([], |r| {
-                Ok(NoteProjectRecord {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    locked: r.get::<_, i64>(2)? != 0,
-                    collapsed: r.get::<_, i64>(3)? != 0,
-                    done_collapsed: r.get::<_, i64>(4)? != 0,
-                    created_at: r.get::<_, i64>(5)?,
-                    updated_at: r.get::<_, i64>(6)?,
-                    deleted_at: r.get::<_, Option<i64>>(7)?,
-                    items: Vec::new(),
-                })
-            })
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-
-        if !projects.is_empty() {
-            let mut item_stmt = self
-                .connection
-                .prepare(
-                    "SELECT id, project_id, text, done, created_at, updated_at, done_at, deleted_at
-                     FROM notepad_items ORDER BY sort_order ASC",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = item_stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(1)?,
-                        NoteItemRecord {
-                            id: r.get(0)?,
-                            text: r.get(2)?,
-                            done: r.get::<_, i64>(3)? != 0,
-                            created_at: r.get::<_, i64>(4)?,
-                            updated_at: r.get::<_, i64>(5)?,
-                            done_at: r.get::<_, Option<i64>>(6)?,
-                            deleted_at: r.get::<_, Option<i64>>(7)?,
-                        },
-                    ))
-                })
-                .map_err(|e| e.to_string())?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?;
-
-            let mut by_project: HashMap<String, Vec<NoteItemRecord>> = HashMap::new();
-            for (project_id, item) in rows {
-                by_project.entry(project_id).or_default().push(item);
-            }
-            for project in &mut projects {
-                if let Some(items) = by_project.remove(&project.id) {
-                    project.items = items;
-                }
-            }
-        }
-        Ok(NotePadPayload { projects })
-    }
-
-    pub fn save_notepad(&mut self, pad: &NotePadPayload) -> Result<(), String> {
-        let ts = now_ms();
-        let tx = self.connection.transaction().map_err(|e| e.to_string())?;
-        let mut keep_project_ids: std::collections::HashSet<String> =
-            std::collections::HashSet::new();
-        let mut keep_item_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-        for (p_idx, project) in pad.projects.iter().enumerate() {
-            keep_project_ids.insert(project.id.clone());
-            let created_at = if project.created_at > 0 {
-                project.created_at
-            } else {
-                ts
-            };
-            let updated_at = if project.updated_at > 0 {
-                project.updated_at
-            } else {
-                ts
-            };
-            tx.execute(
-                "INSERT INTO notepad_projects(
-                     id, name, locked, collapsed, done_collapsed, sort_order, created_at, updated_at, deleted_at
-                 )
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-                 ON CONFLICT(id) DO UPDATE SET
-                     name=excluded.name,
-                     locked=excluded.locked,
-                     collapsed=excluded.collapsed,
-                     done_collapsed=excluded.done_collapsed,
-                     sort_order=excluded.sort_order,
-                     updated_at=excluded.updated_at,
-                     deleted_at=excluded.deleted_at",
-                params![
-                    project.id,
-                    project.name,
-                    if project.locked { 1 } else { 0 },
-                    if project.collapsed { 1 } else { 0 },
-                    if project.done_collapsed { 1 } else { 0 },
-                    p_idx as i64,
-                    created_at,
-                    updated_at,
-                    project.deleted_at
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-
-            for (i_idx, item) in project.items.iter().enumerate() {
-                keep_item_ids.insert(item.id.clone());
-                let item_created = if item.created_at > 0 {
-                    item.created_at
-                } else {
-                    ts
-                };
-                let item_updated = if item.updated_at > 0 {
-                    item.updated_at
-                } else {
-                    ts
-                };
-                tx.execute(
-                    "INSERT INTO notepad_items(
-                         id, project_id, project_name, text, done, sort_order, created_at, updated_at, done_at, deleted_at
-                     )
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-                     ON CONFLICT(id) DO UPDATE SET
-                         project_id=excluded.project_id,
-                         project_name=excluded.project_name,
-                         text=excluded.text,
-                         done=excluded.done,
-                         sort_order=excluded.sort_order,
-                         updated_at=excluded.updated_at,
-                         done_at=excluded.done_at,
-                         deleted_at=excluded.deleted_at",
-                    params![
-                        item.id,
-                        project.id,
-                        project.name,
-                        item.text,
-                        if item.done { 1 } else { 0 },
-                        i_idx as i64,
-                        item_created,
-                        item_updated,
-                        item.done_at,
-                        item.deleted_at
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            }
-        }
-
-        // Remove only records explicitly purged from the payload (e.g., emptying trash).
-        let existing_items: Vec<String> = {
-            let mut stmt = tx
-                .prepare("SELECT id FROM notepad_items")
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |r| r.get::<_, String>(0))
-                .map_err(|e| e.to_string())?;
-            rows.filter_map(Result::ok).collect()
-        };
-        for id in existing_items {
-            if !keep_item_ids.contains(&id) {
-                tx.execute("DELETE FROM notepad_items WHERE id=?1", [id])
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-
-        let existing_projects: Vec<String> = {
-            let mut stmt = tx
-                .prepare("SELECT id FROM notepad_projects")
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |r| r.get::<_, String>(0))
-                .map_err(|e| e.to_string())?;
-            rows.filter_map(Result::ok).collect()
-        };
-        for id in existing_projects {
-            if !keep_project_ids.contains(&id) {
-                tx.execute("DELETE FROM notepad_projects WHERE id=?1", [id])
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-
-        tx.commit().map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn maybe_migrate_legacy_notepad(&mut self) -> Result<(), String> {
-        if self.meta("legacy_notepad_imported").is_some() {
-            return Ok(());
-        }
-        let count: i64 = self
-            .connection
-            .query_row("SELECT COUNT(*) FROM notepad_projects", [], |r| r.get(0))
-            .unwrap_or(0);
-        if count > 0 {
-            self.set_meta("legacy_notepad_imported", "skipped_existing")?;
-            return Ok(());
-        }
-        let legacy_path = self.data_dir.join("codev-notepad.json");
-        if let Ok(raw) = std::fs::read_to_string(&legacy_path) {
-            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-                let candidate = val.get("notepad").cloned().unwrap_or(val);
-                if let Ok(pad) = serde_json::from_value::<NotePadPayload>(candidate) {
-                    if !pad.projects.is_empty() {
-                        self.save_notepad(&pad)?;
-                    }
-                }
-            }
-        }
-        self.set_meta("legacy_notepad_imported", "done")?;
-        Ok(())
+    fn load_notepad(&mut self) -> Result<NotepadSnapshot, String> {
+        notepad::load_notepad(&mut self.connection, &self.data_dir)
     }
 
     pub fn load_ui_all(&mut self) -> Result<HashMap<String, String>, String> {
@@ -495,18 +239,21 @@ impl AppDbState {
 pub fn app_db_notepad_load(
     app: AppHandle,
     state: tauri::State<'_, AppDbState>,
-) -> Result<Value, String> {
-    let payload = state.with_db(&app, |db| db.load_notepad())?;
-    Ok(json!(payload))
+) -> Result<NotepadSnapshot, String> {
+    state.with_db(&app, AppDb::load_notepad)
 }
 
 #[tauri::command]
 pub fn app_db_notepad_save(
     app: AppHandle,
     state: tauri::State<'_, AppDbState>,
-    pad: NotePadPayload,
-) -> Result<(), String> {
-    state.with_db(&app, |db| db.save_notepad(&pad))
+    pad: NotepadSnapshot,
+) -> Result<u32, String> {
+    let revision = state.with_db(&app, |db| notepad::save_notepad(&mut db.connection, &pad))?;
+    if let Some(host) = app.state::<super::agent_host::AgentHostState>().core() {
+        host.notepad_changed(revision);
+    }
+    Ok(revision)
 }
 
 #[tauri::command]
