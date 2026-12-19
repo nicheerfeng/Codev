@@ -184,7 +184,12 @@ pub fn load_verified_staged_manifest(
     expected_mode: InstallMode,
 ) -> Option<(StagedManifest, PathBuf)> {
     let cache_root = stage_cache_dir().ok()?;
-    load_verified_staged_manifest_in(&cache_root, current_version, expected_mode)
+    let (manifest, path) = load_verified_staged_manifest_in(&cache_root, current_version, expected_mode)?;
+    let feed = fs::read_to_string(path.with_file_name("signed-release.json")).ok()?;
+    if !super::feed::authorizes(&feed, &manifest) {
+        return None;
+    }
+    Some((manifest, path))
 }
 
 pub fn write_manifest(dir: &Path, manifest: &StagedManifest) -> Result<(), String> {

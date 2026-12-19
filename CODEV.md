@@ -80,4 +80,5 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 - **构建产物**：前端统一构建到仓库根目录 `dist/`（含桌面壳、设置页、`mobile.html` 与 `pdf-assets/`）；独立服务 `codev-server` 可通过 `CODEV_WEB_DIR` 指定静态目录。
 - **契约同步**：修改 `crates/codev-host/src/agent_host/contracts.rs` 后运行 `pnpm contracts:gen`，并通过 `pnpm contracts:check` 校验一致。
 - **Cargo 缓存**：所有 Rust / Tauri 命令统一走 `pnpm cargo ...` / `pnpm tauri ...`（经 `scripts/with-cargo-cache.mjs`），禁止写入仓库内 `target`。
+- **应用更新**：`src-tauri/src/modules/updater/` 优先读取 Release 的 `latest.json`，备用为 `update-channel` 分支的同名文件。两者均用内置 Ed25519 公钥验证；清单绑定版本、附件名、长度和 SHA-256。Windows 默认使用 WinHTTP 自动代理，环境变量优先。构建和发布见 [更新清单](docs/guides/update-manifest.md)。
 - **开发审核窗口**：统一通过 `pnpm tauri dev --config src-tauri/tauri.portable.conf.json` 或 `scripts/start-review.ps1` 启动，使用独立 identifier，不影响已安装版本。

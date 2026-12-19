@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "update:manifest": "node scripts/update-manifest.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "node scripts/with-cargo-cache.mjs tauri",

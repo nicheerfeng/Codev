@@ -1,5 +1,7 @@
 pub mod apply;
 pub mod assets;
+mod feed;
+mod network;
 
 use apply::{
     compute_file_sha256, load_verified_staged_manifest, prune_old_staged_versions,
@@ -8,7 +10,7 @@ use apply::{
 };
 use assets::{
     current_exe_prefers_opaque, detect_current_install_mode, is_newer_version, normalize_version,
-    parse_sha256_checksum, select_release_asset_with_variant, validate_download_url, InstallMode,
+    select_release_asset_with_variant, validate_download_url, InstallMode,
     MatchedAsset, ReleaseAsset, UpdaterPhase, UpdaterSnapshot,
 };
 use sha2::{Digest, Sha256};
@@ -20,7 +22,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
-const CODEV_LATEST_API: &str = "https://api.github.com/repos/nicheerfeng/Codev/releases/latest";
 const UPDATER_EVENT: &str = "codev://updater-state";
 
 struct UpdaterInner {
@@ -126,15 +127,6 @@ fn hydrate_idle_from_disk(state: &UpdaterState, identifier: &str) -> UpdaterSnap
     guard.snapshot.clone()
 }
 
-fn format_notes(raw: Option<&str>) -> Option<String> {
-    let text = raw?.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let cleaned = text.replace("\r\n", "\n");
-    Some(cleaned.trim().to_string())
-}
-
 struct ParsedLatestRelease {
     version: String,
     name: Option<String>,
@@ -142,120 +134,6 @@ struct ParsedLatestRelease {
     notes: Option<String>,
     release_url: Option<String>,
     assets: Vec<ReleaseAsset>,
-}
-
-fn fetch_latest_github_release() -> Result<ParsedLatestRelease, String> {
-    let response = ureq::get(CODEV_LATEST_API)
-        .set("User-Agent", "Codev")
-        .set("Accept", "application/vnd.github+json")
-        .timeout(Duration::from_secs(12))
-        .call()
-        .map_err(|error| format!("检查更新失败：{error}"))?;
-    if response.status() >= 400 {
-        return Err(format!("GitHub 返回状态 {}", response.status()));
-    }
-    let payload: serde_json::Value = response
-        .into_json()
-        .map_err(|error| format!("解析发行信息失败：{error}"))?;
-    let raw_tag = payload
-        .get("tag_name")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| "GitHub 发行响应缺少 tag_name".to_string())?;
-    let version = normalize_version(raw_tag)
-        .ok_or_else(|| format!("未识别的版本格式：{raw_tag}"))?;
-
-    let mut assets = Vec::new();
-    if let Some(items) = payload.get("assets").and_then(serde_json::Value::as_array) {
-        for item in items {
-            let Some(name) = item.get("name").and_then(serde_json::Value::as_str) else {
-                continue;
-            };
-            let Some(download_url) = item
-                .get("browser_download_url")
-                .and_then(serde_json::Value::as_str)
-            else {
-                continue;
-            };
-            let size = item.get("size").and_then(serde_json::Value::as_u64);
-            let digest = item
-                .get("digest")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string);
-            assets.push(ReleaseAsset {
-                name: name.to_string(),
-                download_url: download_url.to_string(),
-                size,
-                digest,
-            });
-        }
-    }
-
-    Ok(ParsedLatestRelease {
-        version,
-        name: payload
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
-        published_at: payload
-            .get("published_at")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string),
-        notes: format_notes(payload.get("body").and_then(serde_json::Value::as_str)),
-        release_url: payload
-            .get("html_url")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string),
-        assets,
-    })
-}
-
-fn get_following_validated_redirects(
-    initial_url: &str,
-    timeout: Duration,
-) -> Result<ureq::Response, String> {
-    let agent = ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout(timeout)
-        .build();
-    let mut current_url = initial_url.to_string();
-    for _ in 0..8 {
-        validate_download_url(&current_url)?;
-        let response = agent
-            .get(&current_url)
-            .set("User-Agent", "Codev")
-            .call()
-            .map_err(|err| format!("下载请求失败：{err}"))?;
-        let status = response.status();
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            let location = response
-                .header("Location")
-                .ok_or_else(|| format!("下载重定向缺少 Location 头（HTTP {status}）"))?;
-            let next = url::Url::parse(&current_url)
-                .and_then(|base| base.join(location))
-                .map_err(|e| format!("解析重定向地址失败：{e}"))?;
-            current_url = next.to_string();
-            continue;
-        }
-        return Ok(response);
-    }
-    Err("更新包下载重定向次数过多".to_string())
-}
-
-fn resolve_checksum_for_asset(matched: &MatchedAsset) -> Option<String> {
-    if let Some(ref hex) = matched.expected_sha256 {
-        return Some(hex.clone());
-    }
-    let checksum_asset = matched.checksum_asset.as_ref()?;
-    let response =
-        get_following_validated_redirects(&checksum_asset.download_url, Duration::from_secs(12))
-            .ok()?;
-    if response.status() >= 400 {
-        return None;
-    }
-    let body = response.into_string().ok()?;
-    parse_sha256_checksum(&body, &matched.asset.name)
 }
 
 fn check_existing_staged_version(
@@ -275,8 +153,9 @@ fn check_existing_staged_version(
         return None;
     }
     // A release asset can be replaced without changing its filename or version.
-    let expected = resolve_checksum_for_asset(matched)?;
-    if manifest.sha256.as_ref() != Some(&expected) {
+    let expected = matched.expected_sha256.as_ref()?;
+    if manifest.sha256.as_ref() != Some(expected) || manifest.file_name != matched.asset.name
+        || matched.asset.size != Some(manifest.total_bytes) {
         return None;
     }
     let safe = sanitize_asset_filename(&manifest.file_name).ok()?;
@@ -326,7 +205,7 @@ fn run_download_blocking(
         }
     };
 
-    let Some(expected_sha256) = resolve_checksum_for_asset(matched) else {
+    let Some(expected_sha256) = matched.expected_sha256.clone() else {
         return update_and_emit(app, state, |inner| {
             inner.snapshot.phase = UpdaterPhase::Error;
             inner.snapshot.error = Some(
@@ -356,7 +235,7 @@ fn run_download_blocking(
     let part_path = version_dir.join(format!("{safe_name}.part"));
     let final_path = version_dir.join(&safe_name);
 
-    let response = match get_following_validated_redirects(
+    let mut reader = match network::get(
         &matched.asset.download_url,
         Duration::from_secs(300),
     ) {
@@ -369,25 +248,7 @@ fn run_download_blocking(
         }
     };
 
-    if response.status() >= 400 {
-        let code = response.status();
-        return update_and_emit(app, state, |inner| {
-            inner.snapshot.phase = UpdaterPhase::Error;
-            inner.snapshot.error = Some(format!("下载服务器返回 {code}"));
-        });
-    }
-
-    if let Err(err) = validate_download_url(response.get_url()) {
-        return update_and_emit(app, state, |inner| {
-            inner.snapshot.phase = UpdaterPhase::Error;
-            inner.snapshot.error = Some(err);
-        });
-    }
-
-    let total_bytes = response
-        .header("Content-Length")
-        .and_then(|v| v.parse::<u64>().ok())
-        .or(total_hint);
+    let total_bytes = total_hint;
 
     let mut file = match fs::File::create(&part_path) {
         Ok(f) => f,
@@ -399,7 +260,6 @@ fn run_download_blocking(
         }
     };
 
-    let mut reader = response.into_reader();
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     let mut downloaded: u64 = 0;
@@ -419,6 +279,14 @@ fn run_download_blocking(
         match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
+                if total_bytes.is_some_and(|total| downloaded + n as u64 > total) {
+                    drop(file);
+                    let _ = fs::remove_file(&part_path);
+                    return update_and_emit(app, state, |inner| {
+                        inner.snapshot.phase = UpdaterPhase::Error;
+                        inner.snapshot.error = Some("安装包超过签名清单声明的大小".into());
+                    });
+                }
                 if let Err(err) = file.write_all(&buf[..n]) {
                     drop(file);
                     let _ = fs::remove_file(&part_path);
@@ -499,7 +367,10 @@ fn run_download_blocking(
         sha256_verified: true,
         total_bytes: downloaded,
     };
-    if let Err(err) = write_manifest(&version_dir, &manifest) {
+    let save = fs::write(version_dir.join("signed-release.json"), &matched.asset.signed_feed)
+        .map_err(|e| format!("保存签名清单失败：{e}"))
+        .and_then(|_| write_manifest(&version_dir, &manifest));
+    if let Err(err) = save {
         let _ = fs::remove_file(&final_path);
         return update_and_emit(app, state, |inner| {
             inner.snapshot.phase = UpdaterPhase::Error;
@@ -556,7 +427,7 @@ pub async fn updater_check(
             inner.snapshot.error = None;
         });
 
-        let release = match fetch_latest_github_release() {
+        let release = match feed::fetch() {
             Ok(r) => r,
             Err(err) => {
                 return update_and_emit(&app, &state_cloned, |inner| {

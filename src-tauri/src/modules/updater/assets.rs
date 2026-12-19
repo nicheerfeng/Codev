@@ -89,6 +89,7 @@ impl UpdaterSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseAsset {
+    pub signed_feed: String,
     pub name: String,
     pub download_url: String,
     pub size: Option<u64>,
@@ -202,7 +203,7 @@ pub fn detect_current_install_mode(identifier: &str) -> InstallMode {
 
 pub fn validate_download_url(raw: &str) -> Result<(), String> {
     let parsed = url::Url::parse(raw).map_err(|e| format!("无效的下载地址：{e}"))?;
-    if parsed.scheme() != "https" {
+    if parsed.scheme() != "https" || parsed.port().is_some() || !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("仅允许通过 HTTPS 下载更新包".to_string());
     }
     let host = parsed
@@ -362,6 +363,7 @@ mod tests {
 
     fn asset(name: &str, digest: Option<&str>) -> ReleaseAsset {
         ReleaseAsset {
+            signed_feed: String::new(),
             name: name.to_string(),
             download_url: format!(
                 "https://github.com/nicheerfeng/Codev/releases/download/v1.2.6/{name}"
