@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmDialog } from "@/lib/confirmDialog";
 import { HugeiconsIcon } from "@hugeicons/react";
 import FloppyDiskIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
 import Key01Icon from "@hugeicons/core-free-icons/Key01Icon";
@@ -144,11 +145,16 @@ export function VoiceSettingsPanel({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => {
-                  if (
-                    !dirty ||
-                    window.confirm("有未保存的语音设置，确定刷新？")
-                  )
+                  if (!dirty) {
                     void load();
+                    return;
+                  }
+                  void confirmDialog("有未保存的语音设置，确定刷新？", {
+                    title: "未保存的更改",
+                    kind: "warning",
+                  }).then((confirmed) => {
+                    if (confirmed) void load();
+                  });
                 }}
               >
                 <HugeiconsIcon icon={Refresh01Icon} size={14} />
@@ -488,8 +494,16 @@ export function VoiceSettingsPanel({
           variant="ghost"
           disabled={busy}
           onClick={() => {
-            if (!dirty || window.confirm("有未保存的语音设置，确定刷新？"))
+            if (!dirty) {
               void load();
+              return;
+            }
+            void confirmDialog("有未保存的语音设置，确定刷新？", {
+              title: "未保存的更改",
+              kind: "warning",
+            }).then((confirmed) => {
+              if (confirmed) void load();
+            });
           }}
         >
           <HugeiconsIcon icon={Refresh01Icon} size={14} />

@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/resizable";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { confirmDialog } from "@/lib/confirmDialog";
 import { getLaunchDir } from "@/lib/launchDir";
 import { IS_WINDOWS, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import {
@@ -181,8 +182,14 @@ export default function App() {
     const { sessions, views } = useAgentStore.getState();
     const running = terminals.some(Boolean) ||
       Object.values(sessions).some((session) => isBusy(views[session.id] ?? session));
-    return window.confirm(
+    return confirmDialog(
       `${running ? "正在运行的 Agent 或终端任务会中断。\n" : ""}确认退出 Codev 并安装 v${version}？`,
+      {
+        title: "安装更新",
+        kind: running ? "warning" : "info",
+        okLabel: "安装并重启",
+        cancelLabel: "取消",
+      },
     );
   }, []);
   useUpdaterScheduler({

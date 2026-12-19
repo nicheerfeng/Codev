@@ -6,6 +6,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { confirmDialog } from "@/lib/confirmDialog";
 import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/modules/settings";
 import { VoiceSettingsPanel } from "@/modules/voice";
@@ -284,7 +285,7 @@ export function AgentSettings({
     }
   };
 
-  const close = () => {
+  const close = async () => {
     const docsDirty =
       docsInfo &&
       (piAppendDraft !== docsInfo.piAppendSystem ||
@@ -293,7 +294,10 @@ export function AgentSettings({
         antigravityAgentsDraft !== docsInfo.antigravityAgents);
     if (
       (modelsDirty || acpModelsDirty || voiceDirty || docsDirty) &&
-      !window.confirm("有未保存的设置，确定关闭？")
+      !(await confirmDialog("有未保存的设置，确定关闭？", {
+        title: "未保存的更改",
+        kind: "warning",
+      }))
     )
       return;
     setModelsDirty(false);
@@ -359,7 +363,7 @@ export function AgentSettings({
     <Dialog
       open={open}
       onOpenChange={(value) => {
-        if (!value) close();
+        if (!value) void close();
       }}
     >
       <DialogContent className="agent-settings-dialog sm:max-w-5xl">
@@ -766,19 +770,24 @@ export function AgentSettings({
                       }
                     }}
                     onReset={() => {
-                      if (
-                        !window.confirm(
-                          "确定停止远程连接服务并清空所有已配对设备与配置？",
-                        )
-                      )
-                        return;
-                      void act(HOST_OPS.hostRemoteReset).then((ok) => {
-                        if (!ok) return;
-                        setPair(null);
-                        setQr("");
-                        setAddress("");
-                        setPort("7331");
-                        toast.success("已清空远程连接配置");
+                      void confirmDialog(
+                        "确定停止远程连接服务并清空所有已配对设备与配置？",
+                        {
+                          title: "清空远程配置",
+                          kind: "warning",
+                          okLabel: "清空",
+                          cancelLabel: "取消",
+                        },
+                      ).then((confirmed) => {
+                        if (!confirmed) return;
+                        void act(HOST_OPS.hostRemoteReset).then((ok) => {
+                          if (!ok) return;
+                          setPair(null);
+                          setQr("");
+                          setAddress("");
+                          setPort("7331");
+                          toast.success("已清空远程连接配置");
+                        });
                       });
                     }}
                     onAct={act}

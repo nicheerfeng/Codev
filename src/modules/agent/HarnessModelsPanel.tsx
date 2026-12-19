@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmDialog } from "@/lib/confirmDialog";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
@@ -152,8 +153,17 @@ export function HarnessModelsPanel({
     }
   };
 
-  const openEditor = (resource: Resource | null) => {
-    if (dirty && !window.confirm("编辑内容还未保存，确定放弃？")) return;
+  const openEditor = async (resource: Resource | null) => {
+    if (
+      dirty &&
+      !(await confirmDialog("编辑内容还未保存，确定放弃？", {
+        title: "未保存的更改",
+        kind: "warning",
+        okLabel: "放弃",
+        cancelLabel: "取消",
+      }))
+    )
+      return;
     setModelInput("");
     setShowKey(false);
     setDiscovered([]);
@@ -232,7 +242,7 @@ export function HarnessModelsPanel({
     setProbing(true);
     const result = await run<{ models: string[] }>(resource.id, "discover", payload);
     setProbing(false);
-    if (!result || (!editor && !openEditor(resource))) return;
+    if (!result || (!editor && !(await openEditor(resource)))) return;
     setDiscovered(modelNames("", result.models));
     notice(resource.id, `共获取 ${result.models.length} 个模型`);
   };
@@ -243,7 +253,15 @@ export function HarnessModelsPanel({
   };
 
   const remove = async (resource: Resource) => {
-    if (!window.confirm(`删除资源“${resource.name}”？`)) return;
+    if (
+      !(await confirmDialog(`删除资源“${resource.name}”？`, {
+        title: "删除资源",
+        kind: "warning",
+        okLabel: "删除",
+        cancelLabel: "取消",
+      }))
+    )
+      return;
     const result = await run<Inventory>(resource.id, "remove", { id: resource.id });
     if (!result) return;
     setData(result);
@@ -460,7 +478,7 @@ export function HarnessModelsPanel({
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-3">
-            <Button type="button" size="sm" variant="ghost" onClick={() => openEditor(null)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => void openEditor(null)}>
               取消
             </Button>
             <Button type="submit" size="sm" disabled={!dirty}>
@@ -662,7 +680,7 @@ export function HarnessModelsPanel({
                         aria-label={`编辑 ${resource.name}`}
                         aria-expanded={editing}
                         title="编辑资源"
-                        onClick={() => openEditor(editing ? null : resource)}
+                        onClick={() => void openEditor(editing ? null : resource)}
                       >
                         <HugeiconsIcon icon={PencilEdit01Icon} size={14} />
                       </Button>

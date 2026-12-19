@@ -1,3 +1,4 @@
+import { confirmDialog } from "@/lib/confirmDialog";
 import { agentClient, onHostEvent } from "@/shared/host-rpc";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,7 +84,16 @@ export function RemoteTerminalWorkspace({
 
   const closeTerminal = async (id: number) => {
     const desktop = sessions.some((s) => s.id === id && s.origin === "desktop");
-    if (desktop && !window.confirm("结束这个桌面终端及其正在运行的任务？")) return;
+    if (
+      desktop &&
+      !(await confirmDialog("结束这个桌面终端及其正在运行的任务？", {
+        title: "结束终端",
+        kind: "warning",
+        okLabel: "结束",
+        cancelLabel: "取消",
+      }))
+    )
+      return;
     try {
       await transport.closePty(id);
       if (activeId === id) setActiveId(null);

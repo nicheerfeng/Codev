@@ -1,5 +1,6 @@
 import { useT } from "@/lib/i18n";
 import { useShallow } from "zustand/react/shallow";
+import { confirmDialog } from "@/lib/confirmDialog";
 import { STORAGE_KEYS, readJson, writeJson } from "@/lib/clientStorage";
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -1138,16 +1139,24 @@ export function AgentSidebar({
           <ContextMenuItem
             className={COMPACT_ITEM}
             onSelect={() => {
-              if (
-                isBusy(liveSession) &&
-                !window.confirm("该线程正在运行，确定要断开并终止任务吗？")
-              )
+              const run = () =>
+                command(
+                  "session.close",
+                  isBusy(liveSession) ? { force: true } : {},
+                  session.id,
+                );
+              if (!isBusy(liveSession)) {
+                run();
                 return;
-              command(
-                "session.close",
-                isBusy(liveSession) ? { force: true } : {},
-                session.id,
-              );
+              }
+              void confirmDialog("该线程正在运行，确定要断开并终止任务吗？", {
+                title: "终止任务",
+                kind: "warning",
+                okLabel: "强制断开",
+                cancelLabel: "取消",
+              }).then((confirmed) => {
+                if (confirmed) run();
+              });
             }}
           >
             {isBusy(liveSession) ? "强制断开并终止任务" : "断开代理进程"}
@@ -1156,9 +1165,14 @@ export function AgentSidebar({
             className={`${COMPACT_ITEM} text-destructive`}
             disabled={isBusy(liveSession)}
             onSelect={() => {
-              if (window.confirm(`确认永久删除「${session.title}」？`)) {
-                command("session.delete", {}, session.id);
-              }
+              void confirmDialog(`确认永久删除「${session.title}」？`, {
+                title: "删除线程",
+                kind: "warning",
+                okLabel: "删除",
+                cancelLabel: "取消",
+              }).then((confirmed) => {
+                if (confirmed) command("session.delete", {}, session.id);
+              });
             }}
           >
             删除线程

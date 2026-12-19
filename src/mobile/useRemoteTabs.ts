@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from "react";
 import { toast } from "sonner";
+import { confirmDialog } from "@/lib/confirmDialog";
 import {
   getWebRemoteTransport,
   OptimisticLockConflictError,
@@ -42,7 +43,13 @@ export function useRemoteTabs() {
   async function load(tab: Tab, full = false) {
     const { id, path } = tab;
     if (busy.current.has(id)) return;
-    if (dirty(tab) && !window.confirm("重新加载会丢弃未保存的修改，继续吗？"))
+    if (
+      dirty(tab) &&
+      !(await confirmDialog("重新加载会丢弃未保存的修改，继续吗？", {
+        title: "重新加载文件",
+        kind: "warning",
+      }))
+    )
       return;
     busy.current.add(id);
     patch(id, { kind: "loading", error: undefined });
@@ -97,11 +104,16 @@ export function useRemoteTabs() {
     if (tab.kind === "loading") void load(tab);
   }
 
-  function close(tab: Tab) {
+  async function close(tab: Tab) {
     if (tab.saving || (tab.doc && busy.current.has(tab.id))) return;
     if (
       dirty(tab) &&
-      !window.confirm(`放弃 ${fileName(tab.path)} 未保存的修改？`)
+      !(await confirmDialog(`放弃 ${fileName(tab.path)} 未保存的修改？`, {
+        title: "关闭文件",
+        kind: "warning",
+        okLabel: "放弃修改",
+        cancelLabel: "取消",
+      }))
     )
       return;
     dispatch({ type: "close", id: tab.id });
@@ -110,7 +122,16 @@ export function useRemoteTabs() {
   async function save(tab: Tab, force = false) {
     const { id, path, doc, draft } = tab;
     if (!doc || !dirty(tab) || busy.current.has(id)) return;
-    if (force && !window.confirm("覆盖主机上的最新文件？")) return;
+    if (
+      force &&
+      !(await confirmDialog("覆盖主机上的最新文件？", {
+        title: "覆盖文件",
+        kind: "warning",
+        okLabel: "覆盖保存",
+        cancelLabel: "取消",
+      }))
+    )
+      return;
     busy.current.add(id);
     patch(id, { saving: true });
     try {

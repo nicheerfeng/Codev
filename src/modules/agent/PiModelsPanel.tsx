@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { confirmDialog } from "@/lib/confirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -320,11 +321,16 @@ export function PiModelsPanel({
               title="重新读取配置"
               aria-label="重新读取配置"
               onClick={() => {
-                if (
-                  !dirty ||
-                  window.confirm("重新读取会放弃未保存的模型配置，继续？")
-                )
+                if (!dirty) {
                   setReloadSeq((value) => value + 1);
+                  return;
+                }
+                void confirmDialog("重新读取会放弃未保存的模型配置，继续？", {
+                  title: "重新读取配置",
+                  kind: "warning",
+                }).then((confirmed) => {
+                  if (confirmed) setReloadSeq((value) => value + 1);
+                });
               }}
             >
               <HugeiconsIcon icon={Refresh01Icon} size={15} />

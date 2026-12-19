@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { confirmDialog } from "@/lib/confirmDialog";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -42,7 +43,14 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
   }, [refresh]);
 
   const install = async (name: string) => {
-    if (!window.confirm(`安装插件 ${name}？`)) return;
+    if (
+      !(await confirmDialog(`安装插件 ${name}？`, {
+        title: "安装插件",
+        okLabel: "安装",
+        cancelLabel: "取消",
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await useAgentStore
