@@ -280,7 +280,7 @@ pub(super) fn native_session_key(binding: &SessionBinding) -> String {
         .as_deref()
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| {
-            if binding.harness_id == super::pi_rust_install::ID {
+            if super::driver::driver_for(&binding.harness_id).is_managed_pi() {
                 &binding.id
             } else {
                 ""
@@ -294,6 +294,15 @@ impl Host {
     }
 
     pub fn open_with_pty(directory: PathBuf, web_directory: PathBuf, pty: Arc<crate::pty::PtyManager>) -> Result<Arc<Self>, String> {
+        Self::open_with_shared(directory, web_directory, pty, None)
+    }
+
+    pub fn open_with_shared(
+        directory: PathBuf,
+        web_directory: PathBuf,
+        pty: Arc<crate::pty::PtyManager>,
+        shared_db: Option<codev_db::SharedDb>,
+    ) -> Result<Arc<Self>, String> {
         let store = MetadataStore::open(&directory)?;
         let workspaces: BTreeMap<String, Workspace> = store
             .workspaces()?
@@ -310,14 +319,17 @@ impl Host {
             .filter(|binding| {
                 workspaces.contains_key(&binding.workspace_id)
                     && !hidden.contains(&native_session_key(binding))
-                    && (binding.harness_id == super::pi_rust_install::ID
+                    && (super::driver::driver_for(&binding.harness_id).is_managed_pi()
                         || binding.native_session_path.as_ref().is_none_or(|path| {
                             !std::fs::metadata(path)
                                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
                         }))
             })
             .map(|mut b| {
-                if b.harness_id == "acp:codex" && b.imported && b.native_session_id.is_some() {
+                if super::driver::driver_for(&b.harness_id).is_codex()
+                    && b.imported
+                    && b.native_session_id.is_some()
+                {
                     b.read_only = false;
                 }
                 (b.id.clone(), SessionView::new(b))
@@ -346,7 +358,10 @@ impl Host {
                 let _ = workspace_registry.authorize(&ws.cwd);
             }
         }
-        let app_db = Arc::new(crate::app_db::HostAppDb::open_in(&directory)?);
+        let app_db = Arc::new(match shared_db {
+            Some(db) => crate::app_db::HostAppDb::from_shared(db),
+            None => crate::app_db::HostAppDb::open_in(&directory)?,
+        });
         let fs = Arc::new(crate::fs::FsService::new());
 
         Ok(Arc::new(Self {
@@ -1194,7 +1209,7 @@ impl Host {
             if missing {
                 continue;
             }
-            if binding.harness_id == "acp:codex"
+            if super::driver::driver_for(&binding.harness_id).is_codex()
                 && binding.imported
                 && binding.native_session_id.is_some()
             {
@@ -1257,8 +1272,9 @@ impl Host {
                 .filter(|workspace| !workspace.is_chat())
                 .filter_map(|workspace| {
                 let root = normalize(&workspace.cwd);
-                let matches = cwd == root || (binding.harness_id == "acp:antigravity"
-                    && cwd.strip_prefix(&root).is_some_and(|rest| rest.starts_with('/')));
+                let matches = cwd == root
+                    || (super::driver::driver_for(&binding.harness_id).is_antigravity()
+                        && cwd.strip_prefix(&root).is_some_and(|rest| rest.starts_with('/')));
                 matches.then_some((root.len(), workspace.id.clone()))
             }).max_by_key(|(length, _)| *length).map(|(_, id)| id);
             let Some(workspace_id) = workspace else { continue };
@@ -1318,11 +1334,12 @@ impl Host {
                 }
                 binding.pinned = saved.pinned;
                 binding.archived = saved.archived;
-                binding.read_only = if binding.harness_id == "acp:codex" && saved.imported {
-                    false
-                } else {
-                    saved.read_only
-                };
+                binding.read_only =
+                    if super::driver::driver_for(&binding.harness_id).is_codex() && saved.imported {
+                        false
+                    } else {
+                        saved.read_only
+                    };
                 binding.imported = saved.imported;
                 binding.preferences = saved.preferences.clone();
             }
@@ -1334,7 +1351,7 @@ impl Host {
             .values()
             .filter(|session| {
                 session.instance_id.is_none()
-                    && session.binding.harness_id == "acp:antigravity"
+                    && super::driver::driver_for(&session.binding.harness_id).is_antigravity()
                     && session
                         .binding
                         .native_session_path
@@ -1344,7 +1361,7 @@ impl Host {
             .map(|session| session.binding.id.clone())
             .collect();
         let missing: Vec<String> = state.sessions.values().filter(|session| {
-            session.binding.harness_id != super::pi_rust_install::ID && session.instance_id.is_none() && session.binding.native_session_path.as_ref().is_some_and(|path| {
+            !super::driver::driver_for(&session.binding.harness_id).is_managed_pi() && session.instance_id.is_none() && session.binding.native_session_path.as_ref().is_some_and(|path| {
                 std::fs::metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
             })
         }).map(|session| session.binding.id.clone()).collect();
@@ -1510,7 +1527,8 @@ impl Host {
     }
     pub async fn load_history(&self, id: &str, before: Option<usize>) -> Result<Value, String> {
         let mut view = self.view(id)?;
-        let is_pi_rust = view.binding.harness_id == super::pi_rust_install::ID;
+        let driver = super::driver::driver_for(&view.binding.harness_id);
+        let is_pi_rust = driver.is_managed_pi();
         if is_pi_rust {
             let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
             if let Some(path) = super::pi_rust::recover(&self.directory, &view.binding, &cwd)? {
@@ -1524,9 +1542,7 @@ impl Host {
                 }
             }
         }
-        if view.binding.native_session_path.is_none()
-            && view.binding.harness_id == "acp:antigravity"
-        {
+        if view.binding.native_session_path.is_none() && driver.is_antigravity() {
             if let Some(sid) = view.binding.native_session_id.as_deref() {
                 let inferred = super::providers::agy_session_app_dir(self, id)
                     .map(|root| root.join("conversations").join(format!("{sid}.db")))
@@ -1556,7 +1572,7 @@ impl Host {
         };
         let previous_instance = view.instance_id.clone();
         let previous_revision = view.revision;
-        let pi = view.binding.harness_id == "pi" || is_pi_rust;
+        let pi = driver.is_pi_family();
         let indexed_agy = antigravity_history::has_indexed_history(&view.binding);
         let native_id = view.binding.native_session_id.clone();
         let anchor_entry_id = before.and_then(|_| {
@@ -1947,7 +1963,7 @@ impl Host {
         let state = lock(&self.state);
         lock(&self.runtimes).iter().filter_map(|(id, runtime)| {
             state.sessions.get(id)
-                .filter(|view| view.binding.harness_id == super::pi_rust_install::ID)
+                .filter(|view| super::driver::driver_for(&view.binding.harness_id).is_managed_pi())
                 .map(|_| (id.clone(), runtime.clone()))
         }).collect()
     }
@@ -2050,8 +2066,9 @@ impl Host {
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
         runtime.active_prompts.store(0, Ordering::Release);
         runtime.drain_fs_approvals();
-        let is_pi_rust =
-            self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID);
+        let is_pi_rust = self
+            .view(id)
+            .is_ok_and(|view| super::driver::driver_for(&view.binding.harness_id).is_managed_pi());
         Some((runtime, is_pi_rust))
     }
 

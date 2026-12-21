@@ -606,7 +606,7 @@ pub(super) fn apply_acp_usage_update(view: &mut SessionView, update: &Value) {
     view.context = merge_acp_usage_update(&view.context, update);
     view.capabilities.supports_context_usage = true;
     // agy 1.5.x emits usage_update right after each reply finishes even when keeping session/prompt open for background tasks.
-    if view.binding.harness_id == "acp:antigravity" {
+    if crate::agent_host::driver::driver_for(&view.binding.harness_id).is_antigravity() {
         for message in &mut view.messages {
             if message.kind == "message" && message.streaming {
                 message.streaming = false;

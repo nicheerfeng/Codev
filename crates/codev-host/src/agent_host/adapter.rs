@@ -1,9 +1,10 @@
-//! Adapter abstraction layer unifying Pi native RPC and ACP (Codex / Antigravity / custom)
-//! runtimes, eliminating scattered `harness_id == "..."` branches and `Wire` conditionals.
+//! Runtime turn execution, cancellation, steering, and interactive response dispatch
+//! delegated through `driver::HarnessDriver` (the single source of truth for per-harness policy).
 
 use super::{
     bridge::{lock, Wire},
     coordinator::{Host, Runtime},
+    driver::driver_for_wire,
     protocol::*,
 };
 use serde_json::{json, Value};
@@ -16,17 +17,14 @@ pub(super) const ACP_CANCEL_TIMEOUT: Duration = Duration::from_secs(15);
 pub(super) const ACP_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Explicit session lifecycle state transitions enforced by the coordinator.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionPhase {
     Idle,
     Working,
     Stopping,
     Compacting,
-    Crashed,
 }
 
-#[allow(dead_code)]
 impl SessionPhase {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -34,92 +32,11 @@ impl SessionPhase {
             Self::Working => "working",
             Self::Stopping => "stopping",
             Self::Compacting => "compacting",
-            Self::Crashed => "crashed",
         }
-    }
-
-    pub fn from_str(s: &str) -> Self {
-        match s {
-            "working" | "streaming" | "starting" => Self::Working,
-            "stopping" => Self::Stopping,
-            "compacting" => Self::Compacting,
-            "crashed" => Self::Crashed,
-            _ => Self::Idle,
-        }
-    }
-
-    pub fn is_busy(self) -> bool {
-        matches!(self, Self::Working | Self::Stopping | Self::Compacting)
     }
 }
 
-/// Canonical harness adapter family — single source of truth for per-harness policy differences.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HarnessAdapter {
-    Pi,
-    Codex,
-    Antigravity,
-    GenericAcp,
-}
-
-#[allow(dead_code)]
-impl HarnessAdapter {
-    pub fn for_harness_id(harness_id: &str) -> Self {
-        match harness_id {
-            "pi" | "pi-rust" => Self::Pi,
-            "acp:codex" => Self::Codex,
-            "acp:antigravity" => Self::Antigravity,
-            _ => Self::GenericAcp,
-        }
-    }
-
-    pub fn for_wire(wire: Wire, harness_id: &str) -> Self {
-        if wire == Wire::Pi {
-            Self::Pi
-        } else {
-            Self::for_harness_id(harness_id)
-        }
-    }
-
-    pub fn wire(self) -> Wire {
-        match self {
-            Self::Pi => Wire::Pi,
-            Self::Codex | Self::Antigravity | Self::GenericAcp => Wire::Acp,
-        }
-    }
-
-    /// Whether the adapter supports live steering while a turn is running.
-    pub fn supports_live_steer(self, runtime: &Runtime) -> bool {
-        match self {
-            Self::Pi => true,
-            _ => runtime
-                .acp_state()
-                .is_some_and(|acp| acp.supports_prompt_steer.load(std::sync::atomic::Ordering::Acquire)),
-        }
-    }
-
-    /// Whether the adapter provides workspace-local skill discovery via host filesystem.
-    pub fn supports_workspace_skill_scan(self) -> bool {
-        matches!(self, Self::Antigravity)
-    }
-
-    /// Whether thinking level can fall back to host-managed config when no ACP config option is declared.
-    pub fn supports_thinking_fallback(self) -> bool {
-        matches!(self, Self::Codex | Self::Antigravity)
-    }
-
-    /// Whether this adapter supports session fork/clone via native RPC.
-    pub fn supports_native_fork(self) -> bool {
-        matches!(self, Self::Pi | Self::Codex | Self::Antigravity)
-    }
-
-    /// Whether this adapter supports session compaction.
-    pub fn supports_compact(self) -> bool {
-        matches!(self, Self::Pi)
-    }
-}
-
-/// Runtime dispatch helpers delegated through `HarnessAdapter` so command handlers stay clean.
+/// Runtime dispatch helpers delegated through `HarnessDriver` so command handlers stay clean.
 impl Host {
     /// Cancel all pending interactive approvals/UI requests and dispatch runtime cancel/abort.
     pub(super) async fn adapter_cancel_turn(
@@ -128,9 +45,8 @@ impl Host {
         runtime: Arc<Runtime>,
     ) -> Result<(), String> {
         let view = self.view(id)?;
-        let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
-        let managed = view.binding.harness_id == super::pi_rust_install::ID;
-        let pi_gate = if adapter == HarnessAdapter::Pi {
+        let driver = driver_for_wire(runtime.bridge.wire, &view.binding.harness_id);
+        let pi_gate = if driver.is_pi_family() {
             Some(runtime.gate.lock().await)
         } else {
             None
@@ -145,26 +61,21 @@ impl Host {
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
                 + 1;
             runtime.drain_fs_approvals();
-            match adapter {
-                HarnessAdapter::Pi => {
-                    for request in self.view(id)?.pending_requests {
-                        let _ = runtime.bridge.send(json!({
-                            "type": "extension_ui_response",
-                            "id": request.id,
-                            "cancelled": true
-                        }));
-                    }
+            if driver.is_pi_family() {
+                for request in self.view(id)?.pending_requests {
+                    let _ = runtime.bridge.send(json!({
+                        "type": "extension_ui_response",
+                        "id": request.id,
+                        "cancelled": true
+                    }));
                 }
-                _ => {
-                    if let Some(acp) = runtime.acp_state() {
-                        for (_, native) in lock(&acp.permission_ids).drain() {
-                            let _ = runtime.bridge.send(json!({
-                                "jsonrpc": "2.0",
-                                "id": native,
-                                "result": { "outcome": { "outcome": "cancelled" } }
-                            }));
-                        }
-                    }
+            } else if let Some(acp) = runtime.acp_state() {
+                for (_, native) in lock(&acp.permission_ids).drain() {
+                    let _ = runtime.bridge.send(json!({
+                        "jsonrpc": "2.0",
+                        "id": native,
+                        "result": { "outcome": { "outcome": "cancelled" } }
+                    }));
                 }
             }
             self.update(id, Some(&runtime.instance), |v| {
@@ -172,7 +83,7 @@ impl Host {
                     super::pi_compaction::finish(v, &Value::Null, true, None);
                 }
                 v.state = SessionPhase::Stopping.as_str().into();
-                if adapter == HarnessAdapter::Pi {
+                if driver.is_pi_family() {
                     // 仅当队列中已有待发送消息时暂停自动出队，避免空队列停止留下“永久暂停”暗雷。
                     if !v.queue.is_empty() {
                         v.queue_paused = true;
@@ -185,23 +96,22 @@ impl Host {
             token
         };
 
-        let result = match adapter {
-            HarnessAdapter::Pi => self.stop_pi_turn(id, &runtime).await,
-            _ => {
-                let native = lock(&runtime.native_id).clone();
-                runtime.bridge.send(json!({
-                    "jsonrpc": "2.0",
-                    "method": "session/cancel",
-                    "params": { "sessionId": native }
-                }))
-            }
+        let result = if driver.is_pi_family() {
+            self.stop_pi_turn(id, &runtime).await
+        } else {
+            let native = lock(&runtime.native_id).clone();
+            runtime.bridge.send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/cancel",
+                "params": { "sessionId": native }
+            }))
         };
 
         if let Err(e) = result {
             self.update(id, Some(&runtime.instance), |v| {
                 v.error = Some(e.clone());
                 if v.state == SessionPhase::Stopping.as_str() {
-                    v.state = if adapter == HarnessAdapter::Pi
+                    v.state = if driver.is_pi_family()
                         && runtime
                             .pi_state()
                             .is_some_and(|pi| pi.running.load(std::sync::atomic::Ordering::Acquire))
@@ -216,7 +126,7 @@ impl Host {
         }
 
         drop(pi_gate);
-        if adapter != HarnessAdapter::Pi || managed {
+        if driver.needs_cancel_watchdog() {
             self.spawn_cancel_watchdog(id.to_string(), runtime, cancel_token, ACP_CANCEL_TIMEOUT);
         }
         Ok(())
@@ -268,14 +178,14 @@ impl Host {
         item: Value,
     ) -> Result<bool, String> {
         let view = self.view(id)?;
-        let adapter = HarnessAdapter::for_wire(runtime.bridge.wire, &view.binding.harness_id);
-        match adapter {
-            HarnessAdapter::Pi => self.steer_pi(id, runtime, &item, false).await,
-            _ if adapter.supports_live_steer(runtime) => {
-                self.schedule_prompt(id.into(), item);
-                Ok(true)
-            }
-            _ => Ok(false),
+        let driver = driver_for_wire(runtime.bridge.wire, &view.binding.harness_id);
+        if driver.is_pi_family() {
+            self.steer_pi(id, runtime, &item, false).await
+        } else if driver.supports_live_steer(runtime) {
+            self.schedule_prompt(id.into(), item);
+            Ok(true)
+        } else {
+            Ok(false)
         }
     }
 
@@ -310,7 +220,8 @@ impl Host {
                     return Err(e);
                 }
             };
-            let managed = self.view(id)?.binding.harness_id == super::pi_rust_install::ID;
+            let managed = driver_for_wire(runtime.bridge.wire, &self.view(id)?.binding.harness_id)
+                .is_managed_pi();
             let handled = if managed { reply["agentInvoked"] == false } else { reply["disposition"] == "handled" };
             if handled {
                 let _ = runtime.bridge.drain_events().await;

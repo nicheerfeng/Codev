@@ -22,7 +22,13 @@ import {
   pruneChildWebviews,
   rememberRecentWebUrl,
 } from "@/modules/web";
-import { subscribeBrowserTasks, updateBrowserView, listenBrowserOpen, onBrowserTabAction, useBrowserView } from "@/shared/host-rpc";
+import {
+  listenBrowserOpen,
+  onBrowserTabAction,
+  subscribeBrowserTasks,
+  updateBrowserView,
+  useBrowserView,
+} from "@/shared/browser-view";
 import { listen } from "@tauri-apps/api/event";
 import {
   type MutableRefObject,

@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
-import { browserControl, browserTabAction, type BrowserControl, type BrowserTask } from "@/shared/host-rpc";
+import { browserControl, browserTabAction } from "@/shared/browser-view";
+import type { BrowserControl, BrowserTask } from "@/shared/host-rpc";
 import { webTabTitle } from "@/shared/web-url";
 import { useAgentStore } from "./store";
 

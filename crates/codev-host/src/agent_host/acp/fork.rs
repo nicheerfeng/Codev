@@ -21,7 +21,7 @@ impl Host {
         title: &str,
         entry_id: Option<String>,
     ) -> Result<SessionView, String> {
-        let is_antigravity = source.harness_id == "acp:antigravity";
+        let is_antigravity = crate::agent_host::driver::driver_for(&source.harness_id).is_antigravity();
         let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
         let runtime = { lock(&self.runtimes).get(id).cloned() };
         let source_gate = match runtime.as_ref() {

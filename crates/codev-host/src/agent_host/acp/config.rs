@@ -226,7 +226,7 @@ impl Host {
                 .set_acp_config(id, runtime, &thought_config_id, level)
                 .await;
         }
-        if view.binding.harness_id == "acp:antigravity" {
+        if crate::agent_host::driver::driver_for(&view.binding.harness_id).is_antigravity() {
             if let Some(relay) = runtime.acp_state().and_then(|acp| acp.agy_relay.as_ref()) {
                 relay.set_thinking_level(Some(level));
             }

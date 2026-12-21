@@ -2,10 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { webcrypto } from "node:crypto";
-import { projectBrowserTasks, updateBrowserView, useBrowserView } from "./browser";
-import type { BrowserTask } from "./generated/contracts";
+import type { BrowserTask } from "@/shared/host-rpc";
+import { projectBrowserTasks, updateBrowserView, useBrowserView } from "./store";
 
-vi.mock("@/shared/ipc", () => ({ invokeIpc: vi.fn() }));
+vi.mock("@/shared/ipc", () => ({
+  browserControl: vi.fn(),
+  browserExcerpt: vi.fn(),
+  browserTabReady: vi.fn(),
+  browserTasks: vi.fn(),
+}));
 const script = (file: string) => readFileSync(`src-tauri/src/modules/browser/${file}.js`, "utf8");
 const source = `(${script("page")})(request,${script("observation")})`;
 function fixture() {

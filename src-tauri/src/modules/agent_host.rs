@@ -20,11 +20,20 @@ pub struct AgentHostState {
 impl AgentHostState {
     /// Initializes the in-process `CodevCore` synchronously without starting any TCP listener.
     /// Desktop local fs/pty/workspace operations remain 100% available even if network binding fails.
-    pub fn ensure_core(&self, directory: PathBuf) -> Result<Arc<Host>, String> {
+    pub fn ensure_core_with_db(
+        &self,
+        directory: PathBuf,
+        shared_db: Option<codev_db::SharedDb>,
+    ) -> Result<Arc<Host>, String> {
         if let Some(existing) = self.core.get() {
             return Ok(existing.clone());
         }
-        let host = Host::open_with_pty(directory, server::find_web_directory(), self.pty.clone())?;
+        let host = Host::open_with_shared(
+            directory,
+            server::find_web_directory(),
+            self.pty.clone(),
+            shared_db,
+        )?;
         host.start_background();
         let _ = self.core.set(host.clone());
         Ok(self.core.get().cloned().unwrap_or(host))
@@ -52,7 +61,8 @@ pub async fn agent_host_bootstrap(
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?;
-    let host = state.ensure_core(directory)?;
+    let shared_db = app.state::<super::app_db::AppDbState>().shared_db(&app)?;
+    let host = state.ensure_core_with_db(directory, Some(shared_db))?;
     #[cfg(windows)]
     host.browser.install(Arc::new(super::browser::Browser(app.clone())));
     let network = state

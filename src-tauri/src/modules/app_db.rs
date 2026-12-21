@@ -1,14 +1,15 @@
 //! Unified Codev SQLite store (`codev.sqlite3`) for notepad, UI state cache, and shell history.
 //! Includes redundant readable keys/columns alongside primary keys for durability and direct inspection.
 
-use rusqlite::{params, Connection};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use codev_db::notepad::{self, NotepadSnapshot};
+use codev_db::SharedDb;
 #[cfg(test)]
 use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
@@ -41,67 +42,78 @@ pub struct ShellHistoryRow {
 }
 
 pub struct AppDb {
-    connection: Connection,
-    data_dir: PathBuf,
+    db: SharedDb,
 }
 
 impl AppDb {
     pub fn open(directory: &Path) -> Result<Self, String> {
-        let connection = codev_db::open_connection(directory)?;
         Ok(Self {
-            connection,
-            data_dir: directory.to_path_buf(),
+            db: SharedDb::open(directory)?,
         })
     }
 
+    pub fn shared_db(&self) -> SharedDb {
+        self.db.clone()
+    }
+
     fn meta(&self, key: &str) -> Option<String> {
-        self.connection
-            .query_row(
-                "SELECT meta_value FROM app_cache_meta WHERE meta_key=?1",
-                [key],
-                |r| r.get::<_, String>(0),
-            )
+        self.db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT meta_value FROM app_cache_meta WHERE meta_key=?1",
+                    [key],
+                    |r| r.get::<_, String>(0),
+                )
+                .map_err(|e| e.to_string())
+            })
             .ok()
     }
 
     fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
-        self.connection
-            .execute(
+        self.db.with_conn(|conn| {
+            conn.execute(
                 "INSERT INTO app_cache_meta(meta_key, meta_value, updated_at)
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value, updated_at=excluded.updated_at",
                 params![key, value, now_ms()],
             )
             .map_err(|e| e.to_string())?;
-        Ok(())
+            Ok(())
+        })
     }
 
     fn load_notepad(&mut self) -> Result<NotepadSnapshot, String> {
-        notepad::load_notepad(&mut self.connection, &self.data_dir)
+        let dir = self.db.data_dir().to_path_buf();
+        self.db.with_conn(|conn| notepad::load_notepad(conn, &dir))
+    }
+
+    fn save_notepad(&mut self, pad: &NotepadSnapshot) -> Result<u32, String> {
+        self.db.with_conn(|conn| notepad::save_notepad(conn, pad))
     }
 
     pub fn load_ui_all(&mut self) -> Result<HashMap<String, String>, String> {
         self.maybe_migrate_legacy_ui_state()?;
-        let mut stmt = self
-            .connection
-            .prepare("SELECT key, value FROM ui_state_kv")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            .map_err(|e| e.to_string())?;
-        let mut out = HashMap::new();
-        for row in rows {
-            let (k, v) = row.map_err(|e| e.to_string())?;
-            out.insert(k, v);
-        }
-        Ok(out)
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT key, value FROM ui_state_kv")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            let mut out = HashMap::new();
+            for row in rows {
+                let (k, v) = row.map_err(|e| e.to_string())?;
+                out.insert(k, v);
+            }
+            Ok(out)
+        })
     }
 
     pub fn set_ui(&self, key: &str, value: &str) -> Result<(), String> {
         let category = infer_ui_category(key);
         let value_len = value.len() as i64;
-        self.connection
-            .execute(
+        self.db.with_conn(|conn| {
+            conn.execute(
                 "INSERT INTO ui_state_kv(key, value, category, value_len, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(key) DO UPDATE SET
@@ -112,7 +124,8 @@ impl AppDb {
                 params![key, value, category, value_len, now_ms()],
             )
             .map_err(|e| e.to_string())?;
-        Ok(())
+            Ok(())
+        })
     }
 
     fn maybe_migrate_legacy_ui_state(&mut self) -> Result<(), String> {
@@ -120,14 +133,18 @@ impl AppDb {
             return Ok(());
         }
         let count: i64 = self
-            .connection
-            .query_row("SELECT COUNT(*) FROM ui_state_kv", [], |r| r.get(0))
+            .db
+            .with_conn(|conn| {
+                Ok(conn
+                    .query_row("SELECT COUNT(*) FROM ui_state_kv", [], |r| r.get(0))
+                    .unwrap_or(0))
+            })
             .unwrap_or(0);
         if count > 0 {
             self.set_meta("legacy_ui_state_imported", "skipped_existing")?;
             return Ok(());
         }
-        let legacy_path = self.data_dir.join("codev-ui-state.json");
+        let legacy_path = self.db.data_dir().join("codev-ui-state.json");
         if let Ok(raw) = std::fs::read_to_string(&legacy_path) {
             if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) {
                 for (k, v) in map {
@@ -160,8 +177,8 @@ impl AppDb {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        self.connection
-            .execute(
+        self.db.with_conn(|conn| {
+            conn.execute(
                 "INSERT INTO shell_history_entries(shell, cwd, command, cmd_lower, hit_count, last_used_at)
                  VALUES (?1, ?2, ?3, ?4, 1, ?5)
                  ON CONFLICT(shell, command) DO UPDATE SET
@@ -171,32 +188,34 @@ impl AppDb {
                 params![shell_key, cwd.trim(), cmd, cmd.to_lowercase(), ts],
             )
             .map_err(|e| e.to_string())?;
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn load_shell_commands(&self, limit: usize) -> Result<Vec<ShellHistoryRow>, String> {
-        let mut stmt = self
-            .connection
-            .prepare(
-                "SELECT shell, cwd, command, hit_count, last_used_at
-                 FROM shell_history_entries
-                 ORDER BY last_used_at DESC
-                 LIMIT ?1",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([limit as i64], |r| {
-                Ok(ShellHistoryRow {
-                    shell: r.get(0)?,
-                    cwd: r.get(1)?,
-                    command: r.get(2)?,
-                    hit_count: r.get(3)?,
-                    last_used_at: r.get(4)?,
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT shell, cwd, command, hit_count, last_used_at
+                     FROM shell_history_entries
+                     ORDER BY last_used_at DESC
+                     LIMIT ?1",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([limit as i64], |r| {
+                    Ok(ShellHistoryRow {
+                        shell: r.get(0)?,
+                        cwd: r.get(1)?,
+                        command: r.get(2)?,
+                        hit_count: r.get(3)?,
+                        last_used_at: r.get(4)?,
+                    })
                 })
-            })
-            .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -228,6 +247,10 @@ impl AppDbState {
         f(db)
     }
 
+    pub fn shared_db(&self, app: &AppHandle) -> Result<SharedDb, String> {
+        self.with_db(app, |db| Ok(db.shared_db()))
+    }
+
     pub fn with_opened_db<T>(&self, f: impl FnOnce(&mut AppDb) -> Result<T, String>) -> Option<T> {
         let mut guard = self.inner.lock().ok()?;
         let db = guard.as_mut()?;
@@ -249,7 +272,7 @@ pub fn app_db_notepad_save(
     state: tauri::State<'_, AppDbState>,
     pad: NotepadSnapshot,
 ) -> Result<u32, String> {
-    let revision = state.with_db(&app, |db| notepad::save_notepad(&mut db.connection, &pad))?;
+    let revision = state.with_db(&app, |db| db.save_notepad(&pad))?;
     if let Some(host) = app.state::<super::agent_host::AgentHostState>().core() {
         host.notepad_changed(revision);
     }
@@ -323,12 +346,15 @@ mod tests {
 
         // Verify redundant project_name column stored cleanly
         let redundant_name: String = db
-            .connection
-            .query_row(
-                "SELECT project_name FROM notepad_items WHERE id='n2'",
-                [],
-                |r| r.get(0),
-            )
+            .db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT project_name FROM notepad_items WHERE id='n2'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())
+            })
             .unwrap();
         assert_eq!(redundant_name, "Codev");
 
@@ -338,12 +364,15 @@ mod tests {
             Some("320")
         );
         let cat: String = db
-            .connection
-            .query_row(
-                "SELECT category FROM ui_state_kv WHERE key='codev.dock.order'",
-                [],
-                |r| r.get(0),
-            )
+            .db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT category FROM ui_state_kv WHERE key='codev.dock.order'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())
+            })
             .unwrap();
         assert_eq!(cat, "dock");
 

@@ -1,46 +1,46 @@
 //! Host-authoritative persistent state (notepad & workspace organization) backed by `codev-db`.
 
 use codev_db::notepad::{self, NotepadSnapshot};
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use codev_db::SharedDb;
+use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 pub struct HostAppDb {
-    dir: PathBuf,
-    conn: Mutex<Connection>,
+    db: SharedDb,
 }
 
 impl HostAppDb {
     pub fn open_in(dir: &Path) -> Result<Self, String> {
-        let conn = codev_db::open_connection(dir)?;
         Ok(Self {
-            dir: dir.to_owned(),
-            conn: Mutex::new(conn),
+            db: SharedDb::open(dir)?,
         })
     }
 
+    pub fn from_shared(db: SharedDb) -> Self {
+        Self { db }
+    }
+
     pub fn load_notepad(&self) -> Result<NotepadSnapshot, String> {
-        let mut conn = self.conn.lock().expect("host app_db poisoned");
-        notepad::load_notepad(&mut conn, &self.dir)
+        let dir = self.db.data_dir().to_path_buf();
+        self.db.with_conn(|conn| notepad::load_notepad(conn, &dir))
     }
 
     pub fn save_notepad(&self, pad: &NotepadSnapshot) -> Result<u32, String> {
-        let mut conn = self.conn.lock().expect("host app_db poisoned");
-        notepad::save_notepad(&mut conn, pad)
+        self.db.with_conn(|conn| notepad::save_notepad(conn, pad))
     }
 
     pub fn get_ui_value(&self, key: &str) -> Result<Option<Value>, String> {
-        let conn = self.conn.lock().expect("host app_db poisoned");
-        let raw: Option<String> = conn
-            .query_row(
+        let raw: Option<String> = self.db.with_conn(|conn| {
+            conn.query_row(
                 "SELECT value FROM ui_state_kv WHERE key = ?1",
                 params![key],
                 |row| row.get(0),
             )
             .optional()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())
+        })?;
         match raw {
             Some(text) => serde_json::from_str(&text)
                 .map(Some)
@@ -50,23 +50,24 @@ impl HostAppDb {
     }
 
     pub fn set_ui_value(&self, key: &str, value: &Value) -> Result<(), String> {
-        let conn = self.conn.lock().expect("host app_db poisoned");
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let text = serde_json::to_string(value).map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO ui_state_kv(key, value, category, value_len, updated_at)
-             VALUES(?1, ?2, 'host', ?3, ?4)
-             ON CONFLICT(key) DO UPDATE SET
-                value = excluded.value,
-                value_len = excluded.value_len,
-                updated_at = excluded.updated_at",
-            params![key, text, text.len() as i64, now],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO ui_state_kv(key, value, category, value_len, updated_at)
+                 VALUES(?1, ?2, 'host', ?3, ?4)
+                 ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    value_len = excluded.value_len,
+                    updated_at = excluded.updated_at",
+                params![key, text, text.len() as i64, now],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })
     }
 
     pub fn load_workspace_org(&self) -> Result<Value, String> {

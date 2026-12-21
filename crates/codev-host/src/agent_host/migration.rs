@@ -23,7 +23,7 @@ impl Host {
                 let id = stable_id("antigravity", &native);
                 if lock(&self.state).sessions.values().any(|s| {
                     s.binding.id == id
-                        || (s.binding.harness_id == "acp:antigravity"
+                        || (super::driver::driver_for(&s.binding.harness_id).is_antigravity()
                             && s.binding.native_session_id.as_deref() == Some(native.as_str()))
                 }) {
                     continue;

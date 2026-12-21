@@ -2,7 +2,8 @@
 //! Extracted from `commands.rs` to establish clean per-domain command boundaries.
 
 use super::{
-    adapter::{HarnessAdapter, QUERY_TIMEOUT},
+    adapter::QUERY_TIMEOUT,
+    driver::driver_for,
     bridge::{lock, Wire},
     coordinator::Host,
     protocol::*,
@@ -81,8 +82,8 @@ impl Host {
             }
             "workspace.skills" => {
                 let wid = text(payload, "workspaceId");
-                let adapter = HarnessAdapter::for_harness_id(&text(payload, "harnessId"));
-                if !adapter.supports_workspace_skill_scan() {
+                let driver = driver_for(&text(payload, "harnessId"));
+                if !driver.supports_workspace_skill_scan() {
                     return Err("该代理的技能由运行时提供".into());
                 }
                 let cwd = lock(&self.state)
@@ -92,7 +93,7 @@ impl Host {
                     .ok_or("工作区不存在")?;
                 let session = self.view(command.session_id.as_deref().ok_or("缺少会话标识")?)?;
                 if session.binding.workspace_id != wid
-                    || HarnessAdapter::for_harness_id(&session.binding.harness_id) != adapter
+                    || driver_for(&session.binding.harness_id).family_key() != driver.family_key()
                 {
                     return Err("技能目录与当前会话不匹配".into());
                 }

@@ -1958,7 +1958,7 @@ async fn acp_offline_sessions_prefill_models_and_thinking_and_accept_offline_sel
 
 #[tokio::test]
 async fn antigravity_supports_whole_session_fork_and_rejects_partial_entry_or_empty_sessions() {
-    assert!(super::adapter::HarnessAdapter::Antigravity.supports_native_fork());
+    assert!(super::driver::driver_for("acp:antigravity").supports_native_fork());
     assert!(super::registry::baseline_capabilities("acp:antigravity", "acp").supports_fork);
 
     let dir = TempDir::new().unwrap();

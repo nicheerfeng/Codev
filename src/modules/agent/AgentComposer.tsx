@@ -117,7 +117,10 @@ export function AgentComposer({ session }: { session: SessionView }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const [modelLoading, setModelLoading] = useState(false);
-  const piRust = session.harnessId === "pi-rust";
+  const harnesses = useAgentStore((s) => s.harnesses);
+  const harnessDisplayName =
+    harnesses.find((h) => h.id === session.harnessId)?.displayName ??
+    session.harnessId;
   const nativePi = isPiHarness(session.harnessId);
   const [filter, setFilter] = useState("");
   const [sending, setSending] = useState(false);
@@ -368,13 +371,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
       label: name.startsWith("$") ? name : `/${name}`,
       description: command.description || command.input?.hint,
       group: skill ? "技能" : "命令",
-      source: piRust
-        ? "Pi Rust"
-        : session.harnessId === "pi"
-          ? "Pi"
-          : session.harnessId === "acp:codex"
-            ? "Codex"
-            : "Antigravity",
+      source: harnessDisplayName,
     };
   });
   if (session.capabilities.supportsWorkspaceSkills) {

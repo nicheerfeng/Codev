@@ -124,7 +124,7 @@ impl Host {
                                     status: "streaming".into(),
                                     created_at: event_ts,
                                     raw_kind: kind.clone(),
-                                    source_event_id: (v.binding.harness_id == "acp:codex"
+                                    source_event_id: (crate::agent_host::driver::driver_for(&v.binding.harness_id).is_codex()
                                         && role == "assistant")
                                         .then_some(msg_id),
                                     ..Message::default()

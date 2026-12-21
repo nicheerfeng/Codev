@@ -14,6 +14,49 @@ pub trait HarnessDriver: Send + Sync {
     #[allow(dead_code)]
     fn id(&self) -> &'static str;
     fn wire(&self) -> Wire;
+    fn family_key(&self) -> &'static str {
+        match self.wire() {
+            Wire::Pi => "pi",
+            Wire::Acp => self.id(),
+        }
+    }
+    fn is_managed_pi(&self) -> bool {
+        false
+    }
+    fn is_pi_family(&self) -> bool {
+        self.wire() == Wire::Pi
+    }
+    fn is_codex(&self) -> bool {
+        false
+    }
+    fn is_antigravity(&self) -> bool {
+        false
+    }
+    fn uses_acp_fork(&self) -> bool {
+        self.is_codex() || self.is_antigravity()
+    }
+    fn supports_workspace_skill_scan(&self) -> bool {
+        self.baseline_capabilities().supports_workspace_skills
+    }
+    fn supports_native_fork(&self) -> bool {
+        self.baseline_capabilities().supports_fork
+    }
+    fn supports_thinking_fallback(&self) -> bool {
+        self.is_codex() || self.is_antigravity()
+    }
+    fn needs_cancel_watchdog(&self) -> bool {
+        !self.is_pi_family() || self.is_managed_pi()
+    }
+    fn supports_live_steer(&self, runtime: &super::coordinator::Runtime) -> bool {
+        if self.is_pi_family() {
+            true
+        } else {
+            runtime.acp_state().is_some_and(|acp| {
+                acp.supports_prompt_steer
+                    .load(std::sync::atomic::Ordering::Acquire)
+            })
+        }
+    }
     fn transcript(
         &self,
         _data: &Path,
@@ -160,6 +203,10 @@ impl HarnessDriver for PiRustDriver {
         "pi-rust"
     }
 
+    fn is_managed_pi(&self) -> bool {
+        true
+    }
+
     fn wire(&self) -> Wire {
         Wire::Pi
     }
@@ -219,6 +266,10 @@ impl HarnessDriver for CodexDriver {
 
     fn id(&self) -> &'static str {
         "acp:codex"
+    }
+
+    fn is_codex(&self) -> bool {
+        true
     }
 
     fn wire(&self) -> Wire {
@@ -330,6 +381,10 @@ impl HarnessDriver for AntigravityDriver {
 
     fn id(&self) -> &'static str {
         "acp:antigravity"
+    }
+
+    fn is_antigravity(&self) -> bool {
+        true
     }
 
     fn wire(&self) -> Wire {

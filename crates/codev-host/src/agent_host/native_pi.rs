@@ -157,7 +157,7 @@ impl Host {
 
     fn validate_managed_pi_state(&self, id: &str, state: &mut Value) -> Result<(), String> {
         let view = self.view(id)?;
-        if view.binding.harness_id == super::pi_rust_install::ID {
+        if super::driver::driver_for(&view.binding.harness_id).is_managed_pi() {
             let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
             super::pi_rust::check_state(&self.directory, &view.binding, &cwd, state)?;
         }
@@ -358,7 +358,9 @@ impl Host {
             return;
         }
         let kind = text(&frame, "type");
-        let managed = self.view(id).is_ok_and(|view| view.binding.harness_id == super::pi_rust_install::ID);
+        let managed = self
+            .view(id)
+            .is_ok_and(|view| super::driver::driver_for(&view.binding.harness_id).is_managed_pi());
         let mut finished = false;
         let mut title_changed = false;
         self.update(id, Some(&runtime.instance), |v| {

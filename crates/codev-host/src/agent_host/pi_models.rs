@@ -233,7 +233,7 @@ impl Host {
         let selected = self.view(id)?.models.into_iter().find(|entry| same_model(entry, &wanted))
             .ok_or("模型已不在最新配置目录中，请刷新后重新选择")?;
         if self.view(id)?.instance_id.is_none() {
-            if self.view(id)?.binding.harness_id == super::pi_rust_install::ID {
+            if super::driver::driver_for(&self.view(id)?.binding.harness_id).is_managed_pi() {
                 self.check_pi_rust_provider_concurrency(id, Some(&text(&selected, "provider")))?;
             }
             self.record_session_preference(id, true, |prefs| {
@@ -251,7 +251,7 @@ impl Host {
             return Ok(json!({ "deferred": false, "model": selected }));
         }
         let runtime = self.start_runtime(id, false, false, None).await?;
-        let profile = if self.view(id)?.binding.harness_id == super::pi_rust_install::ID {
+        let profile = if super::driver::driver_for(&self.view(id)?.binding.harness_id).is_managed_pi() {
             Some(self.pi_rust_profile.lock().await)
         } else { None };
         let gate = runtime.gate.lock().await;
@@ -309,7 +309,7 @@ impl Host {
     ) -> Result<Arc<Runtime>, String> {
         if runtime.bridge.wire != Wire::Pi { return Ok(runtime); }
         for attempt in 0..2 {
-            let profile = if self.view(id)?.binding.harness_id == super::pi_rust_install::ID {
+            let profile = if super::driver::driver_for(&self.view(id)?.binding.harness_id).is_managed_pi() {
                 Some(self.pi_rust_profile.lock().await)
             } else { None };
             let gate = tokio::time::timeout(Duration::from_secs(12), runtime.gate.lock())

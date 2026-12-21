@@ -5,7 +5,7 @@
  * 1. `lib/` and `shared/*` cannot depend on `modules/*`, `app/`, `settings/`, or `mobile/`.
  * 2. Cross-module imports into `modules/<name>` or `shared/<name>` must target the barrel (`index.ts`), never deep internal files.
  * 3. Zero circular dependencies across `lib`, `shared/*`, and `modules/*`.
- * 4. Raw Tauri `invoke` from `@tauri-apps/api/core` is restricted to `src/shared/ipc/`.
+ * 4. Raw Tauri `invoke` from `@tauri-apps/api/core` and `invokeIpc(...)` are restricted to `src/shared/ipc/`.
  */
 
 import fs from "node:fs";
@@ -49,6 +49,7 @@ const dynRe = /import\s*\(\s*["']([^"']+)["']\s*\)/g;
 const rawInvokeImportRe =
   /import\s*\{[^}]*\binvoke\b[^}]*\}\s*from\s*["']@tauri-apps\/api\/core["']/m;
 const dynCoreImportRe = /import\s*\(\s*["']@tauri-apps\/api\/core["']\s*\)/m;
+const rawInvokeIpcRe = /\binvokeIpc\s*(?:<[^>]*>)?\s*\(/m;
 
 const layeringErrors = [];
 const deepImportErrors = [];
@@ -61,10 +62,12 @@ for (const file of walk(srcRoot)) {
   const content = fs.readFileSync(file, "utf8");
   if (
     fromDomain !== "shared/ipc" &&
-    (rawInvokeImportRe.test(content) || dynCoreImportRe.test(content))
+    (rawInvokeImportRe.test(content) ||
+      dynCoreImportRe.test(content) ||
+      rawInvokeIpcRe.test(content))
   ) {
     rawInvokeErrors.push(
-      `${relFile} (use typed facade in @/shared/ipc instead of @tauri-apps/api/core invoke)`,
+      `${relFile} (use typed facade in @/shared/ipc instead of raw invoke / invokeIpc)`,
     );
   }
   const specs = [];
