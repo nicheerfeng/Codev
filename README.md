@@ -118,7 +118,7 @@ crates/codev-db (SQLite) · crates/codev-host (agent_host · fs · pty · vcs ·
 React: 多根文件树 · 双阅读器 · 顶部检索 · 终端导航 · 插件系统 · 远端工作台
 ```
 
-架构约定与模块边界见 [CODEV.md](CODEV.md)，开发与贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)，文档总览与使用指南见 [docs/README.md](docs/README.md) 与 [Agent 使用说明书](docs/guides/agent-usage.md)。
+架构约定与模块边界见 [CODEV.md](CODEV.md)，开发与贡献说明见 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，文档总览与使用指南见 [docs/README.md](docs/README.md) 与 [Agent 使用说明书](docs/guides/agent-usage.md)。
 
 ## 从源码运行
 

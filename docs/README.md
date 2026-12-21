@@ -7,9 +7,9 @@
 - [README.md](../README.md) — 产品介绍、核心能力与源码运行
 - [CODEV.md](../CODEV.md) — 当前产品边界、Rust Workspace 与前端模块架构
 - [AGENTS.md](../AGENTS.md) — AI 与开发者必须遵守的开发、缓存、核验、发版与架构红线
-- [ROADMAP.md](../ROADMAP.md) — 当前阶段能力总结与未来演进方向
-- [CONTRIBUTING.md](../CONTRIBUTING.md) — 贡献流程、目录结构与提交前检查
-- [SECURITY.md](../SECURITY.md) — 本地桌面与远程服务安全边界
+- [ROADMAP.md](ROADMAP.md) — 当前阶段能力总结与未来演进方向
+- [CONTRIBUTING.md](../.github/CONTRIBUTING.md) — 贡献流程、目录结构与提交前检查
+- [SECURITY.md](../.github/SECURITY.md) — 本地桌面与远程服务安全边界
 
 ## 使用指南（`docs/guides/`）
 
@@ -24,7 +24,7 @@
 
 ## 版本发布说明
 
-- [Codev 版本发布说明](Codev-版本发布说明/) — 历次正式版本发布记录（最新：[Codev 1.3.1](Codev-版本发布说明/Codev-1.3.1-发布说明.md)）
+- [Codev 版本发布说明](Codev-版本发布说明/) — 历次正式版本发布记录（最新正式版：[Codev 1.3.0](Codev-版本发布说明/Codev-1.3.0-发布说明.md)）
 
 ## 历史归档（`docs/archive/`）
 

@@ -15,9 +15,9 @@ pnpm tauri dev --config src-tauri/tauri.portable.conf.json
 
 ## Before opening a change
 
-请先阅读 [AGENTS.md](AGENTS.md)、[CODEV.md](CODEV.md)、[ROADMAP.md](ROADMAP.md) 和 [docs/README.md](docs/README.md)。大型改动、架构调整和新依赖建议先在 issue 中确认范围；小型 bug 修复、测试与文档修正可直接提交。
+请先阅读 [AGENTS.md](../AGENTS.md)、[CODEV.md](../CODEV.md)、[ROADMAP.md](../docs/ROADMAP.md) 和 [docs/README.md](../docs/README.md)。大型改动、架构调整和新依赖建议先在 issue 中确认范围；小型 bug 修复、测试与文档修正可直接提交。
 
-每个改动只解决一个问题。请遵守 [AGENTS.md](AGENTS.md) 中的架构防退化红线（模块桶出口、单文件体积、声明式扩展点、主机唯一真相、单源契约、异步与安全底线）。
+每个改动只解决一个问题。请遵守 [AGENTS.md](../AGENTS.md) 中的架构防退化红线（模块桶出口、单文件体积、声明式扩展点、主机唯一真相、单源契约、异步与安全底线）。
 
 ## Quality bar
 
