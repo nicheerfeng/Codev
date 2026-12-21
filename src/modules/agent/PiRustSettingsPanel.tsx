@@ -315,8 +315,8 @@ export function PiRustSettingsPanel() {
       {ready && project && (
         <SettingCard>
           <SettingRow
-            title="为 Pi Rust 启用当前项目的扩展与内置工具"
-            description={`${project.title} · 使用独立配置目录（不继承原版 Pi 全局扩展），仅在确认项目扩展安全后开启，下次启动 Pi Rust 会话时生效。`}
+            title="信任当前项目（项目技能、MCP 与扩展）"
+            description={`${project.title} · 用户全局技能（~/.agents/skills）默认已启用，独立配置目录下的 mcp.json 会自动加载 builtin:mcp。开启此项后允许发现当前项目的 .agents/skills、.pi/skills、.pi/mcp.json 与项目扩展（不继承原版 Pi 全局扩展），下次启动 Pi Rust 会话时生效。`}
             htmlFor="pi-rust-trust-project"
             control={
               <Switch

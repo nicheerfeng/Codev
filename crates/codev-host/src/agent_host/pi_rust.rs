@@ -378,12 +378,23 @@ pub(super) fn launch_args(
     let append_system = ensure_append_system(data)?;
     let mut args = vec![if trusted { "--approve" } else { "--no-approve" }.into()];
     if !trusted {
+        let has_global_mcp = profile.join("mcp.json").is_file();
+        // Keep user-level skills enabled natively while `--no-approve` still blocks untrusted
+        // project-local skills/files. Only load `builtin:mcp` when the isolated profile defines
+        // `mcp.json`, keeping third-party extensions disabled until the project is trusted.
         args.extend(
             install::ISOLATED_FLAGS
                 .iter()
-                .filter(|flag| **flag != "--no-approve")
+                .filter(|flag| {
+                    **flag != "--no-approve"
+                        && **flag != "--no-skills"
+                        && (!has_global_mcp || **flag != "--no-mcp")
+                })
                 .map(|flag| (*flag).into()),
         );
+        if has_global_mcp {
+            args.extend(["-e".into(), "builtin:mcp".into()]);
+        }
     }
     args.extend([
         "--mode".into(),

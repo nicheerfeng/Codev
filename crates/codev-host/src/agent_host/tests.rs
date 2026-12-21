@@ -1544,12 +1544,14 @@ async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() 
 
     let (untrusted_args, untrusted_env) =
         super::pi_rust::launch_args(data, &binding, &cwd, false).unwrap();
-    for flag in super::pi_rust_install::ISOLATED_FLAGS {
+    for flag in ["--no-approve", "--no-extensions", "--no-mcp", "--no-prompt-templates", "--no-themes"] {
         assert!(
             untrusted_args.iter().any(|arg| arg == flag),
             "missing isolated flag {flag}"
         );
     }
+    assert!(!untrusted_args.iter().any(|arg| arg == "--no-skills"));
+    assert!(!untrusted_args.iter().any(|arg| arg == "builtin:mcp"));
     assert_eq!(
         untrusted_env
             .iter()
@@ -1558,10 +1560,21 @@ async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() 
         Some(expected_profile.as_str())
     );
 
+    std::fs::write(profile.join("mcp.json"), "{\"mcpServers\":{}}\n").unwrap();
+    let (mcp_args, _) = super::pi_rust::launch_args(data, &binding, &cwd, false).unwrap();
+    assert!(mcp_args.iter().any(|arg| arg == "--no-approve"));
+    assert!(mcp_args.iter().any(|arg| arg == "--no-extensions"));
+    assert!(!mcp_args.iter().any(|arg| arg == "--no-skills"));
+    assert!(!mcp_args.iter().any(|arg| arg == "--no-mcp"));
+    assert!(mcp_args.windows(2).any(|pair| pair == ["-e", "builtin:mcp"]));
+    std::fs::remove_file(profile.join("mcp.json")).unwrap();
+
     let (trusted_args, trusted_env) =
         super::pi_rust::launch_args(data, &binding, &cwd, true).unwrap();
     assert!(trusted_args.iter().any(|arg| arg == "--approve"));
     assert!(!trusted_args.iter().any(|arg| arg == "--no-extensions"));
+    assert!(!trusted_args.iter().any(|arg| arg == "--no-skills"));
+    assert!(!trusted_args.iter().any(|arg| arg == "--no-mcp"));
     assert_eq!(
         trusted_env
             .iter()
