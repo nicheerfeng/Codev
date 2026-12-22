@@ -354,7 +354,7 @@ export function AgentSettings({
       case "general":
         return { title: "通用设置", subtitle: "桌面通知、项目外观与语音配置" };
       case "evolution":
-        return { title: "无限进化", subtitle: "远程连接与浏览器协作" };
+        return { title: "无限进化", subtitle: "博采众长，优而进之" };
       default:
         return { title: "Agent 设置", subtitle: "" };
     }

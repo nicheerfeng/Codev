@@ -145,7 +145,27 @@ fn keep_main_webview_on_minimize(
         let _ = restore_collapsed_main_window(main, size, true);
     }
     let window = main.clone();
+    let last_width = std::sync::atomic::AtomicU32::new(0);
+    let last_height = std::sync::atomic::AtomicU32::new(0);
+    let last_scale = std::sync::atomic::AtomicU64::new(0);
+    if let Ok(size) = main.inner_size() {
+        last_width.store(size.width, Ordering::Relaxed);
+        last_height.store(size.height, Ordering::Relaxed);
+    }
+    if let Ok(scale) = main.scale_factor() {
+        last_scale.store(scale.to_bits(), Ordering::Relaxed);
+    }
     main.on_window_event(move |event| {
+        let record_geometry = |size: tauri::PhysicalSize<u32>, scale: f64| {
+            last_width.store(size.width, Ordering::Relaxed);
+            last_height.store(size.height, Ordering::Relaxed);
+            last_scale.store(scale.to_bits(), Ordering::Relaxed);
+        };
+        let geometry_changed = |size: tauri::PhysicalSize<u32>, scale: f64| -> bool {
+            last_width.load(Ordering::Relaxed) != size.width
+                || last_height.load(Ordering::Relaxed) != size.height
+                || last_scale.load(Ordering::Relaxed) != scale.to_bits()
+        };
         let restore_web_children = |emit_event: bool| {
             let app_handle = window.app_handle();
             app_handle
@@ -180,6 +200,7 @@ fn keep_main_webview_on_minimize(
                     let _ = restore_collapsed_main_window(&window, *size, false);
                     return;
                 }
+                record_geometry(*size, window.scale_factor().unwrap_or(1.0));
                 let _ = webview.set_bounds(tauri::Rect {
                     position: tauri::PhysicalPosition::new(0, 0).into(),
                     size: (*size).into(),
@@ -203,6 +224,7 @@ fn keep_main_webview_on_minimize(
                 if minimized || too_small {
                     return;
                 }
+                record_geometry(*new_inner_size, *scale_factor);
                 let _ = webview.set_bounds(tauri::Rect {
                     position: tauri::PhysicalPosition::new(0, 0).into(),
                     size: (*new_inner_size).into(),
@@ -216,13 +238,16 @@ fn keep_main_webview_on_minimize(
                     return;
                 }
                 if let Ok(size) = window.inner_size() {
-                    if !main_window_below_min_size(&window, size) {
-                        let _ = webview.set_bounds(tauri::Rect {
-                            position: tauri::PhysicalPosition::new(0, 0).into(),
-                            size: size.into(),
-                        });
-                        restore_web_children(false);
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    if !geometry_changed(size, scale) || main_window_below_min_size(&window, size) {
+                        return;
                     }
+                    record_geometry(size, scale);
+                    let _ = webview.set_bounds(tauri::Rect {
+                        position: tauri::PhysicalPosition::new(0, 0).into(),
+                        size: size.into(),
+                    });
+                    restore_web_children(false);
                 }
             }
             tauri::WindowEvent::Focused(true) => {
@@ -231,6 +256,7 @@ fn keep_main_webview_on_minimize(
                 }
                 if let Ok(size) = window.inner_size() {
                     if !restore_collapsed_main_window(&window, size, false) {
+                        record_geometry(size, window.scale_factor().unwrap_or(1.0));
                         let _ = webview.set_bounds(tauri::Rect {
                             position: tauri::PhysicalPosition::new(0, 0).into(),
                             size: size.into(),
