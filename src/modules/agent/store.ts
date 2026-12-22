@@ -348,6 +348,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     maxDepth: 2,
     workspaceSessionRead: false,
     workspaceSessionManage: false,
+    allowSubagentBrowser: false,
   },
   setOrchestrationSettings: async (next) => {
     const merged = { ...get().orchestrationSettings, ...next };

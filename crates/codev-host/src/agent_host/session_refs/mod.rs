@@ -31,7 +31,7 @@ use std::{
 
 pub(super) const ACCESS_ENV: &str = "CODEV_SESSION_ACCESS";
 const ROUTE: &str = "/v1/session-reference";
-const GUIDE: &str = include_str!("SKILL.md");
+pub(super) const GUIDE: &str = include_str!("SKILL.md");
 
 #[derive(Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct SessionReference {

@@ -547,6 +547,15 @@ const ZH: Record<string, string> = {
   "Remote read-only devices": "远端只读设备保护",
   "Write operations in both codev agent and codev session are strictly blocked when the initiating remote device is marked read-only.":
     "当发起请求的远端设备处于只读模式时，codev agent 与 codev session 中的全部写操作都会在宿主层被严格拒绝。",
+  "Advanced options": "高级选项",
+  "Concurrency": "并发",
+  "Per session": "单会话",
+  "Depth": "层级",
+  "Reclaim": "回收",
+  "Allow subagent browser control": "允许子代理控制浏览器",
+  "Allow subagents to control Codev's shared built-in browser. Disabled by default to avoid concurrent tab conflicts.":
+    "允许子代理操作 Codev 共享的内置浏览器。默认关闭以避免多子代理并发抢占标签页与登录态。",
+  "Fork as subthread": "分叉为子线程",
 };
 
 /** 根据当前语言把界面文案映射为中文，未收录文案保持英文。 */

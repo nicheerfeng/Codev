@@ -37,7 +37,9 @@ export type RunOutcome = "completed" | "failed" | "cancelled" | "budget_exceeded
 
 export type SubagentMeta = { originParentSessionId: string, rootSessionId: string, depth: number, agentName: string, agentRole?: string, accessMode: SubagentAccessMode, runSeq: number, completedSeq: number, lastRequestId?: string, lastOutcome?: RunOutcome, maxCostUsd?: number, promoted: boolean, adopted: boolean, };
 
-export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, maxPerParent: number, idleTtlSecs: number, maxDepth: number, workspaceSessionRead: boolean, workspaceSessionManage: boolean, };
+export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, maxPerParent: number, idleTtlSecs: number, maxDepth: number, workspaceSessionRead: boolean, workspaceSessionManage: boolean, allowSubagentBrowser: boolean, };
+
+export type BuiltinSkillInfo = { id: string, name: string, cliCommand: string, status: string, summary: string, path: string, settingsTab: string | null, content: string, };
 
 export type TabOwner = "user" | "agent";
 
@@ -237,6 +239,7 @@ export const HOST_OPS = {
   ptyClose: "pty.close",
   hostOrchestrationGet: "host.orchestration.get",
   hostOrchestrationSet: "host.orchestration.set",
+  hostBuiltinSkillsList: "host.builtin_skills.list",
   sessionPromote: "session.promote",
 } as const;
 

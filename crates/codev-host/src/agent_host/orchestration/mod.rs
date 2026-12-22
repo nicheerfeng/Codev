@@ -235,6 +235,7 @@ impl Host {
                 meta.origin_parent_session_id.clone(),
                 meta.agent_name.clone(),
                 meta.run_seq,
+                meta.adopted,
                 outcome,
                 summary_text,
             );
@@ -245,7 +246,10 @@ impl Host {
         let _ = self.persist(child_id);
         self.orchestration.notify_settled(child_id);
 
-        let (parent_id, name, run_seq, outcome, summary_text) = info;
+        let (parent_id, name, run_seq, adopted, outcome, summary_text) = info;
+        if adopted || run_seq == 0 {
+            return;
+        }
         if self.orchestration.is_parent_waiting(&parent_id, child_id) {
             return;
         }

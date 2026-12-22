@@ -1,6 +1,74 @@
 //! Shared helpers for Codev built-in CLI skills (`session`, `web`, `agent`).
+use super::coordinator::Host;
 use axum::http::HeaderMap;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use ts_rs::TS;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct BuiltinSkillInfo {
+    pub id: String,
+    pub name: String,
+    pub cli_command: String,
+    pub status: String,
+    pub summary: String,
+    pub path: String,
+    pub settings_tab: Option<String>,
+    pub content: String,
+}
+
+impl Host {
+    pub(super) fn list_builtin_skills(&self) -> Vec<BuiltinSkillInfo> {
+        let orch = self.orchestration_settings();
+        let skill_path = |dir: &str| {
+            super::metadata::display_path(&self.directory.join("skills").join(dir).join("SKILL.md"))
+        };
+        let session_status = if orch.workspace_session_read || orch.workspace_session_manage {
+            "enabled"
+        } else {
+            "on_demand"
+        };
+        let browser_status = if orch.allow_subagent_browser {
+            "enabled"
+        } else {
+            "on_demand"
+        };
+        vec![
+            BuiltinSkillInfo {
+                id: "codev-agent".into(),
+                name: "子代理编排".into(),
+                cli_command: "codev agent".into(),
+                status: if orch.enabled { "enabled" } else { "disabled" }.into(),
+                summary: "跨 Harness 派发、续聊、重命名、停止、归档子代理，默认异步完成回执唤醒。".into(),
+                path: skill_path("codev-agent"),
+                settings_tab: Some("orchestration".into()),
+                content: super::orchestration::GUIDE.into(),
+            },
+            BuiltinSkillInfo {
+                id: "session".into(),
+                name: "线程引用与线程库".into(),
+                cli_command: "codev session".into(),
+                status: session_status.into(),
+                summary: "支持单轮 @ 显式只读引用；开启工作区开关后可列举、搜索与整理同工作区线程（delete 仅软归档）。".into(),
+                path: skill_path("session"),
+                settings_tab: Some("orchestration".into()),
+                content: super::session_refs::GUIDE.into(),
+            },
+            BuiltinSkillInfo {
+                id: "codev-web".into(),
+                name: "内置浏览器".into(),
+                cli_command: "codev browser".into(),
+                status: browser_status.into(),
+                summary: "操作 Codev 内置 WebView 进行导航、点击、表单输入与页面快照；子代理控制受高级开关保护。".into(),
+                path: skill_path("codev-web"),
+                settings_tab: Some("browser".into()),
+                content: super::browser::GUIDE.into(),
+            },
+        ]
+    }
+}
 
 /// Materialize an embedded `SKILL.md` under `<base_dir>/skills/<skill_dir_name>/SKILL.md`
 /// only when missing or content changed.

@@ -6,7 +6,7 @@ export function OrchestrationGuide() {
   return (
     <div className="space-y-4">
       <SettingSectionHeader title={t("Usage manual & skills guide")} />
-      <div className="space-y-4 rounded-lg border border-border/70 bg-muted/20 p-4 text-xs leading-relaxed text-muted-foreground">
+      <div className="reader-scrollbar max-h-72 space-y-4 overflow-y-auto rounded-lg border border-border/70 bg-muted/20 p-4 text-xs leading-relaxed text-muted-foreground">
         <section className="space-y-1.5">
           <h4 className="font-medium text-foreground">
             {t("1. Architecture & Three Built-in Skills")}

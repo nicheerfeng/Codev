@@ -206,6 +206,8 @@ pub struct OrchestrationSettings {
     pub workspace_session_read: bool,
     #[serde(default)]
     pub workspace_session_manage: bool,
+    #[serde(default)]
+    pub allow_subagent_browser: bool,
 }
 
 impl Default for OrchestrationSettings {
@@ -218,6 +220,7 @@ impl Default for OrchestrationSettings {
             max_depth: default_max_depth(),
             workspace_session_read: false,
             workspace_session_manage: false,
+            allow_subagent_browser: false,
         }
     }
 }

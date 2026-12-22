@@ -1,7 +1,16 @@
 # Phase 1 开发设计规划书：全 Harness 单层直属子代理 MVP
 
-> **优先级：Phase 1（首版纵向切片，聚焦跑通单层直属子代理完整闭环）。**
+> **状态：Phase 1 已落地并持续按实战反馈收敛（与源码同步）。**
 > 所属总纲：[README.md](README.md)
+
+## 当前落地口径修正（相对初版草案）
+
+- **层级与配额**：`max_depth` 默认 `2`（含顶层主会话，即单层子代理），可在「设置 → 无限进化 → 子代理编排 → 高级选项」设为 `1–5`（同时作用于 `agent spawn` 与 `session attach`，附带环检测与子树高度校验）；`max_per_parent` 默认 `30`，仅统计 `!archived && !adopted && !promoted` 的活跃原生子代理。
+- **能力与权限边界**：子代理默认 `workspace_write`，与父线程共享工具/技能/MCP 与 `CODEV_SESSION_*` 环境；**共享内置浏览器**由独立高级开关 `allowSubagentBrowser` 控制（默认 `false`）。
+- **异步优先 + 必达回执**：`agent spawn` / `send` 立即返回；`agent wait` 默认超时收紧为 `30s` 并降级为可选短时卡点；`<codev-subagent-result>` 自动回执带 `queue: true` 防止主会话正忙丢通知。
+- **真归档与正交语义**：主会话与子代理归档后**统一进入底部全局「已归档」抽屉**（移除父会话下局域「显示已归档」）；`attach / detach / promote` 绝不篡改 `archived`；`adopted` 子线程（收编老线程或人类「分叉为子线程」）不自动向父会话发回执唤醒，移出时干净还原 `subagent = None`。
+- **CLI 与右键对齐**：新增 `codev agent rename`；抽出共享 `SessionContextMenu` 对齐主/子右键菜单（含并存的「分叉线程」与「分叉为子线程」）；移除「并排查看」按钮与自动双视口分屏；`codev session` 新增默认关闭的 `workspaceSessionRead` / `workspaceSessionManage` 双开关，`delete` 仅执行软归档，永久删除仅限人类右键确认。
+- **内置技能总览**：在「无限进化 → 内置技能」统一预览后端单源下发的 `codev-agent`、`session`、`codev-web` 三份 `SKILL.md`。
 
 ---
 

@@ -168,6 +168,7 @@ fn pi_rust_concurrency_precheck_handles_empty_id_gracefully() {
     assert!(host.check_pi_rust_provider_concurrency("", None).is_ok());
     assert_eq!(host.orchestration_settings().max_per_parent, 30);
     assert_eq!(host.orchestration_settings().max_depth, 2);
+    assert!(!host.orchestration_settings().allow_subagent_browser);
     let mut s = host.orchestration_settings();
     s.max_depth = 99;
     assert_eq!(host.set_orchestration_settings(s).unwrap().max_depth, 5);

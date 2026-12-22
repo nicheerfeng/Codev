@@ -84,8 +84,10 @@ export function SessionContextMenuContent({
   const command = useAgentStore((s) => s.command);
   const report = useAgentStore((s) => s.report);
   const views = useAgentStore((s) => s.views);
+  const maxDepth = useAgentStore((s) => s.orchestrationSettings.maxDepth);
   const busy = isBusy(liveSession);
   const meta = session.subagent;
+  const canForkAsSubthread = (meta?.depth ?? 0) + 1 < maxDepth;
   const loadSession = (id: string) =>
     useAgentStore.getState().command<SessionView>("session.open", {}, id);
   const supportsFork =
@@ -94,6 +96,35 @@ export function SessionContextMenuContent({
         .supportsFork ??
       isPiHarness(session.harnessId)) &&
     !session.readOnly;
+  const runFork = (asSubagent: boolean) => {
+    const state = useAgentStore.getState();
+    if (!onForked && !canAcceptViewportSlot(state.slots)) {
+      notifyAgent(
+        `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
+        "info",
+      );
+      return;
+    }
+    void loadSession(session.id)
+      .then(() =>
+        useAgentStore
+          .getState()
+          .command<SessionView>(
+            "session.fork",
+            asSubagent ? { asSubagent: true } : {},
+            session.id,
+          ),
+      )
+      .then((view) => {
+        useAgentStore.setState((s) => ({
+          sessions: { ...s.sessions, [view.id]: view },
+          views: { ...s.views, [view.id]: view },
+        }));
+        if (onForked) return onForked(view);
+        return useAgentStore.getState().select(view.id);
+      })
+      .catch(report);
+  };
 
   return (
     <ContextMenuContent className={COMPACT_CONTENT}>
@@ -101,37 +132,27 @@ export function SessionContextMenuContent({
         {t("Rename")}
       </ContextMenuItem>
       {supportsFork && (
-        <ContextMenuItem
-          className={COMPACT_ITEM}
-          disabled={busy}
-          onSelect={() => {
-            const state = useAgentStore.getState();
-            if (!onForked && !canAcceptViewportSlot(state.slots)) {
-              notifyAgent(
-                `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
-                "info",
-              );
-              return;
+        <>
+          <ContextMenuItem
+            className={COMPACT_ITEM}
+            disabled={busy}
+            onSelect={() => runFork(false)}
+          >
+            分叉线程
+          </ContextMenuItem>
+          <ContextMenuItem
+            className={COMPACT_ITEM}
+            disabled={busy || !canForkAsSubthread}
+            title={
+              canForkAsSubthread
+                ? undefined
+                : `${t("Max recursion depth")} (${maxDepth})`
             }
-            void loadSession(session.id)
-              .then(() =>
-                useAgentStore
-                  .getState()
-                  .command<SessionView>("session.fork", {}, session.id),
-              )
-              .then((view) => {
-                useAgentStore.setState((s) => ({
-                  sessions: { ...s.sessions, [view.id]: view },
-                  views: { ...s.views, [view.id]: view },
-                }));
-                if (onForked) return onForked(view);
-                return useAgentStore.getState().select(view.id);
-              })
-              .catch(report);
-          }}
-        >
-          分叉线程
-        </ContextMenuItem>
+            onSelect={() => runFork(true)}
+          >
+            {t("Fork as subthread")}
+          </ContextMenuItem>
+        </>
       )}
       {!mobile && (
         <ContextMenuItem

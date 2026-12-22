@@ -787,12 +787,32 @@ impl Host {
             .map(str::to_string);
         let title = format!("{} · 分叉", source.binding.title);
         let source_subagent = source.binding.subagent.clone();
-        if driver.uses_acp_fork() {
-            let mut view = self.fork_acp(id, &source.binding, &title, entry_id).await?;
-            if let Some(meta) = source_subagent.as_ref() {
-                view = self.attach_forked_subagent(meta, &view.binding.id)?;
+        let as_subagent = payload
+            .get("asSubagent")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if as_subagent {
+            let max_depth = self.orchestration_settings().max_depth;
+            let parent_depth = source_subagent.as_ref().map(|m| m.depth).unwrap_or(0);
+            if u32::from(parent_depth.saturating_add(1)) >= max_depth {
+                return Err(format!(
+                    "已达最大递归层级上限（max_depth={}，含顶层主会话）。如需更深层级，请在「设置 → 无限进化 → 子代理编排」调整最大递归层级（最高 5）。",
+                    max_depth
+                ));
             }
-            return Ok(json!(view));
+        }
+        let finalize_fork = |next_id: &str| -> Result<SessionView, String> {
+            if as_subagent {
+                self.attach_subagent(next_id, id, None, None)
+            } else if let Some(meta) = source_subagent.as_ref() {
+                self.attach_forked_subagent(meta, next_id)
+            } else {
+                self.view(next_id)
+            }
+        };
+        if driver.uses_acp_fork() {
+            let view = self.fork_acp(id, &source.binding, &title, entry_id).await?;
+            return Ok(json!(finalize_fork(&view.binding.id)?));
         }
         let managed = driver.is_managed_pi();
         if !managed && (source.binding.native_session_path.is_none()
@@ -801,11 +821,8 @@ impl Host {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
         if managed {
-            let mut view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
-            if let Some(meta) = source_subagent.as_ref() {
-                view = self.attach_forked_subagent(meta, &view.binding.id)?;
-            }
-            return Ok(json!(view));
+            let view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
+            return Ok(json!(finalize_fork(&view.binding.id)?));
         }
         let source_path = source.binding.native_session_path.clone();
         let branch_entry = entry_id.as_deref().filter(|eid| {
@@ -881,11 +898,7 @@ impl Host {
                     v.binding.title_is_placeholder = false;
                 });
                 self.persist(&next)?;
-                let final_view = match source_subagent.as_ref() {
-                    Some(meta) => self.attach_forked_subagent(meta, &next)?,
-                    None => self.view(&next)?,
-                };
-                Ok(json!(final_view))
+                Ok(json!(finalize_fork(&next)?))
             }.await;
             drop(_gate);
             if prepared.is_err() { cleanup_branch_fork(&next); }
@@ -929,11 +942,7 @@ impl Host {
                 v.binding.title_is_placeholder = false;
             });
             self.persist(&next)?;
-            let final_view = match source_subagent.as_ref() {
-                Some(meta) => self.attach_forked_subagent(meta, &next)?,
-                None => self.view(&next)?,
-            };
-            Ok(json!(final_view))
+            Ok(json!(finalize_fork(&next)?))
         }.await;
         drop(_gate);
         if prepared.is_err() { cleanup_failed_fork(&next); }

@@ -15,7 +15,7 @@ use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex, Onc
 use ts_rs::TS;
 
 const ROUTE: &str = "/v1/browser/action";
-const GUIDE: &str = include_str!("SKILL.md");
+pub(super) const GUIDE: &str = include_str!("SKILL.md");
 const MAX_TABS: usize = 5;
 
 #[derive(Clone, Serialize, Deserialize, TS)]

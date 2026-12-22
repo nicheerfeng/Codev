@@ -1,6 +1,6 @@
 # Codev 通用 Agent 编排控制面架构方案（Phase 1–3）
 
-> **状态：正式主线规划（v3 收敛版，待审核后启动 Phase 1 编码）。**
+> **状态：Phase 1 已落地运行；Phase 2/3 待启动。**
 > 产品边界与运行时真相见 [CODEV.md](../../../CODEV.md)，工程红线见 [AGENTS.md](../../../AGENTS.md)。
 
 ---
@@ -36,7 +36,7 @@ Actor        决定跨 Session 永生的稳定寻址身份（仅 Phase 3 引入�
 
 | 阶段 | 文档 | 核心范围 | 刻意裁剪（防过度设计） |
 | --- | --- | --- | --- |
-| **Phase 1（MVP）** | [Phase 1：全 Harness 单层直属子代理 MVP](Phase1-unified-subagent-mvp.md)（[代码级设计](Phase1-code-level-design.md)） | `codev-host` 权威单层子代理（`depth = 1`）、8 个最小 CLI 原语、抽公共 `builtin_skill.rs`、可选 `.agents/subagents/*.yaml`、脱敏模型查询、记录永存+进程按需休眠、`/v1/ws` 实时流与前端折叠树/卡片 | **不做**多级递归（`depth > 1`）、**不做**跨主会话邮箱、**不做**留言板/Bot/记忆 |
+| **Phase 1（已落地）** | [Phase 1：全 Harness 子代理与线程库 MVP](Phase1-unified-subagent-mvp.md)（[代码级设计](Phase1-code-level-design.md)） | `codev-host` 权威编排控制面（`max_depth` 默认 `2`、范围 `1–5`；`max_per_parent` 默认 `30`）、9 个 CLI 原语（含 `rename`）、`codev session` 工作区双开关（`list` + 受控整理 + 软归档 `delete`）、真归档正交化、`fork` 并存「分叉为子线程」（`adopted` 静默不唤醒）、`allowSubagentBrowser` 默认关、无限进化 → 「内置技能」总览页、`/v1/ws` 实时投影 | **不做**多级 `yielding` 公平调度、**不做**跨主会话可靠邮箱、**不做**留言板/Bot/记忆 |
 | **Phase 2** | [Phase 2：多级派生、能力交集与跨主会话邮箱](Phase2-multihop-and-mailbox.md) | 放开多级派生（`yielding` FIFO 防死锁）、能力集合交集权限模型、可靠跨主会话邮箱（`trace_id`、环检测、崩溃恢复 `unknown`、幂等载荷冲突、人类审批不可绕过） | 不提前建 Bot/留言板/记忆表 |
 | **Phase 3** | [Phase 3：项目长期运维 Bot、留言板与记忆](Phase3-project-bot-board-memory.md) | 跨 Session 永生的项目长期 Bot（`SOUL.md / MEMORY.md` + 容错轮换）、零唤醒项目共享留言板、单库 `codev-db` SQLite FTS5 记忆索引 | Bot 属 `Actor` 身份，严禁新增 `BotDriver`；不做向量库与重型看板 |
 

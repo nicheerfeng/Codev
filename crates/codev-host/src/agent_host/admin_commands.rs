@@ -712,6 +712,9 @@ impl Host {
             "host.orchestration.get" => {
                 serde_json::to_value(self.orchestration_settings()).map_err(|e| e.to_string())
             }
+            "host.builtin_skills.list" => {
+                serde_json::to_value(self.list_builtin_skills()).map_err(|e| e.to_string())
+            }
             "host.orchestration.set" => {
                 principal.require_desktop()?;
                 let next: super::protocol::OrchestrationSettings =

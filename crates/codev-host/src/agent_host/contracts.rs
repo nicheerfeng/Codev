@@ -227,6 +227,7 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     // Orchestration (Control Plane)
     ("hostOrchestrationGet", "host.orchestration.get"),
     ("hostOrchestrationSet", "host.orchestration.set"),
+    ("hostBuiltinSkillsList", "host.builtin_skills.list"),
     ("sessionPromote", "session.promote"),
 ];
 
@@ -267,6 +268,7 @@ pub fn render_ts_contracts() -> String {
         export_decl::<RunOutcome>(&cfg),
         export_decl::<SubagentMeta>(&cfg),
         export_decl::<OrchestrationSettings>(&cfg),
+        export_decl::<super::builtin_skill::BuiltinSkillInfo>(&cfg),
         export_decl::<super::browser::TabOwner>(&cfg),
         export_decl::<super::browser::BrowserTab>(&cfg),
         export_decl::<super::browser::BrowserSource>(&cfg),

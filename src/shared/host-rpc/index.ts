@@ -4,6 +4,7 @@ export type {
   BrowserGrant,
   BrowserOpen,
   BrowserTask,
+  BuiltinSkillInfo,
   GrepMatch,
   OrchestrationSettings,
   PtySessionInfo,

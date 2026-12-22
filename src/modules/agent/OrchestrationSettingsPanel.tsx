@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
@@ -6,11 +7,13 @@ import {
   SettingRow,
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
+import { useState } from "react";
 import { OrchestrationGuide } from "./OrchestrationGuide";
 import { useAgentStore } from "./store";
 
 export function OrchestrationSettingsPanel() {
   const t = useT();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const settings = useAgentStore((s) => s.orchestrationSettings);
   const setSettings = useAgentStore((s) => s.setOrchestrationSettings);
   const report = useAgentStore((s) => s.report);
@@ -37,91 +40,138 @@ export function OrchestrationSettingsPanel() {
           }
         />
         <SettingRow
-          htmlFor="agent-orchestration-max-concurrent"
-          title={t("Max concurrent subagents")}
-          description={t("Maximum number of subagent runs executing in parallel.")}
+          title={t("Advanced options")}
+          description={`${t("Concurrency")} ${settings.maxConcurrent} · ${t("Per session")} ${settings.maxPerParent} · ${t("Depth")} ${settings.maxDepth} · ${t("Reclaim")} ${settings.idleTtlSecs}s`}
           control={
-            <Input
-              id="agent-orchestration-max-concurrent"
-              type="number"
-              min={1}
-              max={16}
-              className="h-8 w-20 text-right text-xs"
-              value={settings.maxConcurrent}
-              onChange={(e) => {
-                const value = Number.parseInt(e.target.value, 10);
-                if (Number.isFinite(value) && value >= 1 && value <= 16) {
-                  update({ maxConcurrent: value });
-                }
-              }}
-            />
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs text-muted-foreground"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+            >
+              {advancedOpen ? t("Collapse") : t("Expand")}
+            </Button>
           }
-        />
-        <SettingRow
-          htmlFor="agent-orchestration-max-per-parent"
-          title={t("Max subagents per session")}
-          description={t("Maximum number of direct child subagents created under one parent session.")}
-          control={
-            <Input
-              id="agent-orchestration-max-per-parent"
-              type="number"
-              min={1}
-              max={64}
-              className="h-8 w-20 text-right text-xs"
-              value={settings.maxPerParent}
-              onChange={(e) => {
-                const value = Number.parseInt(e.target.value, 10);
-                if (Number.isFinite(value) && value >= 1 && value <= 64) {
-                  update({ maxPerParent: value });
+        >
+          {advancedOpen && (
+            <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/50">
+              <SettingRow
+                htmlFor="agent-orchestration-max-concurrent"
+                title={t("Max concurrent subagents")}
+                description={t(
+                  "Maximum number of subagent runs executing in parallel.",
+                )}
+                control={
+                  <Input
+                    id="agent-orchestration-max-concurrent"
+                    type="number"
+                    min={1}
+                    max={16}
+                    className="h-8 w-24 text-right text-xs"
+                    value={settings.maxConcurrent}
+                    onChange={(e) => {
+                      const value = Number.parseInt(e.target.value, 10);
+                      if (Number.isFinite(value) && value >= 1 && value <= 16) {
+                        update({ maxConcurrent: value });
+                      }
+                    }}
+                  />
                 }
-              }}
-            />
-          }
-        />
-        <SettingRow
-          htmlFor="agent-orchestration-max-depth"
-          title={t("Max recursion depth")}
-          description={t(
-            "Total tree levels including the root session (1–5). Default 2 allows a single subagent layer (root → child).",
+              />
+              <SettingRow
+                htmlFor="agent-orchestration-max-per-parent"
+                title={t("Max subagents per session")}
+                description={t(
+                  "Maximum number of direct child subagents created under one parent session.",
+                )}
+                control={
+                  <Input
+                    id="agent-orchestration-max-per-parent"
+                    type="number"
+                    min={1}
+                    max={64}
+                    className="h-8 w-24 text-right text-xs"
+                    value={settings.maxPerParent}
+                    onChange={(e) => {
+                      const value = Number.parseInt(e.target.value, 10);
+                      if (Number.isFinite(value) && value >= 1 && value <= 64) {
+                        update({ maxPerParent: value });
+                      }
+                    }}
+                  />
+                }
+              />
+              <SettingRow
+                htmlFor="agent-orchestration-max-depth"
+                title={t("Max recursion depth")}
+                description={t(
+                  "Total tree levels including the root session (1–5). Default 2 allows a single subagent layer (root → child).",
+                )}
+                control={
+                  <Input
+                    id="agent-orchestration-max-depth"
+                    type="number"
+                    min={1}
+                    max={5}
+                    className="h-8 w-24 text-right text-xs"
+                    value={settings.maxDepth}
+                    onChange={(e) => {
+                      const value = Number.parseInt(e.target.value, 10);
+                      if (Number.isFinite(value) && value >= 1 && value <= 5) {
+                        update({ maxDepth: value });
+                      }
+                    }}
+                  />
+                }
+              />
+              <SettingRow
+                htmlFor="agent-orchestration-idle-ttl"
+                title={t("Idle process reclaim (seconds)")}
+                description={t(
+                  "Reclaim idle subagent OS processes while keeping full session history intact.",
+                )}
+                control={
+                  <Input
+                    id="agent-orchestration-idle-ttl"
+                    type="number"
+                    min={30}
+                    max={3600}
+                    className="h-8 w-24 text-right text-xs"
+                    value={settings.idleTtlSecs}
+                    onChange={(e) => {
+                      const value = Number.parseInt(e.target.value, 10);
+                      if (
+                        Number.isFinite(value) &&
+                        value >= 30 &&
+                        value <= 3600
+                      ) {
+                        update({ idleTtlSecs: value });
+                      }
+                    }}
+                  />
+                }
+              />
+              <SettingRow
+                htmlFor="agent-orchestration-subagent-browser"
+                title={t("Allow subagent browser control")}
+                description={t(
+                  "Allow subagents to control Codev's shared built-in browser. Disabled by default to avoid concurrent tab conflicts.",
+                )}
+                control={
+                  <Switch
+                    id="agent-orchestration-subagent-browser"
+                    checked={settings.allowSubagentBrowser}
+                    onCheckedChange={(allowSubagentBrowser) =>
+                      update({ allowSubagentBrowser })
+                    }
+                  />
+                }
+              />
+            </div>
           )}
-          control={
-            <Input
-              id="agent-orchestration-max-depth"
-              type="number"
-              min={1}
-              max={5}
-              className="h-8 w-20 text-right text-xs"
-              value={settings.maxDepth}
-              onChange={(e) => {
-                const value = Number.parseInt(e.target.value, 10);
-                if (Number.isFinite(value) && value >= 1 && value <= 5) {
-                  update({ maxDepth: value });
-                }
-              }}
-            />
-          }
-        />
-        <SettingRow
-          htmlFor="agent-orchestration-idle-ttl"
-          title={t("Idle process reclaim (seconds)")}
-          description={t("Reclaim idle subagent OS processes while keeping full session history intact.")}
-          control={
-            <Input
-              id="agent-orchestration-idle-ttl"
-              type="number"
-              min={30}
-              max={3600}
-              className="h-8 w-24 text-right text-xs"
-              value={settings.idleTtlSecs}
-              onChange={(e) => {
-                const value = Number.parseInt(e.target.value, 10);
-                if (Number.isFinite(value) && value >= 30 && value <= 3600) {
-                  update({ idleTtlSecs: value });
-                }
-              }}
-            />
-          }
-        />
+        </SettingRow>
       </SettingCard>
       <SettingSectionHeader title={t("Workspace session access")} />
       <SettingCard>

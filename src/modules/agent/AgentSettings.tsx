@@ -19,6 +19,7 @@ import {
 import { useWorkspaceOrganization } from "@/shared/workspace-org";
 import { AgentSettingsNavigation, AgentSettingsTabs, HARNESS_PANELS } from "./AgentSettingsNavigation";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
+import { BuiltinSkillsPanel } from "./BuiltinSkillsPanel";
 import { OrchestrationSettingsPanel } from "./OrchestrationSettingsPanel";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -70,7 +71,7 @@ type DocsInfo = {
 
 type HarnessTab = "general" | "models" | "skills" | "plugins";
 type GeneralTab = "prefs" | "voice";
-type EvolutionTab = "remote" | "browser" | "orchestration";
+type EvolutionTab = "remote" | "browser" | "orchestration" | "skills";
 
 const HARNESS_TABS: ReadonlyArray<readonly [HarnessTab, string]> = [
   ["models", "模型"],
@@ -88,6 +89,7 @@ const EVOLUTION_TABS: ReadonlyArray<readonly [EvolutionTab, string]> = [
   ["remote", "远程连接"],
   ["browser", "浏览器"],
   ["orchestration", "子代理编排"],
+  ["skills", "内置技能"],
 ];
 
 export function AgentSettings({
@@ -354,7 +356,7 @@ export function AgentSettings({
       case "general":
         return { title: "通用设置", subtitle: "桌面通知、项目外观与语音配置" };
       case "evolution":
-        return { title: "无限进化", subtitle: "远程连接与浏览器协作" };
+        return { title: "无限进化", subtitle: "远程连接、浏览器、子代理编排与内置技能" };
       default:
         return { title: "Agent 设置", subtitle: "" };
     }
@@ -721,6 +723,9 @@ export function AgentSettings({
 
                 {panel === "evolution" && evolutionTab === "browser" && <BrowserSettingsPanel />}
                 {panel === "evolution" && evolutionTab === "orchestration" && <OrchestrationSettingsPanel />}
+                {panel === "evolution" && evolutionTab === "skills" && (
+                  <BuiltinSkillsPanel onJumpTab={setEvolutionTab} />
+                )}
                 {inRemoteTab && (
                   <RemoteSettingsPanel
                     remote={remote}

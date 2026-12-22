@@ -19,10 +19,12 @@ async fn lookup(
     let (id, runtime) = lock(&host.runtimes).iter().find_map(|(id, r)|
         auth::equal(key, &r.references.key).then(|| (id.clone(), r.clone()))
     ).ok_or_else(denied)?;
+    let allow_subagent_browser = host.orchestration_settings().allow_subagent_browser;
     let active = || {
         !runtime.closing.load(Ordering::Acquire) && !runtime.cancelled.load(Ordering::Acquire)
             && lock(&host.state).sessions.get(&id).is_some_and(|v|
-                v.instance_id.as_ref() == Some(&runtime.instance)
+                (allow_subagent_browser || v.binding.subagent.is_none())
+                    && v.instance_id.as_ref() == Some(&runtime.instance)
                     && v.state == "working")
     };
     if !active() { return Err(denied()); }
