@@ -1,43 +1,51 @@
-# Codev Agent 编排与协同体系总纲（P1–P4）
+# Codev 通用 Agent 编排控制面架构方案（Phase 1–3）
 
-> **状态：正式分期规划草案（待审核对齐，尚未编码）。**
+> **状态：正式主线规划（v3 收敛版，待审核后启动 Phase 1 编码）。**
 > 产品边界与运行时真相见 [CODEV.md](../../../CODEV.md)，工程红线见 [AGENTS.md](../../../AGENTS.md)。
 
-本目录采用**渐进式纵向切片**思路，将“独立 `pi-rust` Subagent、Codev 跨 Agent 编排（A2A / A2Subagent）、双轨收敛去冗余、项目长期 Bot 与记忆”拆解为 **P1 → P4 四个独立可验收阶段**，避免在一期把所有远期假设一次性固化成迁移债务。
+---
+
+## 一、核心架构决定：单一控制面 + 薄适配器
+
+经过前序对“独立 `pi-rust` 插件自建 Broker”方案的实机试错与复盘，本体系正式确立单一架构主线：
+
+> **由 `crates/codev-host`（`Arc<Host>`）担任唯一的通用 Agent 编排与可观测控制面；`pi-rust`、`pi`、`Codex (ACP)`、`Antigravity (ACP)` 与自定义 ACP 只通过极薄的能力适配器接入，不再为任何单一 Harness 另建平行 Broker、独立二进制或第二套 `state.sqlite`。**
+
+### 为什么放弃“独立 `pi-rust` 插件自建控制面”？
+
+1. **消除双脑撕裂**：`codev-host` 已经统一掌握进程树回收（Windows Job Object）、单库 SQLite（`codev-db`）、脱敏模型目录（`pi_models.rs`）、OAuth 并发守卫与 `/v1/ws` 桌面/手机实时流。在插件内再起独立 Broker 与第二套数据库，必然引发所有权冲突、配置割裂与重复维护。
+2. **一次投入、全 Agent 复用**：通过 Codev 已验证的本地能力总线（与 `codev-session` / `codev-web` 完全同构的 `"<codev.exe>" <cmd>` + `CODEV_SESSION_PORT` + `CODEV_SESSION_ACCESS` + 回环 Axum + 物化 `SKILL.md`），零扩展即可穿透全部 Harness，天然实现全 Agent 互相派发与协同。
+3. **保留正确的独立性**：`pi-rust` 依然保留自身独立的二进制版本、`sessions/` 与 `agent/` 配置目录隔离；项目级角色预设 `.agents/subagents/*.yaml` 保持纯文本、无密钥、跨 Harness 复用。
 
 ---
 
-## 一、四阶段总览与推进顺序
+## 二、六大正交概念（分阶段引入，绝不混叠）
 
-| 阶段 | 文档 | 核心目标 | 边界与纪律 |
+```text
+Harness      决定 Agent 如何运行（pi-rust / pi / Codex / Antigravity）
+Session      决定 Agent 拥有什么对话历史与上下文
+Run          决定某个 Session 内正在执行哪一次具体任务（及结束原因）
+Workspace    决定 Agent 在哪里工作与文件权限边界
+Host         决定统一调度、授权、休眠回收、实时投影与历史还原
+Actor        决定跨 Session 永生的稳定寻址身份（仅 Phase 3 引入项目 Bot 时激活）
+```
+
+---
+
+## 三、三阶段渐进路线图
+
+| 阶段 | 文档 | 核心范围 | 刻意裁剪（防过度设计） |
 | --- | --- | --- | --- |
-| **P1（第一优先级）** | [P1：Pi Rust 独立 Subagent 插件与 Codev 适配](P1-pi-rust-subagent-plugin.md) | 打造**脱离 Codev 也能独立使用**的 `pi-rust` Subagent 插件（类 `docs/pi-manager` 形态），并在 Codev 中提供低侵入、零阻塞的层级树可视化适配 | 纯父子 Subagent，**不做**跨主会话邮箱、留言板、Bot、记忆；插件与 Codev 严格单写者隔离 |
-| **P2（第二优先级）** | [P2：Codev 跨 Agent 编排与可靠邮箱体系](P2-codev-cross-agent-orchestration.md) | 在 `crates/codev-host` 建立宿主权威控制面，覆盖 `pi-rust / pi / Codex / Antigravity` 跨 Harness 编排、执行层权限边界、可靠邮箱协议与全交互可视化 | 复用 P1 前端 `SubagentNodeView`；逐个声明 `HarnessDriver` 能力矩阵，绝不伪造能力 |
-| **P3（第三优先级）** | [P3：双轨适配收敛与冗余接口合并](P3-unification-and-dedup.md) | 等 P1 与 P2 实战验证后，抽出共享最小 Rust 核心 crate，实现 **Fail-Closed 宿主接管**，清理过渡期旁路与冗余接口 | 绝不提前过度抽象；Codev 内接管失败直接报错中止，杜绝双头 Broker 脑裂 |
-| **P4（第四优先级）** | [P4：项目长期运维 Bot、留言板与持久记忆](P4-project-bot-board-memory.md) | 为每个项目引入跨 Session 永生的长期运维 Bot（`SOUL.md` + `MEMORY.md`）、项目共享留言板（零唤醒）与单库 SQLite FTS5 记忆检索 | P1–P3 期间**不建表、不写 Bot 轮换代码**，仅守住前向兼容字段约定 |
+| **Phase 1（MVP）** | [Phase 1：全 Harness 单层直属子代理 MVP](Phase1-unified-subagent-mvp.md)（[代码级设计](Phase1-code-level-design.md)） | `codev-host` 权威单层子代理（`depth = 1`）、8 个最小 CLI 原语、抽公共 `builtin_skill.rs`、可选 `.agents/subagents/*.yaml`、脱敏模型查询、记录永存+进程按需休眠、`/v1/ws` 实时流与前端折叠树/卡片 | **不做**多级递归（`depth > 1`）、**不做**跨主会话邮箱、**不做**留言板/Bot/记忆 |
+| **Phase 2** | [Phase 2：多级派生、能力交集与跨主会话邮箱](Phase2-multihop-and-mailbox.md) | 放开多级派生（`yielding` FIFO 防死锁）、能力集合交集权限模型、可靠跨主会话邮箱（`trace_id`、环检测、崩溃恢复 `unknown`、幂等载荷冲突、人类审批不可绕过） | 不提前建 Bot/留言板/记忆表 |
+| **Phase 3** | [Phase 3：项目长期运维 Bot、留言板与记忆](Phase3-project-bot-board-memory.md) | 跨 Session 永生的项目长期 Bot（`SOUL.md / MEMORY.md` + 容错轮换）、零唤醒项目共享留言板、单库 `codev-db` SQLite FTS5 记忆索引 | Bot 属 `Actor` 身份，严禁新增 `BotDriver`；不做向量库与重型看板 |
 
 ---
 
-## 二、已验证的技术基线（实机探针与源码核查）
+## 四、全局架构红线
 
-以下事实均已通过源码阅读与本机 `pi-rust 0.12.60` 实机探针核实，作为全系列规划的硬前提：
-
-1. **`pi-rust 0.12.60` 本体无原生 Subagent**：内置工具仅 `read / bash / edit / write / grep / find / ls`，内置扩展仅 `codemode / llama.cpp / mcp / tool-search`。
-2. **`--no-extensions` 支持显式白名单 `-e`**：`pi --help` 明确声明 `--no-extensions` 仅禁用自动发现与内置扩展，**显式传入 `-e <path>` 的扩展依然加载**。这使 Codev 可以在保持安全隔离的前提下精准挂载受信任的 P1 插件。
-3. **进程级硬只读已实测可用**：`pi-rust` 支持 `--tools read,grep,find,ls`（进程级不注册 `bash / edit / write`），以及 `--max-cost <usd>` 成本熔断。
-4. **预建 JSONL 第 2 行 `custom` 已实测通过**：本机离线探针验证，预建包含第 1 行 `type: "session"` 与第 2 行 `type: "custom" (customType: "codev-agent-meta")` 的 JSONL 后，以 `--mode rpc --session <path> --tools read,grep,find,ls` 启动 `pi-rust 0.12.60`，返回 `exit 0` 零报错，且 `pi-rust` 后续自动追加的条目会将 `parentId` 正确衔接到该第 2 行节点。
-5. **零阻塞扫盘前提已具备**：[native_history.rs](../../../crates/codev-host/src/agent_host/native_history.rs) 已有 `(modified, size)` 内存缓存与 `64KB` 头部早退机制；P1 以独立 SQLite 索引为 O(1) 主查询、JSONL 第 2 行为自描述兜底，不引入全文扫盘。
-6. **`pi-rust` OAuth 并发约束**：[coordinator.rs](../../../crates/codev-host/src/agent_host/coordinator.rs) 的 `check_pi_rust_provider_concurrency()` 当前禁止 OAuth 订阅认证下并行启动多个 `pi-rust` 进程（API Key 渠道允许并行），P1/P2 必须显式处理该策略。
-
----
-
-## 三、全局架构纪律（全阶段共用）
-
-1. **正交模型，不混维度**：
-   - **实体类型 `kind`**：`session | subagent`（P4 扩展 `bot`）
-   - **保留策略 `retention`**：`auto_archive | keep`（不与现有 `SessionBinding.temporary` 混用，后者继续专指“新建尚未发消息的空会话”）
-   - **运行状态 `state`**：仅属内存/运行时投影（`running | waiting | idle | failed`），不与保留策略混为一谈
-2. **单写者所有权**：任何时刻每份存储只有一个权威写者。P1 独立插件不写 `codev.sqlite3`；Codev 在 P1 仅以只读方式观测插件索引。
-3. **权限必须执行层强制**：不以元数据字段或提示词假装实现只读；不具备强制能力的 Harness 宁可显式拒绝，不静默降级。
-4. **物理平铺、逻辑成树**：严格遵守 `pi-rust` 的 `1 UUID = 1 顶层目录` 规范，不嵌套子目录；“提升为主会话”仅修改元数据，零文件搬迁。
-5. **反膨胀红线**：不在单一 `codev-db` 之外再拆多套长期主库；不做脱离实际使用验证的看板、DAG 或云端联邦。
+1. **单一真相与单库收口**：所有会话血缘、轮次与未来邮箱/记忆索引全部收口在现有 [crates/codev-db](../../../crates/codev-db) 与 `Arc<Host>`，严禁引入第二套调度状态库。
+2. **记录永存，进程按需休眠**：子代理会话记录不做系统自动物理删除，必须由主 Agent 或人类显式归档（`archive`）；但底层子进程在结算空闲后必须由 Host 延迟回收释放内存，下次 `send` 自动按原会话惰性拉起。
+3. **技能/MCP 继承主基线，上下文窗口独立**：第一阶段子代理继承主会话的技能与 MCP 基线（只读模式按显式能力收紧），但保持**干净独立的上下文窗口**（不默认拷贝父会话全量历史，按需通过现有 `codev-session` 读取片段）。
+4. **正交字段不混用**：`kind`（`session | subagent`）、`archived`（归档态）、`state`（当前运行态）与 `last_outcome`（上轮结束原因）严格分离，绝不混用现有 `SessionBinding.temporary`（专指新建未发消息的空会话）。
+5. **诚实能力边界**：不靠提示词伪造只读或跨 Harness 能力；不具备执行层强制能力的约束必须诚实降级或明确拒绝。

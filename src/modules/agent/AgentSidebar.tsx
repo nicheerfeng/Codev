@@ -1,8 +1,6 @@
 import { useT } from "@/lib/i18n";
 import { useShallow } from "zustand/react/shallow";
-import { confirmDialog } from "@/lib/confirmDialog";
 import { STORAGE_KEYS, readJson, writeJson } from "@/lib/clientStorage";
-import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   useEffect,
@@ -25,6 +23,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+import { SessionContextMenuContent } from "./SessionContextMenu";
 import {
   Dialog,
   DialogContent,
@@ -68,20 +67,17 @@ import {
   upsertAgentGroup,
 } from "./projectGroups";
 import {
-  canAcceptViewportSlot,
-  MAX_AGENT_VIEWPORTS,
   notifyAgent,
   useAgentStore,
 } from "./store";
 import { ArchivedSessionsSection } from "./ArchivedSessionsSection";
 import { HarnessIcon } from "./HarnessIcon";
+import { SubagentChildList, SubagentParentCapsule } from "./SubagentTree";
 import {
   isBusy,
   isChatWorkspace,
-  isPiHarness,
   statusLabel,
   type SessionSummary,
-  type SessionView,
 } from "./types";
 
 const WS_ORDER_KEY = STORAGE_KEYS.agentWorkspaceOrder;
@@ -135,36 +131,6 @@ function saveSessionAnchors(key: string, anchors: SessionManualAnchors) {
 
 function saveOrder(key: string, order: string[]) {
   writeJson(key, order);
-}
-
-function exportSessionMarkdown(
-  view: SessionView | undefined,
-  summary: SessionSummary,
-) {
-  const title = (summary.title || "session").replace(/[\\/:*?"<>|]+/g, "_");
-  const lines: string[] = [`# ${summary.title || "Agent 会话"}`, ""];
-  for (const m of view?.messages ?? []) {
-    if (m.kind === "message") {
-      lines.push(`## ${m.role === "user" ? "用户" : "助手"}`);
-      if (m.thinking)
-        lines.push(
-          `<details><summary>思考</summary>\n\n${m.thinking}\n\n</details>`,
-        );
-      if (m.text) lines.push(m.text);
-      lines.push("");
-    } else if (m.kind === "toolCall") {
-      lines.push(`- [工具] ${m.toolName} (${m.status})`);
-    }
-  }
-  const blob = new Blob([lines.join("\n")], {
-    type: "text/markdown;charset=utf-8",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${title}.md`;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 export function AgentSidebar({
@@ -252,6 +218,7 @@ export function AgentSidebar({
     ],
   );
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  const [expandedSubagents, setExpandedSubagents] = useState<Record<string, boolean>>({});
   const [groupEdit, setGroupEdit] = useState<{
     id: string;
     name: string;
@@ -453,8 +420,6 @@ export function AgentSidebar({
     if (title && title !== session.title)
       command("session.rename", { title }, session.id);
   };
-  const loadSession = (id: string) =>
-    useAgentStore.getState().command<SessionView>("session.open", {}, id);
 
   const matchesSearch = (s: SessionSummary) => {
     const query = search.toLowerCase();
@@ -472,10 +437,37 @@ export function AgentSidebar({
     );
   };
 
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, SessionSummary[]>();
+    for (const s of Object.values(sessions)) {
+      if (s.archived) continue;
+      const parentId =
+        s.subagent && !s.subagent.promoted
+          ? s.subagent.originParentSessionId
+          : null;
+      if (!parentId || !sessions[parentId] || sessions[parentId].archived) continue;
+      const list = map.get(parentId) ?? [];
+      list.push(s);
+      map.set(parentId, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => (a.subagent?.agentName ?? a.title).localeCompare(b.subagent?.agentName ?? b.title));
+    }
+    return map;
+  }, [sessions]);
+
   const rows = useMemo(
     () =>
       sortSessionsNaturally(
-        Object.values(sessions).filter((s) => !s.archived && matchesSearch(s)),
+        Object.values(sessions).filter(
+          (s) =>
+            !s.archived &&
+            (!s.subagent ||
+              s.subagent.promoted ||
+              !sessions[s.subagent.originParentSessionId] ||
+              sessions[s.subagent.originParentSessionId].archived) &&
+            matchesSearch(s),
+        ),
         sessionAnchors,
       ),
     [sessions, search, sessionAnchors, workspaces],
@@ -908,10 +900,14 @@ export function AgentSidebar({
     }
   };
 
+  const slots = useAgentStore((s) => s.slots);
   const renderSessionRow = (session: SessionSummary) => {
     const liveSession = views[session.id] ?? session;
+    const childList = childrenByParent.get(session.id) ?? [];
+    const subagentsExpanded = !!expandedSubagents[session.id];
     return (
-      <ContextMenu key={session.id}>
+      <div key={session.id}>
+      <ContextMenu>
         <ContextMenuTrigger asChild>
           <div
             className={`agent-session-row ${session.id === selected ? "is-selected" : ""} ${dropTarget?.kind === "session" && dropTarget.id === session.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
@@ -1007,178 +1003,50 @@ export function AgentSidebar({
                 </span>
               </button>
             )}
+            {renaming !== session.id && childList.length > 0 && (
+              <SubagentParentCapsule
+                childrenSessions={childList}
+                views={views}
+                expanded={subagentsExpanded}
+                onToggle={() =>
+                  setExpandedSubagents((cur) => ({
+                    ...cur,
+                    [session.id]: !cur[session.id],
+                  }))
+                }
+              />
+            )}
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent className={COMPACT_CONTENT}>
-          <ContextMenuItem
-            className={COMPACT_ITEM}
-            onSelect={() => {
-              setRenaming(session.id);
-              setName(session.title);
-            }}
-          >
-            重命名
-          </ContextMenuItem>
-          {(views[session.id]?.capabilities.supportsFork ??
-            harnesses.find((h) => h.id === session.harnessId)?.capabilities
-              .supportsFork ??
-            isPiHarness(session.harnessId)) &&
-            !session.readOnly && (
-              <ContextMenuItem
-                className={COMPACT_ITEM}
-                disabled={isBusy(liveSession)}
-                onSelect={() => {
-                  const state = useAgentStore.getState();
-                  if (!canAcceptViewportSlot(state.slots)) {
-                    notifyAgent(
-                      `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
-                      "info",
-                    );
-                    return;
-                  }
-                  void loadSession(session.id)
-                    .then(() =>
-                      useAgentStore
-                        .getState()
-                        .command<SessionView>("session.fork", {}, session.id),
-                    )
-                    .then((view) => {
-                      useAgentStore.setState((state) => ({
-                        sessions: {
-                          ...state.sessions,
-                          [view.id]: view,
-                        },
-                        views: {
-                          ...state.views,
-                          [view.id]: view,
-                        },
-                      }));
-                      return useAgentStore.getState().select(view.id);
-                    })
-                    .catch(report);
-                }}
-              >
-                分叉线程
-              </ContextMenuItem>
-            )}
-          {!mobile && (
-            <ContextMenuItem
-              className={COMPACT_ITEM}
-              onSelect={() =>
-                void loadSession(session.id)
-                  .then((view) => {
-                    if (!view.nativeSessionPath)
-                      throw new Error("当前线程没有本地会话路径");
-                    return navigator.clipboard.writeText(
-                      view.nativeSessionPath,
-                    );
-                  })
-                  .catch(report)
-              }
-            >
-              复制会话路径
-            </ContextMenuItem>
-          )}
-          <ContextMenuItem
-            className={COMPACT_ITEM}
-            onSelect={() =>
-              void loadSession(session.id)
-                .then((view) => exportSessionMarkdown(view, session))
-                .catch(report)
-            }
-          >
-            导出 Markdown
-          </ContextMenuItem>
-          {!mobile && isPiHarness(session.harnessId) && (
-            <ContextMenuItem
-              className={COMPACT_ITEM}
-              onSelect={() =>
-                void (async () => {
-                  const title = (session.title || "Pi 会话").replace(
-                    /[\\/:*?"<>|]/g,
-                    "_",
-                  );
-                  const outputPath = await save({
-                    title: "导出完整 Pi 会话",
-                    defaultPath: `${title}.html`,
-                    filters: [{ name: "网页", extensions: ["html"] }],
-                  });
-                  if (!outputPath) return;
-                  await useAgentStore
-                    .getState()
-                    .command("session.export_html", { outputPath }, session.id);
-                  notifyAgent("已导出完整 Pi 会话");
-                })().catch(report)
-              }
-            >
-              导出完整网页
-            </ContextMenuItem>
-          )}
-          <ContextMenuSeparator className="my-0.5" />
-          <ContextMenuItem
-            className={COMPACT_ITEM}
-            onSelect={() =>
-              command("session.pin", { value: !session.pinned }, session.id)
-            }
-          >
-            {session.pinned ? "取消置顶" : "置顶"}
-          </ContextMenuItem>
-          <ContextMenuItem
-            className={COMPACT_ITEM}
-            disabled={isBusy(liveSession)}
-            onSelect={() =>
-              command(
-                "session.archive",
-                { value: !session.archived },
-                session.id,
-              )
-            }
-          >
-            {session.archived ? "恢复线程" : "归档线程"}
-          </ContextMenuItem>
-          <ContextMenuItem
-            className={COMPACT_ITEM}
-            onSelect={() => {
-              const run = () =>
-                command(
-                  "session.close",
-                  isBusy(liveSession) ? { force: true } : {},
-                  session.id,
-                );
-              if (!isBusy(liveSession)) {
-                run();
-                return;
-              }
-              void confirmDialog("该线程正在运行，确定要断开并终止任务吗？", {
-                title: "终止任务",
-                kind: "warning",
-                okLabel: "强制断开",
-                cancelLabel: "取消",
-              }).then((confirmed) => {
-                if (confirmed) run();
-              });
-            }}
-          >
-            {isBusy(liveSession) ? "强制断开并终止任务" : "断开代理进程"}
-          </ContextMenuItem>
-          <ContextMenuItem
-            className={`${COMPACT_ITEM} text-destructive`}
-            disabled={isBusy(liveSession)}
-            onSelect={() => {
-              void confirmDialog(`确认永久删除「${session.title}」？`, {
-                title: "删除线程",
-                kind: "warning",
-                okLabel: "删除",
-                cancelLabel: "取消",
-              }).then((confirmed) => {
-                if (confirmed) command("session.delete", {}, session.id);
-              });
-            }}
-          >
-            删除线程
-          </ContextMenuItem>
-        </ContextMenuContent>
+        <SessionContextMenuContent
+          session={session}
+          liveSession={liveSession}
+          harnesses={harnesses}
+          mobile={mobile}
+          onRenameStart={() => {
+            setRenaming(session.id);
+            setName(session.title);
+          }}
+        />
       </ContextMenu>
+      {subagentsExpanded && childList.length > 0 && (
+        <SubagentChildList
+          childrenSessions={childList}
+          childrenByParent={childrenByParent}
+          views={views}
+          harnesses={harnesses}
+          selected={selected}
+          slots={slots}
+          mobile={mobile}
+          onOpen={(childId) => {
+            void useAgentStore
+              .getState()
+              .select(childId)
+              .catch((err) => useAgentStore.getState().report(err));
+          }}
+        />
+      )}
+      </div>
     );
   };
 

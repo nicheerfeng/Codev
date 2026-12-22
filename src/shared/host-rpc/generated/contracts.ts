@@ -31,6 +31,14 @@ export type Workspace = { id: string, cwd: string, title: string, manual: boolea
 
 export type SessionPreferences = { modelId?: string, modelProvider?: string, thinkingLevel?: string, configs?: { [key in string]: string }, };
 
+export type SubagentAccessMode = "read_only" | "workspace_write";
+
+export type RunOutcome = "completed" | "failed" | "cancelled" | "budget_exceeded" | "interrupted";
+
+export type SubagentMeta = { originParentSessionId: string, rootSessionId: string, depth: number, agentName: string, agentRole?: string, accessMode: SubagentAccessMode, runSeq: number, completedSeq: number, lastRequestId?: string, lastOutcome?: RunOutcome, maxCostUsd?: number, promoted: boolean, adopted: boolean, };
+
+export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, maxPerParent: number, idleTtlSecs: number, maxDepth: number, workspaceSessionRead: boolean, workspaceSessionManage: boolean, };
+
 export type TabOwner = "user" | "agent";
 
 export type BrowserTab = { id: number, owner: TabOwner, title: string, url: string, loading: boolean, };
@@ -227,6 +235,9 @@ export const HOST_OPS = {
   ptyList: "pty.list",
   ptyOpen: "pty.open",
   ptyClose: "pty.close",
+  hostOrchestrationGet: "host.orchestration.get",
+  hostOrchestrationSet: "host.orchestration.set",
+  sessionPromote: "session.promote",
 } as const;
 
 export type HostOperation = (typeof HOST_OPS)[keyof typeof HOST_OPS];

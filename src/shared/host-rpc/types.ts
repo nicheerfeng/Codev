@@ -1,10 +1,14 @@
-import type { Capabilities } from "./generated/contracts";
+import type { Capabilities, SubagentMeta } from "./generated/contracts";
 export type {
   Capabilities,
   HarnessRuntimeComponent,
   HarnessRuntimeStatus,
   HostErrorCode,
   HostErrorPayload,
+  OrchestrationSettings,
+  RunOutcome,
+  SubagentAccessMode,
+  SubagentMeta,
 } from "./generated/contracts";
 
 export type ConnectionOptions = { endpoint: string; token: string };
@@ -114,6 +118,7 @@ export type SessionSummary = {
   readOnly: boolean;
   imported: boolean;
   temporary?: boolean;
+  subagent?: SubagentMeta | null;
   instanceId: string | null;
   revision?: number;
   state: string;

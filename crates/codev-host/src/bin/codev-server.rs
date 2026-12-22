@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "console")]
 fn main() {
     codev_host::agent_host::run_session_cli();
+    codev_host::agent_host::run_agent_cli();
     serve()
 }
 

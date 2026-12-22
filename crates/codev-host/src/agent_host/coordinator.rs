@@ -118,6 +118,7 @@ pub struct Runtime {
     pub reply_gate: tokio::sync::Mutex<()>,
     pub cancelled: AtomicBool,
     pub closing: AtomicBool,
+    pub device_read_only: AtomicBool,
     pub loading_history: AtomicBool,
     pub active_prompts: AtomicUsize,
     pub cancel_seq: AtomicU64,
@@ -177,6 +178,7 @@ const EVENT_REPLAY_CAP: usize = 128;
 pub struct Host {
     pub browser: super::browser::BrowserService,
     pub(super) references: super::session_refs::Service,
+    pub(super) orchestration: super::orchestration::Service,
     pub id: String,
     pub desktop_token: String,
     pub state: Mutex<State>,
@@ -271,6 +273,7 @@ pub(super) fn new_session_binding(
         temporary: false,
         updated_at: now(),
         preferences: SessionPreferences::default(),
+        subagent: None,
     }
 }
 
@@ -369,6 +372,7 @@ impl Host {
             desktop_token: super::auth::secret(),
             references: Default::default(),
             browser: Default::default(),
+            orchestration: Default::default(),
             state: Mutex::new(State {
                 sequence: 0,
                 workspaces,
@@ -610,6 +614,7 @@ impl Host {
                 }
             });
         }
+        self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
@@ -640,6 +645,7 @@ impl Host {
                 log::warn!("原生会话刷新失败：{error}");
             }
         });
+        self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
@@ -672,6 +678,7 @@ impl Host {
         self.sync_vcs_watchers();
 
         // Initial snapshot & forge background poller (120s)
+        self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
@@ -1865,6 +1872,7 @@ impl Host {
             reply_gate: tokio::sync::Mutex::new(()),
             cancelled: AtomicBool::new(false),
             closing: AtomicBool::new(false),
+            device_read_only: AtomicBool::new(false),
             loading_history: AtomicBool::new(false),
             active_prompts: AtomicUsize::new(0),
             cancel_seq: AtomicU64::new(0),
@@ -1980,8 +1988,14 @@ impl Host {
         {
             return Ok(());
         }
-        let view = self.view(id)?;
-        let provider = requested.map(str::to_owned).or(view.binding.preferences.model_provider).or_else(|| self.harness_preferences(super::pi_rust_install::ID).model_provider);
+        let view_provider = self
+            .view(id)
+            .ok()
+            .and_then(|view| view.binding.preferences.model_provider);
+        let provider = requested
+            .map(str::to_owned)
+            .or(view_provider)
+            .or_else(|| self.harness_preferences(super::pi_rust_install::ID).model_provider);
         if let Some(provider) = provider {
             let models = super::pi_settings::model_config();
             if auth[&provider]["type"] != "oauth"
@@ -2045,15 +2059,26 @@ impl Host {
                 runtimes.remove(id);
             }
         }
+        let mut crashed_subagent = false;
         self.update(id, Some(&runtime.instance), |v| {
             v.state = "crashed".into();
             v.instance_id = None;
             v.error = Some(error.into());
             v.pending_requests.clear();
+            if let Some(meta) = v.binding.subagent.as_mut() {
+                meta.completed_seq = meta.run_seq;
+                meta.last_outcome = Some(RunOutcome::Failed);
+                crashed_subagent = true;
+            }
             for m in &mut v.messages {
                 m.streaming = false;
             }
         });
+        if crashed_subagent {
+            lock(&self.state).global_dirty = true;
+            let _ = self.persist(id);
+            self.orchestration.notify_settled(id);
+        }
     }
     pub fn stop_runtime(&self, id: &str) -> Result<(), String> {
         self.stop_runtime_with_queue(id, false)
@@ -2061,6 +2086,8 @@ impl Host {
 
     fn prepare_stop_runtime(&self, id: &str) -> Option<(Arc<Runtime>, bool)> {
         let runtime = lock(&self.runtimes).remove(id)?;
+        self.orchestration.clear_session(id);
+        self.references.clear_ws_session(id);
         self.browser.finish(id, &runtime.instance);
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
@@ -2140,5 +2167,5 @@ pub(super) fn remote_harness(harness: &HarnessDescriptor) -> Value {
 }
 
 pub fn summary(view: &SessionView) -> Value {
-    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|super::session_refs::body(&m.text).chars().take(100).collect::<String>()).unwrap_or_default()})
+    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"subagent":view.binding.subagent,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|super::session_refs::body(&m.text).chars().take(100).collect::<String>()).unwrap_or_default()})
 }

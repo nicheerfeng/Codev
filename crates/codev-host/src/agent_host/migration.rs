@@ -57,6 +57,7 @@ impl Host {
                     temporary: false,
                     updated_at: timestamp,
                     preferences: SessionPreferences::default(),
+                    subagent: None,
                 };
                 lock(&self.store).save_session(&binding)?;
                 let mut state = lock(&self.state);

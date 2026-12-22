@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { HarnessIcon } from "./HarnessIcon";
+import { subagentDisplayName } from "./SessionContextMenu";
 import { isChatWorkspace, type SessionSummary, type Workspace } from "./types";
 
 export function ArchivedSessionsSection({
@@ -75,8 +76,15 @@ export function ArchivedSessionsSection({
                           readOnly={session.readOnly}
                         />
                         <span className="min-w-0 flex-1 truncate">
-                          {session.title}
+                          {session.subagent
+                            ? subagentDisplayName(session)
+                            : session.title}
                         </span>
+                        {session.subagent && (
+                          <small className="shrink-0 rounded bg-muted px-1 py-px text-[9px]">
+                            {session.subagent.adopted ? "已收编" : "子代理"}
+                          </small>
+                        )}
                         {ws && (
                           <small>
                             {isChatWorkspace(ws) ? "聊天" : ws.title}

@@ -17,7 +17,7 @@
 
 ## 进行中的方案（`docs/plans/`）
 
-- [Agent 编排与协同体系总纲（P1–P4）](plans/agent-orchestration-architecture/README.md) — 分四阶段演进规划：[P1 Pi Rust 独立 Subagent 插件与适配](plans/agent-orchestration-architecture/P1-pi-rust-subagent-plugin.md) · [P2 Codev 跨 Agent 编排与可靠邮箱](plans/agent-orchestration-architecture/P2-codev-cross-agent-orchestration.md) · [P3 双轨收敛与去冗余](plans/agent-orchestration-architecture/P3-unification-and-dedup.md) · [P4 长期项目 Bot、留言板与记忆](plans/agent-orchestration-architecture/P4-project-bot-board-memory.md)（待审核）
+- [Codev 通用 Agent 编排控制面架构方案（Phase 1–3）](plans/agent-orchestration-architecture/README.md) — 单一宿主控制面 + 薄适配器主线：[Phase 1 全 Harness 单层直属子代理 MVP](plans/agent-orchestration-architecture/Phase1-unified-subagent-mvp.md) · [Phase 2 多级派生与可靠邮箱](plans/agent-orchestration-architecture/Phase2-multihop-and-mailbox.md) · [Phase 3 项目长期 Bot、留言板与记忆](plans/agent-orchestration-architecture/Phase3-project-bot-board-memory.md)（v3 待审核）
 - [桌面网页操作执行计划与续做记录](plans/web-execution-checklist.md) — 虚拟指针、目标定位、操作恢复与实机验收
 
 - [PTY 统一架构与落地方案](plans/pty-unification-architecture.md) — 桌面与远端单一 `PtyManager` 收口、安全边界隔离与 Phase 1 单向接管（代码已接入，待实机复审）

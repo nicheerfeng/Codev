@@ -72,6 +72,11 @@ export function handleSessionReminders(
     return;
   }
 
+  // Subagent completions report back to their parent session; avoid desktop/TTS noise.
+  if (next.subagent && !next.subagent.promoted) {
+    return;
+  }
+
   if (isBusy(next) && (!previous || !isBusy(previous))) {
     markSessionsRead(store, [next.id]);
   }

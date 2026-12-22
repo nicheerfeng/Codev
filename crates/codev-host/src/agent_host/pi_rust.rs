@@ -376,7 +376,12 @@ pub(super) fn launch_args(
     };
     let profile = install::ensure_profile(data)?;
     let append_system = ensure_append_system(data)?;
-    let mut args = vec![if trusted { "--approve" } else { "--no-approve" }.into()];
+    let mut args = vec![if trusted {
+        "--approve"
+    } else {
+        "--no-approve"
+    }
+    .into()];
     if !trusted {
         let has_global_mcp = profile.join("mcp.json").is_file();
         // Keep user-level skills enabled natively while `--no-approve` still blocks untrusted
@@ -395,6 +400,14 @@ pub(super) fn launch_args(
         if has_global_mcp {
             args.extend(["-e".into(), "builtin:mcp".into()]);
         }
+    }
+    if let Some(usd) = binding
+        .subagent
+        .as_ref()
+        .and_then(|meta| meta.max_cost_usd)
+        .filter(|usd| usd.is_finite() && *usd > 0.0)
+    {
+        args.extend(["--max-cost".into(), format!("{usd:.4}")]);
     }
     args.extend([
         "--mode".into(),

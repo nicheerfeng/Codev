@@ -80,6 +80,9 @@ import {
 import { onHostEvent } from "@/shared/host-rpc";
 import { useAgentStore } from "./store";
 import { SessionReferences } from "./SessionReferenceChips";
+import { SubagentInvocationCard } from "./SubagentInvocationCard";
+import { parseSubagentToolCall } from "./subagentParser";
+import { useT } from "@/lib/i18n";
 import { splitReferences } from "./sessionReferences";
 import {
   isBusy,
@@ -360,6 +363,7 @@ const Message = memo(function Message({
 
   if (message.kind === "toolCall" || message.kind === "toolResult") {
     const desc = describeToolCall(message);
+    const subagentCall = parseSubagentToolCall(message);
     const failed =
       !desc.isGrepEmpty &&
       (message.isError ||
@@ -369,6 +373,18 @@ const Message = memo(function Message({
       message.status === "running" ||
       message.status === "in_progress" ||
       message.status === "pending";
+    if (subagentCall) {
+      return (
+        <div data-agent-message-id={message.id}>
+          <SubagentInvocationCard
+            parsed={subagentCall}
+            runningTool={runningTool}
+            failed={failed}
+            parentSessionId={sessionId}
+          />
+        </div>
+      );
+    }
     const statusText = desc.isGrepEmpty
       ? "无匹配"
       : runningTool
@@ -465,6 +481,38 @@ const Message = memo(function Message({
   }
   const user = message.role === "user";
   const referenced = user ? splitReferences(message.text) : null;
+  if (referenced?.subagentResult) {
+    const res = referenced.subagentResult;
+    const failedResult =
+      res.outcome === "failed" || res.outcome === "budget_exceeded";
+    return (
+      <div
+        data-agent-message-id={message.id}
+        className="my-1.5 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-foreground">{res.name}</span>
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            #{res.runSeq}
+          </span>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] ${
+              failedResult
+                ? "bg-red-500/15 text-red-600 dark:text-red-400"
+                : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            {res.outcome}
+          </span>
+        </div>
+        {res.summary && (
+          <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[11px] text-muted-foreground">
+            {res.summary}
+          </p>
+        )}
+      </div>
+    );
+  }
   const userParsed = referenced ? splitUserAttachmentText(referenced.text) : null;
   const resolved = user
     ? { thinking: message.thinking, text: userParsed?.body ?? message.text }
@@ -969,6 +1017,47 @@ export function TurnProcessView({
           )}
         </div>
       )}
+      {!open &&
+        (() => {
+          const resultCallIds = new Set(
+            block.rawMessages
+              .filter((m) => m.kind === "toolResult" && m.toolCallId)
+              .map((m) => m.toolCallId),
+          );
+          return block.rawMessages
+            .filter((m) => {
+              if (m.kind !== "toolCall" && m.kind !== "toolResult") return false;
+              if (!parseSubagentToolCall(m)) return false;
+              if (m.kind === "toolResult") return true;
+              if (m.toolCallId && resultCallIds.has(m.toolCallId)) return false;
+              const isRunning =
+                m.status === "running" ||
+                m.status === "in_progress" ||
+                m.status === "pending";
+              const isFailed =
+                m.isError || m.status === "error" || m.status === "failed";
+              return isRunning || isFailed || Boolean(m.text && m.text.trim());
+            })
+            .map((m) => {
+              const parsed = parseSubagentToolCall(m);
+              if (!parsed) return null;
+              return (
+                <SubagentInvocationCard
+                  key={`pinned-${m.id}`}
+                  parsed={parsed}
+                  parentSessionId={sessionId}
+                  runningTool={
+                    m.status === "running" ||
+                    m.status === "in_progress" ||
+                    m.status === "pending"
+                  }
+                  failed={
+                    m.isError || m.status === "error" || m.status === "failed"
+                  }
+                />
+              );
+            });
+        })()}
 
     </div>
   );
@@ -993,6 +1082,7 @@ export function AgentTranscript({
   searchOpen: boolean;
   onCloseSearch: () => void;
 }) {
+  const t = useT();
   const scroll = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const sendRevision = useAgentStore((s) => s.sendRevisions[session.id] ?? 0);
@@ -1386,7 +1476,9 @@ export function AgentTranscript({
         .map((m, idx) => ({
           id: m.id,
           index: idx + 1,
-          label: m.text.replace(/\s+/g, " ").trim() || `提问 ${idx + 1}`,
+          label:
+            splitReferences(m.text).text.replace(/\s+/g, " ").trim() ||
+            `提问 ${idx + 1}`,
           time: formatTurnNavTime(m.createdAt),
         })),
     [session.messages],
@@ -1685,6 +1777,47 @@ export function AgentTranscript({
                 setHasSelection(text.length > 0);
               }}
             >
+              {session.subagent && !session.subagent.promoted && (
+                <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/40 px-3 py-1.5 text-xs">
+                  <span className="text-muted-foreground">
+                    {t("Subagent of")} · <strong className="text-foreground">{session.subagent.agentName}</strong>
+                  </span>
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => {
+                        void useAgentStore
+                          .getState()
+                          .select(session.subagent!.originParentSessionId)
+                          .catch((err) => useAgentStore.getState().report(err));
+                      }}
+                    >
+                      {t("Back to parent")}
+                    </Button>
+                    {!session.readOnly && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => {
+                          void useAgentStore
+                            .getState()
+                            .promoteSubagent(session.id)
+                            .catch((err) => useAgentStore.getState().report(err));
+                        }}
+                      >
+                        {session.subagent.adopted
+                          ? t("Detach to top-level")
+                          : t("Promote to top-level")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
               {session.historyOffset > 0 && (
                 <Button
                   variant="ghost"

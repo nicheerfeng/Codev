@@ -2,7 +2,10 @@
 
 use super::{
     error::{HostErrorCode, HostErrorPayload},
-    protocol::{Capabilities, SessionPreferences, Workspace},
+    protocol::{
+        Capabilities, OrchestrationSettings, RunOutcome, SessionPreferences, SubagentAccessMode,
+        SubagentMeta, Workspace,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -221,6 +224,10 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     ("ptyOpen", "pty.open"),
 
     ("ptyClose", "pty.close"),
+    // Orchestration (Control Plane)
+    ("hostOrchestrationGet", "host.orchestration.get"),
+    ("hostOrchestrationSet", "host.orchestration.set"),
+    ("sessionPromote", "session.promote"),
 ];
 
 fn export_decl<T: TS>(cfg: &Config) -> String {
@@ -256,6 +263,10 @@ pub fn render_ts_contracts() -> String {
         export_decl::<Capabilities>(&cfg),
         export_decl::<Workspace>(&cfg),
         export_decl::<SessionPreferences>(&cfg),
+        export_decl::<SubagentAccessMode>(&cfg),
+        export_decl::<RunOutcome>(&cfg),
+        export_decl::<SubagentMeta>(&cfg),
+        export_decl::<OrchestrationSettings>(&cfg),
         export_decl::<super::browser::TabOwner>(&cfg),
         export_decl::<super::browser::BrowserTab>(&cfg),
         export_decl::<super::browser::BrowserSource>(&cfg),

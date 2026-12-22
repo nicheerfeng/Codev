@@ -1,3 +1,4 @@
+import { isSubagentCommandText } from "./subagentParser";
 import type { AgentMessage } from "./types";
 
 export type ToolCategory =
@@ -576,7 +577,6 @@ export function compactToolTitlePaths(text: string): string {
 }
 
 export function describeToolCall(message: AgentMessage): DescribedTool {
-  const category = normalizeToolCategory(message.toolName, message.toolKind);
   const args =
     message.arguments && typeof message.arguments === "object"
       ? (message.arguments as Record<string, unknown>)
@@ -589,6 +589,11 @@ export function describeToolCall(message: AgentMessage): DescribedTool {
   }
   const rawCmd = readStrArg(args, ["command", "cmd", "CommandLine", "commandLine"]);
   const commandText = rawCmd ? displayCommand(rawCmd) : undefined;
+  const baseCategory = normalizeToolCategory(message.toolName, message.toolKind);
+  const category =
+    baseCategory === "command" && isSubagentCommandText(rawCmd)
+      ? "subagent"
+      : baseCategory;
 
   let target = "";
   const searchQuery = readStrArg(args, ["query", "pattern", "Query", "Pattern", "SearchTerm"]);

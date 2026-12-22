@@ -1,5 +1,20 @@
 export type { NoteItemRecord, NoteProjectRecord, NotepadSnapshot, NotepadChanged } from "./generated/contracts";
-export type { BrowserTask, BrowserOpen, BrowserGrant, BrowserControl, SessionReference, GrepMatch, SearchHit, TextLinePreview, TextLinePreviewWindow, PtySessionInfo } from "./generated/contracts";
+export type {
+  BrowserControl,
+  BrowserGrant,
+  BrowserOpen,
+  BrowserTask,
+  GrepMatch,
+  OrchestrationSettings,
+  PtySessionInfo,
+  RunOutcome,
+  SearchHit,
+  SessionReference,
+  SubagentAccessMode,
+  SubagentMeta,
+  TextLinePreview,
+  TextLinePreviewWindow,
+} from "./generated/contracts";
 export {
   AgentHostClient,
   agentClient,

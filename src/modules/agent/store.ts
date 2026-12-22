@@ -13,6 +13,7 @@ import {
   type HostOperation,
   isBusy,
   isChatWorkspace,
+  type OrchestrationSettings,
   onHostEvent,
   type SessionView,
   type Workspace,
@@ -243,6 +244,14 @@ function establish(options: ConnectionOptions, mobile: boolean) {
       void openSession(id).catch(state.report);
     }
     void agentClient
+      .request<OrchestrationSettings>(HOST_OPS.hostOrchestrationGet)
+      .then((orchestrationSettings) => {
+        if (orchestrationSettings) {
+          useAgentStore.setState({ orchestrationSettings });
+        }
+      })
+      .catch(() => {});
+    void agentClient
       .request<string[] | null>("host.quick_harnesses.get")
       .then((quickHarnesses) => {
         if (Array.isArray(quickHarnesses)) {
@@ -330,6 +339,26 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         if (draft.browser) setDraft(id, { browser: undefined });
       }
     }
+  },
+  orchestrationSettings: {
+    enabled: false,
+    maxConcurrent: 4,
+    maxPerParent: 30,
+    idleTtlSecs: 180,
+    maxDepth: 2,
+    workspaceSessionRead: false,
+    workspaceSessionManage: false,
+  },
+  setOrchestrationSettings: async (next) => {
+    const merged = { ...get().orchestrationSettings, ...next };
+    const saved = await agentClient.request<OrchestrationSettings>(
+      HOST_OPS.hostOrchestrationSet,
+      merged,
+    );
+    set({ orchestrationSettings: saved });
+  },
+  promoteSubagent: async (id) => {
+    await get().command(HOST_OPS.sessionPromote, {}, id);
   },
   quickHarnesses: ["pi", "acp:codex", "acp:antigravity"],
   projectHarnesses: {},

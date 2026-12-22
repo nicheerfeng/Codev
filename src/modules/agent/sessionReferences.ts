@@ -62,27 +62,72 @@ export function mergeReferences(...groups: (SessionReference[] | undefined)[]) {
 // Only parse the complete host-formatted trailer. Pasted addresses don't grant access.
 const BROWSER_TRAILER =
   /\r?\n\r?\n<codev-browser>\r?\n([\s\S]*?)\r?\n<\/codev-browser>\s*$/;
+const AGENT_TRAILER =
+  /\r?\n\r?\n<codev-agent>\r?\n([\s\S]*?)\r?\n<\/codev-agent>\s*$/;
+const WORKSPACE_SESSIONS_TRAILER =
+  /\r?\n\r?\n<codev-workspace-sessions>\r?\n([\s\S]*?)\r?\n<\/codev-workspace-sessions>\s*$/;
+const SUBAGENT_RESULT_RE =
+  /^<codev-subagent-result\s+sessionId="([^"]+)"\s+name="([^"]+)"\s+runSeq="(\d+)"\s+outcome="([^"]+)">\r?\n([\s\S]*?)\r?\n<\/codev-subagent-result>\s*$/;
+
+export type ParsedSubagentResultNotice = {
+  sessionId: string;
+  name: string;
+  runSeq: number;
+  outcome: string;
+  summary: string;
+};
 
 export function splitReferences(raw: string) {
   let browser: string | null = null;
-  const browserMatch = raw.match(BROWSER_TRAILER);
-  if (browserMatch) {
-    browser = browserMatch[1].trim();
-    raw = raw.slice(0, browserMatch.index);
+  let orchestration = false;
+  let subagentResult: ParsedSubagentResultNotice | null = null;
+
+  const resultMatch = raw.trim().match(SUBAGENT_RESULT_RE);
+  if (resultMatch) {
+    subagentResult = {
+      sessionId: resultMatch[1],
+      name: resultMatch[2],
+      runSeq: Number(resultMatch[3]),
+      outcome: resultMatch[4],
+      summary: resultMatch[5].trim(),
+    };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult };
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const agentMatch = raw.match(AGENT_TRAILER);
+    if (agentMatch) {
+      orchestration = true;
+      raw = raw.slice(0, agentMatch.index);
+      changed = true;
+    }
+    const wsSessionsMatch = raw.match(WORKSPACE_SESSIONS_TRAILER);
+    if (wsSessionsMatch) {
+      raw = raw.slice(0, wsSessionsMatch.index);
+      changed = true;
+    }
+    const browserMatch = raw.match(BROWSER_TRAILER);
+    if (browserMatch) {
+      browser = browserMatch[1].trim();
+      raw = raw.slice(0, browserMatch.index);
+      changed = true;
+    }
   }
   const marker = "\n\n<codev-references>\n";
   const end = raw.trimEnd().replace(/\r\n/g, "\n");
   const at = end.lastIndexOf(marker);
   const refs: SessionReference[] = [];
   if (at < 0 || !end.endsWith("\n</codev-references>"))
-    return { text: raw, refs, browser };
+    return { text: raw, refs, browser, orchestration, subagentResult };
   const lines = end.slice(at + marker.length).split("\n");
   if (!lines[lines.length - 2]?.startsWith("Read-only history. Use "))
-    return { text: raw, refs, browser };
+    return { text: raw, refs, browser, orchestration, subagentResult };
   for (const line of lines.slice(0, -2)) {
     const match = line.match(/^\[([^\]]*)\]\(codev:\/\/session\/([\w:.-]+)\)$/);
-    if (!match) return { text: raw, refs: [], browser };
+    if (!match) return { text: raw, refs: [], browser, orchestration, subagentResult };
     refs.push({ title: match[1], id: match[2] });
   }
-  return { text: end.slice(0, at), refs, browser };
+  return { text: end.slice(0, at), refs, browser, orchestration, subagentResult };
 }

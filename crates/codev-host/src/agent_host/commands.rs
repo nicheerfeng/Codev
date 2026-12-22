@@ -294,6 +294,10 @@ impl Host {
                 let _providers = tokio::time::timeout(Duration::from_secs(20), self.provider_gate.read())
                     .await.map_err(|_| "等待代理供应商配置超时，消息未发送")?;
                 let runtime = self.start_runtime(id, false, false, command.instance_id.as_deref()).await?;
+                runtime.device_read_only.store(
+                    self.is_device_read_only(principal),
+                    std::sync::atomic::Ordering::Release,
+                );
                 let runtime = self.refresh_pi_runtime_for_send(id, runtime).await?;
                 let _gate = tokio::time::timeout(Duration::from_secs(20), runtime.gate.lock())
                     .await.map_err(|_| "等待会话配置超时，消息未发送")?;
@@ -353,6 +357,10 @@ impl Host {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let _providers = self.provider_gate.read().await;
                 let runtime = self.start_runtime(id, false, false, command.instance_id.as_deref()).await?;
+                runtime.device_read_only.store(
+                    self.is_device_read_only(principal),
+                    std::sync::atomic::Ordering::Release,
+                );
                 let runtime = self.refresh_pi_runtime_for_send(id, runtime).await?;
                 let _gate = runtime.gate.lock().await;
                 if !self.view(id)?.busy() {
@@ -517,51 +525,30 @@ impl Host {
                 }
                 Ok(json!({}))
             }
+            "session.promote" => {
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                let (_view, detached) = self.detach_or_promote_session(id)?;
+                Ok(json!({ "id": id, "promoted": !detached, "detached": detached }))
+            }
             "session.rename" | "session.archive" | "session.pin" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                let view = self.view(id)?;
-                if operation == "session.archive" && view.busy() {
-                    return Err("运行中的会话不能归档".into());
-                }
-                if operation == "session.rename" {
-                    let title = text(payload, "title")
-                        .trim()
-                        .chars()
-                        .take(160)
-                        .collect::<String>();
-                    if title.is_empty() {
-                        return Err("标题不能为空".into());
+                let view = match operation {
+                    "session.rename" => {
+                        let (renamed, _) =
+                            self.rename_session(id, &text(payload, "title"), None, false).await?;
+                        renamed
                     }
-                    let runtime = { lock(&self.runtimes).get(id).cloned() };
-                    if let Some(r) = runtime {
-                        if r.bridge.wire == Wire::Pi && !view.binding.read_only {
-                            r.bridge
-                                .request("set_session_name", json!({"name": title}), QUERY_TIMEOUT)
-                                .await?;
-                        }
-                    }
-                    self.update(id, None, |v| {
-                        v.binding.title = title;
-                        v.binding.title_is_placeholder = false;
-                    });
-                } else if operation == "session.pin" {
-                    self.update(id, None, |v| {
-                        v.binding.pinned = payload
+                    "session.pin" => self.pin_session(id, payload.get("value").and_then(Value::as_bool))?,
+                    _ => {
+                        let current = self.view(id)?.binding.archived;
+                        let next = payload
                             .get("value")
                             .and_then(Value::as_bool)
-                            .unwrap_or(!view.binding.pinned)
-                    });
-                } else {
-                    self.update(id, None, |v| {
-                        v.binding.archived = payload
-                            .get("value")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(!view.binding.archived)
-                    });
-                    if self.view(id)?.binding.archived { self.browser.remove(id); }
-                }
-                self.persist(id)?;
-                Ok(json!(self.view(id)?))
+                            .unwrap_or(!current);
+                        self.archive_session(id, next)?
+                    }
+                };
+                Ok(json!(view))
             }
             "session.discard_empty" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
@@ -799,8 +786,12 @@ impl Host {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
         let title = format!("{} · 分叉", source.binding.title);
+        let source_subagent = source.binding.subagent.clone();
         if driver.uses_acp_fork() {
-            let view = self.fork_acp(id, &source.binding, &title, entry_id).await?;
+            let mut view = self.fork_acp(id, &source.binding, &title, entry_id).await?;
+            if let Some(meta) = source_subagent.as_ref() {
+                view = self.attach_forked_subagent(meta, &view.binding.id)?;
+            }
             return Ok(json!(view));
         }
         let managed = driver.is_managed_pi();
@@ -810,7 +801,10 @@ impl Host {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
         if managed {
-            let view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
+            let mut view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
+            if let Some(meta) = source_subagent.as_ref() {
+                view = self.attach_forked_subagent(meta, &view.binding.id)?;
+            }
             return Ok(json!(view));
         }
         let source_path = source.binding.native_session_path.clone();
@@ -887,7 +881,11 @@ impl Host {
                     v.binding.title_is_placeholder = false;
                 });
                 self.persist(&next)?;
-                Ok(json!(self.view(&next)?))
+                let final_view = match source_subagent.as_ref() {
+                    Some(meta) => self.attach_forked_subagent(meta, &next)?,
+                    None => self.view(&next)?,
+                };
+                Ok(json!(final_view))
             }.await;
             drop(_gate);
             if prepared.is_err() { cleanup_branch_fork(&next); }
@@ -931,7 +929,11 @@ impl Host {
                 v.binding.title_is_placeholder = false;
             });
             self.persist(&next)?;
-            Ok(json!(self.view(&next)?))
+            let final_view = match source_subagent.as_ref() {
+                Some(meta) => self.attach_forked_subagent(meta, &next)?,
+                None => self.view(&next)?,
+            };
+            Ok(json!(final_view))
         }.await;
         drop(_gate);
         if prepared.is_err() { cleanup_failed_fork(&next); }
@@ -1602,6 +1604,9 @@ impl Host {
             self.start_browser(id, runtime, &payload["browser"], payload["browserSession"].as_str(), &mut message).await?;
             payload["text"] = json!(message);
         }
+        self.prepare_orchestration(id, runtime, &mut message).await?;
+        self.prepare_workspace_sessions(id, runtime, &mut message).await?;
+        payload["text"] = json!(message);
         let images = payload
             .get("images")
             .and_then(Value::as_array)

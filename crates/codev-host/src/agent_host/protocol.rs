@@ -123,6 +123,105 @@ impl SessionPreferences {
     }
 }
 
+fn default_max_concurrent() -> u32 {
+    4
+}
+
+fn default_max_per_parent() -> u32 {
+    30
+}
+
+fn default_idle_ttl_secs() -> u32 {
+    180
+}
+
+fn default_max_depth() -> u32 {
+    2
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SubagentAccessMode {
+    #[default]
+    ReadOnly,
+    WorkspaceWrite,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOutcome {
+    Completed,
+    Failed,
+    Cancelled,
+    BudgetExceeded,
+    Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SubagentMeta {
+    pub origin_parent_session_id: String,
+    pub root_session_id: String,
+    pub depth: u8,
+    pub agent_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_role: Option<String>,
+    #[serde(default)]
+    pub access_mode: SubagentAccessMode,
+    #[serde(default)]
+    pub run_seq: u32,
+    #[serde(default)]
+    pub completed_seq: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_request_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_outcome: Option<RunOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_cost_usd: Option<f64>,
+    #[serde(default)]
+    pub promoted: bool,
+    #[serde(default)]
+    pub adopted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(rename_all = "camelCase")]
+pub struct OrchestrationSettings {
+    pub enabled: bool,
+    #[serde(default = "default_max_concurrent")]
+    pub max_concurrent: u32,
+    #[serde(default = "default_max_per_parent")]
+    pub max_per_parent: u32,
+    #[serde(default = "default_idle_ttl_secs")]
+    pub idle_ttl_secs: u32,
+    #[serde(default = "default_max_depth")]
+    pub max_depth: u32,
+    #[serde(default)]
+    pub workspace_session_read: bool,
+    #[serde(default)]
+    pub workspace_session_manage: bool,
+}
+
+impl Default for OrchestrationSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_concurrent: default_max_concurrent(),
+            max_per_parent: default_max_per_parent(),
+            idle_ttl_secs: default_idle_ttl_secs(),
+            max_depth: default_max_depth(),
+            workspace_session_read: false,
+            workspace_session_manage: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionBinding {
@@ -149,6 +248,8 @@ pub struct SessionBinding {
     pub updated_at: u64,
     #[serde(default, skip_serializing_if = "SessionPreferences::is_empty")]
     pub preferences: SessionPreferences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<SubagentMeta>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

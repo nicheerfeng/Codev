@@ -19,6 +19,7 @@ import {
 import { useWorkspaceOrganization } from "@/shared/workspace-org";
 import { AgentSettingsNavigation, AgentSettingsTabs, HARNESS_PANELS } from "./AgentSettingsNavigation";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
+import { OrchestrationSettingsPanel } from "./OrchestrationSettingsPanel";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -69,7 +70,7 @@ type DocsInfo = {
 
 type HarnessTab = "general" | "models" | "skills" | "plugins";
 type GeneralTab = "prefs" | "voice";
-type EvolutionTab = "remote" | "browser";
+type EvolutionTab = "remote" | "browser" | "orchestration";
 
 const HARNESS_TABS: ReadonlyArray<readonly [HarnessTab, string]> = [
   ["models", "模型"],
@@ -86,6 +87,7 @@ const GENERAL_TABS: ReadonlyArray<readonly [GeneralTab, string]> = [
 const EVOLUTION_TABS: ReadonlyArray<readonly [EvolutionTab, string]> = [
   ["remote", "远程连接"],
   ["browser", "浏览器"],
+  ["orchestration", "子代理编排"],
 ];
 
 export function AgentSettings({
@@ -718,6 +720,7 @@ export function AgentSettings({
                 )}
 
                 {panel === "evolution" && evolutionTab === "browser" && <BrowserSettingsPanel />}
+                {panel === "evolution" && evolutionTab === "orchestration" && <OrchestrationSettingsPanel />}
                 {inRemoteTab && (
                   <RemoteSettingsPanel
                     remote={remote}

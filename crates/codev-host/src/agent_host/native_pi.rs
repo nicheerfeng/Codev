@@ -857,6 +857,7 @@ impl Host {
         self.browser.finish(id, &runtime.instance);
         runtime.references.clear();
         let _ = self.persist(id);
+        self.on_subagent_turn_finished(id, runtime);
         let host = self.clone();
         let id = id.to_string();
         let runtime = runtime.clone();

@@ -3,6 +3,7 @@ import type {
   ConnectionOptions,
   Harness,
   HostOperation,
+  OrchestrationSettings,
   PiPathAttachment,
   SessionReference,
   SessionSummary,
@@ -41,6 +42,11 @@ export type AgentState = {
   inflightPrompts: Record<string, number>;
   browserEnabled: boolean;
   setBrowserEnabled: (enabled: boolean) => void;
+  orchestrationSettings: OrchestrationSettings;
+  setOrchestrationSettings: (
+    next: Partial<OrchestrationSettings>,
+  ) => Promise<void>;
+  promoteSubagent: (id: string) => Promise<void>;
   quickHarnesses: string[];
   projectHarnesses: Record<string, string[]>;
   unread: string[];

@@ -22,7 +22,8 @@ async fn lookup(
     let active = || {
         !runtime.closing.load(Ordering::Acquire) && !runtime.cancelled.load(Ordering::Acquire)
             && lock(&host.state).sessions.get(&id).is_some_and(|v|
-                v.instance_id.as_ref() == Some(&runtime.instance) && v.state == "working")
+                v.instance_id.as_ref() == Some(&runtime.instance)
+                    && v.state == "working")
     };
     if !active() { return Err(denied()); }
     let result = host.browser.run(&id, &runtime.instance, &args).await

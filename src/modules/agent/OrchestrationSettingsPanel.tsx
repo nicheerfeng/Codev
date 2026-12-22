@@ -1,0 +1,164 @@
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { useT } from "@/lib/i18n";
+import {
+  SettingCard,
+  SettingRow,
+  SettingSectionHeader,
+} from "@/shared/ui-primitives";
+import { OrchestrationGuide } from "./OrchestrationGuide";
+import { useAgentStore } from "./store";
+
+export function OrchestrationSettingsPanel() {
+  const t = useT();
+  const settings = useAgentStore((s) => s.orchestrationSettings);
+  const setSettings = useAgentStore((s) => s.setOrchestrationSettings);
+  const report = useAgentStore((s) => s.report);
+
+  const update = (next: Partial<typeof settings>) => {
+    void setSettings(next).catch(report);
+  };
+
+  return (
+    <section className="space-y-4">
+      <SettingCard>
+        <SettingRow
+          htmlFor="agent-orchestration-switch"
+          title={t("Enable subagent orchestration")}
+          description={t(
+            "Allow top-level sessions to spawn direct subagents across installed harnesses via codev agent. Disabled by default to avoid extra prompt tokens.",
+          )}
+          control={
+            <Switch
+              id="agent-orchestration-switch"
+              checked={settings.enabled}
+              onCheckedChange={(enabled) => update({ enabled })}
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="agent-orchestration-max-concurrent"
+          title={t("Max concurrent subagents")}
+          description={t("Maximum number of subagent runs executing in parallel.")}
+          control={
+            <Input
+              id="agent-orchestration-max-concurrent"
+              type="number"
+              min={1}
+              max={16}
+              className="h-8 w-20 text-right text-xs"
+              value={settings.maxConcurrent}
+              onChange={(e) => {
+                const value = Number.parseInt(e.target.value, 10);
+                if (Number.isFinite(value) && value >= 1 && value <= 16) {
+                  update({ maxConcurrent: value });
+                }
+              }}
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="agent-orchestration-max-per-parent"
+          title={t("Max subagents per session")}
+          description={t("Maximum number of direct child subagents created under one parent session.")}
+          control={
+            <Input
+              id="agent-orchestration-max-per-parent"
+              type="number"
+              min={1}
+              max={64}
+              className="h-8 w-20 text-right text-xs"
+              value={settings.maxPerParent}
+              onChange={(e) => {
+                const value = Number.parseInt(e.target.value, 10);
+                if (Number.isFinite(value) && value >= 1 && value <= 64) {
+                  update({ maxPerParent: value });
+                }
+              }}
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="agent-orchestration-max-depth"
+          title={t("Max recursion depth")}
+          description={t(
+            "Total tree levels including the root session (1–5). Default 2 allows a single subagent layer (root → child).",
+          )}
+          control={
+            <Input
+              id="agent-orchestration-max-depth"
+              type="number"
+              min={1}
+              max={5}
+              className="h-8 w-20 text-right text-xs"
+              value={settings.maxDepth}
+              onChange={(e) => {
+                const value = Number.parseInt(e.target.value, 10);
+                if (Number.isFinite(value) && value >= 1 && value <= 5) {
+                  update({ maxDepth: value });
+                }
+              }}
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="agent-orchestration-idle-ttl"
+          title={t("Idle process reclaim (seconds)")}
+          description={t("Reclaim idle subagent OS processes while keeping full session history intact.")}
+          control={
+            <Input
+              id="agent-orchestration-idle-ttl"
+              type="number"
+              min={30}
+              max={3600}
+              className="h-8 w-24 text-right text-xs"
+              value={settings.idleTtlSecs}
+              onChange={(e) => {
+                const value = Number.parseInt(e.target.value, 10);
+                if (Number.isFinite(value) && value >= 30 && value <= 3600) {
+                  update({ idleTtlSecs: value });
+                }
+              }}
+            />
+          }
+        />
+      </SettingCard>
+      <SettingSectionHeader title={t("Workspace session access")} />
+      <SettingCard>
+        <SettingRow
+          htmlFor="agent-workspace-session-read-switch"
+          title={t("Allow reading workspace threads")}
+          description={t(
+            "Allow top-level sessions to list, search, and read threads in the same workspace via codev session (including archived threads). Disabled by default.",
+          )}
+          control={
+            <Switch
+              id="agent-workspace-session-read-switch"
+              checked={settings.workspaceSessionRead}
+              onCheckedChange={(workspaceSessionRead) =>
+                update({ workspaceSessionRead })
+              }
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="agent-workspace-session-manage-switch"
+          title={t("Allow organizing workspace threads")}
+          description={t(
+            "Allow top-level sessions to rename, archive, pin, attach as subagent, or detach threads in the same workspace. Agent delete only soft-archives; permanent delete requires human confirmation.",
+          )}
+          control={
+            <Switch
+              id="agent-workspace-session-manage-switch"
+              checked={settings.workspaceSessionManage}
+              onCheckedChange={(workspaceSessionManage) =>
+                update({ workspaceSessionManage })
+              }
+            />
+          }
+        />
+      </SettingCard>
+      <OrchestrationGuide />
+    </section>
+  );
+}

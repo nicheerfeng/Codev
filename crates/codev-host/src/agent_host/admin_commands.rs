@@ -709,6 +709,16 @@ impl Host {
         let operation = command.operation.as_str();
         let payload = &command.payload;
         match operation {
+            "host.orchestration.get" => {
+                serde_json::to_value(self.orchestration_settings()).map_err(|e| e.to_string())
+            }
+            "host.orchestration.set" => {
+                principal.require_desktop()?;
+                let next: super::protocol::OrchestrationSettings =
+                    serde_json::from_value(payload.clone()).map_err(|_| "编排设置格式无效")?;
+                let saved = self.set_orchestration_settings(next)?;
+                serde_json::to_value(saved).map_err(|e| e.to_string())
+            }
             "host.quick_harnesses.get" => Ok(lock(&self.store)
                 .preference("quickHarnesses")
                 .unwrap_or(Value::Null)),

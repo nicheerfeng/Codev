@@ -45,6 +45,7 @@ pub(super) fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Ru
         reply_gate: tokio::sync::Mutex::new(()),
         cancelled: AtomicBool::new(false),
         closing: AtomicBool::new(false),
+        device_read_only: AtomicBool::new(false),
         loading_history: AtomicBool::new(false),
         active_prompts: AtomicUsize::new(0),
         cancel_seq: AtomicU64::new(0),
@@ -1538,6 +1539,7 @@ async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() 
         native_session_id: Some(sid.clone()),
         native_session_path: None,
         preferences: SessionPreferences::default(),
+        subagent: None,
     };
     let cwd = super::metadata::display_path(&ws_dir);
     let expected_profile = super::metadata::display_path(&profile);
@@ -2751,6 +2753,7 @@ async fn workspace_remove_preserves_metadata_recovers_pi_rust_across_deployments
             native_session_id: Some(sid.clone()),
             native_session_path: Some(super::metadata::display_path(&jsonl_path)),
             preferences: SessionPreferences::default(),
+            subagent: None,
         };
         lock(&installed.store).save_session(&binding).unwrap();
         lock(&installed.state)
@@ -2914,6 +2917,7 @@ async fn remote_device_defaults_to_full_write_including_pi_rust_and_respects_rea
         native_session_id: None,
         native_session_path: None,
         preferences: SessionPreferences::default(),
+        subagent: None,
     };
     lock(&host.store).save_session(&binding).unwrap();
     lock(&host.state)

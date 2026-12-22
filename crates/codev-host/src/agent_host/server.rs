@@ -182,6 +182,7 @@ fn router(host: Arc<Host>, source: ListenerSource) -> Router {
     } else { control_routes };
     control_routes
         .merge(super::session_refs::routes())
+        .merge(super::orchestration::routes())
         .merge(data_routes)
         .layer(Extension(source))
         .fallback_service(static_files)

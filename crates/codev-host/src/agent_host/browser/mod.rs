@@ -303,12 +303,8 @@ impl BrowserService {
 impl Host {
     pub(super) async fn start_browser(&self, id: &str, runtime: &Runtime, raw: &Value, existing: Option<&str>, message: &mut String) -> Result<(), String> {
         let grant = serde_json::from_value(raw.clone()).map_err(|_| "浏览器授权格式无效")?;
-        let path = self.directory.join("skills/codev-web/SKILL.md");
-        if tokio::fs::read_to_string(&path).await.ok().as_deref() != Some(GUIDE) {
-            tokio::fs::create_dir_all(path.parent().unwrap()).await.map_err(|e| e.to_string())?;
-            tokio::fs::write(&path, GUIDE).await.map_err(|e| e.to_string())?;
-        }
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let path = super::builtin_skill::ensure_skill_file(&self.directory, "codev-web", GUIDE).await?;
+        let exe = super::builtin_skill::current_exe_display()?;
         let agent = {
             let state = lock(&self.state);
             let view = state.sessions.get(id).filter(|v| v.state == "working" && v.instance_id.as_ref() == Some(&runtime.instance)).ok_or("浏览任务已过期")?;
@@ -338,7 +334,7 @@ impl Host {
         };
         message.push_str(&format!(
             "\n\n<codev-browser>\n命令入口：\"{}\" web tabs。首次操作前先读取技能文件：{}\n{}\n自主完成用户要求的全部网页操作（优先 web snapshot/find，视口外用 reveal/viewport，动态内容用 hover/wait-for，图形或跨域 iframe 用 screenshot --annotate + mouse）。\n仅在两类场景暂停请求用户介入：① 需要用户本人完成账号登录（如扫码、短信验证或未提供凭据）；② 即将执行用户未明确要求的删除数据操作。其余操作一律自主完成，不要为找按钮去下载源码。\n</codev-browser>",
-            super::metadata::display_path(&exe), super::metadata::display_path(&path), pages_line
+            exe, super::metadata::display_path(&path), pages_line
         ));
         Ok(())
     }
