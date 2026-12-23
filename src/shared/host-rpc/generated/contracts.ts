@@ -25,7 +25,7 @@ export type HostErrorCode = "INVALID_PARAM" | "AUTH_DENIED" | "NOT_FOUND" | "WOR
 
 export type HostErrorPayload = { code: HostErrorCode, message: string, retryable: boolean, };
 
-export type Capabilities = { supportsResume: boolean, supportsFork: boolean, supportsThinking: boolean, supportsPermission: boolean, supportsImages: boolean, supportsFileMentions: boolean, supportsQueue: boolean, supportsCompaction: boolean, supportsModelSelection: boolean, supportsSkills: boolean, supportsExtensionUi: boolean, supportsContextUsage: boolean, autoConnectOnCreate: boolean, supportsOfflineModelConfig: boolean, supportsWorkspaceSkills: boolean, supportsSlashSkillInvocation: boolean, supportsBackgroundSteerWait: boolean, supportsPartialFork: boolean, isDesktopOnlyManaged: boolean, };
+export type Capabilities = { supportsResume: boolean, supportsFork: boolean, supportsThinking: boolean, supportsPermission: boolean, supportsImages: boolean, supportsFileMentions: boolean, supportsQueue: boolean, supportsCompaction: boolean, supportsModelSelection: boolean, supportsSkills: boolean, supportsExtensionUi: boolean, supportsContextUsage: boolean, autoConnectOnCreate: boolean, supportsOfflineModelConfig: boolean, supportsWorkspaceSkills: boolean, supportsSlashSkillInvocation: boolean, supportsBackgroundSteerWait: boolean, supportsPartialFork: boolean, supportsLiveFork: boolean, isDesktopOnlyManaged: boolean, };
 
 export type Workspace = { id: string, cwd: string, title: string, manual: boolean, kind: string, };
 

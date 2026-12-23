@@ -773,15 +773,33 @@ impl Host {
     ) -> Result<Value, String> {
         let source = self.view(id)?;
         let driver = driver_for(&source.binding.harness_id);
-        if !driver.supports_native_fork() || source.busy() {
-            return Err("请在空闲的支持分叉的会话中分叉".into());
+        if !driver.supports_native_fork() {
+            return Err("当前代理不支持分叉".into());
         }
-        let entry_id = payload
+        if matches!(source.state.as_str(), "starting" | "compacting") {
+            return Err("会话正在启动或压缩中，请稍后再分叉".into());
+        }
+        let live = source.busy();
+        if live && !driver.supports_live_fork() {
+            return Err("当前代理暂不支持运行中分叉，请等待当前回复完成".into());
+        }
+        let mut entry_id = payload
             .get("entryId")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        if live {
+            if let Some(ref eid) = entry_id {
+                let in_progress = source.messages.iter().any(|m| {
+                    (m.source_event_id.as_deref() == Some(eid.as_str()) || m.id == *eid)
+                        && matches!(m.status.as_str(), "streaming" | "running" | "pending")
+                });
+                if in_progress {
+                    return Err("该消息仍在生成中，请等待完成或从已完成的历史回复分叉".into());
+                }
+            }
+        }
         let title = format!("{} · 分叉", source.binding.title);
         let source_subagent = source.binding.subagent.clone();
         let as_subagent = payload
@@ -818,8 +836,23 @@ impl Host {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
         if managed {
-            let view = self.fork_pi_rust(id, &source.binding, &title, entry_id).await?;
+            let view = self.fork_pi_rust(id, &source.binding, &title, entry_id, live).await?;
             return Ok(json!(finalize_fork(&view.binding.id)?));
+        }
+        if live && entry_id.is_none() {
+            let source_file = source
+                .binding
+                .native_session_path
+                .as_ref()
+                .map(std::path::PathBuf::from)
+                .ok_or("会话尚未写入可分叉的原生消息")?;
+            let completed = tokio::task::spawn_blocking(move || {
+                super::history::pi_latest_completed_assistant_entry(&source_file)
+            })
+            .await
+            .map_err(|error| error.to_string())??
+            .ok_or("首轮回复尚未完成，暂无可分叉的历史节点")?;
+            entry_id = Some(completed);
         }
         let source_path = source.binding.native_session_path.clone();
         let branch_entry = entry_id.as_deref().filter(|eid| {
@@ -952,18 +985,25 @@ impl Host {
         source: &SessionBinding,
         title: &str,
         entry_id: Option<String>,
+        live: bool,
     ) -> Result<SessionView, String> {
         let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
         let next = new_id();
         let data = self.directory.clone();
-        let runtime = { lock(&self.runtimes).get(id).cloned() };
+        let runtime = if live {
+            None
+        } else {
+            lock(&self.runtimes).get(id).cloned()
+        };
         let source_gate = match runtime.as_ref() {
             Some(runtime) => Some(runtime.gate.lock().await),
             None => None,
         };
-        if self.view(id)?.busy() {
-            return Err("请在空闲的 Pi 会话中分叉".into());
+        let current = self.view(id)?;
+        if matches!(current.state.as_str(), "starting" | "compacting") {
+            return Err("会话正在启动或压缩中，请稍后再分叉".into());
         }
+        let prepare_live = live || current.busy();
         let prepare = (data.clone(), source.clone(), next.clone(), cwd.clone(), entry_id);
         let (workspace, rpc_entry_id) = tokio::task::spawn_blocking(move || {
             super::pi_rust::ForkWorkspace::prepare(
@@ -972,6 +1012,7 @@ impl Host {
                 &prepare.2,
                 &prepare.3,
                 prepare.4.as_deref(),
+                prepare_live,
             )
         }).await.map_err(|error| error.to_string())??;
         drop(source_gate);

@@ -95,6 +95,7 @@ impl Host {
                 supports_resume: resume,
                 supports_fork: base.supports_fork && supports_fork_cap,
                 supports_partial_fork: base.supports_partial_fork && supports_fork_cap,
+                supports_live_fork: base.supports_live_fork && supports_fork_cap,
                 supports_thinking: base.supports_thinking,
                 supports_images: capabilities
                     .pointer("/promptCapabilities/image")

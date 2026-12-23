@@ -1439,7 +1439,10 @@ export function AgentTranscript({
     !session.readOnly &&
     !mobile &&
     !!session.capabilities.supportsFork &&
-    session.capabilities.supportsPartialFork !== false;
+    session.capabilities.supportsPartialFork !== false &&
+    session.state !== "starting" &&
+    session.state !== "compacting" &&
+    (!running || session.capabilities.supportsLiveFork !== false);
   const matches = useMemo(
     () =>
       query
@@ -1944,7 +1947,10 @@ export function AgentTranscript({
                               hideThinking={block.hideThinking}
                               canFork={
                                 canForkMessage &&
-                                block.message.role === "assistant"
+                                block.message.role === "assistant" &&
+                                block.message.status !== "streaming" &&
+                                block.message.status !== "running" &&
+                                block.message.status !== "pending"
                               }
                               canEdit={
                                 !session.readOnly &&

@@ -966,6 +966,110 @@ pub fn pi_entry_is_user(path: &Path, entry_id: &str) -> Option<bool> {
     None
 }
 
+fn parse_pi_jsonl_complete(
+    source: &Path,
+) -> Result<(Value, Vec<Value>, HashMap<String, usize>), String> {
+    let metadata = std::fs::metadata(source).map_err(|error| error.to_string())?;
+    if metadata.len() > 128 * 1024 * 1024 {
+        return Err("会话文件过大，请缩减后再分叉".into());
+    }
+    let content = std::fs::read_to_string(source).map_err(|error| error.to_string())?;
+    let mut lines = content.lines().filter(|line| !line.trim().is_empty());
+    let header_line = lines.next().ok_or("会话文件为空")?;
+    let header: Value = serde_json::from_str(header_line).map_err(|error| error.to_string())?;
+    if text(&header, "type") != "session" {
+        return Err("会话头无效".into());
+    }
+
+    let body_lines: Vec<&str> = lines.collect();
+    let last_idx = body_lines.len().saturating_sub(1);
+    let mut entries = Vec::new();
+    let mut index = HashMap::new();
+    for (i, line) in body_lines.iter().enumerate() {
+        let entry: Value = match serde_json::from_str(line) {
+            Ok(value) => value,
+            // Tolerate a truncated/unflushed trailing JSON line while reading a live session.
+            Err(_) if i == last_idx => continue,
+            Err(error) => return Err(error.to_string()),
+        };
+        if let Some(id) = entry.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            index.insert(id.to_string(), entries.len());
+        }
+        entries.push(entry);
+    }
+    Ok((header, entries, index))
+}
+
+fn is_completed_pi_assistant_entry(entry: &Value) -> bool {
+    if text(entry, "type") != "message" {
+        return false;
+    }
+    let Some(id) = entry.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let _ = id;
+    let Some(msg) = entry.get("message") else {
+        return false;
+    };
+    if msg.get("role").and_then(Value::as_str) != Some("assistant") {
+        return false;
+    }
+    let stop_reason = msg.get("stopReason").and_then(Value::as_str).unwrap_or_default();
+    if matches!(stop_reason, "toolUse" | "aborted") {
+        return false;
+    }
+    if let Some(parts) = msg.get("content").and_then(Value::as_array) {
+        if parts.iter().any(|part| {
+            matches!(
+                part.get("type").and_then(Value::as_str),
+                Some("toolCall" | "tool_use")
+            )
+        }) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Find the latest completed assistant message entry on the active branch of a Pi JSONL session.
+pub fn pi_latest_completed_assistant_entry(path: &Path) -> Result<Option<String>, String> {
+    let (_header, entries, index) = parse_pi_jsonl_complete(path)?;
+    let Some(last) = entries.last() else {
+        return Ok(None);
+    };
+    let mut seen = HashSet::new();
+    let mut current: Option<&Value> = Some(last);
+    while let Some(entry) = current {
+        let entry_id = entry.get("id").and_then(Value::as_str).filter(|s| !s.is_empty());
+        if let Some(id) = entry_id {
+            if !seen.insert(id.to_string()) {
+                return Err("会话分支引用存在环".into());
+            }
+        }
+        if is_completed_pi_assistant_entry(entry) {
+            return Ok(entry_id.map(str::to_string));
+        }
+        let parent_id = entry
+            .get("parentId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        current = parent_id.and_then(|pid| index.get(pid).and_then(|&idx| entries.get(idx)));
+    }
+    Ok(None)
+}
+
+/// Copy a Pi JSONL file preserving the header and complete valid JSON lines (dropping a truncated tail).
+pub fn copy_pi_jsonl_complete_lines(source: &Path, dest: &Path) -> Result<(), String> {
+    let (header, entries, _index) = parse_pi_jsonl_complete(source)?;
+    let mut output = header.to_string();
+    output.push('\n');
+    for entry in entries {
+        output.push_str(&entry.to_string());
+        output.push('\n');
+    }
+    std::fs::write(dest, output).map_err(|error| error.to_string())
+}
+
 /// Write a branched Pi v3 JSONL session containing the ancestor path up to and including `entry_id`.
 pub fn write_pi_branch_until(
     source: &Path,
@@ -974,31 +1078,11 @@ pub fn write_pi_branch_until(
     branch_session_id: &str,
     title: Option<&str>,
 ) -> Result<(), String> {
-    let metadata = std::fs::metadata(source).map_err(|error| error.to_string())?;
-    if metadata.len() > 128 * 1024 * 1024 {
-        return Err("会话文件过大，请缩减后再分叉".into());
-    }
-    let content = std::fs::read_to_string(source).map_err(|error| error.to_string())?;
-    let mut lines = content.lines().filter(|line| !line.trim().is_empty());
-    let header_line = lines.next().ok_or("会话文件为空")?;
-    let mut header: Value = serde_json::from_str(header_line).map_err(|error| error.to_string())?;
-    if text(&header, "type") != "session" {
-        return Err("会话头无效".into());
-    }
+    let (mut header, entries, index) = parse_pi_jsonl_complete(source)?;
     let timestamp = utc_timestamp_iso();
     header["id"] = json!(branch_session_id);
     header["timestamp"] = json!(timestamp);
     header["parentSession"] = json!(super::metadata::display_path(source));
-
-    let mut entries = Vec::new();
-    let mut index = HashMap::new();
-    for line in lines {
-        let entry: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
-        if let Some(id) = entry.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-            index.insert(id.to_string(), entries.len());
-        }
-        entries.push(entry);
-    }
 
     let mut chain = Vec::new();
     let mut cursor = Some(entry_id.to_string());
