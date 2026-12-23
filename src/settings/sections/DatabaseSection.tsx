@@ -1,6 +1,5 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   appDbInspectOverview,
   appDbInspectSql,
@@ -222,30 +221,30 @@ export function DatabaseSection() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-card/60 px-2.5 py-1.5 text-[11px]">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 rounded-md border border-border/60 bg-card/60 px-2.5 py-1.5 text-[11px]">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
           <HugeiconsIcon
             icon={Database01Icon}
             size={14}
             className="shrink-0 text-muted-foreground"
           />
-          <span className="font-mono font-medium">codev.sqlite3</span>
-          <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+          <span className="shrink-0 font-mono font-medium">codev.sqlite3</span>
+          <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
             只读
           </Badge>
           {overview && (
             <>
-              <span className="text-muted-foreground">
+              <span className="shrink-0 text-muted-foreground">
                 {formatBytes(overview.fileSizeBytes)}
               </span>
-              <span className="text-muted-foreground">
+              <span className="shrink-0 text-muted-foreground">
                 v{overview.schemaVersion}
               </span>
               <button
                 type="button"
                 onClick={handleCopyPath}
                 title={`点击复制路径: ${overview.dbPath}`}
-                className="hidden max-w-[260px] items-center gap-1 truncate rounded px-1 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground sm:inline-flex"
+                className="hidden min-w-0 max-w-[260px] items-center gap-1 overflow-hidden rounded px-1 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground sm:inline-flex"
               >
                 <span className="truncate">{overview.dbPath}</span>
                 <HugeiconsIcon icon={Copy01Icon} size={10} className="shrink-0" />
@@ -253,7 +252,7 @@ export function DatabaseSection() {
             </>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <Button
             variant={sqlOpen ? "secondary" : "outline"}
             size="xs"
@@ -284,17 +283,17 @@ export function DatabaseSection() {
 
       <div className="flex min-h-0 flex-1 gap-2.5 overflow-hidden">
         <aside className="flex w-[186px] shrink-0 flex-col gap-1.5 overflow-hidden rounded-md border border-border/60 bg-card/40 p-1.5">
-          <div className="relative shrink-0">
+          <div className="flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-border/60 bg-input/50 px-2 focus-within:border-ring">
             <HugeiconsIcon
               icon={Search01Icon}
               size={12}
-              className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
+              className="shrink-0 text-muted-foreground"
             />
-            <Input
+            <input
               value={tableFilter}
               onChange={(e) => setTableFilter(e.target.value)}
               placeholder="筛选数据表"
-              className="h-6 pl-6 text-[11px]"
+              className="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-muted-foreground select-text"
             />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
@@ -376,17 +375,17 @@ export function DatabaseSection() {
                     setAppliedSearch(searchInput.trim());
                   }}
                 >
-                  <div className="relative max-w-[260px] flex-1">
+                  <div className="flex h-6 max-w-[260px] flex-1 items-center gap-1.5 rounded-md border border-border/60 bg-input/50 px-2 focus-within:border-ring">
                     <HugeiconsIcon
                       icon={Search01Icon}
                       size={12}
-                      className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
+                      className="shrink-0 text-muted-foreground"
                     />
-                    <Input
+                    <input
                       value={searchInput}
                       onChange={(e) => setSearchInput(e.target.value)}
                       placeholder="搜索当前表（Enter）"
-                      className="h-6 pl-6 text-[11px]"
+                      className="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-muted-foreground select-text"
                     />
                   </div>
                   {appliedSearch && (
