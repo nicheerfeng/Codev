@@ -118,6 +118,22 @@ pub(super) fn extract_bearer_key(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
+/// Check whether `marker` was already injected into a user message after the latest compaction notice.
+pub(super) fn has_injected_marker_since_compaction(
+    messages: &[super::protocol::Message],
+    marker: &str,
+) -> bool {
+    let start = messages
+        .iter()
+        .rposition(|m| {
+            m.kind == "notice" && m.role == "system" && !m.is_error && m.text.contains("压缩")
+        })
+        .map_or(0, |idx| idx + 1);
+    messages[start..]
+        .iter()
+        .any(|m| m.kind == "message" && m.role == "user" && m.text.contains(marker))
+}
+
 /// Strip a trailing `\n\n<open_tag>\n...\n<close_tag>` block from a prompt string.
 pub(super) fn strip_trailing_block<'a>(
     text: &'a str,

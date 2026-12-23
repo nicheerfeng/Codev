@@ -344,25 +344,48 @@ impl Host {
         self.refresh_unread_mail_cache();
     }
 
-    /// Inject `<codev-agent>` instructions once per connected runtime instance.
+    /// Inject `<codev-agent>` instructions once per connected runtime instance (skipping if already present since compaction).
     pub(super) async fn prepare_orchestration(
         &self,
         id: &str,
         runtime: &Runtime,
         message: &mut String,
     ) -> Result<(), String> {
-        if !self.orchestration_settings().enabled {
+        let settings = self.orchestration_settings();
+        if !settings.enabled {
             return Ok(());
         }
-        if !self.orchestration.mark_injected(id, &runtime.instance) {
+        let (can_spawn, already_in_history) = {
+            let state = lock(&self.state);
+            let Some(view) = state.sessions.get(id) else {
+                return Ok(());
+            };
+            let depth = view.binding.subagent.as_ref().map(|m| m.depth).unwrap_or(0);
+            let can_spawn = u32::from(depth.saturating_add(1)) < settings.max_depth;
+            let marker = if can_spawn {
+                "\n\n<codev-agent>\n"
+            } else {
+                "已达最大递归层级"
+            };
+            let already =
+                builtin_skill::has_injected_marker_since_compaction(&view.messages, marker);
+            (can_spawn, already)
+        };
+        if !self.orchestration.mark_injected(id, &runtime.instance) || already_in_history {
             return Ok(());
         }
         let path = builtin_skill::ensure_skill_file(&self.directory, "codev-agent", GUIDE).await?;
         let exe = builtin_skill::current_exe_display()?;
-        message.push_str(&format!(
-            "\n\n<codev-agent>\n命令入口：\"{exe}\" agent help。首次派发前请阅读技能：{}\n支持子代理编排与可靠邮箱（spawn [--fork]/list/read/wait/send/rename/stop/archive/models 及 mail send/ask/reply/inbox）。默认异步派发：spawn/send 后立即结束本回合等待 <codev-subagent-result> 自动回执；仅在需要短时卡点时使用 wait。请勿使用 sleep 轮询。\n</codev-agent>",
-            super::metadata::display_path(&path)
-        ));
+        let skill_path = super::metadata::display_path(&path);
+        if can_spawn {
+            message.push_str(&format!(
+                "\n\n<codev-agent>\n命令入口：\"{exe}\" agent help。首次派发前请阅读技能：{skill_path}\n支持子代理编排与可靠邮箱（spawn [--fork]/list/read/wait/send/rename/stop/archive/models 及 mail send/ask/reply/inbox）。默认异步派发：spawn/send 后立即结束本回合等待 <codev-subagent-result> 自动回执；仅在需要短时卡点时使用 wait。请勿使用 sleep 轮询。\n</codev-agent>"
+            ));
+        } else {
+            message.push_str(&format!(
+                "\n\n<codev-agent>\n当前子代理已达最大递归层级（不可再调用 agent spawn）。如需跨会话协作可使用 \"{exe}\" agent mail（send/ask/reply/inbox，技能：{skill_path}）；否则直接输出最终结论即可。\n</codev-agent>"
+            ));
+        }
         Ok(())
     }
 

@@ -1692,14 +1692,35 @@ impl Host {
             .unwrap_or_default();
         self.update(id, Some(&runtime.instance), |v| {
             v.state = SessionPhase::Working.as_str().into();
-            v.error = None;
+            if let Some(prev_err) = v.error.take() {
+                let trimmed = prev_err.trim();
+                if !trimmed.is_empty()
+                    && v.messages
+                        .last()
+                        .is_some_and(|m| m.kind == "message" && m.role == "user")
+                {
+                    v.messages.push(Message {
+                        id: new_id(),
+                        kind: "notice".into(),
+                        role: "system".into(),
+                        text: trimmed.to_string(),
+                        is_error: true,
+                        status: "error".into(),
+                        created_at: now_ms(),
+                        raw_kind: "error_notice".into(),
+                        ..Message::default()
+                    });
+                }
+            }
             v.binding.updated_at = now();
             v.statuses.remove("turnGit");
             for m in &mut v.messages {
                 m.streaming = false;
             }
             if v.binding.title == "新会话" {
-                let truncated = super::coordinator::truncate_prompt_title(super::session_refs::body(&message));
+                let truncated = super::coordinator::truncate_prompt_title(
+                    super::session_refs::display_body(&message),
+                );
                 if !truncated.is_empty() {
                     v.binding.title = truncated;
                     v.binding.title_is_placeholder = true;

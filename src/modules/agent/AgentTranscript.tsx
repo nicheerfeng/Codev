@@ -483,6 +483,19 @@ const Message = memo(function Message({
     return <PlanCard raw={message.text} />;
   }
   if (message.kind === "notice") {
+    if (message.isError) {
+      const firstLine = message.text.split(/\r?\n/, 1)[0] ?? message.text;
+      return (
+        <details className="my-1.5 rounded-md border border-red-500/25 bg-red-500/5 px-2.5 py-1.5 text-[11px] text-red-600/90 dark:text-red-400/90">
+          <summary className="cursor-pointer truncate">
+            本轮调用失败：{firstLine}
+          </summary>
+          <div className="mt-1 whitespace-pre-wrap break-words opacity-85">
+            {message.text}
+          </div>
+        </details>
+      );
+    }
     return (
       <details className="agent-notice">
         <summary>{message.text}</summary>
@@ -607,6 +620,11 @@ const Message = memo(function Message({
             </Streamdown>
           )}
         </div>
+      )}
+      {user && referenced?.runSeq != null && (
+        <span className="mt-0.5 text-[10px] font-mono text-muted-foreground/75">
+          #{referenced.runSeq}
+        </span>
       )}
       {(!!userParsed?.attachments.length || !!referenced?.browser) && (
         <div className="agent-file-chips mt-1 justify-end">

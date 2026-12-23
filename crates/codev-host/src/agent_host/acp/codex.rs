@@ -148,6 +148,8 @@ pub(in crate::agent_host) fn latest_completed_codex_assistant_entry(
         .find(|m| {
             m.kind == "message"
                 && m.role == "assistant"
+                && !m.is_error
+                && m.status != "error"
                 && !m.text.trim().is_empty()
                 && !matches!(m.status.as_str(), "streaming" | "running" | "pending")
         })
