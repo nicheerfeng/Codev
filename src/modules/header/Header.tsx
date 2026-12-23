@@ -7,6 +7,11 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -22,6 +27,7 @@ import { NotepadHeaderButton } from "@/modules/notepad";
 import Files01Icon from "@hugeicons/core-free-icons/Files01Icon";
 import FolderTreeIcon from "@hugeicons/core-free-icons/FolderTreeIcon";
 import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
+import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import TerminalIcon from "@hugeicons/core-free-icons/TerminalIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -301,8 +307,34 @@ function WebUrlLauncher({
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
       >
-        <div className="text-xs font-medium text-foreground">
-          {t("Open Web Page in Viewport")}
+        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+          <span>{t("Open Web Page in Viewport")}</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={t(
+                  "Access local services, dev previews, docs, or online web apps directly in an isolated viewport.",
+                )}
+                className="inline-flex size-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <HugeiconsIcon
+                  icon={InformationCircleIcon}
+                  size={13}
+                  strokeWidth={1.75}
+                />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent
+              side="top"
+              sideOffset={6}
+              className="max-w-60 text-[11px] leading-relaxed"
+            >
+              {t(
+                "Access local services, dev previews, docs, or online web apps directly in an isolated viewport.",
+              )}
+            </TooltipContent>
+          </Tooltip>
         </div>
         <form
           onSubmit={(event) => {
@@ -328,15 +360,9 @@ function WebUrlLauncher({
             {t("Confirm")}
           </Button>
         </form>
-        {error ? (
+        {error && (
           <div className="text-[11px] text-destructive">
             {t("Please enter a valid http/https URL")}
-          </div>
-        ) : (
-          <div className="text-[11px] text-muted-foreground">
-            {t(
-              "Access local services, dev previews, docs, or online web apps directly in an isolated viewport.",
-            )}
           </div>
         )}
         {recentUrls.length > 0 && (

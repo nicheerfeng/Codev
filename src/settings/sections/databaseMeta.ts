@@ -17,7 +17,6 @@ export const TABLE_LABELS: Record<string, string> = {
   agent_usage_cursors: "用量扫描游标",
   notepad_projects: "记事本分组",
   notepad_items: "记事本条目",
-  shell_history_entries: "终端历史",
   ui_state_kv: "界面状态 KV",
   app_cache_meta: "迁移缓存标记",
   host_devices: "配对设备",

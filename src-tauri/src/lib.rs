@@ -871,7 +871,6 @@ pub fn run() {
             set_window_material,
             history::history_suggest,
             history::history_commands,
-            history::history_record,
             history::history_list,
             app_db::app_db_notepad_load,
             app_db::app_db_notepad_save,

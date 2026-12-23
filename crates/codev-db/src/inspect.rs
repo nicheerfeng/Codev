@@ -88,9 +88,7 @@ fn table_category(name: &str) -> &'static str {
     match name {
         "host_workspaces" | "host_sessions" | "agent_messages" | "host_preferences" => "agent",
         "agent_usage_records" | "agent_usage_cursors" => "usage",
-        "notepad_projects" | "notepad_items" | "ui_state_kv" | "shell_history_entries" => {
-            "workbench"
-        }
+        "notepad_projects" | "notepad_items" | "ui_state_kv" => "workbench",
         "host_devices" | "app_cache_meta" => "system",
         _ => "other",
     }

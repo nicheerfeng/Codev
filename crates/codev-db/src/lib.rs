@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 /// Retain `agent_usage_records` for at most 60 days (matching Unix-second timestamps).
 pub const USAGE_RETENTION_SECS: i64 = 60 * 24 * 60 * 60;
 
@@ -127,18 +127,6 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
              );
              CREATE INDEX IF NOT EXISTS idx_ui_state_category
                  ON ui_state_kv(category);
-             CREATE TABLE IF NOT EXISTS shell_history_entries(
-                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                 shell TEXT NOT NULL DEFAULT 'default',
-                 cwd TEXT NOT NULL DEFAULT '',
-                 command TEXT NOT NULL,
-                 cmd_lower TEXT NOT NULL,
-                 hit_count INTEGER NOT NULL DEFAULT 1,
-                 last_used_at INTEGER NOT NULL DEFAULT 0,
-                 UNIQUE(shell, command)
-             );
-             CREATE INDEX IF NOT EXISTS idx_shell_history_recent
-                 ON shell_history_entries(last_used_at DESC);
              CREATE TABLE IF NOT EXISTS app_cache_meta(
                  meta_key TEXT PRIMARY KEY,
                  meta_value TEXT NOT NULL,
@@ -211,8 +199,11 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     ensure_notepad_columns(&tx)?;
 
-    tx.execute_batch("DROP TABLE IF EXISTS agent_usage_prices;")
-        .map_err(|e| e.to_string())?;
+    tx.execute_batch(
+        "DROP TABLE IF EXISTS agent_usage_prices;
+         DROP TABLE IF EXISTS shell_history_entries;",
+    )
+    .map_err(|e| e.to_string())?;
     prune_expired_usage_records(&tx, current_unix_secs())?;
 
     tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))
@@ -356,6 +347,15 @@ mod tests {
             )
             .unwrap();
         assert_eq!(has_prices, 0);
+
+        let has_shell_history: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='shell_history_entries'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_shell_history, 0);
     }
 
     #[test]
@@ -371,9 +371,11 @@ mod tests {
                     "CREATE TABLE notepad_projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
                      CREATE TABLE notepad_items(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, project_name TEXT NOT NULL, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
                      CREATE TABLE agent_usage_prices(model TEXT PRIMARY KEY, input REAL NOT NULL, output REAL NOT NULL, cache_read REAL NOT NULL, cache_write REAL NOT NULL);
+                     CREATE TABLE shell_history_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, shell TEXT NOT NULL DEFAULT 'default', cwd TEXT NOT NULL DEFAULT '', command TEXT NOT NULL, cmd_lower TEXT NOT NULL, hit_count INTEGER NOT NULL DEFAULT 1, last_used_at INTEGER NOT NULL DEFAULT 0, UNIQUE(shell, command));
                      CREATE TABLE agent_usage_records(id TEXT PRIMARY KEY, source TEXT NOT NULL, session_id TEXT NOT NULL, timestamp INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, reported_cost REAL, duration_ms INTEGER, first_token_ms INTEGER);
                      INSERT INTO notepad_projects(id, name) VALUES ('p1', 'Legacy Project');
                      INSERT INTO agent_usage_prices VALUES ('gpt-5.4', 2.5, 15.0, 0.25, 0.0);
+                     INSERT INTO shell_history_entries(shell, cwd, command, cmd_lower) VALUES ('pwsh', '', 'ls', 'ls');
                      PRAGMA user_version=4;",
                 )
                 .unwrap();
@@ -408,6 +410,15 @@ mod tests {
             )
             .unwrap();
         assert_eq!(has_prices, 0);
+
+        let has_shell_history: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='shell_history_entries'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_shell_history, 0);
 
         let ids: Vec<String> = conn
             .prepare("SELECT id FROM agent_usage_records ORDER BY id")

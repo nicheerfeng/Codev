@@ -2,7 +2,6 @@
 //! Includes redundant readable keys/columns alongside primary keys for durability and direct inspection.
 
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
 use codev_db::inspect::{DbOverview, DbRowsPage, DbSqlResult};
 use codev_db::notepad::{self, NotepadSnapshot};
 use codev_db::SharedDb;
@@ -30,16 +29,6 @@ fn infer_ui_category(key: &str) -> String {
     } else {
         head.chars().take(48).collect()
     }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ShellHistoryRow {
-    pub shell: String,
-    pub cwd: String,
-    pub command: String,
-    pub hit_count: i64,
-    pub last_used_at: i64,
 }
 
 pub struct AppDb {
@@ -157,66 +146,6 @@ impl AppDb {
         }
         self.set_meta("legacy_ui_state_imported", "done")?;
         Ok(())
-    }
-
-    pub fn record_shell_command(
-        &self,
-        shell: &str,
-        cwd: &str,
-        command: &str,
-    ) -> Result<(), String> {
-        let cmd = command.trim();
-        if cmd.is_empty() {
-            return Ok(());
-        }
-        let shell_key = if shell.trim().is_empty() {
-            "default"
-        } else {
-            shell.trim()
-        };
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        self.db.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO shell_history_entries(shell, cwd, command, cmd_lower, hit_count, last_used_at)
-                 VALUES (?1, ?2, ?3, ?4, 1, ?5)
-                 ON CONFLICT(shell, command) DO UPDATE SET
-                     cwd = CASE WHEN excluded.cwd != '' THEN excluded.cwd ELSE shell_history_entries.cwd END,
-                     hit_count = shell_history_entries.hit_count + 1,
-                     last_used_at = MAX(shell_history_entries.last_used_at, excluded.last_used_at)",
-                params![shell_key, cwd.trim(), cmd, cmd.to_lowercase(), ts],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        })
-    }
-
-    pub fn load_shell_commands(&self, limit: usize) -> Result<Vec<ShellHistoryRow>, String> {
-        self.db.with_conn(|conn| {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT shell, cwd, command, hit_count, last_used_at
-                     FROM shell_history_entries
-                     ORDER BY last_used_at DESC
-                     LIMIT ?1",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([limit as i64], |r| {
-                    Ok(ShellHistoryRow {
-                        shell: r.get(0)?,
-                        cwd: r.get(1)?,
-                        command: r.get(2)?,
-                        hit_count: r.get(3)?,
-                        last_used_at: r.get(4)?,
-                    })
-                })
-                .map_err(|e| e.to_string())?;
-            rows.collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())
-        })
     }
 }
 
@@ -429,13 +358,5 @@ mod tests {
             })
             .unwrap();
         assert_eq!(cat, "dock");
-
-        db.record_shell_command("pwsh", "D:/repo", "pnpm test")
-            .unwrap();
-        db.record_shell_command("pwsh", "D:/repo", "pnpm test")
-            .unwrap();
-        let hist = db.load_shell_commands(10).unwrap();
-        assert_eq!(hist.len(), 1);
-        assert_eq!(hist[0].hit_count, 2);
     }
 }
