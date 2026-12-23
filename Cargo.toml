@@ -25,6 +25,17 @@ strip = true
 [profile.release.build-override]
 strip = false
 
+# Fast local installer profile: disables LTO and enables incremental compilation for rapid iteration.
+[profile.fast-release]
+inherits = "release"
+codegen-units = 256
+lto = "off"
+incremental = true
+opt-level = 1
+
+[profile.fast-release.build-override]
+strip = false
+
 # Optional max-compression release profile for official CI distribution builds.
 [profile.dist]
 inherits = "release"

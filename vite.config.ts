@@ -14,6 +14,8 @@ export default defineConfig({
   optimizeDeps: { entries: ["index.html", "settings.html", "mobile.html"] },
   plugins: [
     babel({
+      include: /src[\\/].*\.(tsx|jsx)$/,
+      exclude: /node_modules/,
       presets: [reactCompilerPreset({ target: "19" })],
     }),
     react(),
