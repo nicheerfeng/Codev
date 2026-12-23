@@ -2374,6 +2374,52 @@ fn pi_latest_completed_assistant_entry_skips_in_progress_turns_and_truncated_tai
     let copied_text = std::fs::read_to_string(&copied).unwrap();
     assert!(!copied_text.contains("partial-unflushed"));
     assert!(copied_text.contains("a2-tool"));
+
+    // Error retries + context_edit + empty assistant entries are skipped cleanly.
+    let retry_file = dir.path().join("error_retries.jsonl");
+    let retry_lines = [
+        json!({"type":"session","version":3,"id":"retry-id","timestamp":"2026-12-02T00:00:00.000Z","cwd":"D:/repo"}).to_string(),
+        json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"nihao"}]}}).to_string(),
+        json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"你好！我是伊娃"}]}}).to_string(),
+        json!({"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":[{"type":"text","text":"create subagent"}]}}).to_string(),
+        json!({"type":"message","id":"e1","parentId":"u2","message":{"role":"assistant","stopReason":"error","errorMessage":"HTTP 503","content":[]}}).to_string(),
+        json!({"type":"context_edit","id":"ce1","parentId":"e1","targetId":"e1","replacement":null}).to_string(),
+        json!({"type":"message","id":"e2","parentId":"ce1","message":{"role":"assistant","stopReason":"error","errorMessage":"HTTP 503","content":[]}}).to_string(),
+        json!({"type":"message","id":"a-empty","parentId":"e2","message":{"role":"assistant","stopReason":"stop","content":[]}}).to_string(),
+    ];
+    std::fs::write(&retry_file, retry_lines.join("\n")).unwrap();
+    assert_eq!(
+        super::history::pi_latest_completed_assistant_entry(&retry_file).unwrap().as_deref(),
+        Some("a1")
+    );
+}
+
+#[test]
+fn pi_history_honors_context_edit_and_keeps_historical_empty_error_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let pi_file = dir.path().join("historical-error.jsonl");
+    let lines = [
+        json!({"type":"session","version":3,"id":"s-hist"}),
+        json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"first"}]}}),
+        json!({"type":"message","id":"e1","parentId":"u1","message":{"role":"assistant","stopReason":"error","errorMessage":"HTTP 503 attempt 1","content":[]}}),
+        json!({"type":"context_edit","id":"ce1","parentId":"e1","targetId":"e1","replacement":null}),
+        json!({"type":"message","id":"e2","parentId":"ce1","message":{"role":"assistant","stopReason":"error","errorMessage":"HTTP 403 forbidden","content":[]}}),
+        json!({"type":"message","id":"u2","parentId":"e2","message":{"role":"user","content":[{"type":"text","text":"retry now"}]}}),
+        json!({"type":"message","id":"e-tail","parentId":"u2","message":{"role":"assistant","stopReason":"error","errorMessage":"HTTP 500 tail","content":[]}}),
+    ];
+    std::fs::write(
+        &pi_file,
+        lines.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n"),
+    )
+    .unwrap();
+
+    let (msgs, _) = history::read_pi(&pi_file, None).unwrap();
+    assert!(!msgs.iter().any(|m| m.text.contains("HTTP 503 attempt 1")), "context_edit must remove superseded error notice");
+    let hist_notice = msgs.iter().find(|m| m.id == "e2").expect("historical empty error must remain as notice");
+    assert_eq!(hist_notice.kind, "notice");
+    assert!(hist_notice.is_error);
+    assert!(hist_notice.text.contains("HTTP 403 forbidden"));
+    assert!(!msgs.iter().any(|m| m.text.contains("HTTP 500 tail")), "active tail error must remain suppressed in transcript");
 }
 
 #[test]
@@ -2422,6 +2468,26 @@ fn latest_completed_codex_assistant_entry_excludes_active_turn() {
     // 0 completed turns before active user message returns None
     let first_turn = vec![messages[2].clone(), messages[3].clone()];
     assert_eq!(super::acp::latest_completed_codex_assistant_entry(&first_turn), None);
+
+    // Errored assistant message before last user message is skipped.
+    let mut with_error = messages.clone();
+    with_error.insert(
+        2,
+        Message {
+            id: "a1-err".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "failed reply".into(),
+            is_error: true,
+            status: "error".into(),
+            source_event_id: Some("evt-err".into()),
+            ..Message::default()
+        },
+    );
+    assert_eq!(
+        super::acp::latest_completed_codex_assistant_entry(&with_error).as_deref(),
+        Some("evt-a1")
+    );
 }
 
 #[tokio::test]

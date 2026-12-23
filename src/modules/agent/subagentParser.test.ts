@@ -206,4 +206,13 @@ describe("splitReferences orchestration blocks", () => {
     expect(wakeupRes.subagentResult?.name).toBe("scout");
     expect(wakeupRes.text).toBe("");
   });
+
+  it("strips leading <codev-run> tag alongside trailing <codev-agent> block", () => {
+    const raw =
+      '<codev-run seq="2"/>\n你好\n\n<codev-agent>\n命令入口："codev.exe" agent help\n</codev-agent>';
+    const res = splitReferences(raw);
+    expect(res.text).toBe("你好");
+    expect(res.runSeq).toBe(2);
+    expect(res.orchestration).toBe(true);
+  });
 });

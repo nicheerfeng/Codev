@@ -195,7 +195,16 @@ impl Host {
         if !settings.workspace_session_read && !settings.workspace_session_manage {
             return Ok(());
         }
-        if !self.references.mark_ws_injected(id, &runtime.instance) {
+        let already_in_history = {
+            let state = lock(&self.state);
+            state.sessions.get(id).is_some_and(|v| {
+                super::builtin_skill::has_injected_marker_since_compaction(
+                    &v.messages,
+                    "\n\n<codev-workspace-sessions>\n",
+                )
+            })
+        };
+        if !self.references.mark_ws_injected(id, &runtime.instance) || already_in_history {
             return Ok(());
         }
         let path = super::builtin_skill::ensure_skill_file(&self.directory, "session", GUIDE).await?;
@@ -268,6 +277,21 @@ pub(super) fn body(mut text: &str) -> &str {
         }
         text = next;
     }
+}
+
+pub(super) fn display_body(text: &str) -> &str {
+    let inner = body(text);
+    if let Some(rest) = inner.strip_prefix("<codev-run seq=\"") {
+        if let Some((digits, after)) = rest.split_once("\"/>") {
+            if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                if let Some(stripped) = after.strip_prefix("\r\n").or_else(|| after.strip_prefix('\n'))
+                {
+                    return stripped;
+                }
+            }
+        }
+    }
+    inner
 }
 
 fn valid_id(id: &str) -> bool {

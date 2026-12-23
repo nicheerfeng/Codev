@@ -50,6 +50,10 @@ it("round trips reference links without displaying the host path", () => {
     text: "请核对",
     refs: [{ title: "方案", id: "acp:codex-001" }],
     browser: null,
+    orchestration: false,
+    subagentResult: null,
+    mailNotice: null,
+    runSeq: null,
   });
   const browser =
     "\n\n<codev-browser>\n仅在用户要求网页操作时使用。\n命令入口：\"codev.exe\" web tabs\n</codev-browser>";
@@ -57,11 +61,44 @@ it("round trips reference links without displaying the host path", () => {
     text: "请核对",
     refs: [{ title: "方案", id: "acp:codex-001" }],
     browser: "仅在用户要求网页操作时使用。\n命令入口：\"codev.exe\" web tabs",
+    orchestration: false,
+    subagentResult: null,
+    mailNotice: null,
+    runSeq: null,
   });
   expect(splitReferences("浏览" + browser)).toEqual({
     text: "浏览",
     refs: [],
     browser: "仅在用户要求网页操作时使用。\n命令入口：\"codev.exe\" web tabs",
+    orchestration: false,
+    subagentResult: null,
+    mailNotice: null,
+    runSeq: null,
   });
   expect(splitReferences("codev://session/123").refs).toEqual([]);
+});
+
+it("strips leading <codev-run seq=\"N\"/> prefix and preserves runSeq metadata", () => {
+  expect(splitReferences('<codev-run seq="1"/>\n你好')).toEqual({
+    text: "你好",
+    refs: [],
+    browser: null,
+    orchestration: false,
+    subagentResult: null,
+    mailNotice: null,
+    runSeq: 1,
+  });
+  expect(
+    splitReferences(
+      '<codev-run seq="2"/>\r\n你好\n\n<codev-agent>\n命令入口："codev.exe" agent help\n</codev-agent>\n\n<codev-workspace-sessions>\n命令入口："codev.exe" session help\n</codev-workspace-sessions>',
+    ),
+  ).toEqual({
+    text: "你好",
+    refs: [],
+    browser: null,
+    orchestration: true,
+    subagentResult: null,
+    mailNotice: null,
+    runSeq: 2,
+  });
 });

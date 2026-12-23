@@ -242,10 +242,44 @@ async fn workspace_session_read_and_manage_respect_switches_and_boundaries() {
         "设计方案 · 分叉*3"
     );
 
-    // Strip helper strips <codev-workspace-sessions>.
+    // Strip helper strips <codev-workspace-sessions>, display_body also strips leading <codev-run>.
     assert_eq!(
         body("hi\n\n<codev-workspace-sessions>\nentry\n</codev-workspace-sessions>"),
         "hi"
     );
+    assert_eq!(
+        body("<codev-run seq=\"1\"/>\n你好\n\n<codev-agent>\nentry\n</codev-agent>"),
+        "<codev-run seq=\"1\"/>\n你好"
+    );
+    assert_eq!(
+        display_body("<codev-run seq=\"1\"/>\n你好\n\n<codev-agent>\nentry\n</codev-agent>"),
+        "你好"
+    );
+    assert_eq!(display_body("<codev-run seq=\"2\"/>\r\nhello"), "hello");
+    host.close_all();
+}
+
+#[tokio::test]
+async fn prepare_workspace_sessions_skips_duplicate_post_compaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+    let mut s = host.orchestration_settings();
+    s.workspace_session_read = true;
+    host.set_orchestration_settings(s).unwrap();
+    let ws = host.workspace(dir.path().to_str().unwrap()).unwrap();
+    let sid = host.create(&ws.id, "pi", "ws-dedup").unwrap();
+    let (rt, _rx) = attach_runtime(&host, &sid, Wire::Pi);
+    host.update(&sid, Some(&rt.instance), |v| {
+        v.messages.push(crate::agent_host::protocol::Message {
+            id: "u1".into(),
+            kind: "message".into(),
+            role: "user".into(),
+            text: "hi\n\n<codev-workspace-sessions>\nexisting\n</codev-workspace-sessions>".into(),
+            ..Default::default()
+        });
+    });
+    let mut msg = "next".to_string();
+    host.prepare_workspace_sessions(&sid, &rt, &mut msg).await.unwrap();
+    assert_eq!(msg, "next", "must not duplicate <codev-workspace-sessions> already in history");
     host.close_all();
 }

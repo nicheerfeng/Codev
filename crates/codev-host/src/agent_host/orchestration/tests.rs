@@ -421,3 +421,83 @@ async fn spawn_fork_validates_harness_and_models_reports_supports_fork() {
 
     host.close_all();
 }
+
+#[tokio::test]
+async fn prepare_orchestration_dedups_reinjects_after_compaction_and_scopes_leaf_subagent() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::agent_host::coordinator::Host::open(
+        dir.path().to_path_buf(),
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let mut settings = host.orchestration_settings();
+    settings.enabled = true;
+    host.set_orchestration_settings(settings).unwrap();
+    let ws = host.workspace(dir.path().to_str().unwrap()).unwrap();
+    let parent = host.create(&ws.id, "pi", "parent").unwrap();
+    let (rt1, _rx1) =
+        crate::agent_host::tests::attach_runtime(&host, &parent, crate::agent_host::bridge::Wire::Pi);
+
+    // 1. Existing <codev-agent> in history skips re-injection on a fresh runtime instance.
+    host.update(&parent, Some(&rt1.instance), |v| {
+        v.messages.push(crate::agent_host::protocol::Message {
+            id: "u1".into(),
+            kind: "message".into(),
+            role: "user".into(),
+            text: "hi\n\n<codev-agent>\nexisting\n</codev-agent>".into(),
+            ..Default::default()
+        });
+    });
+    let mut msg = "next".to_string();
+    host.prepare_orchestration(&parent, &rt1, &mut msg).await.unwrap();
+    assert_eq!(msg, "next", "must skip re-injection when <codev-agent> already exists since compaction");
+
+    // 2. After a compaction notice, a fresh runtime instance re-injects <codev-agent>.
+    host.orchestration.clear_session(&parent);
+    let (rt2, _rx2) =
+        crate::agent_host::tests::attach_runtime(&host, &parent, crate::agent_host::bridge::Wire::Pi);
+    host.update(&parent, Some(&rt2.instance), |v| {
+        v.messages.push(crate::agent_host::protocol::Message {
+            id: "c1".into(),
+            kind: "notice".into(),
+            role: "system".into(),
+            text: "此处已由 Pi 压缩上下文".into(),
+            ..Default::default()
+        });
+    });
+    let mut msg2 = "after compact".to_string();
+    host.prepare_orchestration(&parent, &rt2, &mut msg2).await.unwrap();
+    assert!(msg2.contains("<codev-agent>"), "must re-inject after compaction");
+    assert!(msg2.contains("spawn [--fork]"));
+
+    // 3. Leaf subagent at max_depth receives compact mail-only notice without spawn.
+    let child = host.create(&ws.id, "pi", "leaf").unwrap();
+    host.update(&child, None, |v| {
+        v.binding.subagent = Some(crate::agent_host::protocol::SubagentMeta {
+            origin_parent_session_id: parent.clone(),
+            root_session_id: parent.clone(),
+            depth: 1, // default max_depth = 2 -> leaf
+            agent_name: "leaf".into(),
+            agent_role: None,
+            run_seq: 1,
+            completed_seq: 0,
+            delivered_seq: 0,
+            pending_summary: None,
+            last_request_id: None,
+            last_outcome: None,
+            max_cost_usd: None,
+            promoted: false,
+            adopted: false,
+            trace_id: None,
+        });
+    });
+    let (rt_child, _rx_child) =
+        crate::agent_host::tests::attach_runtime(&host, &child, crate::agent_host::bridge::Wire::Pi);
+    let mut child_msg = "task".to_string();
+    host.prepare_orchestration(&child, &rt_child, &mut child_msg).await.unwrap();
+    assert!(child_msg.contains("已达最大递归层级"));
+    assert!(child_msg.contains("agent mail"));
+    assert!(!child_msg.contains("spawn [--fork]"));
+
+    host.close_all();
+}

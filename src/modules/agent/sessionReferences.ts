@@ -66,6 +66,7 @@ const AGENT_TRAILER =
   /\r?\n\r?\n<codev-agent>\r?\n([\s\S]*?)\r?\n<\/codev-agent>\s*$/;
 const WORKSPACE_SESSIONS_TRAILER =
   /\r?\n\r?\n<codev-workspace-sessions>\r?\n([\s\S]*?)\r?\n<\/codev-workspace-sessions>\s*$/;
+const RUN_TAG_PREFIX = /^<codev-run\s+seq="(\d+)"\s*\/>\r?\n/;
 const SUBAGENT_RESULT_RE =
   /^<codev-subagent-result\s+sessionId="([^"]+)"\s+name="([^"]+)"\s+runSeq="(\d+)"\s+outcome="([^"]+)">\r?\n([\s\S]*?)\r?\n<\/codev-subagent-result>\s*$/;
 const MAIL_NOTICE_RE =
@@ -117,6 +118,7 @@ export function splitReferences(raw: string) {
   let orchestration = false;
   let subagentResult: ParsedSubagentResultNotice | null = null;
   let mailNotice: ParsedMailNotice | null = null;
+  let runSeq: number | null = null;
 
   // Strip host-injected trailing blocks BEFORE matching full-envelope notices,
   // because first-turn wakeups append <codev-agent> / <codev-workspace-sessions> after the notice.
@@ -142,6 +144,12 @@ export function splitReferences(raw: string) {
     }
   }
 
+  const runMatch = raw.match(RUN_TAG_PREFIX);
+  if (runMatch) {
+    runSeq = Number(runMatch[1]);
+    raw = raw.slice(runMatch[0].length);
+  }
+
   const resultMatch = raw.trim().match(SUBAGENT_RESULT_RE);
   if (resultMatch) {
     subagentResult = {
@@ -151,7 +159,7 @@ export function splitReferences(raw: string) {
       outcome: resultMatch[4],
       summary: resultMatch[5].trim(),
     };
-    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice, runSeq };
   }
 
   const mailMatch = raw.trim().match(MAIL_NOTICE_RE);
@@ -164,21 +172,21 @@ export function splitReferences(raw: string) {
       hop: Number(mailMatch[5]),
       body: mailMatch[6].trim(),
     };
-    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice, runSeq };
   }
   const marker = "\n\n<codev-references>\n";
   const end = raw.trimEnd().replace(/\r\n/g, "\n");
   const at = end.lastIndexOf(marker);
   const refs: SessionReference[] = [];
   if (at < 0 || !end.endsWith("\n</codev-references>"))
-    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice };
+    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice, runSeq };
   const lines = end.slice(at + marker.length).split("\n");
   if (!lines[lines.length - 2]?.startsWith("Read-only history. Use "))
-    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice };
+    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice, runSeq };
   for (const line of lines.slice(0, -2)) {
     const match = line.match(/^\[([^\]]*)\]\(codev:\/\/session\/([\w:.-]+)\)$/);
-    if (!match) return { text: raw, refs: [], browser, orchestration, subagentResult, mailNotice };
+    if (!match) return { text: raw, refs: [], browser, orchestration, subagentResult, mailNotice, runSeq };
     refs.push({ title: match[1], id: match[2] });
   }
-  return { text: end.slice(0, at), refs, browser, orchestration, subagentResult, mailNotice };
+  return { text: end.slice(0, at), refs, browser, orchestration, subagentResult, mailNotice, runSeq };
 }

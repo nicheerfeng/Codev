@@ -631,14 +631,55 @@ fn build_pi_chain_messages(
     line_offset: usize,
 ) -> Vec<Message> {
     let mut messages: Vec<Message> = vec![];
-    for (id, line_idx, entry) in chain {
+    let last_user_idx = chain.iter().rposition(|(_, _, entry)| {
+        entry
+            .get("message")
+            .and_then(|v| v.get("role"))
+            .and_then(Value::as_str)
+            == Some("user")
+    });
+    for (idx, (id, line_idx, entry)) in chain.iter().enumerate() {
         let entry_ts = parse_timestamp_ms(entry.get("timestamp"));
-        if let Some(value) = entry.get("message") {
-            for mut part in message_parts_with_line(value, id, Some(line_offset + *line_idx)) {
-                if part.created_at == 0 {
-                    part.created_at = entry_ts;
+        if text(entry, "type") == "context_edit" {
+            if entry.get("replacement").is_none_or(Value::is_null) {
+                let target = text(entry, "targetId");
+                if !target.is_empty() {
+                    messages.retain(|m| {
+                        m.source_event_id.as_deref() != Some(target.as_str()) && m.id != target
+                    });
                 }
-                push_with_tool_merge(&mut messages, part);
+            }
+        } else if let Some(value) = entry.get("message") {
+            let parts = message_parts_with_line(value, id, Some(line_offset + *line_idx));
+            if parts.is_empty() && value.get("role").and_then(Value::as_str) == Some("assistant") {
+                if let Some(err_msg) = value
+                    .get("errorMessage")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    if last_user_idx.is_some_and(|u| idx < u) {
+                        messages.push(Message {
+                            id: id.clone(),
+                            kind: "notice".into(),
+                            role: "system".into(),
+                            text: err_msg.to_string(),
+                            is_error: true,
+                            status: "error".into(),
+                            created_at: entry_ts,
+                            raw_kind: "error_notice".into(),
+                            source_event_id: Some(id.clone()),
+                            ..Message::default()
+                        });
+                    }
+                }
+            } else {
+                for mut part in parts {
+                    if part.created_at == 0 {
+                        part.created_at = entry_ts;
+                    }
+                    push_with_tool_merge(&mut messages, part);
+                }
             }
         } else if text(entry, "type") == "compaction" {
             messages.push(Message {
@@ -1015,7 +1056,40 @@ fn is_completed_pi_assistant_entry(entry: &Value) -> bool {
         return false;
     }
     let stop_reason = msg.get("stopReason").and_then(Value::as_str).unwrap_or_default();
-    if matches!(stop_reason, "toolUse" | "aborted") {
+    if matches!(stop_reason, "toolUse" | "aborted" | "error") {
+        return false;
+    }
+    if msg
+        .get("errorMessage")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty())
+    {
+        return false;
+    }
+    let has_content = msg.get("content").is_some_and(|content| {
+        if !content_text(content).trim().is_empty() {
+            return true;
+        }
+        content.as_array().is_some_and(|parts| {
+            parts.iter().any(|part| {
+                if matches!(
+                    part.get("type").and_then(Value::as_str),
+                    Some("toolCall" | "tool_use")
+                ) {
+                    return false;
+                }
+                if part.get("type").and_then(Value::as_str) == Some("thinking") {
+                    return part
+                        .get("thinking")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.trim().is_empty());
+                }
+                normalize_image_value(part).is_some()
+            })
+        })
+    });
+    if !has_content {
         return false;
     }
     if let Some(parts) = msg.get("content").and_then(Value::as_array) {
