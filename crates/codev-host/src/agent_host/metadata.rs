@@ -13,6 +13,14 @@ impl MetadataStore {
         Ok(Self { connection })
     }
 
+    pub fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
+    pub fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.connection
+    }
+
     pub fn workspaces(&self) -> Result<Vec<Workspace>, String> {
         workspaces_on(&self.connection)
     }

@@ -210,6 +210,14 @@ export function SubagentChildList({
                     {child.pinned ? "· " : ""}
                     {displayName}
                   </span>
+                  {(child.unreadMail ?? 0) > 0 && (
+                    <span
+                      title={`${child.unreadMail} 条未读邮件`}
+                      className="shrink-0 rounded-full bg-sky-500/15 px-1 py-px text-[9px] text-sky-600 dark:text-sky-400 tabular-nums"
+                    >
+                      ✉ {child.unreadMail}
+                    </span>
+                  )}
                   {meta?.agentRole && (
                     <span className="shrink-0 truncate max-w-16 rounded bg-muted px-1 py-px text-[9px]">
                       {meta.agentRole}

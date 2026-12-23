@@ -38,12 +38,17 @@ import {
   type SearchTarget,
 } from "./SearchInline";
 
+export type HeaderPanelToggle = {
+  kind: "workspace" | "dock";
+  collapsed?: boolean;
+  onToggle: () => void;
+};
+
 type Props = {
-  onToggleSidebar: () => void;
+  leftPanelToggle: HeaderPanelToggle;
+  rightPanelToggle: HeaderPanelToggle;
   dockNotepad?: boolean;
   onOpenSettings: () => void;
-  terminalPanelCollapsed: boolean;
-  onToggleTerminalPanel: () => void;
   searchTarget: SearchTarget;
   searchRef: RefObject<SearchInlineHandle | null>;
   openFileTabs: Tab[];
@@ -51,6 +56,57 @@ type Props = {
   onSelectFile: (id: number) => void;
   onOpenWebUrl: (url: string) => void;
 };
+
+type PanelToggleDescriptor = {
+  icon: typeof FolderTreeIcon;
+  iconSize: number;
+  title: (collapsed: boolean, t: ReturnType<typeof useT>) => string;
+  ariaLabel: (collapsed: boolean, t: ReturnType<typeof useT>) => string;
+};
+
+const PANEL_TOGGLE_DESCRIPTORS: Record<
+  HeaderPanelToggle["kind"],
+  PanelToggleDescriptor
+> = {
+  workspace: {
+    icon: FolderTreeIcon,
+    iconSize: 16,
+    title: () => "多根工作区",
+    ariaLabel: (_collapsed, t) => t("Toggle sidebar"),
+  },
+  dock: {
+    icon: TerminalIcon,
+    iconSize: 15,
+    title: (collapsed, t) =>
+      t(collapsed ? "Show plugin panel" : "Hide plugin panel"),
+    ariaLabel: (collapsed, t) =>
+      t(collapsed ? "Show plugin panel" : "Hide plugin panel"),
+  },
+};
+
+function HeaderPanelToggleButton({ toggle }: { toggle: HeaderPanelToggle }) {
+  const t = useT();
+  const meta = PANEL_TOGGLE_DESCRIPTORS[toggle.kind];
+  const collapsed = Boolean(toggle.collapsed);
+  const title = meta.title(collapsed, t);
+  const ariaLabel = meta.ariaLabel(collapsed, t);
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+      onClick={toggle.onToggle}
+      title={title}
+      aria-label={ariaLabel}
+    >
+      <HugeiconsIcon
+        icon={meta.icon}
+        size={meta.iconSize}
+        strokeWidth={1.75}
+      />
+    </Button>
+  );
+}
 
 const COMPACT_WIDTH = 720;
 
@@ -317,11 +373,10 @@ function WebUrlLauncher({
 }
 
 export function Header({
-  onToggleSidebar,
+  leftPanelToggle,
+  rightPanelToggle,
   dockNotepad = false,
   onOpenSettings,
-  terminalPanelCollapsed,
-  onToggleTerminalPanel,
   searchTarget,
   searchRef,
   openFileTabs,
@@ -365,16 +420,7 @@ export function Header({
         }`}
       >
         <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            onClick={onToggleSidebar}
-            title="多根工作区"
-            aria-label={t("Toggle sidebar")}
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <HugeiconsIcon icon={FolderTreeIcon} size={16} strokeWidth={1.75} />
-          </Button>
+          <HeaderPanelToggleButton toggle={leftPanelToggle} />
           {dockNotepad && <NotepadHeaderButton />}
         </div>
 
@@ -398,24 +444,7 @@ export function Header({
           <UpdateNotice />
           {settingsButton}
 
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-            onClick={onToggleTerminalPanel}
-            title={t(
-              terminalPanelCollapsed
-                ? "Show plugin panel"
-                : "Hide plugin panel",
-            )}
-            aria-label={t(
-              terminalPanelCollapsed
-                ? "Show plugin panel"
-                : "Hide plugin panel",
-            )}
-          >
-            <HugeiconsIcon icon={TerminalIcon} size={15} strokeWidth={1.75} />
-          </Button>
+          <HeaderPanelToggleButton toggle={rightPanelToggle} />
 
           {USE_CUSTOM_WINDOW_CONTROLS && (
             <>

@@ -171,7 +171,7 @@ export function PiModelsPanel({
     setMessage(
       result.catalogError
         ? `已保存，但模型目录刷新失败：${result.catalogError}`
-        : "已保存，Pi 和 Pi Rust 的模型列表已更新；正在生成的回合不受影响，新请求前会加载所选模型的最新配置",
+        : "已保存（Pi / Pi Rust 新请求生效）",
     );
   };
 
@@ -311,7 +311,7 @@ export function PiModelsPanel({
       <SettingSectionHeader
         title="服务商与模型配置"
         count={draft.providers.length}
-        description="编辑 ~/.pi/agent/models.json 的服务商与模型清单，新启动或重连 Pi 会话后生效。"
+        description="~/.pi/agent/models.json · 新会话或重连生效"
         actions={
           <>
             <Button

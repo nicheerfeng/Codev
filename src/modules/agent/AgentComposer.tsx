@@ -15,7 +15,13 @@ import {
 import { VoiceInputButton } from "@/modules/voice";
 import { BrowserGrantButton, BrowserNotice, resolveBrowserGrantForSend, useThreadBrowser } from "./BrowserControls";
 import { SessionReferences } from "./SessionReferenceChips";
-import { mergeReferences, referenceChoices, referenceTrigger, splitReferences } from "./sessionReferences";
+import {
+  formatSpecialNoticePreview,
+  mergeReferences,
+  referenceChoices,
+  referenceTrigger,
+  splitReferences,
+} from "./sessionReferences";
 import { SkillMentionInput } from "@/modules/agent/SkillMentionInput";
 import { ZoomableImage } from "@/modules/reader";
 import {
@@ -774,8 +780,14 @@ export function AgentComposer({ session }: { session: SessionView }) {
                   )}
                   <span>
                     {item.sessionRefs?.map((r) => `@${r.title} `)}
-                    {item.text ||
-                      (item.imageCount ? `图片附件 (${item.imageCount})` : "")}
+                    {(() => {
+                      const parsed = splitReferences(item.text);
+                      return (
+                        formatSpecialNoticePreview(parsed) ||
+                        parsed.text ||
+                        (item.imageCount ? `图片附件 (${item.imageCount})` : "")
+                      );
+                    })()}
                   </span>
                 </div>
                 <div className="agent-queue-actions">

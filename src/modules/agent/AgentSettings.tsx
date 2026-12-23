@@ -8,7 +8,6 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { cn } from "@/lib/utils";
-import { usePreferencesStore } from "@/modules/settings";
 import { VoiceSettingsPanel } from "@/modules/voice";
 import { HOST_OPS, type HostOperation, onHostEvent } from "@/shared/host-rpc";
 import {
@@ -16,7 +15,6 @@ import {
   SettingRow,
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
-import { useWorkspaceOrganization } from "@/shared/workspace-org";
 import { AgentSettingsNavigation, AgentSettingsTabs, HARNESS_PANELS } from "./AgentSettingsNavigation";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
 import { BuiltinSkillsPanel } from "./BuiltinSkillsPanel";
@@ -43,7 +41,6 @@ import { PiAssetsPanel } from "./PiAssetsPanel";
 import { PiModelsPanel } from "./PiModelsPanel";
 import { PiRustSettingsPanel } from "./PiRustSettingsPanel";
 import {
-  matchAgentProjectColors,
   setAgentProjectColorSyncEnabled,
   useAgentProjectColorSyncEnabled,
 } from "./projectColors";
@@ -127,14 +124,6 @@ export function AgentSettings({
   const [antigravityAgentsDraft, setAntigravityAgentsDraft] = useState("");
   const reminderPrefs = useAgentReminderPreferences();
   const projectColorSyncEnabled = useAgentProjectColorSyncEnabled();
-  const workspaces = useAgentStore((s) => s.workspaces);
-  const explorerRoots = usePreferencesStore((s) => s.workspaceRoots);
-  const explorerOrganization = useWorkspaceOrganization();
-  const matchedProjectCount = matchAgentProjectColors(
-    workspaces,
-    explorerRoots,
-    explorerOrganization,
-  ).matchedCount;
   const [pair, setPair] = useState<Pairing | null>(null);
   const [qr, setQr] = useState("");
   const [address, setAddress] = useState("");
@@ -339,12 +328,11 @@ export function AgentSettings({
   const headerInfo = (() => {
     switch (panel) {
       case "pi":
-        return { title: "Pi", subtitle: "原生 RPC 与扩展生态配置" };
+        return { title: "Pi", subtitle: "原生 RPC" };
       case "pi-rust":
         return {
           title: "Pi Rust",
-          subtitle:
-            "Windows x64 运行器，独立配置目录并单向同步 Pi 模型（登录已禁用）",
+          subtitle: "独立配置目录 · 同步 Pi 模型",
         };
       case "acp:codex":
         return { title: "Codex", subtitle: "OpenAI Codex CLI (ACP)" };
@@ -354,9 +342,9 @@ export function AgentSettings({
           subtitle: "Google Antigravity CLI (ACP)",
         };
       case "general":
-        return { title: "通用设置", subtitle: "桌面通知、项目外观与语音配置" };
+        return { title: "通用设置", subtitle: "" };
       case "evolution":
-        return { title: "无限进化", subtitle: "远程连接、浏览器、子代理编排与内置技能" };
+        return { title: "无限进化", subtitle: "博采众长，优而进之" };
       default:
         return { title: "Agent 设置", subtitle: "" };
     }
@@ -614,15 +602,12 @@ export function AgentSettings({
 
                 {panel === "general" && generalTab === "prefs" && (
                   <section className="space-y-4">
-                    <SettingSectionHeader
-                      title="提醒"
-                      description="整合任务栏角标、提示音与桌面通知提醒，默认全部开启。"
-                    />
+                    <SettingSectionHeader title="提醒" />
                     <SettingCard>
                       <SettingRow
                         htmlFor="agent-badge-switch"
                         title="任务栏待读角标"
-                        description="在应用图标右下角及 Agent 标签页显示已完成、尚未查看的代理任务数量。"
+                        description="图标与标签页显示未读任务数"
                         control={
                           <Switch
                             id="agent-badge-switch"
@@ -636,7 +621,7 @@ export function AgentSettings({
                       <SettingRow
                         htmlFor="agent-sound-switch"
                         title="完成与确认提示音"
-                        description="当会话在后台结束、失败或等待操作确认时播放轻柔提示音，方便佩戴耳机时感知。"
+                        description="后台结束、失败或等待确认时播放提示音"
                         control={
                           <>
                             <Button
@@ -661,8 +646,8 @@ export function AgentSettings({
                       />
                       <SettingRow
                         htmlFor="agent-notify-switch"
-                        title="右下角桌面通知弹窗"
-                        description="当窗口未聚焦、Agent 完成当前回合或等待确认时在系统右下角发送桌面通知提醒。"
+                        title="桌面通知"
+                        description="窗口未聚焦时推送系统通知"
                         control={
                           <Switch
                             id="agent-notify-switch"
@@ -679,25 +664,12 @@ export function AgentSettings({
 
                 {panel === "general" && generalTab === "prefs" && (
                   <section className="space-y-4">
-                    <SettingSectionHeader
-                      title="项目外观"
-                      description="与左侧工作区文件夹配色保持视觉呼应，仅匹配同名项目。"
-                    />
+                    <SettingSectionHeader title="项目外观" />
                     <SettingCard>
                       <SettingRow
                         htmlFor="agent-project-color-sync-switch"
                         title="同步左侧工作区颜色"
-                        description={
-                          <span>
-                            开启后，仅将名称完全一致的左侧工作区文件夹颜色柔和同步到
-                            Agent 项目图标。
-                            {projectColorSyncEnabled && (
-                              <span className="ml-1 text-foreground/80">
-                                当前已匹配 {matchedProjectCount} 个同名项目。
-                              </span>
-                            )}
-                          </span>
-                        }
+                        description="同名项目复用左侧文件夹配色"
                         control={
                           <Switch
                             id="agent-project-color-sync-switch"

@@ -83,7 +83,11 @@ import { SessionReferences } from "./SessionReferenceChips";
 import { SubagentInvocationCard } from "./SubagentInvocationCard";
 import { parseSubagentToolCall } from "./subagentParser";
 import { useT } from "@/lib/i18n";
-import { splitReferences } from "./sessionReferences";
+import {
+  formatSpecialNoticePreview,
+  mailKindLabel,
+  splitReferences,
+} from "./sessionReferences";
 import {
   isBusy,
   isChatWorkspace,
@@ -481,6 +485,33 @@ const Message = memo(function Message({
   }
   const user = message.role === "user";
   const referenced = user ? splitReferences(message.text) : null;
+  if (referenced?.mailNotice) {
+    const mail = referenced.mailNotice;
+    const kindLabel = mailKindLabel(mail.kind);
+    return (
+      <div
+        data-agent-message-id={message.id}
+        className="my-1.5 rounded-md border border-sky-500/30 bg-sky-500/5 px-3 py-2 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-foreground">{mail.fromName}</span>
+          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-400">
+            {kindLabel}
+          </span>
+          {mail.hop > 0 && (
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              hop {mail.hop}
+            </span>
+          )}
+        </div>
+        {mail.body && (
+          <p className="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-[11px] text-muted-foreground">
+            {mail.body}
+          </p>
+        )}
+      </div>
+    );
+  }
   if (referenced?.subagentResult) {
     const res = referenced.subagentResult;
     const failedResult =
@@ -1123,6 +1154,12 @@ export function AgentTranscript({
   const sessionWorkspace = useAgentStore((s) =>
     s.workspaces.find((w) => w.id === session.workspaceId),
   );
+  const parentTitle = useAgentStore((s) => {
+    const pid = session.subagent?.originParentSessionId;
+    if (!pid) return "";
+    const parent = s.sessions[pid];
+    return parent?.subagent?.agentName || parent?.title || pid.slice(-6);
+  });
   const chatMode = isChatWorkspace(sessionWorkspace);
   const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled) && !chatMode;
   const cwd = sessionWorkspace?.cwd ?? "";
@@ -1473,14 +1510,18 @@ export function AgentTranscript({
     () =>
       session.messages
         .filter((m) => m.role === "user" && m.kind === "message")
-        .map((m, idx) => ({
-          id: m.id,
-          index: idx + 1,
-          label:
-            splitReferences(m.text).text.replace(/\s+/g, " ").trim() ||
-            `提问 ${idx + 1}`,
-          time: formatTurnNavTime(m.createdAt),
-        })),
+        .map((m, idx) => {
+          const parsed = splitReferences(m.text);
+          return {
+            id: m.id,
+            index: idx + 1,
+            label:
+              formatSpecialNoticePreview(parsed) ||
+              parsed.text.replace(/\s+/g, " ").trim() ||
+              `提问 ${idx + 1}`,
+            time: formatTurnNavTime(m.createdAt),
+          };
+        }),
     [session.messages],
   );
   const userTurnsRef = useRef(userTurns);
@@ -1780,7 +1821,7 @@ export function AgentTranscript({
               {session.subagent && !session.subagent.promoted && (
                 <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-muted/40 px-3 py-1.5 text-xs">
                   <span className="text-muted-foreground">
-                    {t("Subagent of")} · <strong className="text-foreground">{session.subagent.agentName}</strong>
+                    {t("Subagent of")} · <strong className="text-foreground">{parentTitle}</strong>
                   </span>
                   <div className="ml-auto flex items-center gap-1.5">
                     <Button

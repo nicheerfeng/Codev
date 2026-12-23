@@ -4,6 +4,7 @@
 //! behind a single WAL-enabled connection configuration and monotonic `PRAGMA user_version`
 //! migrations, ensuring read queries never run DDL or seed writes.
 
+pub mod mailbox;
 pub mod notepad;
 
 use rusqlite::{params, Connection};
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const DB_FILENAME: &str = "codev.sqlite3";
 
@@ -204,6 +205,8 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
 
+    tx.execute_batch(mailbox::CREATE_MAILBOX_SQL)
+        .map_err(|e| e.to_string())?;
     ensure_notepad_columns(&tx)?;
 
     // Reference rates per million tokens, seeded once on migration to SCHEMA_VERSION.

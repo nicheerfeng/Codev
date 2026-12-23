@@ -68,6 +68,8 @@ const WORKSPACE_SESSIONS_TRAILER =
   /\r?\n\r?\n<codev-workspace-sessions>\r?\n([\s\S]*?)\r?\n<\/codev-workspace-sessions>\s*$/;
 const SUBAGENT_RESULT_RE =
   /^<codev-subagent-result\s+sessionId="([^"]+)"\s+name="([^"]+)"\s+runSeq="(\d+)"\s+outcome="([^"]+)">\r?\n([\s\S]*?)\r?\n<\/codev-subagent-result>\s*$/;
+const MAIL_NOTICE_RE =
+  /^<codev-mail\s+id="([^"]+)"\s+from="([^"]+)"\s+fromName="([^"]*)"\s+kind="([^"]+)"\s+hop="(\d+)">\r?\n([\s\S]*?)\r?\n<\/codev-mail>\s*$/;
 
 export type ParsedSubagentResultNotice = {
   sessionId: string;
@@ -77,23 +79,47 @@ export type ParsedSubagentResultNotice = {
   summary: string;
 };
 
+export type ParsedMailNotice = {
+  id: string;
+  from: string;
+  fromName: string;
+  kind: string;
+  hop: number;
+  body: string;
+};
+
+export function mailKindLabel(kind: string): string {
+  return kind === "ask"
+    ? "跨会话提问"
+    : kind === "reply"
+      ? "回复"
+      : kind === "unknown"
+        ? "待确认"
+        : "来信";
+}
+
+export function formatSpecialNoticePreview(parsed: {
+  mailNotice: ParsedMailNotice | null;
+  subagentResult: ParsedSubagentResultNotice | null;
+}): string {
+  if (parsed.mailNotice) {
+    return `来自 ${parsed.mailNotice.fromName} 的${mailKindLabel(parsed.mailNotice.kind)}`;
+  }
+  if (parsed.subagentResult) {
+    const r = parsed.subagentResult;
+    return `${r.name} #${r.runSeq} (${r.outcome})`;
+  }
+  return "";
+}
+
 export function splitReferences(raw: string) {
   let browser: string | null = null;
   let orchestration = false;
   let subagentResult: ParsedSubagentResultNotice | null = null;
+  let mailNotice: ParsedMailNotice | null = null;
 
-  const resultMatch = raw.trim().match(SUBAGENT_RESULT_RE);
-  if (resultMatch) {
-    subagentResult = {
-      sessionId: resultMatch[1],
-      name: resultMatch[2],
-      runSeq: Number(resultMatch[3]),
-      outcome: resultMatch[4],
-      summary: resultMatch[5].trim(),
-    };
-    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult };
-  }
-
+  // Strip host-injected trailing blocks BEFORE matching full-envelope notices,
+  // because first-turn wakeups append <codev-agent> / <codev-workspace-sessions> after the notice.
   let changed = true;
   while (changed) {
     changed = false;
@@ -115,19 +141,44 @@ export function splitReferences(raw: string) {
       changed = true;
     }
   }
+
+  const resultMatch = raw.trim().match(SUBAGENT_RESULT_RE);
+  if (resultMatch) {
+    subagentResult = {
+      sessionId: resultMatch[1],
+      name: resultMatch[2],
+      runSeq: Number(resultMatch[3]),
+      outcome: resultMatch[4],
+      summary: resultMatch[5].trim(),
+    };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice };
+  }
+
+  const mailMatch = raw.trim().match(MAIL_NOTICE_RE);
+  if (mailMatch) {
+    mailNotice = {
+      id: mailMatch[1],
+      from: mailMatch[2],
+      fromName: mailMatch[3] || mailMatch[2].slice(-6),
+      kind: mailMatch[4],
+      hop: Number(mailMatch[5]),
+      body: mailMatch[6].trim(),
+    };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice };
+  }
   const marker = "\n\n<codev-references>\n";
   const end = raw.trimEnd().replace(/\r\n/g, "\n");
   const at = end.lastIndexOf(marker);
   const refs: SessionReference[] = [];
   if (at < 0 || !end.endsWith("\n</codev-references>"))
-    return { text: raw, refs, browser, orchestration, subagentResult };
+    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice };
   const lines = end.slice(at + marker.length).split("\n");
   if (!lines[lines.length - 2]?.startsWith("Read-only history. Use "))
-    return { text: raw, refs, browser, orchestration, subagentResult };
+    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice };
   for (const line of lines.slice(0, -2)) {
     const match = line.match(/^\[([^\]]*)\]\(codev:\/\/session\/([\w:.-]+)\)$/);
-    if (!match) return { text: raw, refs: [], browser, orchestration, subagentResult };
+    if (!match) return { text: raw, refs: [], browser, orchestration, subagentResult, mailNotice };
     refs.push({ title: match[1], id: match[2] });
   }
-  return { text: end.slice(0, at), refs, browser, orchestration, subagentResult };
+  return { text: end.slice(0, at), refs, browser, orchestration, subagentResult, mailNotice };
 }

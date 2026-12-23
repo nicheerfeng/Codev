@@ -187,6 +187,9 @@ pub struct SubagentMeta {
     pub promoted: bool,
     #[serde(default)]
     pub adopted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trace_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -208,6 +211,8 @@ pub struct OrchestrationSettings {
     pub workspace_session_manage: bool,
     #[serde(default)]
     pub allow_subagent_browser: bool,
+    #[serde(default)]
+    pub allow_cross_workspace_mail: bool,
 }
 
 impl Default for OrchestrationSettings {
@@ -221,6 +226,7 @@ impl Default for OrchestrationSettings {
             workspace_session_read: false,
             workspace_session_manage: false,
             allow_subagent_browser: false,
+            allow_cross_workspace_mail: false,
         }
     }
 }

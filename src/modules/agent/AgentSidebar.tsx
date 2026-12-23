@@ -1003,6 +1003,14 @@ export function AgentSidebar({
                 </span>
               </button>
             )}
+            {renaming !== session.id && (session.unreadMail ?? 0) > 0 && (
+              <span
+                title={`${session.unreadMail} 条未读邮件`}
+                className="mr-1 shrink-0 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] leading-none text-sky-600 dark:text-sky-400 tabular-nums"
+              >
+                ✉ {session.unreadMail}
+              </span>
+            )}
             {renaming !== session.id && childList.length > 0 && (
               <SubagentParentCapsule
                 childrenSessions={childList}

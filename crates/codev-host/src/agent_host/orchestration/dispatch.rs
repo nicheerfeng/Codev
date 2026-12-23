@@ -98,6 +98,9 @@ async fn dispatch(
             | AgentCommand::Rename { .. }
             | AgentCommand::Stop { .. }
             | AgentCommand::Archive { .. }
+            | AgentCommand::MailSend { .. }
+            | AgentCommand::MailAsk { .. }
+            | AgentCommand::MailReply { .. }
     );
     if is_write && parent_rt.device_read_only.load(Ordering::Acquire) {
         return Err(forbidden("当前远端设备为只读模式，禁止写向编排操作"));
@@ -157,9 +160,44 @@ async fn dispatch(
         AgentCommand::Rename { target, name, role } => {
             handle_rename(&host, &parent_id, &target, name, role).await
         }
-        AgentCommand::Stop { target } => handle_stop(&host, &parent_id, &target).await,
+        AgentCommand::Stop { target, tree } => {
+            handle_stop(&host, &parent_id, &target, tree).await
+        }
         AgentCommand::Archive { target, unarchive } => {
             handle_archive(&host, &parent_id, &target, unarchive)
+        }
+        AgentCommand::MailSend {
+            target,
+            wake,
+            hop,
+            request_id,
+            message,
+        } => {
+            super::mailbox::handle_mail_send(&host, &parent_id, &target, wake, hop, request_id, message)
+                .await
+        }
+        AgentCommand::MailAsk {
+            target,
+            timeout_ms,
+            request_id,
+            message,
+        } => {
+            super::mailbox::handle_mail_ask(
+                &host,
+                &parent_id,
+                &parent_rt,
+                &target,
+                timeout_ms,
+                request_id,
+                message,
+            )
+            .await
+        }
+        AgentCommand::MailReply { msg_id, message } => {
+            super::mailbox::handle_mail_reply(&host, &parent_id, &msg_id, message)
+        }
+        AgentCommand::MailInbox { unread_only, limit } => {
+            super::mailbox::handle_mail_inbox(&host, &parent_id, unread_only, limit)
         }
     };
     result.map(Json).map_err(bad)
@@ -271,7 +309,7 @@ async fn handle_spawn(
         }
         None => None,
     };
-    let (parent_harness, parent_root_id, parent_depth) = lock(&host.state)
+    let (parent_harness, parent_root_id, parent_depth, trace_id) = lock(&host.state)
         .sessions
         .get(parent_id)
         .map(|v| {
@@ -282,7 +320,13 @@ async fn handle_spawn(
                 .map(|m| m.root_session_id.clone())
                 .unwrap_or_else(|| parent_id.to_string());
             let depth = v.binding.subagent.as_ref().map(|m| m.depth).unwrap_or(0);
-            (v.binding.harness_id.clone(), root, depth)
+            let trace = v
+                .binding
+                .subagent
+                .as_ref()
+                .and_then(|m| m.trace_id.clone())
+                .unwrap_or_else(new_id);
+            (v.binding.harness_id.clone(), root, depth, trace)
         })
         .ok_or("父会话不存在")?;
     let target_harness = harness_override
@@ -343,7 +387,7 @@ async fn handle_spawn(
                         count += 1;
                     }
                 }
-                if v.busy() {
+                if v.busy() && !host.orchestration.is_yielding(&v.binding.id) {
                     active_workers += 1;
                 }
             }
@@ -408,6 +452,7 @@ async fn handle_spawn(
             max_cost_usd: resolved_cost,
             promoted: false,
             adopted: false,
+            trace_id: Some(trace_id.clone()),
         }),
     };
     {
@@ -449,6 +494,7 @@ async fn handle_spawn(
         "harnessId": target_harness,
         "model": model_id,
         "accessMode": access_mode,
+        "traceId": trace_id,
         "state": "working",
     });
     if let Some(req_id) = request_id.as_deref() {
@@ -523,6 +569,8 @@ async fn handle_wait(
     for t in targets {
         child_ids.push(resolve_child(host, parent_id, t)?);
     }
+    let _edge_guard = host.orchestration.register_wait_edges(parent_id, &child_ids)?;
+    let _yield_guard = host.orchestration.enter_yield(parent_id);
     let guard = host.orchestration.register_wait(parent_id, &child_ids);
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
     loop {
@@ -661,25 +709,71 @@ async fn handle_rename(
     }))
 }
 
-async fn handle_stop(host: &Arc<Host>, parent_id: &str, target: &str) -> Result<Value, String> {
-    let child_id = resolve_child(host, parent_id, target)?;
-    let maybe_rt = lock(&host.runtimes).get(&child_id).cloned();
+async fn stop_single_session(host: &Arc<Host>, child_id: &str) -> Result<(), String> {
+    let maybe_rt = lock(&host.runtimes).get(child_id).cloned();
     if let Some(runtime) = maybe_rt {
-        host.adapter_cancel_turn(&child_id, runtime).await?;
+        host.adapter_cancel_turn(child_id, runtime).await?;
     }
     {
         let mut state = lock(&host.state);
-        if let Some(view) = state.sessions.get_mut(&child_id) {
+        if let Some(view) = state.sessions.get_mut(child_id) {
             if let Some(m) = view.binding.subagent.as_mut() {
                 m.last_outcome = Some(RunOutcome::Cancelled);
             }
-            state.dirty.insert(child_id.clone());
+            state.dirty.insert(child_id.to_string());
             state.global_dirty = true;
         }
     }
-    let _ = host.persist(&child_id);
-    host.orchestration.notify_settled(&child_id);
-    Ok(json!({ "sessionId": child_id, "stopped": true }))
+    let _ = host.persist(child_id);
+    host.orchestration.notify_settled(child_id);
+    Ok(())
+}
+
+async fn handle_stop(
+    host: &Arc<Host>,
+    parent_id: &str,
+    target: &str,
+    tree: bool,
+) -> Result<Value, String> {
+    if !tree {
+        let child_id = resolve_child(host, parent_id, target)?;
+        stop_single_session(host, &child_id).await?;
+        return Ok(json!({ "sessionId": child_id, "stopped": true }));
+    }
+    let target_ids: Vec<String> = {
+        let maybe_child = resolve_child(host, parent_id, target).ok();
+        let state = lock(&host.state);
+        let match_trace = maybe_child
+            .as_deref()
+            .and_then(|cid| state.sessions.get(cid))
+            .and_then(|v| v.binding.subagent.as_ref())
+            .and_then(|m| m.trace_id.clone())
+            .unwrap_or_else(|| target.to_string());
+        let mut ids: Vec<String> = state
+            .sessions
+            .values()
+            .filter(|v| {
+                v.binding
+                    .subagent
+                    .as_ref()
+                    .and_then(|m| m.trace_id.as_deref())
+                    == Some(match_trace.as_str())
+            })
+            .map(|v| v.binding.id.clone())
+            .collect();
+        if ids.is_empty() {
+            if let Some(cid) = maybe_child {
+                ids.push(cid);
+            } else {
+                return Err(format!("未找到匹配的子代理或协作链：{target}"));
+            }
+        }
+        ids
+    };
+    for cid in &target_ids {
+        let _ = stop_single_session(host, cid).await;
+    }
+    Ok(json!({ "stopped": true, "tree": true, "stoppedSessionIds": target_ids }))
 }
 
 fn handle_archive(

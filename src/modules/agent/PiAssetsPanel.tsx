@@ -69,11 +69,6 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
       <SettingSectionHeader
         title={title}
         count={items.length}
-        description={
-          kind === "skills"
-            ? "Pi 工作区与全局技能目录清单。"
-            : "管理已安装的 Pi 扩展包，或一键安装常用推荐插件。"
-        }
         actions={
           <>
             {kind === "plugins" && (

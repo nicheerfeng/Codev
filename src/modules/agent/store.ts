@@ -349,6 +349,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     workspaceSessionRead: false,
     workspaceSessionManage: false,
     allowSubagentBrowser: false,
+    allowCrossWorkspaceMail: false,
   },
   setOrchestrationSettings: async (next) => {
     const merged = { ...get().orchestrationSettings, ...next };

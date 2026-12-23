@@ -291,8 +291,8 @@ export function PiRustSettingsPanel() {
         />
         {ready && (
           <SettingRow
-            title="加入项目与聊天快捷新建"
-            description="在项目名称与聊天栏旁显示 Pi Rust 新建会话按钮。"
+            title="快捷新建按钮"
+            description="悬停项目或聊天栏时显示"
             htmlFor="pi-rust-quick-create"
             control={
               <Switch
@@ -315,8 +315,8 @@ export function PiRustSettingsPanel() {
       {ready && project && (
         <SettingCard>
           <SettingRow
-            title="信任当前项目（项目技能、MCP 与扩展）"
-            description={`${project.title} · 用户全局技能（~/.agents/skills）默认已启用，独立配置目录下的 mcp.json 会自动加载 builtin:mcp。开启此项后允许发现当前项目的 .agents/skills、.pi/skills、.pi/mcp.json 与项目扩展（不继承原版 Pi 全局扩展），下次启动 Pi Rust 会话时生效。`}
+            title="信任当前项目"
+            description={`${project.title} · 允许加载项目内 .agents/skills、.pi/skills、.pi/mcp.json 与扩展（下次会话生效）`}
             htmlFor="pi-rust-trust-project"
             control={
               <Switch

@@ -36,7 +36,6 @@ export function AgentSettingsNavigation({ panel, diagnoses, remoteEnabled, onSel
     <nav className="agent-settings-nav reader-scrollbar" aria-label="Agent 设置导航">
       <div className="agent-settings-brand">
         <h2>Agent 设置</h2>
-        <p>代理 · 工作区</p>
       </div>
       <div className="agent-settings-nav-section">
         <span className="agent-settings-nav-label">代理</span>

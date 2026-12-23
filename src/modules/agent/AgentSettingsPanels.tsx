@@ -178,8 +178,8 @@ export function HarnessGeneralPanel({
       <SettingCard>
         <SettingRow
           htmlFor={`agent-quick-create-${harness.id}`}
-          title="在项目与聊天栏显示新建快捷入口"
-          description={`开启后，悬停项目目录或聊天栏时将展示 ${harness.displayName} 的快速新建按钮；不影响运行中的线程监测。`}
+          title="快捷新建按钮"
+          description="悬停项目或聊天栏时显示"
           control={
             <Switch
               id={`agent-quick-create-${harness.id}`}
@@ -222,8 +222,8 @@ export function HarnessGeneralPanel({
         {harness.kind === "acp" && (
           <>
             <SettingRow
-              title="工具与跨目录权限审批"
-              description="控制代理发起工具调用、命令执行或跨文件夹访问确认（session/request_permission）时是否由宿主自动放行。"
+              title="权限审批"
+              description="工具、命令与跨目录访问的放行策略"
               control={
                 <Select
                   value={permissionMode}
@@ -241,20 +241,16 @@ export function HarnessGeneralPanel({
                 >
                   <SelectTrigger
                     size="sm"
-                    className="w-56"
-                    aria-label={`${harness.displayName} 工具与跨目录权限`}
+                    className="w-44"
+                    aria-label={`${harness.displayName} 权限审批`}
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ask">执行前询问（默认安全）</SelectItem>
-                    <SelectItem value="allow_read">
-                      自动允许读取（含跨目录查文件）
-                    </SelectItem>
-                    <SelectItem value="allow_all">
-                      全部自动允许（含命令与跨目录）
-                    </SelectItem>
-                    <SelectItem value="deny">自动拒绝敏感权限请求</SelectItem>
+                    <SelectItem value="ask">执行前询问</SelectItem>
+                    <SelectItem value="allow_read">自动允许读取</SelectItem>
+                    <SelectItem value="allow_all">全部自动允许</SelectItem>
+                    <SelectItem value="deny">自动拒绝</SelectItem>
                   </SelectContent>
                 </Select>
               }
@@ -262,7 +258,7 @@ export function HarnessGeneralPanel({
             <SettingRow
               htmlFor={`agent-outside-ws-${harness.id}`}
               title="允许跨工作区文件读写"
-              description="开启后，宿主 fs/read_text_file 与 fs/write_text_file 回调允许访问当前工作区目录之外的路径。"
+              description="允许读写工作区外的路径"
               control={
                 <Switch
                   id={`agent-outside-ws-${harness.id}`}
@@ -279,8 +275,7 @@ export function HarnessGeneralPanel({
               }
             />
             <SettingRow
-              title="ACP 宿主写文件策略"
-              description="控制该代理通过 ACP fs/write_text_file 修改文件时的写入许可方式。"
+              title="写文件策略"
               control={
                 <Select
                   value={policy?.write ?? "allow"}
@@ -295,17 +290,15 @@ export function HarnessGeneralPanel({
                 >
                   <SelectTrigger
                     size="sm"
-                    className="w-56"
+                    className="w-44"
                     aria-label={`${harness.displayName} 写文件策略`}
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="allow">
-                      最大权限（自动允许写入）
-                    </SelectItem>
+                    <SelectItem value="allow">自动允许</SelectItem>
                     <SelectItem value="ask">执行前询问</SelectItem>
-                    <SelectItem value="deny">禁止代理写入</SelectItem>
+                    <SelectItem value="deny">禁止写入</SelectItem>
                   </SelectContent>
                 </Select>
               }

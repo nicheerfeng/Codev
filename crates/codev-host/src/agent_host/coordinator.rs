@@ -614,6 +614,7 @@ impl Host {
                 }
             });
         }
+        self.recover_mailbox_on_start();
         self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
@@ -645,6 +646,7 @@ impl Host {
                 log::warn!("原生会话刷新失败：{error}");
             }
         });
+        self.recover_mailbox_on_start();
         self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
@@ -678,6 +680,7 @@ impl Host {
         self.sync_vcs_watchers();
 
         // Initial snapshot & forge background poller (120s)
+        self.recover_mailbox_on_start();
         self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
@@ -893,7 +896,13 @@ impl Host {
                             published.retain(|mid, _| current_ids.contains(mid));
                         }
                         let view = session.clone_without_messages();
-                        let summary_val = summary(session);
+                        let mut summary_val = summary(session);
+                        let unread = self.orchestration.unread_mail_for(&session.binding.id);
+                        if unread > 0 {
+                            if let Some(obj) = summary_val.as_object_mut() {
+                                obj.insert("unreadMail".into(), json!(unread));
+                            }
+                        }
                         let instance_id = session.instance_id.clone();
                         (view, order, changed, summary_val, instance_id)
                     })
@@ -977,6 +986,12 @@ impl Host {
             .values()
             .map(|view| {
                 let mut item = summary(view);
+                let unread = self.orchestration.unread_mail_for(&view.binding.id);
+                if unread > 0 {
+                    if let Some(obj) = item.as_object_mut() {
+                        obj.insert("unreadMail".into(), json!(unread));
+                    }
+                }
                 if read_only {
                     if let Some(obj) = item.as_object_mut() {
                         obj.insert("readOnly".into(), Value::Bool(true));

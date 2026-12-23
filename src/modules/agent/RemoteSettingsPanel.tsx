@@ -163,21 +163,21 @@ export function RemoteSettingsPanel({
     <section className="space-y-4">
       <SettingSectionHeader
         title="远程连接"
-        description="受信任设备可查看本机终端及最近输出，包括工作区外的终端。有写权限的设备还可输入命令或结束任务。"
+        description="受信任设备可访问本机全部终端；有写权限者可执行命令"
         actions={
           <div className="flex items-center gap-1.5">
             {remote.enabled && (
               <Button
                 size="sm"
                 variant="outline"
-                title="立即踢掉所有在线远端连接并使浏览器会话 Cookie 失效"
+                title="断开所有在线远端连接并使会话 Cookie 失效"
                 onClick={() =>
                   void onAct(HOST_OPS.hostRemoteDisconnectAll, {}).then(() => {
                     toast.success("已断开全部在线远端会话");
                   })
                 }
               >
-                一键断开全部远端
+                断开全部
               </Button>
             )}
             <Button size="sm" variant="outline" onClick={onReset}>
@@ -202,7 +202,7 @@ export function RemoteSettingsPanel({
             颁发设备令牌
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            签发一个长期访问令牌，可在下方已配对设备列表中随时撤销或调整权限。
+            生成长期令牌，可随时在设备列表撤销
           </DialogDescription>
           {issuedToken ? (
             <div className="space-y-3 pt-1">
@@ -305,7 +305,7 @@ export function RemoteSettingsPanel({
               </span>
             </span>
           }
-          description="开启后开放远端访问入口，退出应用时自动停止。"
+          description="退出应用时自动停止"
           control={
             <div className="flex items-center gap-2">
               <Button
@@ -345,9 +345,7 @@ export function RemoteSettingsPanel({
             title="访问入口"
             description={
               <span className="inline-flex items-center gap-1">
-                <span>
-                  在目标设备打开下方地址，可通过配对码或独立令牌接入。
-                </span>
+                <span>配对码或令牌接入</span>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -364,12 +362,12 @@ export function RemoteSettingsPanel({
                     className="max-w-72 flex-col items-start gap-1.5 whitespace-pre-wrap break-words py-2 text-[11px] leading-relaxed"
                   >
                     <div>
-                      <strong className="font-medium">生成配对码：</strong>
-                      生成 5 分钟有效的一次性 6 位码与二维码；目标设备提交后需在本机点「允许」二次确认，适合手机扫码或临时连接。
+                      <strong className="font-medium">配对码：</strong>
+                      5 分钟一次性 6 位码与二维码，需本机点「允许」确认，适合临时扫码
                     </div>
                     <div>
-                      <strong className="font-medium">颁发令牌：</strong>
-                      直接生成长期访问令牌，粘贴即可免确认直连，适合固定设备或无法扫码的浏览器；两者均可随时撤销。
+                      <strong className="font-medium">令牌：</strong>
+                      长期访问令牌，免确认直连，适合固定设备；两者均可随时撤销
                     </div>
                   </TooltipContent>
                 </Tooltip>
@@ -427,7 +425,7 @@ export function RemoteSettingsPanel({
         <SettingRow
           htmlFor="agent-remote-ts-sso"
           title="同 Tailscale 账号免配对直连"
-          description="登录同一 Tailscale 账号的其他设备可直接连接，无需扫码或输入配对码。"
+          description="免扫码直连"
           control={
             <Switch
               id="agent-remote-ts-sso"
@@ -460,7 +458,6 @@ export function RemoteSettingsPanel({
               <SettingRow
                 htmlFor="agent-remote-autostart"
                 title="启动时自动开启"
-                description="应用启动后按当前端口与监听范围自动恢复远程服务。"
                 control={
                   <Switch
                     id="agent-remote-autostart"
@@ -473,7 +470,6 @@ export function RemoteSettingsPanel({
               />
               <SettingRow
                 title="监听范围"
-                description="默认仅绑定 Tailscale 与本机回环地址，减少局域网暴露。"
                 control={
                   <Select
                     value={bindMode}
@@ -505,9 +501,7 @@ export function RemoteSettingsPanel({
                 htmlFor="agent-remote-port"
                 title="监听端口"
                 description={
-                  remote.enabled
-                    ? "远程服务运行中，关闭后可修改端口。"
-                    : "开启远程连接后将绑定此端口。"
+                  remote.enabled ? "关闭服务后可修改" : undefined
                 }
                 control={
                   <Input
@@ -681,11 +675,7 @@ export function RemoteSettingsPanel({
                       <Button
                         variant={isReadOnly ? "outline" : "default"}
                         size="sm"
-                        title={
-                          isReadOnly
-                            ? "点击恢复完整读写权限"
-                            : "点击切换为仅只读模式"
-                        }
+                        title={isReadOnly ? "切换为读写" : "切换为只读"}
                         onClick={() =>
                           void onAct(HOST_OPS.hostDeviceWrite, {
                             id: device.id,

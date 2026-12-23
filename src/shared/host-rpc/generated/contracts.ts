@@ -35,9 +35,9 @@ export type SubagentAccessMode = "read_only" | "workspace_write";
 
 export type RunOutcome = "completed" | "failed" | "cancelled" | "budget_exceeded" | "interrupted";
 
-export type SubagentMeta = { originParentSessionId: string, rootSessionId: string, depth: number, agentName: string, agentRole?: string, accessMode: SubagentAccessMode, runSeq: number, completedSeq: number, lastRequestId?: string, lastOutcome?: RunOutcome, maxCostUsd?: number, promoted: boolean, adopted: boolean, };
+export type SubagentMeta = { originParentSessionId: string, rootSessionId: string, depth: number, agentName: string, agentRole?: string, accessMode: SubagentAccessMode, runSeq: number, completedSeq: number, lastRequestId?: string, lastOutcome?: RunOutcome, maxCostUsd?: number, promoted: boolean, adopted: boolean, traceId?: string, };
 
-export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, maxPerParent: number, idleTtlSecs: number, maxDepth: number, workspaceSessionRead: boolean, workspaceSessionManage: boolean, allowSubagentBrowser: boolean, };
+export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, maxPerParent: number, idleTtlSecs: number, maxDepth: number, workspaceSessionRead: boolean, workspaceSessionManage: boolean, allowSubagentBrowser: boolean, allowCrossWorkspaceMail: boolean, };
 
 export type BuiltinSkillInfo = { id: string, name: string, cliCommand: string, status: string, summary: string, path: string, settingsTab: string | null, content: string, };
 

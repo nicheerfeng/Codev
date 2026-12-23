@@ -377,6 +377,7 @@ impl Host {
                 max_cost_usd: existing_meta.as_ref().and_then(|m| m.max_cost_usd),
                 promoted: false,
                 adopted: existing_meta.as_ref().map(|m| m.adopted).unwrap_or(true),
+                trace_id: existing_meta.as_ref().and_then(|m| m.trace_id.clone()),
             });
             target.binding.updated_at = now();
             state.dirty.insert(target_id.to_string());
@@ -416,6 +417,7 @@ impl Host {
                 max_cost_usd: source_meta.max_cost_usd,
                 promoted: source_meta.promoted,
                 adopted: source_meta.adopted,
+                trace_id: source_meta.trace_id.clone(),
             });
             state.dirty.insert(next_id.to_string());
             state.global_dirty = true;

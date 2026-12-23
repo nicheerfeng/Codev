@@ -132,4 +132,42 @@ describe("splitReferences orchestration blocks", () => {
     });
     expect(res.text).toBe("");
   });
+
+  it("parses <codev-mail> incoming mailbox messages", () => {
+    const raw =
+      '<codev-mail id="m1" from="s1" fromName="scout" kind="ask" hop="1">\nNeed API schema\n</codev-mail>';
+    const res = splitReferences(raw);
+    expect(res.mailNotice).toEqual({
+      id: "m1",
+      from: "s1",
+      fromName: "scout",
+      kind: "ask",
+      hop: 1,
+      body: "Need API schema",
+    });
+    expect(res.text).toBe("");
+  });
+
+  it("parses <codev-mail> and <codev-subagent-result> followed by injected host trailers", () => {
+    const mailRaw =
+      '<codev-mail id="1104f697" from="bad18bfb" fromName="iris-ds" kind="send" hop="0">\n你好\n</codev-mail>\n\n<codev-agent>\n命令入口："codev.exe" agent help\n</codev-agent>\n\n<codev-workspace-sessions>\n命令入口："codev.exe" session help\n</codev-workspace-sessions>';
+    const mailRes = splitReferences(mailRaw);
+    expect(mailRes.orchestration).toBe(true);
+    expect(mailRes.mailNotice).toEqual({
+      id: "1104f697",
+      from: "bad18bfb",
+      fromName: "iris-ds",
+      kind: "send",
+      hop: 0,
+      body: "你好",
+    });
+    expect(mailRes.text).toBe("");
+
+    const wakeupRaw =
+      '<codev-subagent-result sessionId="c1" name="scout" runSeq="1" outcome="completed">\nOK\n</codev-subagent-result>\n\n<codev-agent>\n命令入口："codev.exe" agent help\n</codev-agent>';
+    const wakeupRes = splitReferences(wakeupRaw);
+    expect(wakeupRes.orchestration).toBe(true);
+    expect(wakeupRes.subagentResult?.name).toBe("scout");
+    expect(wakeupRes.text).toBe("");
+  });
 });

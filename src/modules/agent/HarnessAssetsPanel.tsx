@@ -40,11 +40,6 @@ export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kin
       <SettingSectionHeader
         title={title}
         count={items.length}
-        description={
-          kind === "skills"
-            ? "当前工作区与全局环境中扫描到的可用技能。"
-            : "当前代理配置中的扩展与插件状态。"
-        }
         actions={
           <Button size="icon-sm" variant="ghost" disabled={busy} title="刷新" aria-label="刷新" onClick={() => void refresh()}>
             <HugeiconsIcon icon={Refresh01Icon} size={15} />

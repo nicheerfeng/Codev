@@ -137,7 +137,7 @@ export function VoiceSettingsPanel({
       <div className="space-y-4">
         <SettingSectionHeader
           title="小米语音"
-          description="一个 API Key 用于桌面 Agent 工作区的流式识别和朗读。"
+          description="共用一个 API Key 驱动识别与朗读"
           actions={
             <div className="flex items-center gap-1.5">
               <Button
@@ -171,7 +171,6 @@ export function VoiceSettingsPanel({
           <SettingRow
             htmlFor="voice-enabled-switch"
             title="启用小米语音"
-            description="开启后可使用下方的流式语音输入与消息朗读。"
             control={
               <Switch
                 id="voice-enabled-switch"
@@ -231,7 +230,7 @@ export function VoiceSettingsPanel({
           </SettingRow>
           <SettingRow
             title="语音输入"
-            description="在输入框中使用流式语音识别转文字。"
+            description="流式语音转文字"
             control={
               <div className="flex items-center gap-2">
                 <Select
@@ -265,7 +264,7 @@ export function VoiceSettingsPanel({
           />
           <SettingRow
             title="语音播放"
-            description="开启后，在助手回复下方显示朗读图标按钮。"
+            description="助手回复朗读"
             control={
               <div className="flex items-center gap-2">
                 <Select
@@ -357,8 +356,7 @@ export function VoiceSettingsPanel({
                 : "mt-1 text-xs text-muted-foreground"
             }
           >
-            一个 API Key 用于桌面 Agent
-            工作区的流式识别和朗读。沿用原有默认语音配置。
+            共用一个 API Key 驱动识别与朗读
           </p>
         </div>
         <Switch

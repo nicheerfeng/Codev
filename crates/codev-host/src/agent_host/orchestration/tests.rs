@@ -103,7 +103,33 @@ fn parses_all_subcommands() {
     ));
     assert!(matches!(
         parse_cli_request(&["stop".into(), "scout".into()], None).unwrap(),
-        AgentCommand::Stop { target } if target == "scout"
+        AgentCommand::Stop { target, tree: false } if target == "scout"
+    ));
+    assert!(matches!(
+        parse_cli_request(&["stop".into(), "--tree".into(), "trace-1".into()], None).unwrap(),
+        AgentCommand::Stop { target, tree: true } if target == "trace-1"
+    ));
+    assert!(matches!(
+        parse_cli_request(
+            &[
+                "mail".into(),
+                "send".into(),
+                "peer-1".into(),
+                "--wake".into(),
+                "--request-id".into(),
+                "r1".into(),
+                "--message".into(),
+                "hello".into(),
+            ],
+            None
+        )
+        .unwrap(),
+        AgentCommand::MailSend { target, wake: true, request_id: Some(r), .. }
+            if target == "peer-1" && r == "r1"
+    ));
+    assert!(matches!(
+        parse_cli_request(&["mail".into(), "inbox".into(), "--unread".into()], None).unwrap(),
+        AgentCommand::MailInbox { unread_only: true, .. }
     ));
     assert!(matches!(
         parse_cli_request(
@@ -169,7 +195,27 @@ fn pi_rust_concurrency_precheck_handles_empty_id_gracefully() {
     assert_eq!(host.orchestration_settings().max_per_parent, 30);
     assert_eq!(host.orchestration_settings().max_depth, 2);
     assert!(!host.orchestration_settings().allow_subagent_browser);
+    assert!(!host.orchestration_settings().allow_cross_workspace_mail);
     let mut s = host.orchestration_settings();
     s.max_depth = 99;
     assert_eq!(host.set_orchestration_settings(s).unwrap().max_depth, 5);
+}
+
+#[test]
+fn wait_cycle_detection_and_yielding_work() {
+    let svc = Service::default();
+    let _g1 = svc.register_wait_edges("a", &["b".into()]).unwrap();
+    let _g2 = svc.register_wait_edges("b", &["c".into()]).unwrap();
+    let err = svc.register_wait_edges("c", &["a".into()]).err().unwrap();
+    assert!(err.contains("WAIT_CYCLE_DETECTED"));
+    drop(_g2);
+    // After releasing b->c, c->a is acyclic again.
+    assert!(svc.register_wait_edges("c", &["a".into()]).is_ok());
+
+    assert!(!svc.is_yielding("a"));
+    {
+        let _y = svc.enter_yield("a");
+        assert!(svc.is_yielding("a"));
+    }
+    assert!(!svc.is_yielding("a"));
 }

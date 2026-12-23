@@ -61,10 +61,32 @@ pub(super) enum AgentCommand {
     },
     Stop {
         target: String,
+        tree: bool,
     },
     Archive {
         target: String,
         unarchive: bool,
+    },
+    MailSend {
+        target: String,
+        wake: bool,
+        hop: Option<u32>,
+        request_id: Option<String>,
+        message: String,
+    },
+    MailAsk {
+        target: String,
+        timeout_ms: u64,
+        request_id: Option<String>,
+        message: String,
+    },
+    MailReply {
+        msg_id: String,
+        message: String,
+    },
+    MailInbox {
+        unread_only: bool,
+        limit: usize,
     },
 }
 
@@ -398,12 +420,160 @@ pub(super) fn parse_cli_request(
             Ok(AgentCommand::Rename { target, name, role })
         }
         "stop" => {
-            let target = rest
-                .iter()
-                .find(|a| !a.starts_with("--"))
-                .cloned()
-                .ok_or("stop 必须指定子代理名称或 sessionId")?;
-            Ok(AgentCommand::Stop { target })
+            let mut target = None;
+            let mut tree = false;
+            for item in rest {
+                match item.as_str() {
+                    "--tree" => tree = true,
+                    "--stdin-json" => {}
+                    other if !other.starts_with("--") && target.is_none() => {
+                        target = Some(other.to_string())
+                    }
+                    other => return Err(format!("未知参数：{other}")),
+                }
+            }
+            let target = target.ok_or("stop 必须指定子代理名称、sessionId 或 traceId")?;
+            Ok(AgentCommand::Stop { target, tree })
+        }
+        "mail" => {
+            let Some((mail_op, mrest)) = rest.split_first() else {
+                return Err("mail 需要子命令：send | ask | reply | inbox".into());
+            };
+            match mail_op.as_str() {
+                "send" => {
+                    let mut target = stdin_str(&stdin, "target");
+                    let mut wake = stdin
+                        .as_ref()
+                        .and_then(|v| v.get("wake"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let mut hop = stdin
+                        .as_ref()
+                        .and_then(|v| v.get("hop"))
+                        .and_then(Value::as_u64)
+                        .map(|n| n as u32);
+                    let mut request_id =
+                        stdin_str(&stdin, "requestId").or_else(|| stdin_str(&stdin, "request_id"));
+                    let mut message = stdin_str(&stdin, "message");
+                    let mut i = 0;
+                    while i < mrest.len() {
+                        match mrest[i].as_str() {
+                            "--wake" => wake = true,
+                            "--hop" => {
+                                hop = Some(
+                                    next_val(mrest, &mut i, "--hop")?
+                                        .parse()
+                                        .map_err(|_| "--hop 必须是非负整数")?,
+                                )
+                            }
+                            "--request-id" => {
+                                request_id = Some(next_val(mrest, &mut i, "--request-id")?.into())
+                            }
+                            "--message" => {
+                                message = Some(next_val(mrest, &mut i, "--message")?.into())
+                            }
+                            "--stdin-json" => {}
+                            other if !other.starts_with("--") && target.is_none() => {
+                                target = Some(other.to_string())
+                            }
+                            other => return Err(format!("未知参数：{other}")),
+                        }
+                        i += 1;
+                    }
+                    Ok(AgentCommand::MailSend {
+                        target: target.ok_or("mail send 必须指定目标会话")?,
+                        wake,
+                        hop,
+                        request_id,
+                        message: message
+                            .filter(|s| !s.trim().is_empty())
+                            .ok_or("mail send 必须提供 --message")?,
+                    })
+                }
+                "ask" => {
+                    let mut target = stdin_str(&stdin, "target");
+                    let mut timeout_ms = 30_000u64;
+                    let mut request_id =
+                        stdin_str(&stdin, "requestId").or_else(|| stdin_str(&stdin, "request_id"));
+                    let mut message = stdin_str(&stdin, "message");
+                    let mut i = 0;
+                    while i < mrest.len() {
+                        match mrest[i].as_str() {
+                            "--timeout" => {
+                                let v: u64 = next_val(mrest, &mut i, "--timeout")?
+                                    .parse()
+                                    .map_err(|_| "--timeout 必须是毫秒整数")?;
+                                timeout_ms = v.clamp(500, 300_000);
+                            }
+                            "--request-id" => {
+                                request_id = Some(next_val(mrest, &mut i, "--request-id")?.into())
+                            }
+                            "--message" => {
+                                message = Some(next_val(mrest, &mut i, "--message")?.into())
+                            }
+                            "--stdin-json" => {}
+                            other if !other.starts_with("--") && target.is_none() => {
+                                target = Some(other.to_string())
+                            }
+                            other => return Err(format!("未知参数：{other}")),
+                        }
+                        i += 1;
+                    }
+                    Ok(AgentCommand::MailAsk {
+                        target: target.ok_or("mail ask 必须指定目标会话")?,
+                        timeout_ms,
+                        request_id,
+                        message: message
+                            .filter(|s| !s.trim().is_empty())
+                            .ok_or("mail ask 必须提供 --message")?,
+                    })
+                }
+                "reply" => {
+                    let mut msg_id = stdin_str(&stdin, "msgId").or_else(|| stdin_str(&stdin, "id"));
+                    let mut message = stdin_str(&stdin, "message");
+                    let mut i = 0;
+                    while i < mrest.len() {
+                        match mrest[i].as_str() {
+                            "--message" => {
+                                message = Some(next_val(mrest, &mut i, "--message")?.into())
+                            }
+                            "--stdin-json" => {}
+                            other if !other.starts_with("--") && msg_id.is_none() => {
+                                msg_id = Some(other.to_string())
+                            }
+                            other => return Err(format!("未知参数：{other}")),
+                        }
+                        i += 1;
+                    }
+                    Ok(AgentCommand::MailReply {
+                        msg_id: msg_id.ok_or("mail reply 必须指定消息 ID")?,
+                        message: message
+                            .filter(|s| !s.trim().is_empty())
+                            .ok_or("mail reply 必须提供 --message")?,
+                    })
+                }
+                "inbox" => {
+                    let mut unread_only = false;
+                    let mut limit = 20usize;
+                    let mut i = 0;
+                    while i < mrest.len() {
+                        match mrest[i].as_str() {
+                            "--unread" => unread_only = true,
+                            "--limit" => {
+                                let v: usize = next_val(mrest, &mut i, "--limit")?
+                                    .parse()
+                                    .map_err(|_| "--limit 必须是正整数")?;
+                                limit = v.clamp(1, 100);
+                            }
+                            "--stdin-json" => {}
+                            other => return Err(format!("未知参数：{other}")),
+                        }
+                        i += 1;
+                    }
+                    Ok(AgentCommand::MailInbox { unread_only, limit })
+                }
+                other => Err(format!("未知 mail 子命令：{other}（支持 send|ask|reply|inbox）")),
+            }
         }
         "archive" => {
             let mut target = None;

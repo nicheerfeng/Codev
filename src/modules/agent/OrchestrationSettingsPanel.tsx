@@ -29,7 +29,7 @@ export function OrchestrationSettingsPanel() {
           htmlFor="agent-orchestration-switch"
           title={t("Enable subagent orchestration")}
           description={t(
-            "Allow top-level sessions to spawn direct subagents across installed harnesses via codev agent. Disabled by default to avoid extra prompt tokens.",
+            "Allow spawning subagents via codev agent (off by default, zero prompt tokens)",
           )}
           control={
             <Switch
@@ -60,9 +60,6 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-max-concurrent"
                 title={t("Max concurrent subagents")}
-                description={t(
-                  "Maximum number of subagent runs executing in parallel.",
-                )}
                 control={
                   <Input
                     id="agent-orchestration-max-concurrent"
@@ -84,7 +81,7 @@ export function OrchestrationSettingsPanel() {
                 htmlFor="agent-orchestration-max-per-parent"
                 title={t("Max subagents per session")}
                 description={t(
-                  "Maximum number of direct child subagents created under one parent session.",
+                  "Active direct children cap (archived/adopted excluded)",
                 )}
                 control={
                   <Input
@@ -107,7 +104,7 @@ export function OrchestrationSettingsPanel() {
                 htmlFor="agent-orchestration-max-depth"
                 title={t("Max recursion depth")}
                 description={t(
-                  "Total tree levels including the root session (1–5). Default 2 allows a single subagent layer (root → child).",
+                  "Includes root session (1–5), default 2 for single subagent layer",
                 )}
                 control={
                   <Input
@@ -130,7 +127,7 @@ export function OrchestrationSettingsPanel() {
                 htmlFor="agent-orchestration-idle-ttl"
                 title={t("Idle process reclaim (seconds)")}
                 description={t(
-                  "Reclaim idle subagent OS processes while keeping full session history intact.",
+                  "Reclaim idle processes only; history stays intact",
                 )}
                 control={
                   <Input
@@ -157,7 +154,7 @@ export function OrchestrationSettingsPanel() {
                 htmlFor="agent-orchestration-subagent-browser"
                 title={t("Allow subagent browser control")}
                 description={t(
-                  "Allow subagents to control Codev's shared built-in browser. Disabled by default to avoid concurrent tab conflicts.",
+                  "Shared built-in browser, off by default to avoid conflicts",
                 )}
                 control={
                   <Switch
@@ -165,6 +162,22 @@ export function OrchestrationSettingsPanel() {
                     checked={settings.allowSubagentBrowser}
                     onCheckedChange={(allowSubagentBrowser) =>
                       update({ allowSubagentBrowser })
+                    }
+                  />
+                }
+              />
+              <SettingRow
+                htmlFor="agent-orchestration-cross-ws-mail"
+                title={t("Allow cross-workspace mailbox")}
+                description={t(
+                  "Send/ask agent mail across workspaces (off by default)",
+                )}
+                control={
+                  <Switch
+                    id="agent-orchestration-cross-ws-mail"
+                    checked={settings.allowCrossWorkspaceMail}
+                    onCheckedChange={(allowCrossWorkspaceMail) =>
+                      update({ allowCrossWorkspaceMail })
                     }
                   />
                 }
@@ -179,7 +192,7 @@ export function OrchestrationSettingsPanel() {
           htmlFor="agent-workspace-session-read-switch"
           title={t("Allow reading workspace threads")}
           description={t(
-            "Allow top-level sessions to list, search, and read threads in the same workspace via codev session (including archived threads). Disabled by default.",
+            "Search and read same-workspace history (including archived)",
           )}
           control={
             <Switch
@@ -195,7 +208,7 @@ export function OrchestrationSettingsPanel() {
           htmlFor="agent-workspace-session-manage-switch"
           title={t("Allow organizing workspace threads")}
           description={t(
-            "Allow top-level sessions to rename, archive, pin, attach as subagent, or detach threads in the same workspace. Agent delete only soft-archives; permanent delete requires human confirmation.",
+            "Rename, archive, pin, attach, or detach; delete only soft-archives",
           )}
           control={
             <Switch

@@ -65,8 +65,19 @@ Starts a new run (`runSeq += 1`) on an existing child. Auto-resumes reclaimed id
 ### `agent rename <name_or_id> --name <new_name> [--role <role>]`
 Renames a direct child (also accepts positional `agent rename <old> <new>` and `--stdin-json`). Pass `--role ""` to clear the role badge. Preserves `sessionId`, lineage, and full history.
 
-### `agent stop <name_or_id>`
-Cancels the child's current turn and clears its pending queue, marking `lastOutcome = cancelled` without deleting history.
+### `agent stop [--tree] <name_or_id_or_trace>`
+Cancels the child's current turn and clears its pending queue, marking `lastOutcome = cancelled` without deleting history. Pass `--tree` to cascade-cancel every descendant sharing the same `traceId`.
+
+### `agent mail` (Reliable Inter-Session Mailbox)
+Stored in `codev-db` (`agent_messages`) with idempotency conflict detection (`IDEMPOTENCY_CONFLICT`), blocking cycle detection (`WAIT_CYCLE_DETECTED`), crash recovery (`delivering` → `unknown`), and atomic `ask/reply`/timeout CAS resolution.
+- `agent mail send <to> [--wake] [--hop <n>] [--request-id <id>] --message <text>`
+  Sends a message to another session in the same workspace (or cross-workspace when enabled in Advanced Options). Defaults to `wake = false` (lights unread badge only); pass `--wake` to queue a wakeup turn (capped at `hop_count = 5`).
+- `agent mail ask <to> [--timeout <ms>] [--request-id <id>] --message <text>`
+  Sends a question, wakes the recipient, and yields the caller's worker slot while waiting (`default 30s`, `500..=300000ms`). Rejects cycles with `WAIT_CYCLE_DETECTED`.
+- `agent mail reply <msg_id> --message <text>`
+  Replies to an `ask` addressed directly to the current session (never proxies permission approvals). Late replies return `ASK_ALREADY_TIMED_OUT`.
+- `agent mail inbox [--unread] [--limit <n>]`
+  Reads and marks inbox messages as read (clears the UI unread badge).
 
 ### `agent archive <name_or_id> [--unarchive]`
 Explicitly archives or restores a direct child in the **global Archived drawer**. Archived children no longer count toward `max_per_parent` quota and never vanish silently. Note: Codev never auto-deletes subagent records.

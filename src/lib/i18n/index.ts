@@ -459,17 +459,15 @@ const ZH: Record<string, string> = {
   "Back to parent": "返回父会话",
   "Subagent of": "子代理 · 隶属于",
   "Enable subagent orchestration": "启用子代理编排",
-  "Allow top-level sessions to spawn direct subagents across installed harnesses via codev agent. Disabled by default to avoid extra prompt tokens.":
-    "允许顶层会话通过 codev agent 跨已安装代理派发直属子代理。默认关闭以避免额外提示词开销。",
+  "Allow spawning subagents via codev agent (off by default, zero prompt tokens)":
+    "允许通过 codev agent 派生子代理（默认关闭，零提示词开销）",
   "Max concurrent subagents": "最大并发子代理数",
-  "Maximum number of subagent runs executing in parallel.":
-    "允许同时运行的子代理任务上限。",
   "Max subagents per session": "单会话子代理上限",
-  "Maximum number of direct child subagents created under one parent session.":
-    "单个主会话下最多可创建的直属子代理数量。",
+  "Active direct children cap (archived/adopted excluded)":
+    "活跃直属上限（归档/收编不占额）",
   "Idle process reclaim (seconds)": "空闲进程回收（秒）",
-  "Reclaim idle subagent OS processes while keeping full session history intact.":
-    "回收空闲子代理的底层进程以释放内存，完整保留会话历史记录。",
+  "Reclaim idle processes only; history stays intact":
+    "仅回收进程，保留历史",
   "Usage notes": "使用说明",
   "Top-level sessions receive the <codev-agent> hint once when enabled.":
     "开启后，顶层会话仅在连接后的首次发送时注入一次 <codev-agent> 引导。",
@@ -478,15 +476,15 @@ const ZH: Record<string, string> = {
   "Subagent records are never auto-deleted; archive or promote them explicitly from the sidebar.":
     "子代理记录不会自动删除，可在侧边栏手动归档、提升或由人类确认删除。",
   "Workspace session access": "工作区线程库权限",
-  "Allow reading workspace threads": "允许感知同工作区所有线程（只读）",
-  "Allow top-level sessions to list, search, and read threads in the same workspace via codev session (including archived threads). Disabled by default.":
-    "允许顶层会话通过 codev session 列出、搜索和读取同工作区全部线程（含已归档）。默认关闭。",
-  "Allow organizing workspace threads": "允许整理同工作区线程",
-  "Allow top-level sessions to rename, archive, pin, attach as subagent, or detach threads in the same workspace. Agent delete only soft-archives; permanent delete requires human confirmation.":
-    "允许顶层会话对同工作区线程执行重命名、归档、置顶、收编为子代理或解除挂载。代理侧删除仅执行软归档，永久删除保留给人类右键确认。",
+  "Allow reading workspace threads": "允许读取工作区线程",
+  "Search and read same-workspace history (including archived)":
+    "可检索并读取同工作区历史（含归档）",
+  "Allow organizing workspace threads": "允许管理工作区线程",
+  "Rename, archive, pin, attach, or detach; delete only soft-archives":
+    "可重命名、归档、置顶、收编与分离；删除仅软归档",
   "Max recursion depth": "最大递归层级",
-  "Total tree levels including the root session (1–5). Default 2 allows a single subagent layer (root → child).":
-    "含顶层主会话在内的总层数上限（1–5）。默认 2 表示仅允许单层子代理（主会话 → 子代理）。",
+  "Includes root session (1–5), default 2 for single subagent layer":
+    "含根会话（1–5），默认 2 为单层子代理",
   "Usage manual & skills guide": "完整使用说明书与技能指引",
   "1. Architecture & Three Built-in Skills": "1. 整体架构与三把内置技能职责",
   "Codev uses a single Rust control plane (codev-host) shared across Pi Rust, Pi, Codex, Antigravity, and custom ACP harnesses. All sessions live in one SQLite database (codev-db) with live WebSocket projection to desktop and mobile views.":
@@ -532,29 +530,37 @@ const ZH: Record<string, string> = {
   "Place optional, secret-free YAML files under <workspace>/.agents/subagents/ to reuse roles across harnesses. Zero configuration also works directly with agent spawn.":
     "可在项目 <workspace>/.agents/subagents/ 下放置无密钥 YAML 模板以跨代理复用角色；不写 YAML 也能零配置直接调用 agent spawn。",
   "6. Troubleshooting & Operational Notes": "6. 常见问题排查与运维说明",
+  "Notes & role presets": "角色预设与排查要点",
+  "Role presets (.agents/subagents/*.yaml)": "角色预设（.agents/subagents/*.yaml）",
+  "Troubleshooting notes": "排查要点",
   "OAuth concurrency rejection": "OAuth 订阅并发限制",
-  "Pi Rust OAuth subscription accounts cannot run parallel subagents under the same OAuth identity. Run agent models and pick an API-key model or another harness such as acp:codex.":
-    "Pi Rust 的 OAuth 订阅账号不支持同身份并行派生子代理。请先运行 agent models 改选 API Key 模型或切换到其他代理（如 acp:codex）。",
-  "Nested sync wait deadlock risk": "嵌套同步 wait 死锁风险",
-  "When max_depth > 2, avoid parent wait child wait grandchild chains because blocking waits do not yet yield worker slots; rely on async spawn + automatic wakeup callbacks instead.":
-    "当 max_depth > 2 时，避免出现「父 wait 子 wait 孙」的链式阻塞等待（当前尚未引入等待时槽位让出机制），请改用异步派发 + 自动回执唤醒。",
-  "CRLF & ID resolution": "换行符（CRLF）与 ID 寻址差异",
-  "On Windows, strip \\r when reading session IDs from temporary files. codev session matches sessionId (or codev://session/<id>); codev agent matches either sessionId or agent_name.":
-    "在 Windows 中从临时文件读取会话 ID 时需去除末尾 \\r。codev session 仅按 sessionId（或 codev://session/<id>）寻址；codev agent 同时支持 sessionId 与 agent_name。",
+  "Same OAuth identity cannot run parallel subagents; pick an API-key model via agent models or another harness":
+    "同 OAuth 账号不支持并行子代理，请运行 agent models 改选 API Key 模型或其他代理",
+  "Windows PowerShell & stdin": "Windows 参数传递",
+  "Prefix quoted paths with &, strip \\r from ID files, and pass multi-line prompts via --stdin-json":
+    "带引号路径前加 &，读取临时 ID 文件去除 \\r，多行提示词使用 --stdin-json",
+  "CRLF & ID resolution": "ID 寻址差异",
+  "codev session matches sessionId; codev agent matches sessionId or agent_name":
+    "codev session 仅按 sessionId 寻址；codev agent 支持 sessionId 与 agent_name",
   "Model self-report is unreliable": "模型自述不可信",
-  "Subagents cannot reliably introspect their own runtime model or thinking level from prompts; trust agent list or native session JSONL metadata.":
-    "子代理无法从提示词中可靠内省自己的真实模型与推理档位；请以 agent list 或原生 JSONL 记录的变更事件为准。",
-  "Remote read-only devices": "远端只读设备保护",
-  "Write operations in both codev agent and codev session are strictly blocked when the initiating remote device is marked read-only.":
-    "当发起请求的远端设备处于只读模式时，codev agent 与 codev session 中的全部写操作都会在宿主层被严格拒绝。",
+  "Trust agent list or native JSONL metadata over prompt self-introspection":
+    "以 agent list 或原生 JSONL 记录为准，不要信任子代理自报模型",
+  "Remote read-only devices": "远端只读保护",
+  "Write operations in codev agent and codev session are blocked on read-only remote devices":
+    "只读远端设备上，codev agent 与 codev session 的写操作均被宿主拦截",
+  "Full CLI commands are maintained in Built-in Skills (single source SKILL.md)":
+    "完整命令速查见「内置技能」页（单源 SKILL.md）",
   "Advanced options": "高级选项",
   "Concurrency": "并发",
   "Per session": "单会话",
   "Depth": "层级",
   "Reclaim": "回收",
   "Allow subagent browser control": "允许子代理控制浏览器",
-  "Allow subagents to control Codev's shared built-in browser. Disabled by default to avoid concurrent tab conflicts.":
-    "允许子代理操作 Codev 共享的内置浏览器。默认关闭以避免多子代理并发抢占标签页与登录态。",
+  "Shared built-in browser, off by default to avoid conflicts":
+    "共享内置浏览器，默认关闭防冲突",
+  "Allow cross-workspace mailbox": "允许跨工作区邮箱",
+  "Send/ask agent mail across workspaces (off by default)":
+    "跨项目收发 mail，默认关闭",
   "Fork as subthread": "分叉为子线程",
 };
 

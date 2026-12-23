@@ -41,6 +41,7 @@ export function toSessionSummary(
     imported: value.imported,
     ...(value.temporary !== undefined ? { temporary: value.temporary } : {}),
     ...(value.subagent !== undefined ? { subagent: value.subagent } : {}),
+    ...(value.unreadMail !== undefined ? { unreadMail: value.unreadMail } : {}),
     instanceId: value.instanceId,
     ...(value.revision !== undefined ? { revision: value.revision } : {}),
     state: value.state,

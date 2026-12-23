@@ -84,6 +84,7 @@ import {
   needsFirstLayout,
   shouldShowWelcome,
 } from "./lib/firstWorkspaceLayout";
+import { resolveSidePanels } from "./lib/sidePanelLayout";
 import { showMainWindow } from "./lib/hideToTray";
 import {
   isEditableDocumentTab,
@@ -634,6 +635,30 @@ export default function App() {
     />
   );
 
+  const sidePanels = resolveSidePanels(
+    dock.dockSide,
+    {
+      panel: sidebarPanel,
+      toggle: {
+        kind: "workspace",
+        onToggle: toggleSidebar,
+      },
+    },
+    {
+      panel: dockPanel,
+      toggle: {
+        kind: "dock",
+        collapsed: dock.terminalPanelCollapsed,
+        onToggle: () => {
+          if (terminalTabs.length === 0) editorTabs.openNewTab();
+          else if (dock.terminalPanelCollapsed) {
+            dock.expandTerminalPanel();
+          } else dock.terminalPanelRef.current?.collapse();
+        },
+      },
+    },
+  );
+
   return (
     <ThemeProvider>
       {showWelcome && (
@@ -645,16 +670,10 @@ export default function App() {
 
           {!zenMode && (
             <Header
-              onToggleSidebar={toggleSidebar}
+              leftPanelToggle={sidePanels.left.toggle}
+              rightPanelToggle={sidePanels.right.toggle}
               dockNotepad={notepadEnabled && !IS_WINDOWS && editorTabs.hasActiveWebTab}
               onOpenSettings={() => void openSettingsWindow()}
-              terminalPanelCollapsed={dock.terminalPanelCollapsed}
-              onToggleTerminalPanel={() => {
-                if (terminalTabs.length === 0) editorTabs.openNewTab();
-                else if (dock.terminalPanelCollapsed) {
-                  dock.expandTerminalPanel();
-                } else dock.terminalPanelRef.current?.collapse();
-              }}
               searchTarget={searchTarget}
               searchRef={searchInlineRef}
               openFileTabs={editorTabs.fileTabs}
@@ -682,23 +701,11 @@ export default function App() {
                 dock.persistTerminalWidth(terminalWidth, isUserInteraction);
               }}
             >
-              {dock.dockSide === "left" ? (
-                <>
-                  {dockPanel}
-                  <ResizableHandle withHandle />
-                  {mainPanel}
-                  <ResizableHandle withHandle />
-                  {sidebarPanel}
-                </>
-              ) : (
-                <>
-                  {sidebarPanel}
-                  <ResizableHandle withHandle />
-                  {mainPanel}
-                  <ResizableHandle withHandle />
-                  {dockPanel}
-                </>
-              )}
+              {sidePanels.left.panel}
+              <ResizableHandle withHandle />
+              {mainPanel}
+              <ResizableHandle withHandle />
+              {sidePanels.right.panel}
             </ResizablePanelGroup>
           </main>
 

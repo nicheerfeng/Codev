@@ -119,6 +119,7 @@ export type SessionSummary = {
   imported: boolean;
   temporary?: boolean;
   subagent?: SubagentMeta | null;
+  unreadMail?: number;
   instanceId: string | null;
   revision?: number;
   state: string;
