@@ -6,7 +6,10 @@ use super::super::{
     protocol::*,
     providers, registry,
 };
-use super::antigravity::{antigravity_client_info, apply_provider_scope_to_view, detect_agy_cli_version};
+use super::antigravity::{
+    antigravity_client_info, apply_provider_scope_to_view, build_antigravity_fork_meta,
+    detect_agy_cli_version, parse_semver3,
+};
 use super::codex::{
     build_codex_fork_meta, find_codex_rollout_path, latest_completed_codex_assistant_entry,
 };
@@ -48,9 +51,6 @@ impl Host {
         {
             return Err("已禁用 Antigravity 桌面端会话读写，请新建或使用 CLI 独立会话".into());
         }
-        if is_antigravity && entry_id.is_some() {
-            return Err("Antigravity ACP 目前仅支持整会话分叉，暂不支持从指定历史消息处截断分叉".into());
-        }
         let source_native_id = snapshot
             .binding
             .native_session_id
@@ -82,7 +82,11 @@ impl Host {
             }
         }
         let (fork_meta, fallback_messages, fallback_offset) = if let Some(ref eid) = entry_id {
-            let (meta, target_idx) = build_codex_fork_meta(&snapshot.messages, eid)?;
+            let (meta, target_idx) = if is_antigravity {
+                build_antigravity_fork_meta(&snapshot.messages, eid)?
+            } else {
+                build_codex_fork_meta(&snapshot.messages, eid)?
+            };
             (Some(meta), snapshot.messages[..=target_idx].to_vec(), 0)
         } else {
             (None, snapshot.messages.clone(), snapshot.history_offset)
@@ -219,6 +223,20 @@ impl Host {
                     "当前 Codex 适配器不支持原生分叉"
                 }
                 .into());
+            }
+            if is_antigravity && fork_meta.is_some() {
+                if let Some(ver) = initialize
+                    .pointer("/agentInfo/version")
+                    .and_then(Value::as_str)
+                    .and_then(parse_semver3)
+                {
+                    if ver < (1, 5, 28) {
+                        return Err(
+                            "当前 Antigravity CLI 版本不支持消息节点分叉，请升级 agy 至 1.5.28 或更高版本"
+                                .into(),
+                        );
+                    }
+                }
             }
             if !is_antigravity {
                 if let Some(provider) = providers::selected(self, &source.harness_id)? {

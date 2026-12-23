@@ -89,12 +89,20 @@ impl Host {
             .get(&view.binding.workspace_id)
             .map(|w| w.cwd.clone())
             .ok_or("工作目录不存在")?;
+        let agy_ver = initialize
+            .pointer("/agentInfo/version")
+            .and_then(Value::as_str)
+            .and_then(super::antigravity::parse_semver3);
+        let agy_partial_fork_ok = !super::super::driver::driver_for(&harness).is_antigravity()
+            || agy_ver.is_none_or(|ver| ver >= (1, 5, 28));
         self.update(id, Some(&runtime.instance), |v| {
             let base = super::super::driver::driver_for(&harness).baseline_capabilities();
             v.capabilities = Capabilities {
                 supports_resume: resume,
                 supports_fork: base.supports_fork && supports_fork_cap,
-                supports_partial_fork: base.supports_partial_fork && supports_fork_cap,
+                supports_partial_fork: base.supports_partial_fork
+                    && supports_fork_cap
+                    && agy_partial_fork_ok,
                 supports_live_fork: base.supports_live_fork && supports_fork_cap,
                 supports_thinking: base.supports_thinking,
                 supports_images: capabilities

@@ -12,6 +12,8 @@ mod session;
 mod tests;
 
 pub(super) use antigravity::refresh_view_provider_scope;
+#[cfg(test)]
+pub(super) use antigravity::{build_antigravity_fork_meta, parse_antigravity_step_message_id};
 pub(super) use codex::find_codex_rollout_path;
 #[cfg(test)]
 pub(super) use codex::{build_codex_fork_meta, latest_completed_codex_assistant_entry};

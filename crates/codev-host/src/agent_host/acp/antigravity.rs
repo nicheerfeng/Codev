@@ -478,3 +478,62 @@ pub(in crate::agent_host) fn refresh_view_provider_scope(
     );
     view.capabilities.supports_model_selection = !view.models.is_empty();
 }
+
+pub(in crate::agent_host) fn parse_antigravity_step_message_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if let Some(digits) = trimmed.strip_prefix("step-") {
+        if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(format!("step-{digits}"));
+        }
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix("antigravity:") {
+        let mut parts = rest.rsplitn(3, ':');
+        let role = parts.next()?;
+        let step = parts.next()?;
+        let native_id = parts.next()?;
+        if role == "assistant"
+            && !native_id.is_empty()
+            && !step.is_empty()
+            && step.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Some(format!("step-{step}"));
+        }
+    }
+    None
+}
+
+pub(in crate::agent_host) fn build_antigravity_fork_meta(
+    messages: &[Message],
+    entry_id: &str,
+) -> Result<(Value, usize), String> {
+    let target_idx = messages
+        .iter()
+        .position(|m| {
+            m.kind == "message"
+                && m.role == "assistant"
+                && (m.source_event_id.as_deref() == Some(entry_id) || m.id == entry_id)
+        })
+        .ok_or("未找到要分叉的 Antigravity 回复节点")?;
+    let target = &messages[target_idx];
+    let message_id = target
+        .source_event_id
+        .as_deref()
+        .and_then(parse_antigravity_step_message_id)
+        .or_else(|| parse_antigravity_step_message_id(&target.id))
+        .or_else(|| parse_antigravity_step_message_id(entry_id))
+        .ok_or("该消息缺少 Antigravity 分叉定位标识，请升级 agy 至 1.5.28+ 或改用整会话分叉")?;
+    Ok((
+        json!({
+            "jetbrains": {
+                "air": {
+                    "fork": {
+                        "version": 1,
+                        "messageId": message_id,
+                    }
+                }
+            }
+        }),
+        target_idx,
+    ))
+}

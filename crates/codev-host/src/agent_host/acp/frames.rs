@@ -109,6 +109,12 @@ impl Host {
                             let thought = kind == "agent_thought_chunk";
                             let content = update.get("content").unwrap_or(&Value::Null);
                             let chunk = history::content_text(content);
+                            let update_message_id = update
+                                .get("messageId")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string);
                             let same = v
                                 .messages
                                 .last()
@@ -116,21 +122,33 @@ impl Host {
                                 .map(|m| m.id.clone());
                             if same.is_none() {
                                 let msg_id = new_id();
+                                let source_event_id = if role == "assistant" {
+                                    update_message_id.clone().or_else(|| {
+                                        crate::agent_host::driver::driver_for(&v.binding.harness_id)
+                                            .is_codex()
+                                            .then_some(msg_id.clone())
+                                    })
+                                } else {
+                                    None
+                                };
                                 v.messages.push(Message {
-                                    id: msg_id.clone(),
+                                    id: msg_id,
                                     kind: "message".into(),
                                     role: role.into(),
                                     streaming: true,
                                     status: "streaming".into(),
                                     created_at: event_ts,
                                     raw_kind: kind.clone(),
-                                    source_event_id: (crate::agent_host::driver::driver_for(&v.binding.harness_id).is_codex()
-                                        && role == "assistant")
-                                        .then_some(msg_id),
+                                    source_event_id,
                                     ..Message::default()
                                 });
                             }
                             if let Some(message) = v.messages.last_mut() {
+                                if role == "assistant" {
+                                    if let Some(mid) = update_message_id {
+                                        message.source_event_id = Some(mid);
+                                    }
+                                }
                                 if thought {
                                     message.thinking.push_str(&chunk);
                                 } else {

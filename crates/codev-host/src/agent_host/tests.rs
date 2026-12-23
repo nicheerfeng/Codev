@@ -2002,7 +2002,7 @@ async fn antigravity_supports_whole_session_fork_and_rejects_partial_entry_or_em
         .unwrap_err();
     assert!(err.contains("Antigravity 桌面端会话"), "unexpected error: {err}");
 
-    // 2. Partial entryId fork must be rejected on acp:antigravity.
+    // 2. Partial entryId fork without step-N / offline antigravity step id must fail cleanly.
     let partial_id = host.create(&ws.id, "acp:antigravity", "Partial Agy").unwrap();
     host.update(&partial_id, None, |v| {
         v.binding.native_session_id = Some("native-partial".into());
@@ -2028,9 +2028,54 @@ async fn antigravity_supports_whole_session_fork_and_rejects_partial_entry_or_em
         .await
         .unwrap_err();
     assert!(
-        err.contains("整会话分叉"),
-        "unexpected error for entryId fork: {err}"
+        err.contains("分叉定位标识"),
+        "unexpected error for entryId fork without step id: {err}"
     );
+
+    // Valid step-N and offline antigravity:*:*:assistant ids produce _meta.jetbrains.air.fork.
+    assert_eq!(
+        super::acp::parse_antigravity_step_message_id("step-3").as_deref(),
+        Some("step-3")
+    );
+    assert_eq!(
+        super::acp::parse_antigravity_step_message_id("antigravity:conv-1:5:assistant").as_deref(),
+        Some("step-5")
+    );
+    assert_eq!(super::acp::parse_antigravity_step_message_id("step--1"), None);
+    assert_eq!(super::acp::parse_antigravity_step_message_id("step-abc"), None);
+    assert_eq!(
+        super::acp::parse_antigravity_step_message_id("antigravity:conv-1:5:user"),
+        None
+    );
+    let agy_msgs = vec![
+        Message {
+            id: "live-msg".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "live reply".into(),
+            source_event_id: Some("step-3".into()),
+            ..Message::default()
+        },
+        Message {
+            id: "antigravity:conv-1:5:assistant".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "offline reply".into(),
+            source_event_id: Some("antigravity:conv-1:5:assistant".into()),
+            ..Message::default()
+        },
+    ];
+    let (meta_live, idx_live) =
+        super::acp::build_antigravity_fork_meta(&agy_msgs, "step-3").unwrap();
+    assert_eq!(idx_live, 0);
+    assert_eq!(meta_live["jetbrains"]["air"]["fork"]["version"], json!(1));
+    assert_eq!(meta_live["jetbrains"]["air"]["fork"]["messageId"], json!("step-3"));
+    let (meta_offline, idx_offline) =
+        super::acp::build_antigravity_fork_meta(&agy_msgs, "antigravity:conv-1:5:assistant")
+            .unwrap();
+    assert_eq!(idx_offline, 1);
+    assert_eq!(meta_offline["jetbrains"]["air"]["fork"]["version"], json!(1));
+    assert_eq!(meta_offline["jetbrains"]["air"]["fork"]["messageId"], json!("step-5"));
 
     // 3. Session without native_session_id must be rejected cleanly.
     let no_native_id = host.create(&ws.id, "acp:antigravity", "No Native").unwrap();
@@ -2075,6 +2120,83 @@ async fn antigravity_supports_whole_session_fork_and_rejects_partial_entry_or_em
         err.contains("尚未写入可分叉的原生消息"),
         "unexpected error for empty loaded session: {err}"
     );
+}
+
+#[test]
+fn antigravity_acp_frame_captures_step_message_id_when_present() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws_dir = dir.path().join("repo");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let ws = host.workspace(&ws_dir.to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "acp:antigravity", "agy-msg-id").unwrap();
+    let (runtime, _rx) = attach_runtime(&host, &sid, Wire::Acp);
+
+    // 1. Live chunks with messageId populate source_event_id.
+    host.handle_acp_frame(
+        &sid,
+        &runtime,
+        json!({
+            "method": "session/update",
+            "params": {
+                "update": {
+                    "sessionUpdate": "agent_thought_chunk",
+                    "messageId": "step-7",
+                    "content": { "type": "text", "text": "thinking..." }
+                }
+            }
+        }),
+    );
+    host.handle_acp_frame(
+        &sid,
+        &runtime,
+        json!({
+            "method": "session/update",
+            "params": {
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": "step-7",
+                    "content": { "type": "text", "text": "answer" }
+                }
+            }
+        }),
+    );
+    let view = host.view(&sid).unwrap();
+    assert_eq!(view.messages.len(), 1);
+    assert_eq!(view.messages[0].source_event_id.as_deref(), Some("step-7"));
+
+    // 2. Older agy without messageId leaves source_event_id as None on a fresh turn.
+    host.handle_acp_frame(
+        &sid,
+        &runtime,
+        json!({
+            "method": "session/update",
+            "params": {
+                "update": {
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "tc-1",
+                    "title": "read"
+                }
+            }
+        }),
+    );
+    host.handle_acp_frame(
+        &sid,
+        &runtime,
+        json!({
+            "method": "session/update",
+            "params": {
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": { "type": "text", "text": "legacy reply" }
+                }
+            }
+        }),
+    );
+    let view = host.view(&sid).unwrap();
+    let legacy = view.messages.last().unwrap();
+    assert_eq!(legacy.text, "legacy reply");
+    assert_eq!(legacy.source_event_id, None);
 }
 
 #[tokio::test]
@@ -2190,7 +2312,7 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(agy_caps.supports_workspace_skills);
     assert!(agy_caps.supports_slash_skill_invocation);
     assert!(agy_caps.supports_background_steer_wait);
-    assert!(!agy_caps.supports_partial_fork);
+    assert!(agy_caps.supports_partial_fork);
     assert!(!agy_caps.supports_live_fork);
 
     let generic = super::driver::driver_for("acp:custom");
