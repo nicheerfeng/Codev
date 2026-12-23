@@ -79,6 +79,16 @@ impl HostAppDb {
     pub fn save_workspace_org(&self, value: &Value) -> Result<(), String> {
         self.set_ui_value("workspaceOrganization", value)
     }
+
+    pub fn load_agent_org(&self) -> Result<Value, String> {
+        Ok(self
+            .get_ui_value("agentOrganization")?
+            .unwrap_or_else(|| json!({ "groups": [], "projectGroups": {} })))
+    }
+
+    pub fn save_agent_org(&self, value: &Value) -> Result<(), String> {
+        self.set_ui_value("agentOrganization", value)
+    }
 }
 
 #[cfg(test)]
@@ -103,5 +113,13 @@ mod tests {
         let org = json!({ "groups": [{"id": "g1", "name": "Core"}], "rootGroups": {} });
         db.save_workspace_org(&org).unwrap();
         assert_eq!(db.load_workspace_org().unwrap(), org);
+
+        let agent_org = json!({ "groups": [{"id": "a1", "name": "Agents"}], "projectGroups": { "w1": "a1" } });
+        assert_eq!(
+            db.load_agent_org().unwrap(),
+            json!({ "groups": [], "projectGroups": {} })
+        );
+        db.save_agent_org(&agent_org).unwrap();
+        assert_eq!(db.load_agent_org().unwrap(), agent_org);
     }
 }

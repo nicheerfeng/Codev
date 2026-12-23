@@ -7,8 +7,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getWebRemoteTransport } from "@/shared/transport";
+import {
+  assignRootToGroup,
+  createWorkspaceGroup,
+  renameWorkspaceGroup,
+  useWorkspaceOrganization,
+  type WorkspaceProjectGroup,
+  writeWorkspaceOrganization,
+} from "@/shared/workspace-org";
 import { RemoteFileSearch } from "./RemoteFileSearch";
 import { RemoteFileTabs } from "./RemoteFileTabs";
+import { RemoteGroupDialog } from "./RemoteGroupDialog";
 import type { useRemoteTabs } from "./useRemoteTabs";
 import type { Location } from "./remoteTabs";
 import MoreVerticalIcon from "@hugeicons/core-free-icons/MoreVerticalIcon";
@@ -63,6 +72,12 @@ export function RemoteFilesWorkspace({
   const [showHidden, setShowHidden] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [reveal, setReveal] = useState<{ path: string }>();
+  const organization = useWorkspaceOrganization();
+  const [groupDialog, setGroupDialog] = useState<
+    | { mode: "create"; initialRoot?: string }
+    | { mode: "rename"; group: WorkspaceProjectGroup }
+    | null
+  >(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadDirectoryRef = useRef<string | null>(null);
   const readDir = useCallback(
@@ -187,6 +202,12 @@ export function RemoteFilesWorkspace({
             <DropdownMenuItem onSelect={reloadTree}>
               刷新已展开目录
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => setGroupDialog({ mode: "create" })}
+            >
+              新建项目分类…
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <input
@@ -224,6 +245,14 @@ export function RemoteFilesWorkspace({
           onReadDir={readDir}
           onDirectorySelect={setSelectedDirectory}
           onRootSelect={onSelectRoot}
+          organization={organization}
+          onUpdateOrganization={writeWorkspaceOrganization}
+          onOpenCreateGroup={(initialRoot) =>
+            setGroupDialog({ mode: "create", initialRoot })
+          }
+          onOpenRenameGroup={(group) =>
+            setGroupDialog({ mode: "rename", group })
+          }
           actions={{
             create: (directory, kind) => {
               setSelectedDirectory(directory);
@@ -242,9 +271,45 @@ export function RemoteFilesWorkspace({
               link.download = path.split(/[\\/]/).pop() ?? path;
               link.click();
             },
+            moveToGroup: (root, groupId) => {
+              writeWorkspaceOrganization(
+                assignRootToGroup(organization, root, groupId),
+              );
+            },
+            createGroupForRoot: (root) => {
+              setGroupDialog({ mode: "create", initialRoot: root });
+            },
           }}
         />
       </RemoteFileSearch>
+      <RemoteGroupDialog
+        open={groupDialog !== null}
+        mode={groupDialog?.mode ?? "create"}
+        initialName={
+          groupDialog?.mode === "rename" ? groupDialog.group.name : ""
+        }
+        onOpenChange={(open) => {
+          if (!open) setGroupDialog(null);
+        }}
+        onSubmit={(name) => {
+          if (groupDialog?.mode === "rename") {
+            writeWorkspaceOrganization(
+              renameWorkspaceGroup(organization, groupDialog.group.id, name),
+            );
+            return;
+          }
+          const created = createWorkspaceGroup(organization, name);
+          if (!created.group) return;
+          const next = groupDialog?.initialRoot
+            ? assignRootToGroup(
+                created.organization,
+                groupDialog.initialRoot,
+                created.group.id,
+              )
+            : created.organization;
+          writeWorkspaceOrganization(next);
+        }}
+      />
     </aside>,
     <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
       <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 bg-card px-1 sm:px-2">

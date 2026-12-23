@@ -960,15 +960,46 @@ impl Host {
                 self.notepad_changed(revision);
                 Ok(json!(revision))
             }
-            "host.org.get" => self.app_db.load_workspace_org(),
+            "host.org.get" => {
+                let scope = text(payload, "scope");
+                let db = self.app_db.clone();
+                tokio::task::spawn_blocking(move || {
+                    if scope == "agent" {
+                        db.load_agent_org()
+                    } else {
+                        db.load_workspace_org()
+                    }
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            }
             "host.org.set" => {
                 self.require_device_write(principal)?;
+                let scope = if text(payload, "scope") == "agent" {
+                    "agent"
+                } else {
+                    "workspace"
+                };
                 let org = payload
                     .get("organization")
                     .cloned()
                     .unwrap_or_else(|| payload.clone());
-                self.app_db.save_workspace_org(&org)?;
-                self.emit_event("host.org.changed", json!({ "organization": org }));
+                let db = self.app_db.clone();
+                let org_for_db = org.clone();
+                let is_agent = scope == "agent";
+                tokio::task::spawn_blocking(move || {
+                    if is_agent {
+                        db.save_agent_org(&org_for_db)
+                    } else {
+                        db.save_workspace_org(&org_for_db)
+                    }
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                self.emit_event(
+                    "host.org.changed",
+                    json!({ "scope": scope, "organization": org }),
+                );
                 Ok(json!({ "ok": true }))
             }
             "host.pair.start" => {

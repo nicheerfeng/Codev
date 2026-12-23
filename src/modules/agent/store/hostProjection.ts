@@ -278,6 +278,16 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
     if (Number.isInteger(change?.revision)) emitHostEvent(event.kind, change);
     return;
   }
+  if (event.kind === "host.org.changed") {
+    const data = event.payload as { scope?: string; organization?: unknown };
+    if (data && typeof data === "object" && "organization" in data) {
+      emitHostEvent("host.org.changed", {
+        scope: data.scope === "agent" ? "agent" : "workspace",
+        organization: data.organization,
+      });
+    }
+    return;
+  }
   if (event.kind === "pty.changed") {
     const data = event.payload as { sessions: import("@/shared/host-rpc").PtySessionInfo[] };
     if (Array.isArray(data?.sessions)) emitHostEvent("pty.changed", data);

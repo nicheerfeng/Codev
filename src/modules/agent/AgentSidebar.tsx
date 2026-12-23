@@ -71,6 +71,10 @@ import {
   upsertAgentGroup,
 } from "./projectGroups";
 import {
+  pushAgentOrganization,
+  subscribeAgentOrganizationHostSync,
+} from "./agentOrgSync";
+import {
   notifyAgent,
   useAgentStore,
 } from "./store";
@@ -249,9 +253,19 @@ export function AgentSidebar({
   );
 
   const updateOrganization = (next: Organization) => {
-    setOrganization(next);
-    writeJson(ORGANIZATION_KEY, next);
+    const normalized = normalizeAgentOrganization(next);
+    setOrganization(normalized);
+    writeJson(ORGANIZATION_KEY, normalized);
+    pushAgentOrganization(normalized);
   };
+  useEffect(
+    () =>
+      subscribeAgentOrganizationHostSync(readOrganization, (next) => {
+        setOrganization(next);
+        writeJson(ORGANIZATION_KEY, next);
+      }),
+    [],
+  );
   useEffect(
     () => () => {
       if (selectTimer.current) clearTimeout(selectTimer.current);

@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
+import {
+  agentClient,
+  HOST_OPS,
+  isHostConnected,
+  onHostEvent,
+} from "@/shared/host-rpc";
+import { isRemoteSession } from "@/shared/transport";
 import { rootCollapseKey } from "./rootCollapse";
 
 export const DEFAULT_WORKSPACE_GROUP_ID = "";
@@ -133,9 +140,17 @@ function getWorkspaceOrganizationSnapshot(): WorkspaceOrganization {
   return cachedOrgSnapshot;
 }
 
-export function writeWorkspaceOrganization(
+export function isWorkspaceOrgEmpty(org: WorkspaceOrganization): boolean {
+  return (
+    org.groups.length === 0 &&
+    Object.keys(org.rootGroups).length === 0 &&
+    org.collapsedGroups.length === 0
+  );
+}
+
+export function applyWorkspaceOrganizationLocal(
   organization: WorkspaceOrganization,
-): void {
+): WorkspaceOrganization {
   const normalized = normalizeWorkspaceOrganization(organization);
   writeJson(STORAGE_KEYS.workspaceProjectOrganization, normalized);
   cachedOrgJson = JSON.stringify(normalized);
@@ -143,10 +158,78 @@ export function writeWorkspaceOrganization(
   for (const listener of orgListeners) {
     listener();
   }
+  return normalized;
+}
+
+export function writeWorkspaceOrganization(
+  organization: WorkspaceOrganization,
+): void {
+  const normalized = applyWorkspaceOrganizationLocal(organization);
+  if (isHostConnected()) {
+    void agentClient
+      .request(HOST_OPS.hostOrgSet, {
+        scope: "workspace",
+        organization: normalized,
+      })
+      .catch(() => {});
+  }
+}
+
+let workspaceOrgHostSyncStarted = false;
+
+async function pullWorkspaceOrgFromHost(): Promise<void> {
+  if (!isHostConnected()) return;
+  try {
+    const raw = await agentClient.request<unknown>(HOST_OPS.hostOrgGet, {
+      scope: "workspace",
+    });
+    const hostOrg = normalizeWorkspaceOrganization(raw);
+    const localOrg = readWorkspaceOrganization();
+    if (!isWorkspaceOrgEmpty(hostOrg)) {
+      if (JSON.stringify(hostOrg) !== JSON.stringify(localOrg)) {
+        applyWorkspaceOrganizationLocal(hostOrg);
+      }
+      return;
+    }
+    if (!isRemoteSession() && !isWorkspaceOrgEmpty(localOrg)) {
+      void agentClient
+        .request(HOST_OPS.hostOrgSet, {
+          scope: "workspace",
+          organization: localOrg,
+        })
+        .catch(() => {});
+      return;
+    }
+    if (isRemoteSession() && !isWorkspaceOrgEmpty(localOrg)) {
+      applyWorkspaceOrganizationLocal(hostOrg);
+    }
+  } catch {
+    // Ignore transient host errors; keep current local snapshot.
+  }
+}
+
+export function ensureWorkspaceOrganizationHostSync(): void {
+  if (workspaceOrgHostSyncStarted) return;
+  workspaceOrgHostSyncStarted = true;
+  onHostEvent("host.org.changed", (event) => {
+    if (event.scope !== "workspace") return;
+    const next = normalizeWorkspaceOrganization(event.organization);
+    const local = readWorkspaceOrganization();
+    if (JSON.stringify(next) !== JSON.stringify(local)) {
+      applyWorkspaceOrganizationLocal(next);
+    }
+  });
+  agentClient.onReady(() => {
+    void pullWorkspaceOrgFromHost();
+  });
+  if (isHostConnected()) {
+    void pullWorkspaceOrgFromHost();
+  }
 }
 
 export function subscribeWorkspaceOrganization(listener: () => void) {
   orgListeners.add(listener);
+  ensureWorkspaceOrganizationHostSync();
   return () => {
     orgListeners.delete(listener);
   };

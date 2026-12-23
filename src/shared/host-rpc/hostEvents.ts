@@ -12,6 +12,7 @@ import type {
 
 type HostEventMap = {
   "host.notepad.changed": NotepadChanged;
+  "host.org.changed": { scope: "workspace" | "agent"; organization: unknown };
   "pty.changed": { sessions: PtySessionInfo[] };
   "host.snapshot": {
     vcsSnapshots?: VcsSnapshot[];
@@ -32,6 +33,7 @@ const listeners: {
   [K in keyof HostEventMap]: Set<Listener<K>>;
 } = {
   "host.notepad.changed": new Set(),
+  "host.org.changed": new Set(),
   "pty.changed": new Set(),
   "host.snapshot": new Set(),
   "vcs.changed": new Set(),
