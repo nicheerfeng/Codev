@@ -64,11 +64,7 @@ notify = "8.2.0"
 trash = "5"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 url = "2"
-parquet = "60.2"
-arrow-array = "60.2"
-arrow-cast = "60.2"
-arrow-json = "60.2"
-arrow-schema = "60.2"
+parquet = { version = "60.2", default-features = false, features = ["snap", "flate2", "flate2-zlib-rs", "zstd", "lz4", "brotli"] }
 tokio = { version = "1", features = ["full"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 

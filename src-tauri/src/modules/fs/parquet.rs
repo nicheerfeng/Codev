@@ -3,12 +3,14 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use arrow_array::{Array, RecordBatch};
-use arrow_cast::display::{ArrayFormatter, FormatOptions};
-use arrow_json::LineDelimitedWriter;
-use arrow_schema::DataType;
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use parquet::basic::{ConvertedType, LogicalType, Repetition, TimeUnit, Type as PhysicalType};
+use parquet::data_type::Decimal;
+use parquet::file::metadata::ParquetMetaData;
+use parquet::file::reader::{FileReader, SerializedFileReader};
+use parquet::record::{Field, Row};
+use parquet::schema::types::Type as SchemaType;
 use serde::Serialize;
+use serde_json::{Map as JsonMap, Number, Value};
 
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
@@ -96,30 +98,266 @@ pub struct ParquetSearchResult {
     pub truncated: bool,
 }
 
-fn format_data_type(dt: &DataType) -> String {
-    match dt {
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => "string".to_string(),
-        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => {
-            dt.to_string().to_ascii_lowercase()
-        }
-        DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 => {
-            dt.to_string().to_ascii_lowercase()
-        }
-        DataType::Float16 | DataType::Float32 | DataType::Float64 => {
-            dt.to_string().to_ascii_lowercase()
-        }
-        DataType::Boolean => "bool".to_string(),
-        DataType::Date32 | DataType::Date64 => "date".to_string(),
-        DataType::Timestamp(unit, tz) => match tz {
-            Some(zone) => format!("timestamp({unit:?}, {zone})").to_ascii_lowercase(),
-            None => format!("timestamp({unit:?})").to_ascii_lowercase(),
+fn format_time_unit(unit: &TimeUnit) -> &'static str {
+    match unit {
+        TimeUnit::MILLIS => "millisecond",
+        TimeUnit::MICROS => "microsecond",
+        TimeUnit::NANOS => "nanosecond",
+    }
+}
+
+fn format_schema_type(ty: &SchemaType) -> String {
+    let info = ty.get_basic_info();
+    if let Some(logical) = info.logical_type_ref() {
+        return match logical {
+            LogicalType::String => "string".to_string(),
+            LogicalType::Integer(i) => {
+                format!("{}{}", if i.is_signed { "int" } else { "uint" }, i.bit_width)
+            }
+            LogicalType::Decimal(d) => format!("decimal({},{})", d.precision, d.scale),
+            LogicalType::Date => "date".to_string(),
+            LogicalType::Time(t) => format!("time({})", format_time_unit(&t.unit)),
+            LogicalType::Timestamp(t) => format!("timestamp({})", format_time_unit(&t.unit)),
+            LogicalType::Float16 => "float16".to_string(),
+            LogicalType::List => "list".to_string(),
+            LogicalType::Map => "map".to_string(),
+            LogicalType::Uuid => "uuid".to_string(),
+            LogicalType::Json => "json".to_string(),
+            other => format!("{other:?}").to_ascii_lowercase(),
+        };
+    }
+
+    match info.converted_type() {
+        ConvertedType::UTF8 => return "string".to_string(),
+        ConvertedType::INT_8 => return "int8".to_string(),
+        ConvertedType::INT_16 => return "int16".to_string(),
+        ConvertedType::INT_32 => return "int32".to_string(),
+        ConvertedType::INT_64 => return "int64".to_string(),
+        ConvertedType::UINT_8 => return "uint8".to_string(),
+        ConvertedType::UINT_16 => return "uint16".to_string(),
+        ConvertedType::UINT_32 => return "uint32".to_string(),
+        ConvertedType::UINT_64 => return "uint64".to_string(),
+        ConvertedType::DATE => return "date".to_string(),
+        ConvertedType::TIME_MILLIS => return "time(millisecond)".to_string(),
+        ConvertedType::TIME_MICROS => return "time(microsecond)".to_string(),
+        ConvertedType::TIMESTAMP_MILLIS => return "timestamp(millisecond)".to_string(),
+        ConvertedType::TIMESTAMP_MICROS => return "timestamp(microsecond)".to_string(),
+        ConvertedType::DECIMAL => match ty {
+            SchemaType::PrimitiveType {
+                precision, scale, ..
+            } => {
+                return format!("decimal({},{})", (*precision).max(0), (*scale).max(0));
+            }
+            _ => return "decimal".to_string(),
         },
-        DataType::Binary | DataType::LargeBinary | DataType::BinaryView => "binary".to_string(),
-        DataType::Decimal128(p, s) | DataType::Decimal256(p, s) => format!("decimal({p},{s})"),
-        DataType::List(_) | DataType::LargeList(_) => "list".to_string(),
-        DataType::Struct(_) => "struct".to_string(),
-        DataType::Map(_, _) => "map".to_string(),
-        _ => dt.to_string(),
+        ConvertedType::LIST => return "list".to_string(),
+        ConvertedType::MAP | ConvertedType::MAP_KEY_VALUE => return "map".to_string(),
+        ConvertedType::JSON => return "json".to_string(),
+        _ => {}
+    }
+
+    match ty {
+        SchemaType::GroupType { .. } => "struct".to_string(),
+        SchemaType::PrimitiveType { physical_type, .. } => match physical_type {
+            PhysicalType::BOOLEAN => "bool".to_string(),
+            PhysicalType::INT32 => "int32".to_string(),
+            PhysicalType::INT64 => "int64".to_string(),
+            PhysicalType::INT96 => "int96".to_string(),
+            PhysicalType::FLOAT => "float32".to_string(),
+            PhysicalType::DOUBLE => "float64".to_string(),
+            PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY => "binary".to_string(),
+        },
+    }
+}
+
+fn extract_columns(meta: &ParquetMetaData) -> Vec<ParquetColumnMeta> {
+    meta.file_metadata()
+        .schema_descr()
+        .root_schema()
+        .get_fields()
+        .iter()
+        .map(|field| {
+            let info = field.get_basic_info();
+            ParquetColumnMeta {
+                name: info.name().to_string(),
+                data_type: format_schema_type(field.as_ref()),
+                nullable: info.repetition() != Repetition::REQUIRED,
+            }
+        })
+        .collect()
+}
+
+fn format_decimal(decimal: &Decimal) -> String {
+    let raw = decimal.data();
+    let scale = decimal.scale().max(0) as usize;
+    let value: i128 = match decimal {
+        Decimal::Int32 { value, .. } => i32::from_be_bytes(*value) as i128,
+        Decimal::Int64 { value, .. } => i64::from_be_bytes(*value) as i128,
+        Decimal::Bytes { .. } => {
+            if raw.len() <= 16 {
+                let mut padded = if raw.first().is_some_and(|b| b & 0x80 != 0) {
+                    [0xFF; 16]
+                } else {
+                    [0x00; 16]
+                };
+                padded[16 - raw.len()..].copy_from_slice(raw);
+                i128::from_be_bytes(padded)
+            } else {
+                let hex = raw.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                return format!("0x{hex}");
+            }
+        }
+    };
+    if scale == 0 {
+        return value.to_string();
+    }
+    let negative = value < 0;
+    let digits = value.unsigned_abs().to_string();
+    let formatted = if digits.len() <= scale {
+        format!("0.{}{}", "0".repeat(scale - digits.len()), digits)
+    } else {
+        let split = digits.len() - scale;
+        format!("{}.{}", &digits[..split], &digits[split..])
+    };
+    if negative {
+        format!("-{formatted}")
+    } else {
+        formatted
+    }
+}
+
+fn format_bytes(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => {
+            let mut hex = String::with_capacity(bytes.len().saturating_mul(2) + 2);
+            hex.push_str("0x");
+            for b in bytes {
+                let _ = write!(&mut hex, "{b:02x}");
+            }
+            hex
+        }
+    }
+}
+
+fn field_to_json(field: &Field) -> Value {
+    match field {
+        Field::Null => Value::Null,
+        Field::Bool(v) => Value::Bool(*v),
+        Field::Byte(v) => Value::Number(Number::from(*v)),
+        Field::Short(v) => Value::Number(Number::from(*v)),
+        Field::Int(v) => Value::Number(Number::from(*v)),
+        Field::Long(v) => Value::Number(Number::from(*v)),
+        Field::UByte(v) => Value::Number(Number::from(*v)),
+        Field::UShort(v) => Value::Number(Number::from(*v)),
+        Field::UInt(v) => Value::Number(Number::from(*v)),
+        Field::ULong(v) => Value::Number(Number::from(*v)),
+        Field::Float16(v) => Number::from_f64(v.to_f64())
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        Field::Float(v) => Number::from_f64(*v as f64)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        Field::Double(v) => Number::from_f64(*v)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        Field::Decimal(v) => Value::String(format_decimal(v)),
+        Field::Str(s) => Value::String(s.clone()),
+        Field::Bytes(b) => Value::String(format_bytes(b.data())),
+        Field::Date(v) => Value::Number(Number::from(*v)),
+        Field::TimeMillis(v) => Value::Number(Number::from(*v)),
+        Field::TimeMicros(v) => Value::Number(Number::from(*v)),
+        Field::TimestampMillis(v) => Value::Number(Number::from(*v)),
+        Field::TimestampMicros(v) => Value::Number(Number::from(*v)),
+        Field::Group(row) => row_to_json_value(row),
+        Field::ListInternal(list) => Value::Array(list.elements().iter().map(field_to_json).collect()),
+        Field::MapInternal(map) => {
+            let mut obj = JsonMap::with_capacity(map.entries().len());
+            for (k, v) in map.entries() {
+                let mut key = String::new();
+                format_field_value(k, &mut key);
+                obj.insert(key, field_to_json(v));
+            }
+            Value::Object(obj)
+        }
+    }
+}
+
+fn row_to_json_value(row: &Row) -> Value {
+    let mut obj = JsonMap::new();
+    for (name, field) in row.get_column_iter() {
+        obj.insert(name.clone(), field_to_json(field));
+    }
+    Value::Object(obj)
+}
+
+fn row_to_json_line(row: &Row) -> Result<String, String> {
+    serde_json::to_string(&row_to_json_value(row))
+        .map_err(|e| format!("Parquet 转 JSON 失败：{e}"))
+}
+
+fn format_field_value(field: &Field, out: &mut String) {
+    match field {
+        Field::Null => {}
+        Field::Bool(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Byte(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Short(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Int(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Long(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::UByte(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::UShort(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::UInt(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::ULong(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Float16(v) => {
+            let _ = write!(out, "{}", v.to_f32());
+        }
+        Field::Float(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Double(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Decimal(v) => out.push_str(&format_decimal(v)),
+        Field::Str(s) => out.push_str(s),
+        Field::Bytes(b) => out.push_str(&format_bytes(b.data())),
+        Field::Date(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::TimeMillis(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::TimeMicros(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::TimestampMillis(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::TimestampMicros(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Field::Group(_) | Field::ListInternal(_) | Field::MapInternal(_) => {
+            if let Ok(text) = serde_json::to_string(&field_to_json(field)) {
+                out.push_str(&text);
+            }
+        }
     }
 }
 
@@ -130,10 +368,10 @@ fn truncate_chars(text: &str, max_chars: usize) -> (String, bool) {
     (prefix, truncated)
 }
 
-fn row_group_bounds(builder: &ParquetRecordBatchReaderBuilder<fs::File>) -> Vec<(usize, u64, u64)> {
-    let mut bounds = Vec::with_capacity(builder.metadata().num_row_groups());
+fn row_group_bounds(meta: &ParquetMetaData) -> Vec<(usize, u64, u64)> {
+    let mut bounds = Vec::with_capacity(meta.num_row_groups());
     let mut cursor = 0_u64;
-    for (idx, rg) in builder.metadata().row_groups().iter().enumerate() {
+    for (idx, rg) in meta.row_groups().iter().enumerate() {
         let len = rg.num_rows().max(0) as u64;
         bounds.push((idx, cursor, cursor + len));
         cursor += len;
@@ -141,23 +379,16 @@ fn row_group_bounds(builder: &ParquetRecordBatchReaderBuilder<fs::File>) -> Vec<
     bounds
 }
 
+fn open_reader(path: &Path) -> Result<SerializedFileReader<fs::File>, String> {
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    SerializedFileReader::new(file).map_err(|e| format!("Parquet 解析失败：{e}"))
+}
+
 fn read_parquet_metadata_sync(path: &Path) -> Result<ParquetMetadata, String> {
     let total_bytes = fs::metadata(path).map_err(|e| e.to_string())?.len();
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let builder =
-        ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| format!("Parquet 解析失败：{e}"))?;
-    let meta = builder.metadata();
-    let schema = builder.schema();
-
-    let columns = schema
-        .fields()
-        .iter()
-        .map(|field| ParquetColumnMeta {
-            name: field.name().clone(),
-            data_type: format_data_type(field.data_type()),
-            nullable: field.is_nullable(),
-        })
-        .collect();
+    let reader = open_reader(path)?;
+    let meta = reader.metadata();
+    let columns = extract_columns(meta);
 
     let mut codecs = BTreeSet::new();
     for rg in meta.row_groups() {
@@ -180,72 +411,47 @@ fn read_parquet_metadata_sync(path: &Path) -> Result<ParquetMetadata, String> {
     })
 }
 
-fn make_formatters(batch: &RecordBatch) -> Result<Vec<ArrayFormatter<'_>>, String> {
-    let options = FormatOptions::default();
-    batch
-        .columns()
-        .iter()
-        .map(|col| ArrayFormatter::try_new(col.as_ref(), &options).map_err(|e| e.to_string()))
-        .collect()
-}
-
-fn read_batches_for_range(
+fn read_rows_for_range(
     path: &Path,
     start_row: u64,
     limit: usize,
-) -> Result<(u64, Vec<RecordBatch>), String> {
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let builder =
-        ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| format!("Parquet 解析失败：{e}"))?;
-    let total_rows = builder.metadata().file_metadata().num_rows().max(0) as u64;
+) -> Result<(u64, Vec<ParquetColumnMeta>, Vec<Row>), String> {
+    let reader = open_reader(path)?;
+    let meta = reader.metadata();
+    let total_rows = meta.file_metadata().num_rows().max(0) as u64;
+    let columns = extract_columns(meta);
     if start_row >= total_rows || limit == 0 {
-        return Ok((total_rows, Vec::new()));
+        return Ok((total_rows, columns, Vec::new()));
     }
 
     let end_row = start_row.saturating_add(limit as u64).min(total_rows);
-    let bounds = row_group_bounds(&builder);
-    let selected: Vec<(usize, u64)> = bounds
-        .into_iter()
-        .filter(|&(_, rg_start, rg_end)| rg_end > start_row && rg_start < end_row)
-        .map(|(idx, rg_start, _)| (idx, rg_start))
-        .collect();
-    if selected.is_empty() {
-        return Ok((total_rows, Vec::new()));
-    }
+    let bounds = row_group_bounds(meta);
+    let mut rows = Vec::with_capacity(limit.min(WINDOW_MAX_ROWS));
 
-    let first_rg_start = selected[0].1;
-    let rg_indices: Vec<usize> = selected.into_iter().map(|(idx, _)| idx).collect();
-    let local_offset = (start_row - first_rg_start) as usize;
-
-    let reader = builder
-        .with_row_groups(rg_indices)
-        .with_offset(local_offset)
-        .with_limit(limit)
-        .with_batch_size(limit.min(WINDOW_MAX_ROWS))
-        .build()
-        .map_err(|e| format!("Parquet 读取失败：{e}"))?;
-
-    let mut batches = Vec::new();
-    for item in reader {
-        let batch = item.map_err(|e| format!("Parquet 解码失败：{e}"))?;
-        if batch.num_rows() > 0 {
-            batches.push(batch);
+    for (rg_idx, rg_start, rg_end) in bounds {
+        if rg_end <= start_row || rg_start >= end_row {
+            continue;
+        }
+        let rg_reader = reader
+            .get_row_group(rg_idx)
+            .map_err(|e| format!("Parquet 读取失败：{e}"))?;
+        let iter = rg_reader
+            .get_row_iter(None)
+            .map_err(|e| format!("Parquet 读取失败：{e}"))?;
+        let skip = start_row.saturating_sub(rg_start) as usize;
+        for row_res in iter.skip(skip) {
+            if rows.len() >= limit {
+                break;
+            }
+            let row = row_res.map_err(|e| format!("Parquet 解码失败：{e}"))?;
+            rows.push(row);
+        }
+        if rows.len() >= limit {
+            break;
         }
     }
-    Ok((total_rows, batches))
-}
 
-fn batch_to_json_lines(batch: &RecordBatch) -> Result<Vec<String>, String> {
-    let mut buf = Vec::new();
-    let mut writer = LineDelimitedWriter::new(&mut buf);
-    writer
-        .write(batch)
-        .map_err(|e| format!("Parquet 转 JSON 失败：{e}"))?;
-    writer
-        .finish()
-        .map_err(|e| format!("Parquet 转 JSON 失败：{e}"))?;
-    let text = String::from_utf8(buf).map_err(|e| format!("Parquet JSON 编码无效：{e}"))?;
-    Ok(text.lines().map(str::to_string).collect())
+    Ok((total_rows, columns, rows))
 }
 
 fn read_parquet_window_sync(
@@ -256,8 +462,8 @@ fn read_parquet_window_sync(
 ) -> Result<ParquetWindow, String> {
     let limit = (max_rows as usize).clamp(1, WINDOW_MAX_ROWS);
     let char_limit = preview_chars.clamp(32, 512);
-    let (total_rows, batches) = read_batches_for_range(path, start_row, limit)?;
-    if batches.is_empty() {
+    let (total_rows, _columns, raw_rows) = read_rows_for_range(path, start_row, limit)?;
+    if raw_rows.is_empty() {
         return Ok(ParquetWindow {
             start_row: start_row.min(total_rows),
             rows: Vec::new(),
@@ -265,49 +471,39 @@ fn read_parquet_window_sync(
         });
     }
 
-    let mut rows = Vec::with_capacity(limit);
+    let mut rows = Vec::with_capacity(raw_rows.len());
     let mut cell_buf = String::with_capacity(128);
-    let mut current_row = start_row;
 
-    for batch in &batches {
-        let formatters = make_formatters(batch)?;
-        let json_lines = batch_to_json_lines(batch)?;
-
-        for row_offset in 0..batch.num_rows() {
-            let mut cells = Vec::with_capacity(batch.num_columns());
-            for (col_idx, col) in batch.columns().iter().enumerate() {
-                if col.is_null(row_offset) {
-                    cells.push(ParquetCell {
-                        preview: String::new(),
-                        is_null: true,
-                        truncated: false,
-                    });
-                } else {
-                    cell_buf.clear();
-                    let _ = write!(&mut cell_buf, "{}", formatters[col_idx].value(row_offset));
-                    let (preview, truncated) = truncate_chars(&cell_buf, char_limit);
-                    cells.push(ParquetCell {
-                        preview,
-                        is_null: false,
-                        truncated,
-                    });
-                }
+    for (offset, row) in raw_rows.iter().enumerate() {
+        let mut cells = Vec::with_capacity(row.len());
+        for (_, field) in row.get_column_iter() {
+            if matches!(field, Field::Null) {
+                cells.push(ParquetCell {
+                    preview: String::new(),
+                    is_null: true,
+                    truncated: false,
+                });
+            } else {
+                cell_buf.clear();
+                format_field_value(field, &mut cell_buf);
+                let (preview, truncated) = truncate_chars(&cell_buf, char_limit);
+                cells.push(ParquetCell {
+                    preview,
+                    is_null: false,
+                    truncated,
+                });
             }
-
-            let raw_json = json_lines
-                .get(row_offset)
-                .map(String::as_str)
-                .unwrap_or("{}");
-            let (json_preview, json_truncated) = truncate_chars(raw_json, JSON_PREVIEW_CHARS);
-
-            rows.push(ParquetRowPreview {
-                row_index: current_row,
-                cells,
-                json_preview,
-                json_truncated,
-            });
-            current_row += 1;
         }
+
+        let raw_json = row_to_json_line(row)?;
+        let (json_preview, json_truncated) = truncate_chars(&raw_json, JSON_PREVIEW_CHARS);
+
+        rows.push(ParquetRowPreview {
+            row_index: start_row + offset as u64,
+            cells,
+            json_preview,
+            json_truncated,
+        });
     }
 
     Ok(ParquetWindow {
@@ -318,38 +514,35 @@ fn read_parquet_window_sync(
 }
 
 fn read_parquet_row_detail_sync(path: &Path, row_index: u64) -> Result<ParquetRowDetail, String> {
-    let (total_rows, batches) = read_batches_for_range(path, row_index, 1)?;
-    let batch = batches
+    let (total_rows, columns, rows) = read_rows_for_range(path, row_index, 1)?;
+    let row = rows
         .into_iter()
-        .find(|b| b.num_rows() > 0)
+        .next()
         .ok_or_else(|| format!("行索引 {row_index} 超出总行数 {total_rows}"))?;
 
-    let formatters = make_formatters(&batch)?;
-    let schema = batch.schema();
-    let mut fields = Vec::with_capacity(batch.num_columns());
+    let mut fields = Vec::with_capacity(row.len());
     let mut buf = String::new();
 
-    for (col_idx, col) in batch.columns().iter().enumerate() {
-        let field = schema.field(col_idx);
-        let is_null = col.is_null(0);
+    for (col_idx, (name, field)) in row.get_column_iter().enumerate() {
+        let is_null = matches!(field, Field::Null);
         buf.clear();
         if !is_null {
-            let _ = write!(&mut buf, "{}", formatters[col_idx].value(0));
+            format_field_value(field, &mut buf);
         }
+        let data_type = columns
+            .get(col_idx)
+            .map(|c| c.data_type.clone())
+            .unwrap_or_else(|| "unknown".to_string());
         fields.push(ParquetDetailField {
-            name: field.name().clone(),
-            data_type: format_data_type(field.data_type()),
+            name: name.clone(),
+            data_type,
             is_null,
             value: buf.clone(),
         });
     }
 
-    let json = batch_to_json_lines(&batch)?
-        .into_iter()
-        .next()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|val| serde_json::to_string_pretty(&val).ok())
-        .unwrap_or_else(|| "{}".to_string());
+    let json = serde_json::to_string_pretty(&row_to_json_value(&row))
+        .unwrap_or_else(|_| "{}".to_string());
 
     Ok(ParquetRowDetail {
         row_index,
@@ -381,9 +574,9 @@ fn read_parquet_full_rows_sync(path: &Path, row_indices: &[u64]) -> Result<Strin
 
     let mut lines = Vec::new();
     for (start, count) in ranges {
-        let (_, batches) = read_batches_for_range(path, start, count)?;
-        for batch in batches {
-            lines.extend(batch_to_json_lines(&batch)?);
+        let (_, _, rows) = read_rows_for_range(path, start, count)?;
+        for row in &rows {
+            lines.push(row_to_json_line(row)?);
         }
     }
     Ok(lines.join("\n"))
@@ -419,17 +612,10 @@ fn find_parquet_sync(
         });
     }
 
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let meta_builder =
-        ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| format!("Parquet 解析失败：{e}"))?;
-    let bounds = row_group_bounds(&meta_builder);
-    let col_names: Vec<String> = meta_builder
-        .schema()
-        .fields()
-        .iter()
-        .map(|f| f.name().clone())
-        .collect();
-    drop(meta_builder);
+    let reader = open_reader(path)?;
+    let meta = reader.metadata();
+    let bounds = row_group_bounds(meta);
+    let col_names: Vec<String> = extract_columns(meta).into_iter().map(|c| c.name).collect();
 
     let needle_lower = if case_sensitive {
         String::new()
@@ -442,42 +628,35 @@ fn find_parquet_sync(
     let mut cell_buf = String::with_capacity(128);
 
     'outer: for (rg_idx, rg_start, _) in bounds {
-        let rg_file = fs::File::open(path).map_err(|e| e.to_string())?;
-        let builder = ParquetRecordBatchReaderBuilder::try_new(rg_file)
-            .map_err(|e| format!("Parquet 解析失败：{e}"))?;
-        let reader = builder
-            .with_row_groups(vec![rg_idx])
-            .with_batch_size(512)
-            .build()
+        let rg_reader = reader
+            .get_row_group(rg_idx)
+            .map_err(|e| format!("Parquet 搜索失败：{e}"))?;
+        let iter = rg_reader
+            .get_row_iter(None)
             .map_err(|e| format!("Parquet 搜索失败：{e}"))?;
 
-        let mut rg_row_cursor = rg_start;
-        for batch_res in reader {
-            let batch = batch_res.map_err(|e| format!("Parquet 解码失败：{e}"))?;
-            let formatters = make_formatters(&batch)?;
-            for row_offset in 0..batch.num_rows() {
-                let global_row_one_based = rg_row_cursor + row_offset as u64 + 1;
-                for (col_idx, col) in batch.columns().iter().enumerate() {
-                    if col.is_null(row_offset) {
-                        continue;
+        for (row_offset, row_res) in iter.enumerate() {
+            let row = row_res.map_err(|e| format!("Parquet 解码失败：{e}"))?;
+            let global_row_one_based = rg_start + row_offset as u64 + 1;
+            for (col_idx, (_, field)) in row.get_column_iter().enumerate() {
+                if matches!(field, Field::Null) {
+                    continue;
+                }
+                cell_buf.clear();
+                format_field_value(field, &mut cell_buf);
+                if contains_literal(&cell_buf, query, &needle_lower, case_sensitive) {
+                    if matches.len() >= max_matches {
+                        truncated = true;
+                        break 'outer;
                     }
-                    cell_buf.clear();
-                    let _ = write!(&mut cell_buf, "{}", formatters[col_idx].value(row_offset));
-                    if contains_literal(&cell_buf, query, &needle_lower, case_sensitive) {
-                        if matches.len() >= max_matches {
-                            truncated = true;
-                            break 'outer;
-                        }
-                        matches.push(ParquetSearchMatch {
-                            row: global_row_one_based,
-                            col_index: col_idx,
-                            col_name: col_names.get(col_idx).cloned().unwrap_or_default(),
-                            column: col_idx as u64 + 1,
-                        });
-                    }
+                    matches.push(ParquetSearchMatch {
+                        row: global_row_one_based,
+                        col_index: col_idx,
+                        col_name: col_names.get(col_idx).cloned().unwrap_or_default(),
+                        column: col_idx as u64 + 1,
+                    });
                 }
             }
-            rg_row_cursor += batch.num_rows() as u64;
         }
     }
 
@@ -574,49 +753,73 @@ pub async fn fs_find_parquet(
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use arrow_array::{Int64Array, StringArray};
-    use arrow_schema::{Field, Schema};
-    use parquet::arrow::ArrowWriter;
     use parquet::basic::Compression;
+    use parquet::column::writer::ColumnWriter;
+    use parquet::data_type::ByteArray;
     use parquet::file::properties::WriterProperties;
+    use parquet::file::writer::SerializedFileWriter;
+    use parquet::schema::parser::parse_message_type;
 
     fn write_sample_parquet(path: &Path, row_groups: usize, rows_per_group: usize) {
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("id", DataType::Int64, false),
-            Field::new("label", DataType::Utf8, true),
-        ]));
-        let props = WriterProperties::builder()
-            .set_compression(Compression::ZSTD(Default::default()))
-            .set_max_row_group_row_count(Some(rows_per_group))
-            .build();
+        let message_type = "
+            message sample {
+                REQUIRED INT64 id;
+                OPTIONAL BINARY label (UTF8);
+            }
+        ";
+        let schema = Arc::new(parse_message_type(message_type).unwrap());
+        let props = Arc::new(
+            WriterProperties::builder()
+                .set_compression(Compression::ZSTD(Default::default()))
+                .set_max_row_group_row_count(Some(rows_per_group))
+                .build(),
+        );
         let file = fs::File::create(path).unwrap();
-        let mut writer = ArrowWriter::try_new(file, schema.clone(), Some(props)).unwrap();
+        let mut writer = SerializedFileWriter::new(file, schema, props).unwrap();
 
         let mut next_id = 0_i64;
         for _ in 0..row_groups {
             let mut ids = Vec::with_capacity(rows_per_group);
-            let mut labels: Vec<Option<String>> = Vec::with_capacity(rows_per_group);
+            let mut def_levels = Vec::with_capacity(rows_per_group);
+            let mut labels: Vec<ByteArray> = Vec::with_capacity(rows_per_group);
             for _ in 0..rows_per_group {
                 ids.push(next_id);
                 if next_id % 10 == 0 {
-                    labels.push(None);
+                    def_levels.push(0_i16);
                 } else if next_id == 42 {
-                    labels.push(Some("target-needle-value".to_string()));
+                    def_levels.push(1_i16);
+                    labels.push(ByteArray::from("target-needle-value"));
                 } else {
-                    labels.push(Some(format!("row-{next_id}-{}", "x".repeat(300))));
+                    def_levels.push(1_i16);
+                    labels.push(ByteArray::from(
+                        format!("row-{next_id}-{}", "x".repeat(300)).into_bytes(),
+                    ));
                 }
                 next_id += 1;
             }
-            let batch = RecordBatch::try_new(
-                schema.clone(),
-                vec![
-                    Arc::new(Int64Array::from(ids)),
-                    Arc::new(StringArray::from(labels)),
-                ],
-            )
-            .unwrap();
-            writer.write(&batch).unwrap();
-            writer.flush().unwrap();
+
+            let mut rg_writer = writer.next_row_group().unwrap();
+            {
+                let mut col = rg_writer.next_column().unwrap().unwrap();
+                match col.untyped() {
+                    ColumnWriter::Int64ColumnWriter(ref mut w) => {
+                        w.write_batch(&ids, None, None).unwrap();
+                    }
+                    _ => panic!("expected Int64ColumnWriter"),
+                }
+                col.close().unwrap();
+            }
+            {
+                let mut col = rg_writer.next_column().unwrap().unwrap();
+                match col.untyped() {
+                    ColumnWriter::ByteArrayColumnWriter(ref mut w) => {
+                        w.write_batch(&labels, Some(&def_levels), None).unwrap();
+                    }
+                    _ => panic!("expected ByteArrayColumnWriter"),
+                }
+                col.close().unwrap();
+            }
+            rg_writer.close().unwrap();
         }
         writer.close().unwrap();
     }
