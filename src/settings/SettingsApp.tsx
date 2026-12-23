@@ -5,21 +5,27 @@ import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { usePreferencesStore } from "@/modules/settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { DatabaseSection } from "./sections/DatabaseSection";
 import { EditorSection } from "./sections/EditorSection";
 import { GeneralSection } from "./sections/GeneralSection";
 import { GitSection } from "./sections/GitSection";
 import { PluginsSection } from "./sections/PluginsSection";
 import { VersionSection } from "./sections/VersionSection";
 
-/** 渲染单页面紧凑设置窗口，避免分页和低频配置分散注意力。 */
+type SettingsTab = "general" | "plugins" | "database" | "version";
+
+/** 渲染单页面紧凑设置窗口，数据库检查器启用时扩展为全宽。 */
 export function SettingsApp() {
   const t = useT();
   const init = usePreferencesStore((state) => state.init);
+  const [tab, setTab] = useState<SettingsTab>("general");
 
   useEffect(() => {
     void init();
   }, [init]);
+
+  const isWide = tab === "database";
 
   return (
     <div className="codev-settings-surface flex h-screen flex-col overflow-hidden bg-background text-foreground select-none">
@@ -38,8 +44,11 @@ export function SettingsApp() {
 
       <main className="min-h-0 flex-1 overflow-hidden px-4 py-3 sm:px-5">
         <Tabs
-          defaultValue="general"
-          className="mx-auto flex h-full w-full max-w-[560px] flex-col"
+          value={tab}
+          onValueChange={(value) => setTab(value as SettingsTab)}
+          className={`mx-auto flex h-full w-full flex-col ${
+            isWide ? "max-w-none" : "max-w-[560px]"
+          }`}
         >
           <TabsList
             variant="line"
@@ -50,6 +59,9 @@ export function SettingsApp() {
             </TabsTrigger>
             <TabsTrigger value="plugins" className="flex-none px-3 text-[11px]">
               {t("Plugins")}
+            </TabsTrigger>
+            <TabsTrigger value="database" className="flex-none px-3 text-[11px]">
+              {t("Database")}
             </TabsTrigger>
             <TabsTrigger value="version" className="flex-none px-3 text-[11px]">
               {t("Version")}
@@ -70,6 +82,12 @@ export function SettingsApp() {
             className="min-h-0 flex-1 overflow-y-auto py-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <PluginsSection />
+          </TabsContent>
+          <TabsContent
+            value="database"
+            className="min-h-0 flex-1 overflow-hidden pt-3"
+          >
+            {tab === "database" && <DatabaseSection />}
           </TabsContent>
           <TabsContent
             value="version"

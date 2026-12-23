@@ -143,6 +143,7 @@ const ZH: Record<string, string> = {
     "结果不完整，请缩小搜索范围。",
   "Clear search": "清除搜索",
   Settings: "设置",
+  Database: "数据库",
   Version: "版本",
   Plugins: "插件",
   "JSON/JSONL Formatter": "JSON/JSONL 格式化",

@@ -4,6 +4,7 @@
 //! behind a single WAL-enabled connection configuration and monotonic `PRAGMA user_version`
 //! migrations, ensuring read queries never run DDL or seed writes.
 
+pub mod inspect;
 pub mod mailbox;
 pub mod notepad;
 
@@ -314,6 +315,10 @@ impl SharedDb {
 
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.data_dir.join(DB_FILENAME)
     }
 
     pub fn with_conn<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {

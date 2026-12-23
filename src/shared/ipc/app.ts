@@ -8,6 +8,66 @@ export function appDbUiSet(key: string, value: string): Promise<void> {
   return invokeIpc<void>("app_db_ui_set", { key, value });
 }
 
+export interface DbColumnInfo {
+  name: string;
+  colType: string;
+  notNull: boolean;
+  primaryKey: boolean;
+}
+
+export interface DbTableSummary {
+  name: string;
+  category: string;
+  rowCount: number;
+  columns: DbColumnInfo[];
+}
+
+export interface DbOverview {
+  dbPath: string;
+  fileSizeBytes: number;
+  schemaVersion: number;
+  tables: DbTableSummary[];
+}
+
+export interface DbRowsPage {
+  table: string;
+  columns: string[];
+  rows: unknown[][];
+  totalRows: number;
+  limit: number;
+  offset: number;
+  maskedColumns: string[];
+}
+
+export interface DbSqlResult {
+  columns: string[];
+  rows: unknown[][];
+  truncated: boolean;
+  elapsedMs: number;
+}
+
+export function appDbInspectOverview(): Promise<DbOverview> {
+  return invokeIpc<DbOverview>("app_db_inspect_overview");
+}
+
+export function appDbInspectTable(args: {
+  table: string;
+  search?: string;
+  sortBy?: string;
+  sortDesc?: boolean;
+  limit?: number;
+  offset?: number;
+}): Promise<DbRowsPage> {
+  return invokeIpc<DbRowsPage>("app_db_inspect_table", args);
+}
+
+export function appDbInspectSql(args: {
+  sql: string;
+  maxRows?: number;
+}): Promise<DbSqlResult> {
+  return invokeIpc<DbSqlResult>("app_db_inspect_sql", args);
+}
+
 export function appDbNotepadLoad<T>() {
   return invokeIpc<T>("app_db_notepad_load");
 }

@@ -3,6 +3,7 @@
 
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
+use codev_db::inspect::{DbOverview, DbRowsPage, DbSqlResult};
 use codev_db::notepad::{self, NotepadSnapshot};
 use codev_db::SharedDb;
 #[cfg(test)]
@@ -295,6 +296,59 @@ pub fn app_db_ui_set(
     value: String,
 ) -> Result<(), String> {
     state.with_db(&app, |db| db.set_ui(&key, &value))
+}
+
+#[tauri::command]
+pub async fn app_db_inspect_overview(
+    app: AppHandle,
+    state: tauri::State<'_, AppDbState>,
+) -> Result<DbOverview, String> {
+    let db_path = state.with_db(&app, |db| Ok(db.shared_db().db_path()))?;
+    tauri::async_runtime::spawn_blocking(move || codev_db::inspect::inspect_overview(&db_path))
+        .await
+        .map_err(|e| format!("数据库概览任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn app_db_inspect_table(
+    app: AppHandle,
+    state: tauri::State<'_, AppDbState>,
+    table: String,
+    search: Option<String>,
+    sort_by: Option<String>,
+    sort_desc: Option<bool>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> Result<DbRowsPage, String> {
+    let db_path = state.with_db(&app, |db| Ok(db.shared_db().db_path()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        codev_db::inspect::inspect_table_rows(
+            &db_path,
+            &table,
+            search.as_deref(),
+            sort_by.as_deref(),
+            sort_desc.unwrap_or(false),
+            limit.unwrap_or(100),
+            offset.unwrap_or(0),
+        )
+    })
+    .await
+    .map_err(|e| format!("数据库表查询任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn app_db_inspect_sql(
+    app: AppHandle,
+    state: tauri::State<'_, AppDbState>,
+    sql: String,
+    max_rows: Option<usize>,
+) -> Result<DbSqlResult, String> {
+    let db_path = state.with_db(&app, |db| Ok(db.shared_db().db_path()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        codev_db::inspect::run_readonly_sql(&db_path, &sql, max_rows.unwrap_or(200))
+    })
+    .await
+    .map_err(|e| format!("只读 SQL 查询任务失败: {e}"))?
 }
 
 #[cfg(test)]
