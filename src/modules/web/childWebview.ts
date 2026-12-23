@@ -1,4 +1,5 @@
 import {
+  isTrustedTauriWebview,
   type WebChildOverlay,
   webChildClose,
   webChildHistory,
@@ -19,7 +20,8 @@ export type ChildWebviewBounds = {
 export function isTauriWebRuntime(): boolean {
   return (
     typeof window !== "undefined" &&
-    "__TAURI_INTERNALS__" in (window as unknown as Record<string, unknown>)
+    "__TAURI_INTERNALS__" in (window as unknown as Record<string, unknown>) &&
+    isTrustedTauriWebview()
   );
 }
 

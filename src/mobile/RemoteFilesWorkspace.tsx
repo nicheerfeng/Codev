@@ -7,7 +7,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getWebRemoteTransport } from "@/shared/transport";
-import { RemoteFileContent } from "./RemoteFileContent";
 import { RemoteFileSearch } from "./RemoteFileSearch";
 import { RemoteFileTabs } from "./RemoteFileTabs";
 import type { useRemoteTabs } from "./useRemoteTabs";
@@ -15,9 +14,15 @@ import type { Location } from "./remoteTabs";
 import MoreVerticalIcon from "@hugeicons/core-free-icons/MoreVerticalIcon";
 import SidebarLeftIcon from "@hugeicons/core-free-icons/SidebarLeftIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RemoteFileTree } from "./RemoteFileTree";
+
+const RemoteFileContent = lazy(() =>
+  import("./RemoteFileContent").then((m) => ({
+    default: m.RemoteFileContent,
+  })),
+);
 
 function joinPath(dir: string, name: string): string {
   return `${dir.replace(/[\\/]+$/, "")}/${name}`;
@@ -283,7 +288,15 @@ export function RemoteFilesWorkspace({
       )}
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
         {current ? (
-          <RemoteFileContent key={current.id} tab={current} files={files} />
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                正在加载文件视图…
+              </div>
+            }
+          >
+            <RemoteFileContent key={current.id} tab={current} files={files} />
+          </Suspense>
         ) : (
           <p className="flex h-full items-center justify-center p-6 text-center text-xs text-muted-foreground">
             从文件树或搜索结果打开文件

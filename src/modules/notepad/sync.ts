@@ -5,8 +5,8 @@ import {
   onHostEvent,
   type NotepadSnapshot,
 } from "@/shared/host-rpc";
-import { appDbNotepadLoad, appDbNotepadSave, isTauri } from "@/shared/ipc";
-import { getWebRemoteTransport } from "@/shared/transport";
+import { appDbNotepadLoad, appDbNotepadSave } from "@/shared/ipc";
+import { getWebRemoteTransport, isRemoteSession } from "@/shared/transport";
 import { normalizeNotePad } from "./model";
 import { mergeProjects } from "./merge";
 import type { NoteProject } from "./types";
@@ -27,14 +27,14 @@ export function createNotepadSync(
   let pendingRevision = 0;
   let busy = false;
   let generation = 0;
-  const remote = !isTauri();
+  const isRemote = () => isRemoteSession();
   const load = () =>
-    remote
+    isRemote()
       ? getWebRemoteTransport().loadHostNotepad()
       : appDbNotepadLoad<NotepadSnapshot>();
 
   async function run() {
-    if (busy || (remote && !isHostConnected())) return;
+    if (busy || (isRemote() && !isHostConnected())) return;
     busy = true;
     const session = generation;
     try {
@@ -62,7 +62,7 @@ export function createNotepadSync(
         if (!base || base.readOnly) break;
         const pad: NotepadSnapshot = { ...base, projects: projects() };
         try {
-          const revision = await (remote
+          const revision = await (isRemote()
             ? getWebRemoteTransport().saveHostNotepad(pad)
             : appDbNotepadSave(pad));
           if (generation !== session) return;
@@ -115,7 +115,7 @@ export function createNotepadSync(
       return () => {
         off();
         ready();
-        if (remote) {
+        if (isRemote()) {
           generation++;
           base = undefined;
           pendingRevision = 0;

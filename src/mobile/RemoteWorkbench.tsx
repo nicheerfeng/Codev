@@ -5,13 +5,22 @@ import {
 } from "@/components/ui/resizable";
 import { AgentPane } from "@/modules/agent";
 import { ForgeInboxPanel } from "@/modules/forge";
-import { RemoteNotepad } from "@/modules/notepad";
-import { Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { RemoteFilesWorkspace } from "./RemoteFilesWorkspace";
-import { RemoteTerminalWorkspace } from "./RemoteTerminalWorkspace";
 import type { RemotePanelId } from "./remotePanelRegistry";
 import type { useRemoteLayout } from "./useRemoteLayout";
 import { useRemoteTabs } from "./useRemoteTabs";
+
+const RemoteTerminalWorkspace = lazy(() =>
+  import("./RemoteTerminalWorkspace").then((m) => ({
+    default: m.RemoteTerminalWorkspace,
+  })),
+);
+const RemoteNotepad = lazy(() =>
+  import("@/modules/notepad").then((m) => ({
+    default: m.RemoteNotepad,
+  })),
+);
 
 type Props = {
   connected: boolean;
@@ -35,6 +44,12 @@ export function RemoteWorkbench({
   // File buffers outlive pane swaps, breakpoint changes and host reconnects.
   const files = useRemoteTabs();
   const [treeOpen, setTreeOpen] = useState(true);
+  const [terminalMounted, setTerminalMounted] = useState(tab === "terminal");
+  const [notepadMounted, setNotepadMounted] = useState(tab === "notepad");
+  useEffect(() => {
+    if (tab === "terminal") setTerminalMounted(true);
+    if (tab === "notepad") setNotepadMounted(true);
+  }, [tab]);
   const { wideViewport: wide, workspaceRoots, activeRoot } = props;
   const split = tab === "files" || tab === "agent";
   const agent = (
@@ -150,9 +165,19 @@ export function RemoteWorkbench({
               }}
             />
           </div>
-          <div className={tab === "terminal" ? "h-full" : "hidden"}>
-            <RemoteTerminalWorkspace activeRoot={activeRoot} />
-          </div>
+          {terminalMounted && (
+            <div className={tab === "terminal" ? "h-full" : "hidden"}>
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                    正在加载…
+                  </div>
+                }
+              >
+                <RemoteTerminalWorkspace activeRoot={activeRoot} />
+              </Suspense>
+            </div>
+          )}
           {tab === "forge" && (
             <Suspense fallback={null}>
               <ForgeInboxPanel
@@ -163,9 +188,19 @@ export function RemoteWorkbench({
           )}
         </>
       )}
-      <div className={tab === "notepad" ? "h-full" : "hidden"}>
-        <RemoteNotepad active={tab === "notepad"} />
-      </div>
+      {notepadMounted && (
+        <div className={tab === "notepad" ? "h-full" : "hidden"}>
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                正在加载…
+              </div>
+            }
+          >
+            <RemoteNotepad active={tab === "notepad"} />
+          </Suspense>
+        </div>
+      )}
     </div>
   );
 }

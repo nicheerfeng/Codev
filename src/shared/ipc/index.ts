@@ -3,6 +3,7 @@ export {
   convertFileSrc,
   type IpcWorkspaceEnv,
   isTauri,
+  isTrustedTauriWebview,
   openExternalUrl,
 } from "./core";
 export {

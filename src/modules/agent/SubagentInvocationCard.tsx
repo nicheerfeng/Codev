@@ -94,7 +94,7 @@ export function SubagentInvocationCard({
           onClick={() => void useAgentStore.getState().select(childSession.id).catch(report)}
         >
           {name}
-        </button>}
+        </button>
         {role && (
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
             {role}

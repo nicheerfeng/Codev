@@ -4,6 +4,7 @@
  */
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { LazyStore } from "@tauri-apps/plugin-store";
+import { isTrustedTauriWebview } from "@/shared/ipc";
 
 const storeRegistry = new Map<string, LazyStore>();
 
@@ -13,7 +14,8 @@ export function isTauriRuntime(): boolean {
     Boolean(
       (window as unknown as { __TAURI_INTERNALS__?: unknown })
         .__TAURI_INTERNALS__,
-    )
+    ) &&
+    isTrustedTauriWebview()
   );
 }
 

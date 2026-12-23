@@ -10,9 +10,10 @@ use axum::{
     body::Bytes,
     extract::{
         ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
-        ConnectInfo, DefaultBodyLimit, Extension, Path as AxumPath, Query, State,
+        ConnectInfo, DefaultBodyLimit, Extension, Path as AxumPath, Query, Request, State,
     },
     http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
     Json, Router,
@@ -31,7 +32,7 @@ use tokio::{
     net::TcpListener,
     sync::{mpsc, oneshot, Semaphore},
 };
-use tower_http::services::ServeDir;
+use tower_http::{compression::CompressionLayer, services::ServeDir};
 
 const WS_OUTBOUND_CAPACITY: usize = 64;
 const WS_REPLAY_BATCH_THRESHOLD: usize = 32;
@@ -149,8 +150,29 @@ fn same_origin(headers: &HeaderMap) -> bool {
     }
     false
 }
+async fn static_cache_headers(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let mut response = next.run(req).await;
+    if response.status().is_success() && !response.headers().contains_key(header::CACHE_CONTROL) {
+        if path.starts_with("/assets/") {
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+        } else if path.ends_with(".html") || path == "/" {
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        }
+    }
+    response
+}
+
 fn router(host: Arc<Host>, source: ListenerSource) -> Router {
-    let static_files = ServeDir::new(&host.web_directory);
+    let static_files = Router::new()
+        .fallback_service(ServeDir::new(&host.web_directory))
+        .layer(middleware::from_fn(static_cache_headers))
+        .layer(CompressionLayer::new());
     let control_routes = Router::new()
         .route("/", get(|| async { Redirect::temporary("/mobile.html") }))
         .route(
@@ -1456,5 +1478,66 @@ mod tests {
 
         // Exceeding max_batch forces full snapshot resync (None)
         assert!(host.replay_events_since(2, 3).is_none());
+    }
+
+    #[tokio::test]
+    async fn static_files_apply_compression_and_cache_headers() {
+        use tempfile::TempDir;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+
+        let dir = TempDir::new().unwrap();
+        let web_dir = dir.path().join("web");
+        let assets_dir = web_dir.join("assets");
+        std::fs::create_dir_all(&assets_dir).unwrap();
+        let js_body = "export const value = 'hello-codev-mobile-payload';\n".repeat(100);
+        let html_body = "<!doctype html><html><head><title>Codev</title></head><body>".to_string()
+            + &"<!-- padding -->".repeat(150)
+            + "</body></html>";
+        std::fs::write(assets_dir.join("mobile-test.js"), &js_body).unwrap();
+        std::fs::write(web_dir.join("mobile.html"), &html_body).unwrap();
+
+        let host = Host::open(dir.path().join("host"), web_dir).unwrap();
+        let app = router(host, ListenerSource::Tailscale)
+            .into_make_service_with_connect_info::<SocketAddr>();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        async fn raw_get(addr: SocketAddr, path: &str, accept_encoding: &str) -> (String, Vec<u8>) {
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            let req = format!(
+                "GET {path} HTTP/1.1\r\nHost: {addr}\r\nAccept-Encoding: {accept_encoding}\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(req.as_bytes()).await.unwrap();
+            let mut buf = Vec::new();
+            stream.read_to_end(&mut buf).await.unwrap();
+            let split = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+            let headers = String::from_utf8_lossy(&buf[..split]).to_ascii_lowercase();
+            let body = buf[split + 4..].to_vec();
+            (headers, body)
+        }
+
+        let (js_gzip_headers, js_gzip_body) =
+            raw_get(addr, "/assets/mobile-test.js", "gzip").await;
+        assert!(js_gzip_headers.starts_with("http/1.1 200 ok"));
+        assert!(js_gzip_headers.contains("content-encoding: gzip"));
+        assert!(js_gzip_headers.contains("cache-control: public, max-age=31536000, immutable"));
+        assert!(js_gzip_body.len() < js_body.len());
+
+        let (js_br_headers, js_br_body) = raw_get(addr, "/assets/mobile-test.js", "br").await;
+        assert!(js_br_headers.starts_with("http/1.1 200 ok"));
+        assert!(js_br_headers.contains("content-encoding: br"));
+        assert!(js_br_body.len() < js_body.len());
+
+        let (html_gzip_headers, html_gzip_body) = raw_get(addr, "/mobile.html", "gzip").await;
+        assert!(html_gzip_headers.starts_with("http/1.1 200 ok"));
+        assert!(html_gzip_headers.contains("content-encoding: gzip"));
+        assert!(html_gzip_headers.contains("cache-control: no-cache"));
+        assert!(html_gzip_body.len() < html_body.len());
+
+        server.abort();
     }
 }
