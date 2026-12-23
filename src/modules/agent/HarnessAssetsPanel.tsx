@@ -4,11 +4,12 @@ import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
 import { SettingCard, SettingNote, SettingRow, SettingSectionHeader } from "@/shared/ui-primitives";
+import { HOST_OPS } from "@/shared/host-rpc";
 import { useAgentStore } from "./store";
 
 type Asset = { name: string; path: string; source: string; status?: string | null };
 
-export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kind: "skills" | "plugins" }) {
+export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kind: "models" | "skills" | "plugins" }) {
   const workspaceId = useAgentStore((state) => state.workspaceId);
   const [items, setItems] = useState<Asset[]>([]);
   const [busy, setBusy] = useState(false);
@@ -20,7 +21,7 @@ export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kin
     setError("");
     try {
       const result = await useAgentStore.getState().command<{ items: Asset[] }>(
-        "harness.assets.list", { harnessId, kind, workspaceId },
+        HOST_OPS.harnessAssetsList, { harnessId, kind, workspaceId },
       );
       if (requestId.current === current) setItems(result.items);
     } catch (failure) {
@@ -34,7 +35,7 @@ export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kin
   }, [harnessId, kind, workspaceId]);
   useEffect(() => { void refresh(); return () => { requestId.current += 1; }; }, [refresh]);
 
-  const title = kind === "skills" ? "技能" : "插件";
+  const title = { models: "模型", skills: "技能", plugins: "插件" }[kind];
   return (
     <section className="space-y-4">
       <SettingSectionHeader
@@ -46,6 +47,9 @@ export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kin
           </Button>
         }
       />
+      {harnessId === "pi-rust" && (
+        <SettingNote>{kind === "models" ? "只读 · 显示最近同步的模型，请在 Pi 模型页编辑。" : "只读 · 列出发现的资源，是否加载取决于运行时和项目信任设置。"}</SettingNote>
+      )}
       {error && (
         <SettingNote tone="destructive" role="alert">
           {error}

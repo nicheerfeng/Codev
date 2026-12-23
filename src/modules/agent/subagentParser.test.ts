@@ -8,7 +8,7 @@ describe("parseSubagentToolCall", () => {
       toolName: "bash",
       arguments: {
         command:
-          '"C:\\Users\\demo\\AppData\\Local\\Codev\\codev.exe" agent spawn --name scout --role researcher --harness pi-rust --access read_only --prompt "scan repo"',
+          '"C:\\Users\\demo\\AppData\\Local\\Codev\\codev.exe" agent spawn --name scout --role researcher --harness pi-rust --prompt "scan repo"',
       },
       text: JSON.stringify({
         sessionId: "child-1",
@@ -16,7 +16,6 @@ describe("parseSubagentToolCall", () => {
         name: "scout",
         role: "researcher",
         harnessId: "pi-rust",
-        accessMode: "read_only",
         state: "working",
       }),
     });
@@ -27,7 +26,6 @@ describe("parseSubagentToolCall", () => {
       name: "scout",
       role: "researcher",
       harnessId: "pi-rust",
-      accessMode: "read_only",
       state: "working",
     });
   });

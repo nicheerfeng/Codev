@@ -11,7 +11,6 @@ export type {
   RunOutcome,
   SearchHit,
   SessionReference,
-  SubagentAccessMode,
   SubagentMeta,
   TextLinePreview,
   TextLinePreviewWindow,

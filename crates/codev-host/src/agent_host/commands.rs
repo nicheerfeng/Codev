@@ -643,9 +643,6 @@ impl Host {
                 {
                     Some(self.pi_rust_profile.lock().await)
                 } else { None };
-                if _profile.is_some() {
-                    self.check_pi_rust_provider_concurrency(id, Some(&text(payload, "provider")))?;
-                }
                 if operation == "session.compact" {
                     return self.compact_pi(id, &runtime, &payload["instructions"]).await;
                 }
@@ -979,9 +976,6 @@ impl Host {
         }).await.map_err(|error| error.to_string())??;
         drop(source_gate);
         let _profile = self.pi_rust_profile.lock().await;
-        if self.pi_rust_login.load(std::sync::atomic::Ordering::Acquire) {
-            return Err("请先关闭 Pi Rust 登录终端".into());
-        }
         let (bridge, mut frames) = workspace.launch(&data, &cwd)?;
         let drain = tokio::spawn(async move { while frames.recv().await.is_some() {} });
         let fork = async {
@@ -1205,6 +1199,7 @@ impl Host {
                     }
                     v.error = Some(error.clone());
                 });
+                host.on_subagent_turn_finished(&id, &runtime);
             }
         });
     }

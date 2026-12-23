@@ -2,7 +2,6 @@ use super::{
     cli::{parse_cli_request, AgentCommand},
     Service,
 };
-use crate::agent_host::protocol::SubagentAccessMode;
 use serde_json::json;
 
 #[test]
@@ -17,7 +16,6 @@ fn parses_spawn_with_stdin_json_and_defaults() {
         &args,
         Some(json!({
             "prompt": "Find auth bugs\nline 2",
-            "access": "workspace_write",
             "maxCostUsd": 0.75
         })),
     )
@@ -26,13 +24,11 @@ fn parses_spawn_with_stdin_json_and_defaults() {
         AgentCommand::Spawn {
             name,
             prompt,
-            access,
             max_cost_usd,
             ..
         } => {
             assert_eq!(name, "scout");
             assert_eq!(prompt, "Find auth bugs\nline 2");
-            assert_eq!(access, Some(SubagentAccessMode::WorkspaceWrite));
             assert_eq!(max_cost_usd, Some(0.75));
         }
         _ => panic!("expected Spawn"),
@@ -92,7 +88,12 @@ fn parses_all_subcommands() {
     ));
     assert!(matches!(
         parse_cli_request(
-            &["wait".into(), "scout".into(), "--timeout".into(), "5000".into()],
+            &[
+                "wait".into(),
+                "scout".into(),
+                "--timeout".into(),
+                "5000".into()
+            ],
             None
         )
         .unwrap(),
@@ -129,7 +130,10 @@ fn parses_all_subcommands() {
     ));
     assert!(matches!(
         parse_cli_request(&["mail".into(), "inbox".into(), "--unread".into()], None).unwrap(),
-        AgentCommand::MailInbox { unread_only: true, .. }
+        AgentCommand::MailInbox {
+            unread_only: true,
+            ..
+        }
     ));
     assert!(matches!(
         parse_cli_request(
@@ -154,10 +158,17 @@ fn parses_all_subcommands() {
     ));
     assert!(matches!(
         parse_cli_request(&["wait".into(), "scout".into()], None).unwrap(),
-        AgentCommand::Wait { timeout_ms: 30_000, .. }
+        AgentCommand::Wait {
+            timeout_ms: 30_000,
+            ..
+        }
     ));
     assert!(matches!(
-        parse_cli_request(&["archive".into(), "scout".into(), "--unarchive".into()], None).unwrap(),
+        parse_cli_request(
+            &["archive".into(), "scout".into(), "--unarchive".into()],
+            None
+        )
+        .unwrap(),
         AgentCommand::Archive {
             unarchive: true,
             ..
@@ -183,15 +194,34 @@ fn wait_guard_cleans_up_on_drop_and_tracks_idempotency() {
         svc.get_idempotent("p1", "req-1"),
         Some(json!({"sessionId": "c1"}))
     );
+    for i in 0..600 {
+        svc.put_idempotent("p1", &format!("bulk-{i}"), json!(i));
+    }
+    assert!(
+        svc.get_idempotent("p1", "bulk-0").is_none(),
+        "超过容量后应淘汰最早插入的键"
+    );
+    assert!(
+        svc.get_idempotent("p1", "bulk-599").is_some(),
+        "最新插入的键必须保留，不得整表清空"
+    );
+    let retained = (0..600)
+        .filter(|i| svc.get_idempotent("p1", &format!("bulk-{i}")).is_some())
+        .count();
+    assert!(
+        retained > 300,
+        "淘汰应只丢弃最旧的一半，实际保留 {retained}"
+    );
 }
 
 #[test]
-fn pi_rust_concurrency_precheck_handles_empty_id_gracefully() {
+fn orchestration_defaults_and_depth_limits() {
     let dir = tempfile::tempdir().unwrap();
-    let host = crate::agent_host::coordinator::Host::open(dir.path().to_path_buf(), dir.path().to_path_buf()).unwrap();
-    // With no active pi-rust runtimes, pre-checking with empty id must succeed cleanly.
-    assert!(host.check_pi_rust_provider_concurrency("", Some("openai")).is_ok());
-    assert!(host.check_pi_rust_provider_concurrency("", None).is_ok());
+    let host = crate::agent_host::coordinator::Host::open(
+        dir.path().to_path_buf(),
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
     assert_eq!(host.orchestration_settings().max_per_parent, 30);
     assert_eq!(host.orchestration_settings().max_depth, 2);
     assert!(!host.orchestration_settings().allow_subagent_browser);

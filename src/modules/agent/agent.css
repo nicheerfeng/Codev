@@ -38,6 +38,12 @@
 .agent-settings-body{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overflow-wrap:anywhere;scrollbar-gutter:stable;padding:20px 24px 28px;font-size:12px}
 .agent-settings-content{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 .agent-settings-content:has(.agent-model-settings){width:100%;max-width:900px}
+.agent-settings-content:has(>div:not([hidden])>.agent-model-settings){height:100%}
+.agent-settings-content>div:not([hidden]):has(>.agent-model-settings){flex:1;min-height:0}
+.agent-model-settings{display:flex;flex-direction:column;height:100%;gap:12px}
+.agent-model-settings> :not(.agent-model-grid){flex-shrink:0}
+.agent-model-settings>.agent-model-grid{flex:1;min-height:200px;grid-auto-rows:100%;overflow-y:auto}
+.agent-model-grid>section{min-height:0}
 .agent-settings-dialog [data-slot=input],.agent-usage-dialog [data-slot=input]{height:28px;border-radius:6px;padding:3px 9px;font-size:12px;border:1px solid color-mix(in srgb,var(--border) 85%,transparent);background:var(--background)}
 .agent-settings-dialog [data-slot=select-trigger],.agent-usage-dialog [data-slot=select-trigger]{height:28px;border-radius:6px;padding:0 9px;font-size:12px;border:1px solid color-mix(in srgb,var(--border) 85%,transparent);background:var(--background)}
 .agent-settings-dialog [data-slot=select-trigger] svg,.agent-usage-dialog [data-slot=select-trigger] svg{width:13px;height:13px}
@@ -311,9 +317,9 @@
 .agent-model-provider-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:8px 0 12px;border-bottom:1px solid var(--border)}.agent-model-provider-tabs button{max-width:100%;font-size:11px}.agent-model-provider-tabs small{color:var(--muted-foreground)}
 .agent-model-list-heading{display:flex;align-items:center;gap:8px;padding:12px 0}.agent-model-list-heading>span{flex:1;min-width:0;font-size:11px;color:var(--muted-foreground)}
 .agent-model-grid>section{border-radius:8px}
-.agent-model-public-card{display:flex;height:440px;min-width:0;flex-direction:column;overflow:hidden;border:1px solid var(--border);background:var(--card)}
+.agent-model-public-card{display:flex;min-width:0;flex-direction:column;overflow:hidden;border:1px solid var(--border);background:var(--card)}
 .agent-model-card-heading{display:flex;height:56px;flex-shrink:0;align-items:center;gap:4px;padding:8px;border-bottom:1px solid var(--border)}.agent-model-card-heading>span:first-child{color:var(--muted-foreground);font-size:10px}.agent-model-provider-name{height:28px;min-width:0;flex:1;border:0;background:transparent;font-size:12px}.agent-model-dirty{width:6px;height:6px;flex-shrink:0;border-radius:50%;background:#8eacc9}
 .agent-model-key{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border);color:var(--muted-foreground);font-size:10px}.agent-model-key>span{flex-shrink:0}.agent-model-key input{height:27px;min-width:0;flex:1;font-size:11px}
 .agent-model-public-editor{min-width:0;min-height:0;flex:1;overflow:hidden}.agent-model-settings>small{display:block;margin-top:8px;overflow-wrap:anywhere}
-.agent-model-config-error{max-height:64px;overflow:auto;border-top:1px solid var(--border);padding:8px 12px;font-size:11px;color:var(--destructive)}
+.agent-model-config-error{flex-shrink:0;max-height:64px;overflow:auto;border-top:1px solid var(--border);padding:8px 12px;font-size:11px;color:var(--destructive)}
 .agent-context-pill,.agent-setting-pill{flex-shrink:0;white-space:nowrap}

@@ -1,5 +1,4 @@
 //! Optional project-level subagent role presets under `<workspace>/.agents/subagents/*.yaml`.
-use crate::agent_host::protocol::SubagentAccessMode;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -19,9 +18,11 @@ pub struct SubagentProfile {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub access: Option<SubagentAccessMode>,
-    #[serde(default, alias = "max_cost_usd", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "max_cost_usd",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub max_cost_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
@@ -57,7 +58,10 @@ fn read_profile_file(root_canonical: &Path, path: &Path) -> Result<SubagentProfi
     Ok(profile)
 }
 
-pub(super) fn load_profile(workspace_cwd: &Path, profile_name: &str) -> Result<SubagentProfile, String> {
+pub(super) fn load_profile(
+    workspace_cwd: &Path,
+    profile_name: &str,
+) -> Result<SubagentProfile, String> {
     if !valid_profile_name(profile_name) {
         return Err("无效的 profile 名称（仅允许字母、数字、-、_）".into());
     }
@@ -119,7 +123,6 @@ mod tests {
         .unwrap();
         let p = load_profile(dir.path(), "reviewer").unwrap();
         assert_eq!(p.name, "reviewer");
-        assert_eq!(p.access, Some(SubagentAccessMode::ReadOnly));
         assert_eq!(p.max_cost_usd, Some(0.5));
         assert_eq!(list_profiles(dir.path()).len(), 1);
         assert!(load_profile(dir.path(), "../secret").is_err());

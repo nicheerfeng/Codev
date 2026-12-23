@@ -433,8 +433,6 @@ const ZH: Record<string, string> = {
   "Cancelled": "已取消",
   "Budget exceeded": "超出预算",
   "Interrupted": "已中断",
-  "Read-only": "只读",
-  "Write": "可写",
   "Running": "运行中",
   "Stop": "停止",
   "Subagents running — click to expand": "子代理运行中，点击展开",
@@ -511,8 +509,8 @@ const ZH: Record<string, string> = {
   "Enables codev session rename, archive, pin, attach (adopt as subagent), detach, and soft-archive delete inside the same workspace. Permanent physical delete is always human-only in the UI.":
     "开启后允许对同工作区线程执行重命名、归档、置顶、收编为子代理、移出归属及软归档删除；永久物理删除始终仅限用户在界面右键确认。",
   "3. Async Workflow & codev agent Commands": "3. 异步协作流与 codev agent 命令速查",
-  "agent spawn and agent send return immediately while children run in parallel. After spawning, finish the current turn and let Codev deliver <codev-subagent-result> wakeups automatically (queued if the parent is busy, never dropped). Avoid chaining agent wait after spawn unless you intentionally need a short synchronous checkpoint.":
-    "agent spawn 与 agent send 会立即返回，子代理在后台并行运行。派发后应立即结束当前回合，等待 Codev 自动推送 <codev-subagent-result> 完成回执（父会话正忙会自动入队不丢失）。除非确实需要短时同步卡点，否则不要紧跟 agent wait 阻塞对话。",
+  "agent spawn and agent send return immediately while children run in parallel. After spawning, finish the current turn and let Codev deliver <codev-subagent-result> wakeups automatically (queued when busy; unaccepted receipts retry on reconnect). Avoid chaining agent wait after spawn unless you intentionally need a short synchronous checkpoint.":
+    "agent spawn 与 agent send 会立即返回，子代理在后台并行运行。派发后应立即结束当前回合，等待 Codev 自动推送 <codev-subagent-result> 完成回执（父会话忙时排队，未入队的回执重连后补投；按 sessionId 和 runSeq 去重）。除非确实需要短时同步卡点，否则不要紧跟 agent wait 阻塞对话。",
   "default 30s; blocks current turn": "默认 30s，会阻塞当前回合",
   "Tip: On Windows PowerShell prefix quoted paths with & (e.g. & \"codev.exe\" agent list). For long or multi-line prompts, pass JSON on stdin with --stdin-json (up to 1 MiB). Never poll with sleep loops.":
     "提示：Windows PowerShell 中带引号的可执行文件路径前需加 &（如 & \"codev.exe\" agent list）。长文本或多行提示词请用 --stdin-json（上限 1 MiB）。严禁使用 sleep 轮询。",
@@ -533,9 +531,6 @@ const ZH: Record<string, string> = {
   "Notes & role presets": "角色预设与排查要点",
   "Role presets (.agents/subagents/*.yaml)": "角色预设（.agents/subagents/*.yaml）",
   "Troubleshooting notes": "排查要点",
-  "OAuth concurrency rejection": "OAuth 订阅并发限制",
-  "Same OAuth identity cannot run parallel subagents; pick an API-key model via agent models or another harness":
-    "同 OAuth 账号不支持并行子代理，请运行 agent models 改选 API Key 模型或其他代理",
   "Windows PowerShell & stdin": "Windows 参数传递",
   "Prefix quoted paths with &, strip \\r from ID files, and pass multi-line prompts via --stdin-json":
     "带引号路径前加 &，读取临时 ID 文件去除 \\r，多行提示词使用 --stdin-json",

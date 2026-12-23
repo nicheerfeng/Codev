@@ -31,11 +31,9 @@ export type Workspace = { id: string, cwd: string, title: string, manual: boolea
 
 export type SessionPreferences = { modelId?: string, modelProvider?: string, thinkingLevel?: string, configs?: { [key in string]: string }, };
 
-export type SubagentAccessMode = "read_only" | "workspace_write";
-
 export type RunOutcome = "completed" | "failed" | "cancelled" | "budget_exceeded" | "interrupted";
 
-export type SubagentMeta = { originParentSessionId: string, rootSessionId: string, depth: number, agentName: string, agentRole?: string, accessMode: SubagentAccessMode, runSeq: number, completedSeq: number, lastRequestId?: string, lastOutcome?: RunOutcome, maxCostUsd?: number, promoted: boolean, adopted: boolean, traceId?: string, };
+export type SubagentMeta = { originParentSessionId: string, rootSessionId: string, depth: number, agentName: string, agentRole?: string, runSeq: number, completedSeq: number, deliveredSeq: number, lastRequestId?: string, lastOutcome?: RunOutcome, maxCostUsd?: number, promoted: boolean, adopted: boolean, traceId?: string, };
 
 export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, maxPerParent: number, idleTtlSecs: number, maxDepth: number, workspaceSessionRead: boolean, workspaceSessionManage: boolean, allowSubagentBrowser: boolean, allowCrossWorkspaceMail: boolean, };
 

@@ -139,14 +139,6 @@ fn default_max_depth() -> u32 {
     2
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum SubagentAccessMode {
-    #[default]
-    ReadOnly,
-    WorkspaceWrite,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RunOutcome {
@@ -168,12 +160,17 @@ pub struct SubagentMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub agent_role: Option<String>,
-    #[serde(default)]
-    pub access_mode: SubagentAccessMode,
+    // Legacy `accessMode` keys in persisted bindings are ignored on load: subagents share
+    // their harness's normal session permissions.
     #[serde(default)]
     pub run_seq: u32,
     #[serde(default)]
     pub completed_seq: u32,
+    #[serde(default)]
+    pub delivered_seq: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub pending_summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_request_id: Option<String>,

@@ -7,7 +7,8 @@ import {
   SettingRow,
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
-import { useState } from "react";
+import { HOST_OPS } from "@/shared/host-rpc";
+import { useEffect, useState } from "react";
 import { OrchestrationGuide } from "./OrchestrationGuide";
 import { useAgentStore } from "./store";
 
@@ -17,6 +18,29 @@ export function OrchestrationSettingsPanel() {
   const settings = useAgentStore((s) => s.orchestrationSettings);
   const setSettings = useAgentStore((s) => s.setOrchestrationSettings);
   const report = useAgentStore((s) => s.report);
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number;
+    const refresh = async () => {
+      const { command, orchestrationSettings: before } = useAgentStore.getState();
+      try {
+        const latest = await command<typeof before>(HOST_OPS.hostOrchestrationGet);
+        if (!disposed && latest && useAgentStore.getState().orchestrationSettings === before &&
+            Object.entries(latest).some(([key, value]) => before[key as keyof typeof before] !== value)) {
+          useAgentStore.setState({ orchestrationSettings: latest });
+        }
+      } catch {
+        // Keep the last known settings until the host responds again.
+      }
+      if (!disposed) timer = window.setTimeout(refresh, 2000);
+    };
+    void refresh();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const update = (next: Partial<typeof settings>) => {
     void setSettings(next).catch(report);

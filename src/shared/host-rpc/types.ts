@@ -7,7 +7,6 @@ export type {
   HostErrorPayload,
   OrchestrationSettings,
   RunOutcome,
-  SubagentAccessMode,
   SubagentMeta,
 } from "./generated/contracts";
 

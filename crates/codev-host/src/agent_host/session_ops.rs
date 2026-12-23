@@ -2,7 +2,7 @@
 use super::{
     bridge::{lock, Wire},
     coordinator::{Host, State},
-    protocol::{now, SessionView, SubagentAccessMode, SubagentMeta},
+    protocol::{now, SessionView, SubagentMeta},
 };
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
@@ -198,7 +198,11 @@ impl Host {
         self.view(id)
     }
 
-    pub(super) fn pin_session(&self, id: &str, pinned: Option<bool>) -> Result<SessionView, String> {
+    pub(super) fn pin_session(
+        &self,
+        id: &str,
+        pinned: Option<bool>,
+    ) -> Result<SessionView, String> {
         let current = self.view(id)?.binding.pinned;
         self.update(id, None, |v| {
             v.binding.pinned = pinned.unwrap_or(!current);
@@ -210,7 +214,10 @@ impl Host {
 
     /// Promote a spawned subagent to top-level (`promoted = true`, preserving immutable origin),
     /// or cleanly detach an adopted session (`subagent = None`).
-    pub(super) fn detach_or_promote_session(&self, id: &str) -> Result<(SessionView, bool), String> {
+    pub(super) fn detach_or_promote_session(
+        &self,
+        id: &str,
+    ) -> Result<(SessionView, bool), String> {
         let was_adopted = {
             let mut state = lock(&self.state);
             let view = state.sessions.get_mut(id).ok_or("会话不存在")?;
@@ -263,7 +270,12 @@ impl Host {
                     .as_ref()
                     .map(|m| m.root_session_id.clone())
                     .unwrap_or_else(|| parent_id.to_string());
-                let depth = parent.binding.subagent.as_ref().map(|m| m.depth).unwrap_or(0);
+                let depth = parent
+                    .binding
+                    .subagent
+                    .as_ref()
+                    .map(|m| m.depth)
+                    .unwrap_or(0);
                 (parent.binding.workspace_id.clone(), root, depth)
             };
 
@@ -366,12 +378,10 @@ impl Host {
                 depth: parent_depth.saturating_add(1),
                 agent_name,
                 agent_role: cleaned_role,
-                access_mode: existing_meta
-                    .as_ref()
-                    .map(|m| m.access_mode)
-                    .unwrap_or(SubagentAccessMode::WorkspaceWrite),
                 run_seq: existing_meta.as_ref().map(|m| m.run_seq).unwrap_or(0),
                 completed_seq: existing_meta.as_ref().map(|m| m.completed_seq).unwrap_or(0),
+                delivered_seq: existing_meta.as_ref().map_or(0, |m| m.delivered_seq),
+                pending_summary: existing_meta.as_ref().and_then(|m| m.pending_summary.clone()),
                 last_request_id: None,
                 last_outcome: existing_meta.as_ref().and_then(|m| m.last_outcome),
                 max_cost_usd: existing_meta.as_ref().and_then(|m| m.max_cost_usd),
@@ -395,7 +405,10 @@ impl Host {
     ) -> Result<SessionView, String> {
         {
             let mut state = lock(&self.state);
-            let fork_base = format!("{}_fork", source_meta.agent_name.chars().take(52).collect::<String>());
+            let fork_base = format!(
+                "{}_fork",
+                source_meta.agent_name.chars().take(52).collect::<String>()
+            );
             let next_name = unique_subagent_name(
                 &state,
                 &source_meta.origin_parent_session_id,
@@ -409,9 +422,10 @@ impl Host {
                 depth: source_meta.depth,
                 agent_name: next_name,
                 agent_role: source_meta.agent_role.clone(),
-                access_mode: source_meta.access_mode,
                 run_seq: 0,
                 completed_seq: 0,
+                delivered_seq: 0,
+                pending_summary: None,
                 last_request_id: None,
                 last_outcome: None,
                 max_cost_usd: source_meta.max_cost_usd,

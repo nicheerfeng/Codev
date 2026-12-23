@@ -462,7 +462,3 @@ pub(super) fn check_state(
     }
     Ok(())
 }
-
-pub(super) fn shared_auth(data: &Path) -> Value {
-    super::pi_settings::read_model_config_file(&install::profile_dir(data).join("auth.json"))
-}

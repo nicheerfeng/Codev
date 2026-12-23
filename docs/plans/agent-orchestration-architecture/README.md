@@ -1,6 +1,6 @@
 # Codev 通用 Agent 编排控制面架构方案（Phase 1–3）
 
-> **状态：Phase 1 已落地运行；Phase 2/3 待启动。**
+> **状态：Phase 1 与 Phase 2 的主体能力已落地运行；Phase 3 待启动。**
 > 产品边界与运行时真相见 [CODEV.md](../../../CODEV.md)，工程红线见 [AGENTS.md](../../../AGENTS.md)。
 
 ---
@@ -13,7 +13,7 @@
 
 ### 为什么放弃“独立 `pi-rust` 插件自建控制面”？
 
-1. **消除双脑撕裂**：`codev-host` 已经统一掌握进程树回收（Windows Job Object）、单库 SQLite（`codev-db`）、脱敏模型目录（`pi_models.rs`）、OAuth 并发守卫与 `/v1/ws` 桌面/手机实时流。在插件内再起独立 Broker 与第二套数据库，必然引发所有权冲突、配置割裂与重复维护。
+1. **消除双脑撕裂**：`codev-host` 已经统一掌握进程树回收（Windows Job Object）、单库 SQLite（`codev-db`）、脱敏模型目录（`pi_models.rs`）、运行配额与 `/v1/ws` 桌面/手机实时流。在插件内再起独立 Broker 与第二套数据库，必然引发所有权冲突、配置割裂与重复维护。
 2. **一次投入、全 Agent 复用**：通过 Codev 已验证的本地能力总线（与 `codev-session` / `codev-web` 完全同构的 `"<codev.exe>" <cmd>` + `CODEV_SESSION_PORT` + `CODEV_SESSION_ACCESS` + 回环 Axum + 物化 `SKILL.md`），零扩展即可穿透全部 Harness，天然实现全 Agent 互相派发与协同。
 3. **保留正确的独立性**：`pi-rust` 依然保留自身独立的二进制版本、`sessions/` 与 `agent/` 配置目录隔离；项目级角色预设 `.agents/subagents/*.yaml` 保持纯文本、无密钥、跨 Harness 复用。
 
@@ -36,8 +36,8 @@ Actor        决定跨 Session 永生的稳定寻址身份（仅 Phase 3 引入�
 
 | 阶段 | 文档 | 核心范围 | 刻意裁剪（防过度设计） |
 | --- | --- | --- | --- |
-| **Phase 1（已落地）** | [Phase 1：全 Harness 子代理与线程库 MVP](Phase1-unified-subagent-mvp.md)（[代码级设计](Phase1-code-level-design.md)） | `codev-host` 权威编排控制面（`max_depth` 默认 `2`、范围 `1–5`；`max_per_parent` 默认 `30`）、9 个 CLI 原语（含 `rename`）、`codev session` 工作区双开关（`list` + 受控整理 + 软归档 `delete`）、真归档正交化、`fork` 并存「分叉为子线程」（`adopted` 静默不唤醒）、`allowSubagentBrowser` 默认关、无限进化 → 「内置技能」总览页、`/v1/ws` 实时投影 | **不做**多级 `yielding` 公平调度、**不做**跨主会话可靠邮箱、**不做**留言板/Bot/记忆 |
-| **Phase 2** | [Phase 2：多级派生、能力交集与跨主会话邮箱](Phase2-multihop-and-mailbox.md) | 放开多级派生（`yielding` FIFO 防死锁）、能力集合交集权限模型、可靠跨主会话邮箱（`trace_id`、环检测、崩溃恢复 `unknown`、幂等载荷冲突、人类审批不可绕过） | 不提前建 Bot/留言板/记忆表 |
+| **Phase 1（已落地）** | [Phase 1：全 Harness 子代理与线程库 MVP](Phase1-unified-subagent-mvp.md)（[代码级设计](Phase1-code-level-design.md)） | `codev-host` 权威编排控制面（`max_depth` 默认 `2`、范围 `1–5`；`max_per_parent` 默认 `30`）、9 个 CLI 原语（含 `rename`）、`codev session` 工作区双开关（`list` + 受控整理 + 软归档 `delete`）、真归档正交化、`fork` 并存「分叉为子线程」（`adopted` 静默不唤醒）、`allowSubagentBrowser` 默认关、无限进化 → 「内置技能」总览页、`/v1/ws` 实时投影 | 不做留言板/Bot/记忆 |
+| **Phase 2（主体已落地）** | [Phase 2：多级派生、能力交集与跨主会话邮箱](Phase2-multihop-and-mailbox.md) | 多级派生（`max_depth` 可配 `1–5`）、`wait`/`mail ask` 的 `yielding` 让出并发槽位与 `WAIT_CYCLE_DETECTED` 环检测、`trace_id` 整树 `agent stop --tree` 级联取消、可靠跨主会话邮箱（`codev-db` 的 `agent_messages` 表：`IDEMPOTENCY_CONFLICT` 载荷冲突检测、`hop_count` 上限 5 的唤醒降级、崩溃恢复 `unknown`、`ask/reply` 超时 CAS）、跨工作区邮件开关默认关 | 未做 FIFO 公平唤醒队列与取消优先、能力集合交集权限模型、人类必审权限请求防绕过 |
 | **Phase 3** | [Phase 3：项目长期运维 Bot、留言板与记忆](Phase3-project-bot-board-memory.md) | 跨 Session 永生的项目长期 Bot（`SOUL.md / MEMORY.md` + 容错轮换）、零唤醒项目共享留言板、单库 `codev-db` SQLite FTS5 记忆索引 | Bot 属 `Actor` 身份，严禁新增 `BotDriver`；不做向量库与重型看板 |
 
 ---

@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
-import { isBusy, type RunOutcome } from "@/shared/host-rpc";
+import { HOST_OPS, isBusy, type RunOutcome } from "@/shared/host-rpc";
 import { HarnessIcon } from "./HarnessIcon";
 import { useAgentStore } from "./store";
 import type { ParsedSubagentCall } from "./subagentParser";
@@ -55,15 +55,17 @@ export function SubagentInvocationCard({
 
   const live = childView ?? childSession;
   const meta = childSession?.subagent;
-  const harnessId = live?.harnessId ?? parsed.harnessId ?? "pi-rust";
+  if (!parentSessionId || !childSession || meta?.originParentSessionId !== parentSessionId ||
+      !parsed.runSeq || parsed.runSeq > meta.runSeq) return null;
+  const harnessId = live?.harnessId ?? parsed.harnessId;
   const harness = harnesses.find((h) => h.id === harnessId);
-  const name = meta?.agentName ?? parsed.name ?? parsed.op;
+  const name = meta?.agentName ?? parsed.name ?? childSession?.title ?? parsed.sessionId;
   const role = meta?.agentRole ?? parsed.role;
-  const accessMode = meta?.accessMode ?? parsed.accessMode;
-  const runSeq = meta?.runSeq ?? parsed.runSeq;
-  const busy = live ? isBusy(live) : Boolean(runningTool);
+  const runSeq = parsed.runSeq;
+  const current = meta?.runSeq === runSeq;
+  const busy = current && (live ? isBusy(live) : Boolean(runningTool));
   const outcome = !busy
-    ? outcomeMeta(meta?.lastOutcome ?? parsed.lastOutcome, t)
+    ? outcomeMeta((current ? meta?.lastOutcome : null) ?? parsed.lastOutcome, t)
     : null;
   const canStop = Boolean(
     parsed.sessionId &&
@@ -72,21 +74,11 @@ export function SubagentInvocationCard({
       !childSession?.readOnly,
   );
 
-  const opLabel: Record<ParsedSubagentCall["op"], string> = {
-    spawn: t("Spawn subagent"),
-    wait: t("Wait subagent"),
-    send: t("Send to subagent"),
-    rename: t("Rename subagent"),
-    stop: t("Stop subagent"),
-    list: t("List subagents"),
-    read: t("Read subagent"),
-    archive: t("Archive subagent"),
-    models: t("List models"),
-  };
+  const opLabel = parsed.op === "spawn" ? t("Spawn subagent") : t("Send to subagent");
 
   return (
     <div
-      className={`my-1.5 rounded-md border px-3 py-2 text-xs transition-colors ${
+      className={`relative my-1.5 rounded-md border px-3 py-2 text-xs transition-colors ${
         failed
           ? "border-red-500/40 bg-red-500/5"
           : busy
@@ -95,33 +87,23 @@ export function SubagentInvocationCard({
       }`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <HarnessIcon
-          harnessId={harnessId}
-          harness={harness}
-          readOnly={accessMode === "read_only"}
-          size={14}
-        />
-        <span className="font-medium text-foreground">{name}</span>
+        {harnessId && <HarnessIcon harnessId={harnessId} harness={harness} size={14} />}
+        <button
+          type="button"
+          className="cursor-pointer font-medium text-foreground after:absolute after:inset-0 hover:underline"
+          onClick={() => void useAgentStore.getState().select(childSession.id).catch(report)}
+        >
+          {name}
+        </button>}
         {role && (
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
             {role}
           </span>
         )}
-        <span className="text-[10px] text-muted-foreground">{opLabel[parsed.op]}</span>
+        <span className="text-[10px] text-muted-foreground">{opLabel}</span>
         {runSeq !== undefined && runSeq > 0 && (
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
             #{runSeq}
-          </span>
-        )}
-        {accessMode && (
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10px] ${
-              accessMode === "read_only"
-                ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
-                : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-            }`}
-          >
-            {accessMode === "read_only" ? t("Read-only") : t("Write")}
           </span>
         )}
         <div className="ml-auto flex items-center gap-1.5">
@@ -144,9 +126,9 @@ export function SubagentInvocationCard({
               type="button"
               size="xs"
               variant="ghost"
-              className="h-6 px-2 text-[11px] text-amber-600 hover:text-amber-500"
+              className="relative z-10 h-6 px-2 text-[11px] text-amber-600 hover:text-amber-500"
               onClick={() => {
-                void command("session.cancel", {}, parsed.sessionId).catch(report);
+                void command(HOST_OPS.sessionCancel, {}, parsed.sessionId).catch(report);
               }}
             >
               {t("Stop")}

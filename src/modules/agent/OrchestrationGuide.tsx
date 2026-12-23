@@ -22,7 +22,6 @@ role: code-reviewer
 harness: pi-rust
 model: pharma-ds/deepseek-flash
 thinking: high
-access: workspace_write
 instructions: |
   Review architecture boundaries, edge cases, and regressions with file references.`}
           </pre>
@@ -33,15 +32,6 @@ instructions: |
             {t("Troubleshooting notes")}
           </h4>
           <ul className="list-disc space-y-1 pl-5">
-            <li>
-              <strong className="text-foreground">
-                {t("OAuth concurrency rejection")}
-              </strong>
-              {" — "}
-              {t(
-                "Same OAuth identity cannot run parallel subagents; pick an API-key model via agent models or another harness",
-              )}
-            </li>
             <li>
               <strong className="text-foreground">
                 {t("Windows PowerShell & stdin")}

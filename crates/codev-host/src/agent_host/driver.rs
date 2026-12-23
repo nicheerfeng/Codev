@@ -72,9 +72,6 @@ pub trait HarnessDriver: Send + Sync {
     fn supports_offline_model_config(&self) -> bool {
         self.baseline_capabilities().supports_offline_model_config
     }
-    fn supports_hard_readonly_subagent(&self) -> bool {
-        false
-    }
     fn supports_subagent_max_cost(&self) -> bool {
         self.is_managed_pi()
     }
@@ -215,11 +212,6 @@ impl HarnessDriver for PiRustDriver {
     fn is_managed_pi(&self) -> bool {
         true
     }
-
-    fn supports_hard_readonly_subagent(&self) -> bool {
-        false
-    }
-
     fn wire(&self) -> Wire {
         Wire::Pi
     }

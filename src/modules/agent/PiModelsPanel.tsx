@@ -307,7 +307,7 @@ export function PiModelsPanel({
   if (!draft || !saved)
     return <SettingNote>{message || "正在读取模型配置…"}</SettingNote>;
   return (
-    <div className="agent-model-settings space-y-4">
+    <div className="agent-model-settings">
       <SettingSectionHeader
         title="服务商与模型配置"
         count={draft.providers.length}
@@ -410,7 +410,7 @@ export function PiModelsPanel({
               <HugeiconsIcon icon={PlusSignIcon} size={14} /> 新增模型
             </Button>
           </div>
-          <div className="agent-model-grid pb-1">
+          <div className="agent-model-grid reader-scrollbar">
             <section
               key={provider.key}
               className="agent-model-public-card"

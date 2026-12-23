@@ -178,17 +178,6 @@ fn models_path() -> Result<PathBuf, String> {
 
 pub(super) type ModelConfig = Value;
 
-pub(super) fn model_config() -> ModelConfig {
-    models_path().map_or(Value::Null, |path| read_model_config_file(&path))
-}
-
-pub(super) fn read_model_config_file(path: &Path) -> ModelConfig {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|content| serde_json::from_str(&content).ok())
-        .unwrap_or(Value::Null)
-}
-
 pub(super) fn model_fingerprint(config: &ModelConfig, provider: &str, model: &str) -> String {
     let mut settings = config["providers"][provider].clone();
     let mut selected = Value::Null;
@@ -279,6 +268,43 @@ fn collect_assets(root: &Path, source: &str, skills: bool, output: &mut Vec<Valu
             output.push(json!({ "name": name, "path": display_path(&path), "source": source }));
         }
     }
+}
+
+pub(super) fn managed_inventory(profile: &Path, kind: &str, workspace: Option<&str>) -> Result<Value, String> {
+    let mut items = Vec::new();
+    match kind {
+        "models" => {
+            let file = profile.join("models.json");
+            if file.is_file() {
+                let data: Value = serde_json::from_slice(&std::fs::read(file).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                for (provider, config) in data["providers"].as_object().into_iter().flatten() {
+                    for model in config["models"].as_array().into_iter().flatten() {
+                        if let Some(id) = model["id"].as_str() {
+                            items.push(json!({"name":id, "source":provider, "path":""}));
+                        }
+                    }
+                }
+            }
+        }
+        "skills" | "plugins" => {
+            let skills = kind == "skills";
+            let folder = if skills { "skills" } else { "extensions" };
+            collect_assets(&profile.join(folder), "Pi Rust", skills, &mut items);
+            if let Some(cwd) = workspace {
+                collect_assets(&Path::new(cwd).join(".pi").join(folder), "项目", skills, &mut items);
+            }
+            if skills {
+                if let Some(home) = dirs::home_dir() {
+                    collect_assets(&home.join(".agents/skills"), "共享", true, &mut items);
+                }
+            } else if profile.join("mcp.json").is_file() {
+                items.push(json!({"name":"builtin:mcp", "source":"Pi Rust", "path":""}));
+            }
+        }
+        _ => return Err("不支持的资源类型".into()),
+    }
+    Ok(json!({"items":items}))
 }
 
 pub fn assets(kind: &str, workspace: Option<&str>) -> Result<Value, String> {

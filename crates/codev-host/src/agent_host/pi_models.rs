@@ -233,9 +233,6 @@ impl Host {
         let selected = self.view(id)?.models.into_iter().find(|entry| same_model(entry, &wanted))
             .ok_or("模型已不在最新配置目录中，请刷新后重新选择")?;
         if self.view(id)?.instance_id.is_none() {
-            if super::driver::driver_for(&self.view(id)?.binding.harness_id).is_managed_pi() {
-                self.check_pi_rust_provider_concurrency(id, Some(&text(&selected, "provider")))?;
-            }
             self.record_session_preference(id, true, |prefs| {
                 prefs.model_provider = Some(text(&selected, "provider"));
                 prefs.model_id = Some(text(&selected, "id"));
@@ -262,9 +259,6 @@ impl Host {
         self.refresh_pi_model_choices(id);
         let selected = self.view(id)?.models.into_iter().find(|entry| same_model(entry, &wanted))
             .ok_or("模型配置已变化，请重新选择模型")?;
-        if profile.is_some() {
-            self.check_pi_rust_provider_concurrency(id, Some(&text(&selected, "provider")))?;
-        }
         let provider = text(&selected, "provider");
         let model_id = text(&selected, "id");
         self.record_session_preference(id, true, |prefs| {
@@ -329,7 +323,6 @@ impl Host {
             let selected = view.model.as_ref().ok_or("没有可用模型，请先选择模型；消息未发送")?;
             let provider = text(selected, "provider");
             let model_id = text(selected, "id");
-            if profile.is_some() { self.check_pi_rust_provider_concurrency(id, Some(&provider))?; }
             let loaded = view.runtime_models.iter().any(|entry| same_model(entry, selected));
             let started = runtime
                 .pi_state()

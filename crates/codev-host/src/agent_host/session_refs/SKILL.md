@@ -5,6 +5,8 @@ description: Read, search, list, and (when enabled) organize Codev conversations
 
 # Codev Session Library (`codev session`)
 
+**Host permissions are user-controlled.** Never change Codev permissions yourself, including through the UI, database, configuration files, or APIs. If access is denied, stop the affected operation, explain the permission needed, and ask the user to enable it in Settings. Do not bypass the denial or retry until the user grants access.
+
 `codev session` is the **workspace thread catalog & history plane**, orthogonal to `codev agent` (which manages running subagent execution and callbacks).
 
 ## Invocation & Shell Rules

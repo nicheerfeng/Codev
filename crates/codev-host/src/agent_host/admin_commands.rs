@@ -197,9 +197,6 @@ impl Host {
                 }
                 let _installing = self.pi_rust_installing.try_lock().map_err(|_| "Pi Rust 正在安装或卸载")?;
                 let _profile = self.pi_rust_profile.lock().await;
-                if self.pi_rust_login.load(std::sync::atomic::Ordering::Acquire) {
-                    return Err("请先关闭 Pi Rust 登录终端".into());
-                }
                 let runtimes = self.pi_rust_runtimes();
                 let mut guards = Vec::with_capacity(runtimes.len());
                 for (_, runtime) in &runtimes {
@@ -222,9 +219,6 @@ impl Host {
                 principal.require_desktop()?;
                 let _installing = self.pi_rust_installing.try_lock().map_err(|_| "Pi Rust 正在安装或卸载")?;
                 let _profile = self.pi_rust_profile.lock().await;
-                if self.pi_rust_login.load(std::sync::atomic::Ordering::Acquire) {
-                    return Err("请先关闭 Pi Rust 登录终端".into());
-                }
                 let runtimes = self.pi_rust_runtimes();
                 let mut guards = Vec::with_capacity(runtimes.len());
                 for (_, runtime) in &runtimes {
@@ -396,7 +390,10 @@ impl Host {
                     .map(|w| w.cwd.clone());
                 let harness = text(payload, "harnessId");
                 let kind = text(payload, "kind");
+                let profile = super::driver::driver_for(&harness).is_managed_pi()
+                    .then(|| super::pi_rust_install::profile_dir(&self.directory));
                 tokio::task::spawn_blocking(move || match kind.as_str() {
+                    _ if profile.is_some() => super::pi_settings::managed_inventory(profile.as_deref().unwrap(), &kind, cwd.as_deref()),
                     "skills" => super::asset_inventory::skills(&harness, cwd.as_deref()),
                     "plugins" => super::asset_inventory::plugins(&harness),
                     _ => Err("不支持的资源类型".into()),

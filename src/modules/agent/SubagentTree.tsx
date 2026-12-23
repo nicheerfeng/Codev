@@ -193,7 +193,7 @@ export function SubagentChildList({
                       ? "bg-accent text-foreground font-medium"
                       : "text-muted-foreground"
                   } ${child.archived ? "opacity-65" : ""}`}
-                  title={`${displayName}\n${harness?.displayName ?? child.harnessId} · ${statusLabel(live.state)}${meta?.accessMode === "read_only" ? ` · ${t("Read-only")}` : ""}${meta?.adopted ? ` · ${t("Adopted")}` : ""}`}
+                  title={`${displayName}\n${harness?.displayName ?? child.harnessId} · ${statusLabel(live.state)}${meta?.adopted ? ` · ${t("Adopted")}` : ""}`}
                   onClick={() => onOpen(child.id)}
                 >
                   <span
@@ -203,7 +203,6 @@ export function SubagentChildList({
                   <HarnessIcon
                     harnessId={child.harnessId}
                     harness={harness}
-                    readOnly={meta?.accessMode === "read_only"}
                     size={12}
                   />
                   <span className="min-w-0 flex-1 truncate">

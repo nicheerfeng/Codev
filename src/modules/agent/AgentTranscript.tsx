@@ -81,7 +81,7 @@ import { onHostEvent } from "@/shared/host-rpc";
 import { useAgentStore } from "./store";
 import { SessionReferences } from "./SessionReferenceChips";
 import { SubagentInvocationCard } from "./SubagentInvocationCard";
-import { parseSubagentToolCall } from "./subagentParser";
+import { parseSubagentRun } from "./subagentParser";
 import { useT } from "@/lib/i18n";
 import {
   formatSpecialNoticePreview,
@@ -350,6 +350,12 @@ const Message = memo(function Message({
   onOpenDiff?: (path: string, diff: string) => void;
 }) {
   const voice = useVoiceOutput();
+  const parsedRun = useMemo(() =>
+    message.kind === "toolCall" || message.kind === "toolResult" ? parseSubagentRun(message) : null,
+    [message],
+  );
+  const isChildRun = useAgentStore((s) => Boolean(sessionId && parsedRun?.sessionId &&
+    s.sessions[parsedRun.sessionId]?.subagent?.originParentSessionId === sessionId));
   const [speakingThis, setSpeakingThis] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -367,7 +373,7 @@ const Message = memo(function Message({
 
   if (message.kind === "toolCall" || message.kind === "toolResult") {
     const desc = describeToolCall(message);
-    const subagentCall = parseSubagentToolCall(message);
+    const subagentCall = isChildRun ? parsedRun : null;
     const failed =
       !desc.isGrepEmpty &&
       (message.isError ||
@@ -1050,31 +1056,17 @@ export function TurnProcessView({
       )}
       {!open &&
         (() => {
-          const resultCallIds = new Set(
-            block.rawMessages
-              .filter((m) => m.kind === "toolResult" && m.toolCallId)
-              .map((m) => m.toolCallId),
-          );
-          return block.rawMessages
-            .filter((m) => {
-              if (m.kind !== "toolCall" && m.kind !== "toolResult") return false;
-              if (!parseSubagentToolCall(m)) return false;
-              if (m.kind === "toolResult") return true;
-              if (m.toolCallId && resultCallIds.has(m.toolCallId)) return false;
-              const isRunning =
-                m.status === "running" ||
-                m.status === "in_progress" ||
-                m.status === "pending";
-              const isFailed =
-                m.isError || m.status === "error" || m.status === "failed";
-              return isRunning || isFailed || Boolean(m.text && m.text.trim());
-            })
-            .map((m) => {
-              const parsed = parseSubagentToolCall(m);
-              if (!parsed) return null;
+          const seen = new Set<string>();
+          return block.rawMessages.map((m) => {
+              if (m.kind !== "toolCall" && m.kind !== "toolResult") return null;
+              const parsed = parseSubagentRun(m);
+              if (!parsed?.sessionId || !sessionId) return null;
+              const key = `${parsed.sessionId}:${parsed.runSeq}`;
+              if (seen.has(key)) return null;
+              seen.add(key);
               return (
                 <SubagentInvocationCard
-                  key={`pinned-${m.id}`}
+                  key={`pinned-${key}`}
                   parsed={parsed}
                   parentSessionId={sessionId}
                   runningTool={

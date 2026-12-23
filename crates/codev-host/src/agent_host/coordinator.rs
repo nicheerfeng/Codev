@@ -205,7 +205,6 @@ pub struct Host {
     pub(super) usage_sync: tokio::sync::Mutex<()>,
     pub(super) pi_rust_installing: tokio::sync::Mutex<()>,
     pub(super) pi_rust_profile: tokio::sync::Mutex<()>,
-    pub(super) pi_rust_login: Arc<AtomicBool>,
     pub(super) runtime_updating: Mutex<HashSet<String>>,
     pub(super) provider_gate: tokio::sync::RwLock<()>,
     pub(super) pi_model_catalog: Mutex<super::pi_models::ModelCatalog>,
@@ -402,7 +401,6 @@ impl Host {
             usage_sync: tokio::sync::Mutex::new(()),
             pi_rust_installing: tokio::sync::Mutex::new(()),
             pi_rust_profile: tokio::sync::Mutex::new(()),
-            pi_rust_login: Arc::new(AtomicBool::new(false)),
             runtime_updating: Mutex::new(HashSet::new()),
             provider_gate: tokio::sync::RwLock::new(()),
             pi_model_catalog: Mutex::new(super::pi_models::ModelCatalog::default()),
@@ -615,6 +613,7 @@ impl Host {
             });
         }
         self.recover_mailbox_on_start();
+        self.recover_runs();
         self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
@@ -646,8 +645,6 @@ impl Host {
                 log::warn!("原生会话刷新失败：{error}");
             }
         });
-        self.recover_mailbox_on_start();
-        self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
@@ -680,8 +677,6 @@ impl Host {
         self.sync_vcs_watchers();
 
         // Initial snapshot & forge background poller (120s)
-        self.recover_mailbox_on_start();
-        self.spawn_subagent_idle_reaper();
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
@@ -1715,7 +1710,9 @@ impl Host {
         if expected.is_some() && expected != view.instance_id {
             return Err(view.error.unwrap_or_else(|| "会话运行实例已变化，消息未发送".into()));
         }
-        if let Some(runtime) = lock(&self.runtimes).get(id).cloned() {
+        let existing = lock(&self.runtimes).get(id).cloned();
+        if let Some(runtime) = existing {
+            if !allow_readonly { self.retry_receipts(Some(id)); }
             return Ok(runtime);
         }
         if view.binding.read_only && !allow_readonly {
@@ -1749,10 +1746,6 @@ impl Host {
         };
         let _profile = if is_pi_rust { Some(self.pi_rust_profile.lock().await) } else { None };
         let (binary, mut args, mut environment) = if is_pi_rust {
-            if self.pi_rust_login.load(Ordering::Acquire) {
-                return Err("请先关闭 Pi Rust 登录终端".into());
-            }
-            self.check_pi_rust_auth_concurrency(id)?;
             let binary = super::pi_rust_install::resolve(&self.directory)?;
             let (args, env) = super::pi_rust::launch_args(&self.directory, &view.binding, &cwd, trust == Some(true))?;
             (binary, args, env)
@@ -1980,6 +1973,7 @@ impl Host {
             let runtime = runtime.clone();
             tokio::spawn(async move { host.refresh_pi_metadata(&id, &runtime).await });
         }
+        if !allow_readonly { self.retry_receipts(Some(id)); }
         Ok(runtime)
     }
     pub(super) fn pi_rust_runtimes(&self) -> Vec<(String, Arc<Runtime>)> {
@@ -1989,37 +1983,6 @@ impl Host {
                 .filter(|view| super::driver::driver_for(&view.binding.harness_id).is_managed_pi())
                 .map(|_| (id.clone(), runtime.clone()))
         }).collect()
-    }
-
-    pub(super) fn check_pi_rust_auth_concurrency(&self, id: &str) -> Result<(), String> {
-        self.check_pi_rust_provider_concurrency(id, None)
-    }
-
-    pub(super) fn check_pi_rust_provider_concurrency(&self, id: &str, requested: Option<&str>) -> Result<(), String> {
-        let others = self.pi_rust_runtimes();
-        let auth = super::pi_rust::shared_auth(&self.directory);
-        if !others.iter().any(|(other, _)| other != id)
-            || !auth.as_object().is_some_and(|providers| providers.values().any(|credential| credential["type"] == "oauth"))
-        {
-            return Ok(());
-        }
-        let view_provider = self
-            .view(id)
-            .ok()
-            .and_then(|view| view.binding.preferences.model_provider);
-        let provider = requested
-            .map(str::to_owned)
-            .or(view_provider)
-            .or_else(|| self.harness_preferences(super::pi_rust_install::ID).model_provider);
-        if let Some(provider) = provider {
-            let models = super::pi_settings::model_config();
-            if auth[&provider]["type"] != "oauth"
-                && models["providers"][provider]["apiKey"].as_str().is_some_and(|key| !key.is_empty())
-            {
-                return Ok(());
-            }
-        }
-        Err("Pi Rust 订阅认证暂不支持并行，请先断开其他 Pi Rust 会话".into())
     }
 
     pub(super) fn recover_pi_rust_binding(&self, id: &str) -> Result<(), String> {
@@ -2052,7 +2015,7 @@ impl Host {
         self.prepare_pi_model_runtime(id, runtime).await
     }
 
-    pub fn runtime_failed(&self, id: &str, runtime: &Arc<Runtime>, error: &str) {
+    pub fn runtime_failed(self: &Arc<Self>, id: &str, runtime: &Arc<Runtime>, error: &str) {
         self.browser.finish(id, &runtime.instance);
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
@@ -2080,19 +2043,13 @@ impl Host {
             v.instance_id = None;
             v.error = Some(error.into());
             v.pending_requests.clear();
-            if let Some(meta) = v.binding.subagent.as_mut() {
-                meta.completed_seq = meta.run_seq;
-                meta.last_outcome = Some(RunOutcome::Failed);
-                crashed_subagent = true;
-            }
+            crashed_subagent = v.binding.subagent.is_some();
             for m in &mut v.messages {
                 m.streaming = false;
             }
         });
         if crashed_subagent {
-            lock(&self.state).global_dirty = true;
-            let _ = self.persist(id);
-            self.orchestration.notify_settled(id);
+            self.settle_run(id, RunOutcome::Failed, Some(error));
         }
     }
     pub fn stop_runtime(&self, id: &str) -> Result<(), String> {

@@ -3,6 +3,7 @@ mod cli;
 mod dispatch;
 pub(super) mod mailbox;
 mod profiles;
+mod receipts;
 #[cfg(test)]
 mod tests;
 
@@ -14,11 +15,10 @@ use super::{
     builtin_skill,
     coordinator::{Host, Runtime},
     protocol::{now_ms, OrchestrationSettings, RunOutcome},
-    session_refs,
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{atomic::Ordering, Arc, Mutex},
     time::Duration,
 };
@@ -30,10 +30,13 @@ pub(super) const PREFERENCE_KEY: &str = "agentOrchestration";
 
 #[derive(Default)]
 pub(super) struct Service {
+    admission: Mutex<()>,
+    delivering: Mutex<HashSet<String>>,
     injected: Mutex<HashSet<(String, String)>>,
     waiters: Mutex<HashMap<String, Vec<Arc<Notify>>>>,
     parent_wait_targets: Mutex<HashMap<String, HashSet<String>>>,
     idempotency: Mutex<HashMap<(String, String), Value>>,
+    idempotency_order: Mutex<VecDeque<(String, String)>>,
     yielding: Mutex<HashSet<String>>,
     wait_edges: Mutex<HashMap<String, HashSet<String>>>,
     mail_waiters: Mutex<HashMap<String, Vec<Arc<Notify>>>>,
@@ -140,10 +143,7 @@ impl Service {
         {
             let mut waiters = lock(&self.waiters);
             for cid in child_ids {
-                waiters
-                    .entry(cid.clone())
-                    .or_default()
-                    .push(notify.clone());
+                waiters.entry(cid.clone()).or_default().push(notify.clone());
             }
         }
         WaitGuard {
@@ -249,7 +249,7 @@ impl Service {
             .cloned()
             .unwrap_or_default();
         for notify in list {
-            notify.notify_waiters();
+            notify.notify_one();
         }
     }
 
@@ -270,11 +270,19 @@ impl Service {
     }
 
     pub(super) fn put_idempotent(&self, parent_id: &str, request_id: &str, response: Value) {
+        let key = (parent_id.to_string(), request_id.to_string());
         let mut map = lock(&self.idempotency);
-        if map.len() >= 512 {
-            map.clear();
+        let mut order = lock(&self.idempotency_order);
+        if !map.contains_key(&key) {
+            // Drop the oldest half once full so a burst of retries never wipes live keys.
+            if order.len() >= 512 {
+                for old in order.drain(..256) {
+                    map.remove(&old);
+                }
+            }
+            order.push_back(key.clone());
         }
-        map.insert((parent_id.to_string(), request_id.to_string()), response);
+        map.insert(key, response);
     }
 
     pub(super) fn clear_session(&self, session_id: &str) {
@@ -363,103 +371,29 @@ impl Host {
         child_id: &str,
         runtime: &Arc<Runtime>,
     ) {
-        let info = {
-            let mut state = lock(&self.state);
-            let Some(view) = state.sessions.get_mut(child_id) else {
-                return;
-            };
-            let Some(meta) = view.binding.subagent.as_mut() else {
-                return;
-            };
-            // Only settle & wake parent once per dispatched run_seq.
-            // Direct human chats or incoming mail turns do not increment run_seq,
-            // so they must not overwrite last_outcome or re-notify the parent.
-            if meta.completed_seq >= meta.run_seq {
+        let outcome = {
+            let state = lock(&self.state);
+            let Some(view) = state.sessions.get(child_id) else { return };
+            if view.instance_id.as_ref() != Some(&runtime.instance) || view.binding.subagent.is_none() {
                 return;
             }
-            let outcome = if runtime.cancelled.load(Ordering::Acquire) {
+            if runtime.cancelled.load(Ordering::Acquire) {
                 RunOutcome::Cancelled
-            } else if view
-                .error
-                .as_deref()
-                .is_some_and(|e| {
-                    let lower = e.to_ascii_lowercase();
-                    lower.contains("max-cost")
-                        || lower.contains("max cost")
-                        || lower.contains("budget")
-                        || lower.contains("成本")
-                })
-            {
+            } else if view.error.as_deref().is_some_and(|e| {
+                let lower = e.to_ascii_lowercase();
+                lower.contains("max-cost")
+                    || lower.contains("max cost")
+                    || lower.contains("budget")
+                    || lower.contains("成本")
+            }) {
                 RunOutcome::BudgetExceeded
             } else if view.error.is_some() {
                 RunOutcome::Failed
             } else {
                 RunOutcome::Completed
-            };
-            meta.completed_seq = meta.run_seq;
-            meta.last_outcome = Some(outcome);
-            let summary_text = view
-                .messages
-                .iter()
-                .rev()
-                .find(|m| m.kind == "message" && m.role == "assistant")
-                .map(|m| {
-                    session_refs::body(&m.text)
-                        .chars()
-                        .take(10_000)
-                        .collect::<String>()
-                })
-                .unwrap_or_default();
-            let snapshot = (
-                meta.origin_parent_session_id.clone(),
-                meta.agent_name.clone(),
-                meta.run_seq,
-                meta.adopted,
-                meta.promoted,
-                outcome,
-                summary_text,
-            );
-            state.dirty.insert(child_id.to_string());
-            state.global_dirty = true;
-            snapshot
-        };
-        let _ = self.persist(child_id);
-        self.orchestration.notify_settled(child_id);
-
-        let (parent_id, name, run_seq, adopted, promoted, outcome, summary_text) = info;
-        if adopted || promoted || run_seq == 0 {
-            return;
-        }
-        if self.orchestration.is_parent_waiting(&parent_id, child_id) {
-            return;
-        }
-        let parent_live = lock(&self.runtimes)
-            .get(&parent_id)
-            .is_some_and(|r| !r.closing.load(Ordering::Acquire));
-        if !parent_live {
-            return;
-        }
-        let outcome_str = match outcome {
-            RunOutcome::Completed => "completed",
-            RunOutcome::Failed => "failed",
-            RunOutcome::Cancelled => "cancelled",
-            RunOutcome::BudgetExceeded => "budget_exceeded",
-            RunOutcome::Interrupted => "interrupted",
-        };
-        let wake_text = format!(
-            "<codev-subagent-result sessionId=\"{child_id}\" name=\"{name}\" runSeq=\"{run_seq}\" outcome=\"{outcome_str}\">\n{summary_text}\n</codev-subagent-result>"
-        );
-        let host = self.clone();
-        let child_id = child_id.to_string();
-        tokio::spawn(async move {
-            if let Err(err) =
-                host.accept_prompt(&parent_id, json!({ "text": wake_text, "queue": true }))
-            {
-                log::warn!(
-                    "子代理完成回执投递失败（child={child_id}, parent={parent_id}）：{err}"
-                );
             }
-        });
+        };
+        self.settle_run(child_id, outcome, None);
     }
 
     /// Periodically reclaim idle subagent OS processes while keeping records intact.
@@ -472,6 +406,7 @@ impl Host {
                 tokio::select! {
                     _ = host.shutdown.notified() => break,
                     _ = interval.tick() => {
+                        host.retry_receipts(None);
                         let ttl_ms = u64::from(host.orchestration_settings().idle_ttl_secs).saturating_mul(1000);
                         let cutoff = now_ms().saturating_sub(ttl_ms);
                         let candidates: Vec<String> = {

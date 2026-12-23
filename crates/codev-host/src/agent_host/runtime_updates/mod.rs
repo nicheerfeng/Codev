@@ -83,9 +83,6 @@ pub(crate) async fn execute_runtime_update(
             .try_lock()
             .map_err(|_| "Pi Rust 正在安装或卸载")?;
         let _profile = host.pi_rust_profile.lock().await;
-        if host.pi_rust_login.load(std::sync::atomic::Ordering::Acquire) {
-            return Err("请先关闭 Pi Rust 登录终端".into());
-        }
         let runtimes = host.pi_rust_runtimes();
         if runtimes
             .iter()

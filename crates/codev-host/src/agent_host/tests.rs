@@ -1497,7 +1497,7 @@ async fn compact_live_images_codex_input_image_and_session_image_read_work() {
 }
 
 #[tokio::test]
-async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() {
+async fn pi_rust_isolates_profile_syncs_models_and_discovers_skills_and_mcp() {
     let dir = TempDir::new().unwrap();
     let data = dir.path();
     let profile = super::pi_rust_install::ensure_profile(data).unwrap();
@@ -1584,8 +1584,6 @@ async fn pi_rust_isolates_profile_dir_one_way_syncs_models_and_disables_login() 
             .and_then(|(_, v)| v.as_deref()),
         Some(expected_profile.as_str())
     );
-
-    assert_eq!(super::pi_rust::shared_auth(data), serde_json::Value::Null);
 }
 
 #[test]

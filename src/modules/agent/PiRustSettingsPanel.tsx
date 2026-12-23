@@ -107,7 +107,7 @@ export function PiRustSettingsPanel() {
     if (status?.state !== "installing") return;
     let active = true;
     const refreshProgress = () => {
-      void command<PiRustStatus>("harness.pi_rust.status")
+      void command<PiRustStatus>(HOST_OPS.piRustStatus)
         .then((result) => {
           if (active && result.state === "installing") setStatus(result);
         })
@@ -124,7 +124,7 @@ export function PiRustSettingsPanel() {
   useEffect(() => {
     let active = true;
     void command<{ trustedPiRustExtensions: Record<string, boolean> }>(
-      "host.policy.get",
+      HOST_OPS.hostPolicyGet,
     )
       .then(({ trustedPiRustExtensions }) => {
         if (active) setTrustedProjects(trustedPiRustExtensions ?? {});
@@ -150,7 +150,7 @@ export function PiRustSettingsPanel() {
   };
 
   const changeInstallation = (
-    operation: "harness.pi_rust.install" | "harness.pi_rust.uninstall",
+    operation: typeof HOST_OPS.piRustInstall | typeof HOST_OPS.piRustUninstall,
   ) =>
     run(async () => {
       try {
@@ -325,7 +325,7 @@ export function PiRustSettingsPanel() {
                 disabled={unavailable || trustedProjects === undefined}
                 onCheckedChange={(trusted) =>
                   void run(async () => {
-                    await command("host.policy.set", {
+                    await command(HOST_OPS.hostPolicySet, {
                       trustWorkspaceCwd: project.cwd,
                       trustHarnessId: "pi-rust",
                       trusted,
@@ -368,7 +368,7 @@ export function PiRustSettingsPanel() {
               size="sm"
               onClick={() => {
                 setUninstallConfirm(false);
-                void changeInstallation("harness.pi_rust.uninstall");
+                void changeInstallation(HOST_OPS.piRustUninstall);
               }}
             >
               卸载

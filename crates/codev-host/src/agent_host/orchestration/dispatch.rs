@@ -1,7 +1,7 @@
 //! Loopback HTTP dispatcher for `POST /v1/agent-orchestration`.
 use super::{
     cli::{parse_cli_request, AgentCommand, CliEnvelope},
-    profiles, ROUTE,
+    profiles, receipts, ROUTE,
 };
 use crate::agent_host::{
     auth,
@@ -10,11 +10,9 @@ use crate::agent_host::{
     coordinator::{Host, Runtime},
     driver::driver_for,
     protocol::{
-        new_id, now, RunOutcome, SessionBinding, SessionPreferences, SessionView,
-        SubagentAccessMode, SubagentMeta,
+        new_id, now, RunOutcome, SessionBinding, SessionPreferences, SessionView, SubagentMeta,
     },
     session_ops::valid_agent_name,
-    session_refs,
 };
 use axum::{
     extract::{ConnectInfo, DefaultBodyLimit, State},
@@ -54,7 +52,8 @@ fn authorize_caller(
     if !peer.ip().is_loopback() {
         return Err(forbidden("仅允许本机回环请求"));
     }
-    let key = builtin_skill::extract_bearer_key(headers).ok_or_else(|| forbidden("缺少访问凭据"))?;
+    let key =
+        builtin_skill::extract_bearer_key(headers).ok_or_else(|| forbidden("缺少访问凭据"))?;
     let (id, runtime) = lock(&host.runtimes)
         .iter()
         .find_map(|(id, r)| {
@@ -114,7 +113,6 @@ async fn dispatch(
             harness,
             model,
             thinking,
-            access,
             max_cost_usd,
             request_id,
             prompt,
@@ -130,7 +128,6 @@ async fn dispatch(
                 harness,
                 model,
                 thinking,
-                access,
                 max_cost_usd,
                 request_id,
                 prompt,
@@ -160,9 +157,7 @@ async fn dispatch(
         AgentCommand::Rename { target, name, role } => {
             handle_rename(&host, &parent_id, &target, name, role).await
         }
-        AgentCommand::Stop { target, tree } => {
-            handle_stop(&host, &parent_id, &target, tree).await
-        }
+        AgentCommand::Stop { target, tree } => handle_stop(&host, &parent_id, &target, tree).await,
         AgentCommand::Archive { target, unarchive } => {
             handle_archive(&host, &parent_id, &target, unarchive)
         }
@@ -173,8 +168,10 @@ async fn dispatch(
             request_id,
             message,
         } => {
-            super::mailbox::handle_mail_send(&host, &parent_id, &target, wake, hop, request_id, message)
-                .await
+            super::mailbox::handle_mail_send(
+                &host, &parent_id, &target, wake, hop, request_id, message,
+            )
+            .await
         }
         AgentCommand::MailAsk {
             target,
@@ -183,13 +180,7 @@ async fn dispatch(
             message,
         } => {
             super::mailbox::handle_mail_ask(
-                &host,
-                &parent_id,
-                &parent_rt,
-                &target,
-                timeout_ms,
-                request_id,
-                message,
+                &host, &parent_id, &parent_rt, &target, timeout_ms, request_id, message,
             )
             .await
         }
@@ -228,8 +219,8 @@ fn child_json(view: &SessionView) -> Value {
         "role": meta.and_then(|m| m.agent_role.as_deref()),
         "harnessId": view.binding.harness_id,
         "model": view.binding.preferences.model_id,
-        "accessMode": meta.map(|m| &m.access_mode),
         "runSeq": meta.map(|m| m.run_seq).unwrap_or(0),
+        "deliveredSeq": meta.map_or(0, |m| m.delivered_seq),
         "completedSeq": meta.map(|m| m.completed_seq).unwrap_or(0),
         "state": view.state,
         "lastOutcome": meta.and_then(|m| m.last_outcome),
@@ -254,7 +245,6 @@ async fn handle_models(
                 "id": h.id,
                 "displayName": h.display_name,
                 "installed": h.installed,
-                "supportsHardReadOnly": drv.supports_hard_readonly_subagent(),
                 "supportsMaxCost": drv.supports_subagent_max_cost(),
             })
         })
@@ -285,7 +275,6 @@ async fn handle_spawn(
     harness_override: Option<String>,
     model_override: Option<String>,
     thinking_override: Option<String>,
-    access_override: Option<SubagentAccessMode>,
     max_cost_override: Option<f64>,
     request_id: Option<String>,
     prompt: String,
@@ -343,17 +332,15 @@ async fn handle_spawn(
     if !driver.supports_subagent_target() {
         return Err(format!("代理 {target_harness} 暂不支持作为子代理目标"));
     }
-    let access_mode = access_override
-        .or_else(|| profile.as_ref().and_then(|p| p.access))
-        .unwrap_or(SubagentAccessMode::WorkspaceWrite);
     let resolved_role = role.or_else(|| profile.as_ref().and_then(|p| p.role.clone()));
     let resolved_model = model_override.or_else(|| profile.as_ref().and_then(|p| p.model.clone()));
     let resolved_thinking =
         thinking_override.or_else(|| profile.as_ref().and_then(|p| p.thinking.clone()));
-    let resolved_cost =
-        max_cost_override.or_else(|| profile.as_ref().and_then(|p| p.max_cost_usd));
+    let resolved_cost = max_cost_override.or_else(|| profile.as_ref().and_then(|p| p.max_cost_usd));
     if resolved_cost.is_some() && !driver.supports_subagent_max_cost() {
-        return Err(format!("代理 {target_harness} 暂不支持 --max-cost 成本上限"));
+        return Err(format!(
+            "代理 {target_harness} 暂不支持 --max-cost 成本上限"
+        ));
     }
 
     let (model_provider, model_id) = match resolved_model.as_deref() {
@@ -373,8 +360,10 @@ async fn handle_spawn(
             settings.max_depth
         ));
     }
+    let child_id = new_id();
     {
-        let state = lock(&host.state);
+        let _admission = lock(&host.orchestration.admission);
+        let mut state = lock(&host.state);
         let mut count = 0u32;
         let mut active_workers = 0u32;
         for v in state.sessions.values() {
@@ -387,7 +376,7 @@ async fn handle_spawn(
                         count += 1;
                     }
                 }
-                if v.busy() && !host.orchestration.is_yielding(&v.binding.id) {
+                if (v.busy() || m.run_seq > m.completed_seq) && !host.orchestration.is_yielding(&v.binding.id) {
                     active_workers += 1;
                 }
             }
@@ -400,21 +389,11 @@ async fn handle_spawn(
         }
         if active_workers >= settings.max_concurrent {
             return Err(format!(
-                "当前并发运行子代理已达上限（{}），请先 wait 现有任务完成",
+                "当前并发运行子代理已达上限（{}）。请结束本回合等待 <codev-subagent-result> 自动回执，或先用 agent archive 归档已完成的子代理释放名额；不要用 agent wait 长时间卡住并发槽位。",
                 settings.max_concurrent
             ));
         }
-    }
-
-    if driver.is_managed_pi() {
-        host.check_pi_rust_provider_concurrency("", model_provider.as_deref())
-            .map_err(|_| {
-                "Pi Rust 当前订阅认证（OAuth）不支持并行子代理。请先运行 agent models 选择已配置的 API Key 模型，或改用其他代理（例如 --harness acp:codex）。"
-            })?;
-    }
-
-    let child_id = new_id();
-    let title = match &resolved_role {
+        let title = match &resolved_role {
         Some(r) => format!("{name} ({r})"),
         None => name.clone(),
     };
@@ -444,9 +423,10 @@ async fn handle_spawn(
             depth: parent_depth.saturating_add(1),
             agent_name: name.clone(),
             agent_role: resolved_role.clone(),
-            access_mode,
             run_seq: 1,
             completed_seq: 0,
+            delivered_seq: 0,
+            pending_summary: None,
             last_request_id: request_id.clone(),
             last_outcome: None,
             max_cost_usd: resolved_cost,
@@ -455,35 +435,17 @@ async fn handle_spawn(
             trace_id: Some(trace_id.clone()),
         }),
     };
-    {
-        let mut state = lock(&host.state);
-        state.sessions.insert(child_id.clone(), SessionView::new(binding));
+        state
+            .sessions
+            .insert(child_id.clone(), SessionView::new(binding));
         state.dirty.insert(child_id.clone());
         state.global_dirty = true;
     }
-    host.persist(&child_id)?;
-
     let full_prompt = match profile.as_ref().and_then(|p| p.instructions.as_deref()) {
         Some(inst) if !inst.trim().is_empty() => format!("{}\n\n{}", inst.trim(), prompt),
         _ => prompt,
     };
-    let runtime_result = host.ensure_runtime(&child_id).await;
-    if let Err(err) = runtime_result {
-        let mut state = lock(&host.state);
-        if let Some(view) = state.sessions.get_mut(&child_id) {
-            view.error = Some(err.clone());
-            view.state = "failed".into();
-            if let Some(m) = view.binding.subagent.as_mut() {
-                m.last_outcome = Some(RunOutcome::Failed);
-            }
-            state.dirty.insert(child_id.clone());
-            state.global_dirty = true;
-        }
-        drop(state);
-        let _ = host.persist(&child_id);
-        return Err(err);
-    }
-    host.accept_prompt(&child_id, json!({ "text": full_prompt }))?;
+    receipts::dispatch_run(host, &child_id, 1, &full_prompt).await?;
 
     let resp = json!({
         "sessionId": child_id,
@@ -493,12 +455,12 @@ async fn handle_spawn(
         "role": resolved_role,
         "harnessId": target_harness,
         "model": model_id,
-        "accessMode": access_mode,
         "traceId": trace_id,
         "state": "working",
     });
     if let Some(req_id) = request_id.as_deref() {
-        host.orchestration.put_idempotent(parent_id, req_id, resp.clone());
+        host.orchestration
+            .put_idempotent(parent_id, req_id, resp.clone());
     }
     Ok(resp)
 }
@@ -523,7 +485,7 @@ async fn handle_read(
     host: &Arc<Host>,
     parent_id: &str,
     target: &str,
-    _run_seq: Option<u32>,
+    run_seq: Option<u32>,
     cursor: Option<usize>,
     limit: usize,
 ) -> Result<Value, String> {
@@ -531,14 +493,11 @@ async fn handle_read(
     let _ = host.load_history(&child_id, None).await;
     let state = lock(&host.state);
     let view = state.sessions.get(&child_id).ok_or("子代理不存在")?;
-    let msgs: Vec<Value> = view
-        .messages
-        .iter()
-        .filter(|m| m.kind == "message" && matches!(m.role.as_str(), "user" | "assistant"))
-        .map(|m| {
+    let msgs: Vec<Value> = receipts::messages(&view.messages, run_seq)
+        .map(|(m, text)| {
             json!({
                 "role": m.role,
-                "text": session_refs::body(&m.text).chars().take(4000).collect::<String>(),
+                "text": receipts::clipped(text),
                 "createdAt": m.created_at,
             })
         })
@@ -569,7 +528,9 @@ async fn handle_wait(
     for t in targets {
         child_ids.push(resolve_child(host, parent_id, t)?);
     }
-    let _edge_guard = host.orchestration.register_wait_edges(parent_id, &child_ids)?;
+    let _edge_guard = host
+        .orchestration
+        .register_wait_edges(parent_id, &child_ids)?;
     let _yield_guard = host.orchestration.enter_yield(parent_id);
     let guard = host.orchestration.register_wait(parent_id, &child_ids);
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
@@ -589,18 +550,7 @@ async fn handle_wait(
                 if !is_done {
                     settled = false;
                 }
-                let summary_text = view
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|m| m.kind == "message" && m.role == "assistant")
-                    .map(|m| {
-                        session_refs::body(&m.text)
-                            .chars()
-                            .take(2000)
-                            .collect::<String>()
-                    })
-                    .unwrap_or_default();
+                let summary_text = receipts::summary(view, target_seq);
                 rows.push(json!({
                     "sessionId": cid,
                     "name": meta.map(|m| m.agent_name.as_str()).unwrap_or(""),
@@ -614,10 +564,18 @@ async fn handle_wait(
             (settled, rows)
         };
         if all_settled {
+            for row in &results {
+                if let (Some(id), Some(seq)) = (row["sessionId"].as_str(), row["completedSeq"].as_u64()) {
+                    host.acknowledge_run(id, run_seq.unwrap_or(seq as u32));
+                }
+            }
             return Ok(json!({ "settled": true, "timedOut": false, "results": results }));
         }
-        if parent_rt.closing.load(Ordering::Acquire) || parent_rt.cancelled.load(Ordering::Acquire) {
-            return Ok(json!({ "settled": false, "timedOut": false, "cancelled": true, "results": results }));
+        if parent_rt.closing.load(Ordering::Acquire) || parent_rt.cancelled.load(Ordering::Acquire)
+        {
+            return Ok(
+                json!({ "settled": false, "timedOut": false, "cancelled": true, "results": results }),
+            );
         }
         let sleep = tokio::time::sleep_until(deadline);
         tokio::select! {
@@ -643,39 +601,38 @@ async fn handle_send(
             return Ok(cached);
         }
     }
-    let (harness_id, model_provider, name, next_seq) = {
+    let max = host.orchestration_settings().max_concurrent as usize;
+    if mode == "steer" && host.view(&child_id)?.busy() {
+        let runtime = host.ensure_runtime(&child_id).await?;
+        if host.steer_pi(&child_id, &runtime, &json!({"text":message}), false).await? {
+            let mut result = child_json(&host.view(&child_id)?);
+            result["steered"] = json!(true);
+            if let Some(key) = &request_id { host.orchestration.put_idempotent(parent_id, key, result.clone()); }
+            return Ok(result);
+        }
+    }
+    let (name, next_seq) = {
+        let _admission = lock(&host.orchestration.admission);
         let mut state = lock(&host.state);
+        let active = state.sessions.values().filter(|v| v.binding.subagent.as_ref().is_some_and(|m| {
+            (v.busy() || m.run_seq > m.completed_seq) && !host.orchestration.is_yielding(&v.binding.id)
+        })).count();
         let view = state.sessions.get_mut(&child_id).ok_or("子代理不存在")?;
+        if view.busy() { return Err("子代理仍在运行，请等待回执或使用 --mode steer".into()); }
+        if active >= max { return Err(format!("当前并发运行子代理已达上限（{max}），请等待回执")); }
         let meta = view.binding.subagent.as_mut().ok_or("目标不是子代理")?;
+        if meta.run_seq > meta.completed_seq || (!meta.adopted && !meta.promoted && meta.completed_seq > meta.delivered_seq) {
+            return Err("上一轮尚未结束或回执待确认，请先使用 agent wait 获取结果".into());
+        }
         meta.run_seq = meta.run_seq.saturating_add(1);
         meta.last_outcome = None;
         meta.last_request_id = request_id.clone();
-        let out = (
-            view.binding.harness_id.clone(),
-            view.binding.preferences.model_provider.clone(),
-            meta.agent_name.clone(),
-            meta.run_seq,
-        );
+        let out = (meta.agent_name.clone(), meta.run_seq);
         state.dirty.insert(child_id.clone());
         state.global_dirty = true;
         out
     };
-    let is_live = lock(&host.runtimes).contains_key(&child_id);
-    if !is_live && driver_for(&harness_id).is_managed_pi() {
-        host.check_pi_rust_provider_concurrency(&child_id, model_provider.as_deref())
-            .map_err(|_| "Pi Rust 当前订阅认证（OAuth）不支持并行唤醒子代理")?;
-    }
-    host.persist(&child_id)?;
-    let runtime = host.ensure_runtime(&child_id).await?;
-    let payload = json!({ "text": message });
-    if mode == "steer" {
-        let steered = host.steer_pi(&child_id, &runtime, &payload, false).await?;
-        if !steered {
-            host.accept_prompt(&child_id, payload)?;
-        }
-    } else {
-        host.accept_prompt(&child_id, payload)?;
-    }
+    receipts::dispatch_run(host, &child_id, next_seq, &message).await?;
     let resp = json!({
         "sessionId": child_id,
         "runId": format!("{child_id}:{next_seq}"),
@@ -684,7 +641,8 @@ async fn handle_send(
         "state": "working",
     });
     if let Some(req_id) = request_id.as_deref() {
-        host.orchestration.put_idempotent(parent_id, req_id, resp.clone());
+        host.orchestration
+            .put_idempotent(parent_id, req_id, resp.clone());
     }
     Ok(resp)
 }
@@ -697,7 +655,9 @@ async fn handle_rename(
     role: Option<String>,
 ) -> Result<Value, String> {
     let child_id = resolve_child(host, parent_id, target)?;
-    let (view, old_name) = host.rename_session(&child_id, &new_name, role, true).await?;
+    let (view, old_name) = host
+        .rename_session(&child_id, &new_name, role, true)
+        .await?;
     let meta = view.binding.subagent.as_ref();
     Ok(json!({
         "sessionId": child_id,
@@ -713,19 +673,10 @@ async fn stop_single_session(host: &Arc<Host>, child_id: &str) -> Result<(), Str
     let maybe_rt = lock(&host.runtimes).get(child_id).cloned();
     if let Some(runtime) = maybe_rt {
         host.adapter_cancel_turn(child_id, runtime).await?;
+    } else {
+        host.update(child_id, None, |v| { v.state = "stopped".into(); v.queue.clear(); });
     }
-    {
-        let mut state = lock(&host.state);
-        if let Some(view) = state.sessions.get_mut(child_id) {
-            if let Some(m) = view.binding.subagent.as_mut() {
-                m.last_outcome = Some(RunOutcome::Cancelled);
-            }
-            state.dirty.insert(child_id.to_string());
-            state.global_dirty = true;
-        }
-    }
-    let _ = host.persist(child_id);
-    host.orchestration.notify_settled(child_id);
+    host.settle_run(child_id, RunOutcome::Cancelled, None);
     Ok(())
 }
 

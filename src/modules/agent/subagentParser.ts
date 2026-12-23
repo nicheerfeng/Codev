@@ -1,8 +1,4 @@
-import type {
-  AgentMessage,
-  RunOutcome,
-  SubagentAccessMode,
-} from "@/shared/host-rpc";
+import type { AgentMessage, RunOutcome } from "@/shared/host-rpc";
 
 export type SubagentOp =
   | "spawn"
@@ -34,7 +30,6 @@ export type ParsedSubagentCall = {
   role?: string | null;
   harnessId?: string;
   model?: string | null;
-  accessMode?: SubagentAccessMode;
   state?: string;
   lastOutcome?: RunOutcome | null;
   summary?: string;
@@ -73,8 +68,13 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
-export function isSubagentCommandText(command?: string): boolean {
-  return !!command && AGENT_CMD_RE.test(command);
+export function parseSubagentRun(message: Parameters<typeof parseSubagentToolCall>[0]) {
+  const call = parseSubagentToolCall(message);
+  if (!call || (call.op !== "spawn" && call.op !== "send") ||
+      !call.sessionId?.trim() || !call.runSeq || !Number.isSafeInteger(call.runSeq) || call.runSeq < 1) {
+    return null;
+  }
+  return call;
 }
 
 export function parseSubagentToolCall(
@@ -99,10 +99,6 @@ export function parseSubagentToolCall(
     harnessId: extractFlag(command, "--harness"),
     model: extractFlag(command, "--model") ?? null,
   };
-  const accessFlag = extractFlag(command, "--access");
-  if (accessFlag === "read_only" || accessFlag === "workspace_write") {
-    out.accessMode = accessFlag;
-  }
   if (!out.name && (op === "send" || op === "rename" || op === "stop" || op === "read" || op === "archive")) {
     const afterOp = command.slice((match.index ?? 0) + match[0].length).trim();
     const firstToken = afterOp.split(/\s+/)[0]?.replace(/^["']|["']$/g, "");
@@ -113,6 +109,7 @@ export function parseSubagentToolCall(
 
   const json = message.text ? parseJsonObject(message.text) : null;
   if (json) {
+    if (json.steered === true) return null;
     if (typeof json.sessionId === "string") out.sessionId = json.sessionId;
     if (typeof json.runSeq === "number") out.runSeq = json.runSeq;
     if (typeof json.name === "string") out.name = json.name;
@@ -121,9 +118,6 @@ export function parseSubagentToolCall(
     if (typeof json.harnessId === "string") out.harnessId = json.harnessId;
     if (typeof json.model === "string" || json.model === null)
       out.model = json.model as string | null;
-    if (json.accessMode === "read_only" || json.accessMode === "workspace_write") {
-      out.accessMode = json.accessMode;
-    }
     if (typeof json.state === "string") out.state = json.state;
     if (typeof json.lastOutcome === "string") {
       out.lastOutcome = json.lastOutcome as RunOutcome;

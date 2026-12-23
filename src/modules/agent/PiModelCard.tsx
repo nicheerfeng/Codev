@@ -86,7 +86,7 @@ export function PiModelCard({
   return (
     <section
       aria-label={label}
-      className="flex h-[440px] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card"
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card"
       onKeyDownCapture={(event) => {
         if (
           (event.ctrlKey || event.metaKey) &&

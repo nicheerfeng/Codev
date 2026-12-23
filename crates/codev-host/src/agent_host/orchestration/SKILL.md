@@ -5,6 +5,8 @@ description: Delegate, inspect, message, rename, stop, and archive subagents hos
 
 # Codev Subagent Orchestration (`codev agent`)
 
+**Host permissions are user-controlled.** Never change Codev permissions yourself, including through the UI, database, configuration files, or APIs. If access is denied, stop the affected operation, explain the permission needed, and ask the user to enable it in Settings. Do not bypass the denial or retry until the user grants access.
+
 Codev provides a **single host-authoritative orchestration control plane** (`codev-host`) shared by all installed harnesses (`pi-rust`, `pi`, `acp:codex`, `acp:antigravity`, and custom ACP harnesses). Every subagent is a real Codev session persisted in `codev-db` with live WebSocket projection to desktop and mobile UI.
 
 ## Invocation & Shell Rules
@@ -22,7 +24,7 @@ Codev provides a **single host-authoritative orchestration control plane** (`cod
 1. **Discover models/profiles first** (especially before spawning `pi-rust` subagents):
    `agent models` or `agent models --harness pi-rust`
 2. **Spawn subagents in parallel** — `agent spawn` returns immediately with `state: "working"` and a `sessionId` / `runSeq`.
-3. **End your current turn immediately after spawning** instead of chaining `agent wait`. Codev delivers `<codev-subagent-result sessionId="..." name="..." runSeq="..." outcome="...">` callbacks automatically (queued if you are busy, never dropped).
+3. **End your current turn immediately after spawning** instead of chaining `agent wait`. Codev delivers `<codev-subagent-result sessionId="..." name="..." runSeq="..." outcome="...">` callbacks automatically (queued when busy; unaccepted receipts retry on reconnect. Deduplicate by sessionId and runSeq).
 4. **Follow up** with `agent send <name_or_id> --message "..."` (increments `runSeq`; auto-resumes if the idle subagent OS process was reclaimed).
 5. **Finish cleanly**: explicitly `agent archive <name_or_id>` finished children you no longer need. Archiving is **true archive** — it moves the session to the global Archived drawer and frees its quota slot.
 
@@ -35,22 +37,22 @@ Lists sanitized installed harnesses, available models (zero API keys exposed), a
 ```text
 agent spawn --name <short> [--profile <yaml_name>] [--role <role>]
             [--harness <id>] [--model <provider/model_or_id>] [--thinking <level>]
-            [--access workspace_write|read_only] [--max-cost <usd>]
-            [--request-id <id>] --prompt <text>
+            [--max-cost <usd>] [--request-id <id>] --prompt <text>
 ```
 - `--name`: required short identifier (`[a-zA-Z0-9_-]{1,64}`), unique among active (non-archived) children of the same parent.
 - `--model`: accepts `provider/model` or model id from `agent models`.
 - `--thinking`: e.g. `low`, `medium`, `high` (when supported by target harness/model).
 - `--max-cost`: finite positive USD cap passed to harnesses supporting cost limits (`pi-rust`).
 - `--request-id`: idempotency key so retries never spawn duplicate children.
-- `--stdin-json`: pass `{ "name", "profile", "role", "harness", "model", "thinking", "access", "maxCostUsd", "requestId", "prompt" }` on stdin.
+- `--stdin-json`: pass `{ "name", "profile", "role", "harness", "model", "thinking", "maxCostUsd", "requestId", "prompt" }` on stdin.
+- Permissions: a subagent has the same tool permissions as a normal session of the same harness. To restrict file writes, adjust that harness's permissions in Agent settings; there is no spawn-time access flag (`--access` is rejected).
 - Enforces `max_concurrent` (global busy subagents), `max_per_parent` (active spawned children per direct parent; excludes archived, adopted, and promoted threads), and `max_depth` (total tree levels including root session; default `2` = single subagent layer, configurable `1..=5` in Settings).
 
 ### `agent list [--include-archived]`
-Lists direct children of the current session with `sessionId`, `name`, `role`, `harnessId`, `model`, `accessMode`, `runSeq`, `completedSeq`, `state`, `lastOutcome`, `archived`, `promoted`, and `updatedAt`.
+Lists direct children of the current session with `sessionId`, `name`, `role`, `harnessId`, `model`, `runSeq`, `completedSeq`, `deliveredSeq`, `state`, `lastOutcome`, `archived`, `promoted`, and `updatedAt`.
 
 ### `agent read <name_or_id> [--run-seq <n>] [--cursor <n>] [--limit <n>]`
-Reads user/assistant messages from a direct child incrementally (`limit` 1–100, default 20). Returns `cursor`, `nextCursor`, and `total`.
+Reads user/assistant messages from a direct child incrementally (`limit` 1–100, default 20). Returns `cursor`, `nextCursor`, and `total`. `--run-seq` filters tagged runs before pagination; omit it for older untagged transcripts.
 
 ### `agent wait <name_or_id>... [--run-seq <n>] [--timeout <ms>]`
 **Optional short synchronous wait** (default timeout `30000ms`, range `500..=300000ms`).
@@ -60,7 +62,7 @@ Reads user/assistant messages from a direct child incrementally (`limit` 1–100
 - **Avoid nested `wait` across multiple levels** (`parent wait child wait grandchild`) when `max_depth > 2`, because it can occupy all `max_concurrent` worker slots until timeout.
 
 ### `agent send <name_or_id> [--mode followup|steer] [--request-id <id>] --message <text>`
-Starts a new run (`runSeq += 1`) on an existing child. Auto-resumes reclaimed idle processes. Also supports `--stdin-json` with `{ "target", "mode", "requestId", "message" }`.
+Starts a new run on an idle child after its previous receipt is acknowledged. Live `steer` updates the current run without allocating a new sequence. Auto-resumes reclaimed idle processes. Also supports `--stdin-json` with `{ "target", "mode", "requestId", "message" }`.
 
 ### `agent rename <name_or_id> --name <new_name> [--role <role>]`
 Renames a direct child (also accepts positional `agent rename <old> <new>` and `--stdin-json`). Pass `--role ""` to clear the role badge. Preserves `sessionId`, lineage, and full history.
@@ -92,14 +94,12 @@ role: code-reviewer
 harness: pi-rust
 model: pharma-ds/deepseek-flash
 thinking: high
-access: workspace_write
 instructions: |
   Focus on architecture boundaries and regression risks. Report concrete file paths and line numbers.
 ```
 
 ## Troubleshooting
 
-- **OAuth concurrency error on `pi-rust`**: Subscription (OAuth) accounts cannot run multiple parallel `pi-rust` subagents with the same OAuth identity. Run `agent models` and pick an API-key model or another harness (such as `acp:codex`).
 - **Reached `max_per_parent` quota**: Check `agent list` and archive finished spawned children (`agent archive <name>`), or reuse an existing child via `agent send`. Archived, adopted, and promoted threads do **not** occupy quota.
 - **Reached `max_depth` limit**: Default is `2` (root + single subagent layer). If multi-level delegation is intentionally required, ask the user to raise **Max recursion depth** (`1–5`) in **Settings → Infinite Evolution → Subagent Orchestration**.
 - **Model self-report mismatch**: Subagents cannot reliably introspect their own model/thinking level from prompts; trust the `model` / `thinking` values reported by `agent spawn` / `agent list` or native JSONL metadata.

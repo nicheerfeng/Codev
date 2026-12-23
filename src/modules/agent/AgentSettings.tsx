@@ -174,11 +174,11 @@ export function AgentSettings({
         useAgentStore.getState().command<Devices>(HOST_OPS.hostDevices),
         useAgentStore
           .getState()
-          .command<{ items?: Diagnosis[] }>("harness.diagnose"),
+          .command<{ items?: Diagnosis[] }>(HOST_OPS.harnessDiagnose),
         useAgentStore.getState().command<{
           policies?: PolicyMap;
-        }>("host.policy.get"),
-        useAgentStore.getState().command<Harness[]>("harness.list"),
+        }>(HOST_OPS.hostPolicyGet),
+        useAgentStore.getState().command<Harness[]>(HOST_OPS.harnessList),
       ]);
       useAgentStore.setState({ harnesses });
       setRemote(remote);
@@ -201,7 +201,7 @@ export function AgentSettings({
     try {
       const docs = await useAgentStore
         .getState()
-        .command<DocsInfo>("harness.docs.read");
+        .command<DocsInfo>(HOST_OPS.harnessDocsRead);
       setDocsInfo(docs);
       setPiAppendDraft(docs.piAppendSystem);
       setPiRustAppendDraft(docs.piRustAppendSystem ?? "");
@@ -309,7 +309,7 @@ export function AgentSettings({
   ) => {
     if (!docsInfo || docsInfo[target] == null) return;
     if (
-      await act("harness.docs.save", {
+      await act(HOST_OPS.harnessDocsSave, {
         target,
         content,
         expected: docsInfo[target],
@@ -322,7 +322,7 @@ export function AgentSettings({
 
   const isHarnessPanel = HARNESS_PANELS.some(({ id }) => id === panel);
   const activeTab: HarnessTab =
-    panel === "pi" ? piTab : (acpTabs[panel] ?? "models");
+    panel === "pi" ? piTab : (acpTabs[panel] ?? (panel === "pi-rust" ? "general" : "models"));
   const showPiModels = panel === "pi" && activeTab === "models";
 
   const headerInfo = (() => {
@@ -377,7 +377,7 @@ export function AgentSettings({
 
           <div className="agent-settings-main">
             <header className="agent-settings-header">
-              {isHarnessPanel && panel !== "pi-rust" && (
+              {isHarnessPanel && (
                 <AgentSettingsTabs
                   title={`${headerInfo.title} 设置`}
                   tabs={HARNESS_TABS}
@@ -479,7 +479,10 @@ export function AgentSettings({
                     <PiAssetsPanel kind={piTab} />
                   )}
 
-                {open && panel === "pi-rust" && (
+                {open && panel === "pi-rust" && activeTab !== "general" && (
+                  <HarnessAssetsPanel key={activeTab} harnessId={panel} kind={activeTab} />
+                )}
+                {open && panel === "pi-rust" && activeTab === "general" && (
                   <>
                     <PiRustSettingsPanel />
                     <HarnessDocumentEditor
@@ -588,7 +591,7 @@ export function AgentSettings({
                           }}
                           docConfig={docConfig}
                           onSavePolicy={async (harnessId, patch) => {
-                            await act("host.policy.set", {
+                            await act(HOST_OPS.hostPolicySet, {
                               harnessId,
                               ...patch,
                             });

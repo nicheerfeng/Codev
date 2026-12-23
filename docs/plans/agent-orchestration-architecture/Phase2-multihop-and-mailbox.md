@@ -1,6 +1,6 @@
 # Phase 2 开发设计规划书：多级派生、能力交集与跨主会话可靠邮箱
 
-> **优先级：Phase 2（在 Phase 1 全 Harness 单层直属子代理经实战验证稳定后启动）。**
+> **状态：主体已落地。** 多级派生（`max_depth` 可配 1–5）、`yielding` 槽位让出、`WAIT_CYCLE_DETECTED` 环检测、`trace_id` 级联取消，以及跨主会话邮箱（`agent_messages` 表、`IDEMPOTENCY_CONFLICT`、`hop_count` 上限 5、崩溃恢复 `unknown`、`ask/reply` 超时 CAS）均已在 `codev-host` 与 `codev-db` 中运行。仍未落地的剩余项：FIFO 公平唤醒队列与取消优先、能力集合交集权限模型、人类必审权限请求防绕过。
 > 所属总纲：[README.md](README.md) · 前置依赖：[Phase 1](Phase1-unified-subagent-mvp.md)
 
 ---
@@ -9,8 +9,8 @@
 
 在 Phase 1 把“宿主单一控制面 + 全 Harness 适配器 + 前端实时树/卡片”跑稳后，Phase 2 解锁三项高阶协同能力：
 
-1. **多级派生与防死锁调度**：将派生深度从 `depth = 1` 放开至可配上限（默认 `max_depth = 3`），引入 `yielding` 槽位让出与公平唤醒队列。
-2. **能力集合交集权限模型**：将 Phase 1 的粗粒度 `read_only | workspace_write` 升级为正交能力集合交集，精细控制文件、Shell、MCP、浏览器、跨会话引用与跨工作区权限。
+1. **多级派生与防死锁调度**：将派生深度从 `depth = 1` 放开至可配上限（默认 `max_depth = 2`，含根会话），引入 `yielding` 槽位让出与公平唤醒队列。
+2. **能力集合交集权限模型**：在沿用同 harness 普通会话权限的基础上，规划引入正交能力集合交集，精细控制文件、Shell、MCP、浏览器、跨会话引用与跨工作区权限。
 3. **跨主会话可靠定向邮箱（Local A2A Mailbox）**：支持同一工作区（及显式授权后的跨工作区）主会话之间点对点 `mail send / ask / reply / inbox`。
 
 ---

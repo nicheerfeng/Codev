@@ -1,7 +1,6 @@
 //! CLI entrypoint and argument parser for `<codev> agent <op>`.
 use super::{GUIDE, ROUTE};
 use crate::agent_host::builtin_skill;
-use crate::agent_host::protocol::SubagentAccessMode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Read;
@@ -29,7 +28,6 @@ pub(super) enum AgentCommand {
         harness: Option<String>,
         model: Option<String>,
         thinking: Option<String>,
-        access: Option<SubagentAccessMode>,
         max_cost_usd: Option<f64>,
         request_id: Option<String>,
         prompt: String,
@@ -96,21 +94,17 @@ pub fn run_agent_cli() {
     if os_args.next().as_deref() != Some(std::ffi::OsStr::new("agent")) {
         return;
     }
-    let args: Vec<String> = os_args
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let args: Vec<String> = os_args.map(|a| a.to_string_lossy().into_owned()).collect();
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
         println!("{GUIDE}");
         std::process::exit(0);
     }
-    let result = read_stdin_if_requested(&args)
-        .and_then(|stdin_json| {
-            let _ = parse_cli_request(&args, stdin_json.clone())?;
-            let (port, key) = builtin_skill::read_loopback_env(
-                "请在启用了子代理编排的 Codev 代理回合内执行此命令",
-            )?;
-            send_request(port, &key, &CliEnvelope { args, stdin_json })
-        });
+    let result = read_stdin_if_requested(&args).and_then(|stdin_json| {
+        let _ = parse_cli_request(&args, stdin_json.clone())?;
+        let (port, key) =
+            builtin_skill::read_loopback_env("请在启用了子代理编排的 Codev 代理回合内执行此命令")?;
+        send_request(port, &key, &CliEnvelope { args, stdin_json })
+    });
     match result {
         Ok(output) => {
             println!("{output}");
@@ -158,16 +152,6 @@ fn send_request(port: u16, key: &str, body: &CliEnvelope) -> Result<String, Stri
     }
 }
 
-fn parse_access(raw: &str) -> Result<SubagentAccessMode, String> {
-    match raw {
-        "read_only" | "read-only" | "readonly" => Ok(SubagentAccessMode::ReadOnly),
-        "workspace_write" | "workspace-write" | "write" => Ok(SubagentAccessMode::WorkspaceWrite),
-        _ => Err(format!(
-            "无效的 --access 值：{raw}（仅支持 read_only 或 workspace_write）"
-        )),
-    }
-}
-
 fn stdin_str(stdin: &Option<Value>, key: &str) -> Option<String> {
     stdin
         .as_ref()
@@ -212,9 +196,6 @@ pub(super) fn parse_cli_request(
             let mut harness = stdin_str(&stdin, "harness");
             let mut model = stdin_str(&stdin, "model");
             let mut thinking = stdin_str(&stdin, "thinking");
-            let mut access = stdin_str(&stdin, "access")
-                .map(|s| parse_access(&s))
-                .transpose()?;
             let mut max_cost_usd = stdin
                 .as_ref()
                 .and_then(|v| v.get("maxCostUsd").or_else(|| v.get("max_cost_usd")))
@@ -231,7 +212,9 @@ pub(super) fn parse_cli_request(
                     "--harness" => harness = Some(next_val(rest, &mut i, "--harness")?.into()),
                     "--model" => model = Some(next_val(rest, &mut i, "--model")?.into()),
                     "--thinking" => thinking = Some(next_val(rest, &mut i, "--thinking")?.into()),
-                    "--access" => access = Some(parse_access(next_val(rest, &mut i, "--access")?)?),
+                    "--access" => {
+                        return Err("--access 已移除：子代理与同 harness 的普通会话拥有相同工具权限，请在 Agent 设置中调整该 harness 的权限".into())
+                    }
                     "--max-cost" => {
                         let raw = next_val(rest, &mut i, "--max-cost")?;
                         let v: f64 = raw.parse().map_err(|_| "--max-cost 必须是正数")?;
@@ -263,7 +246,6 @@ pub(super) fn parse_cli_request(
                 harness,
                 model,
                 thinking,
-                access,
                 max_cost_usd,
                 request_id,
                 prompt,
@@ -572,7 +554,9 @@ pub(super) fn parse_cli_request(
                     }
                     Ok(AgentCommand::MailInbox { unread_only, limit })
                 }
-                other => Err(format!("未知 mail 子命令：{other}（支持 send|ask|reply|inbox）")),
+                other => Err(format!(
+                    "未知 mail 子命令：{other}（支持 send|ask|reply|inbox）"
+                )),
             }
         }
         "archive" => {

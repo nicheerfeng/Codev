@@ -1,4 +1,4 @@
-import { isSubagentCommandText } from "./subagentParser";
+import { parseSubagentRun } from "./subagentParser";
 import type { AgentMessage } from "./types";
 
 export type ToolCategory =
@@ -591,7 +591,7 @@ export function describeToolCall(message: AgentMessage): DescribedTool {
   const commandText = rawCmd ? displayCommand(rawCmd) : undefined;
   const baseCategory = normalizeToolCategory(message.toolName, message.toolKind);
   const category =
-    baseCategory === "command" && isSubagentCommandText(rawCmd)
+    baseCategory === "command" && parseSubagentRun(message)
       ? "subagent"
       : baseCategory;
 

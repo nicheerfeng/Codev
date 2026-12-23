@@ -39,7 +39,7 @@ pub(super) fn profile_dir(data: &Path) -> PathBuf {
 }
 
 /// Prepare Pi Rust's isolated `PI_CODING_AGENT_DIR` without sharing `~/.pi/agent`
-/// extensions, packages, locks, or OAuth credentials, and one-way sync `models.json`.
+/// extensions, packages or locks, and one-way sync `models.json`.
 pub(super) fn ensure_profile(data: &Path) -> Result<PathBuf, String> {
     let profile = profile_dir(data);
     fs::create_dir_all(&profile).map_err(|error| format!("无法创建 Pi Rust 独立配置目录：{error}"))?;
