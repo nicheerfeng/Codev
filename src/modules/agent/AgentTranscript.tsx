@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Streamdown } from "streamdown";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { writeClipboardText } from "@/shared/ui-primitives";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowTurnBackwardIcon from "@hugeicons/core-free-icons/ArrowTurnBackwardIcon";
@@ -664,10 +664,7 @@ const Message = memo(function Message({
               title={copied ? "已复制" : "复制消息"}
               aria-label={copied ? "已复制" : "复制消息"}
               onClick={() => {
-                const copyOp = writeText(resolved.text).catch(() =>
-                  navigator.clipboard?.writeText(resolved.text),
-                );
-                void copyOp
+                void writeClipboardText(resolved.text)
                   .then(() => {
                     setCopied(true);
                   })
@@ -2008,7 +2005,7 @@ export function AgentTranscript({
               onSelect={() => {
                 const text = selectedText.current;
                 if (!text) return;
-                void writeText(text).catch((error) => {
+                void writeClipboardText(text).catch((error) => {
                   toast.error(`复制失败：${String(error)}`);
                 });
               }}

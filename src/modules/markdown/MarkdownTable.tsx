@@ -3,6 +3,7 @@ import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import { useRef, useState, type ComponentProps, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
+import { writeClipboardText } from "@/shared/ui-primitives";
 import { htmlTableToMarkdown } from "./tableMarkdown";
 
 type TableProps = ComponentProps<"table"> & { node?: unknown };
@@ -22,11 +23,11 @@ export function MarkdownTable({
     event.preventDefault();
     event.stopPropagation();
     const table = wrapRef.current?.querySelector("table");
-    if (!table || typeof navigator === "undefined") return;
+    if (!table) return;
     const markdown = htmlTableToMarkdown(table);
     if (!markdown) return;
     try {
-      await navigator.clipboard.writeText(markdown);
+      await writeClipboardText(markdown);
       setCopied(true);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setCopied(false), 1600);

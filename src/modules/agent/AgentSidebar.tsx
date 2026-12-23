@@ -22,7 +22,11 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+import {
+  COMPACT_CONTENT,
+  COMPACT_ITEM,
+  writeClipboardText,
+} from "@/shared/ui-primitives";
 import { SessionContextMenuContent } from "./SessionContextMenu";
 import {
   Dialog,
@@ -1467,9 +1471,9 @@ export function AgentSidebar({
                           <ContextMenuItem
                             className={COMPACT_ITEM}
                             onSelect={() =>
-                              void navigator.clipboard
-                                .writeText(workspace.cwd)
-                                .catch(report)
+                              void writeClipboardText(workspace.cwd).catch(
+                                report,
+                              )
                             }
                           >
                             复制路径

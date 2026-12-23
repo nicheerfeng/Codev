@@ -5,7 +5,11 @@ import {
 } from "@/components/ui/context-menu";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { useT } from "@/lib/i18n";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+import {
+  COMPACT_CONTENT,
+  COMPACT_ITEM,
+  writeClipboardText,
+} from "@/shared/ui-primitives";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   canAcceptViewportSlot,
@@ -162,7 +166,7 @@ export function SessionContextMenuContent({
               .then((view) => {
                 if (!view.nativeSessionPath)
                   throw new Error("当前线程没有本地会话路径");
-                return navigator.clipboard.writeText(view.nativeSessionPath);
+                return writeClipboardText(view.nativeSessionPath);
               })
               .catch(report)
           }

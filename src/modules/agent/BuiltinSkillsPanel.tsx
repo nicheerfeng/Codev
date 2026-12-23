@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { agentClient, HOST_OPS, type BuiltinSkillInfo } from "@/shared/host-rpc";
+import { writeClipboardText } from "@/shared/ui-primitives";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -127,8 +128,7 @@ export function BuiltinSkillsPanel({
                         variant="outline"
                         className="h-6 px-2 text-[11px]"
                         onClick={() => {
-                          void navigator.clipboard
-                            .writeText(skill.path)
+                          void writeClipboardText(skill.path)
                             .then(() => toast.success("已复制路径"))
                             .catch(() => toast.error("复制失败"));
                         }}
