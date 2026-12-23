@@ -111,7 +111,6 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     // Usage
     ("usageSync", "usage.sync"),
     ("usageQuery", "usage.query"),
-    ("usagePricesSave", "usage.prices.save"),
     // Sessions
     ("sessionList", "session.list"),
     ("sessionCreate", "session.create"),

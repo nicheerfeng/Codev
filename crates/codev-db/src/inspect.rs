@@ -32,6 +32,7 @@ pub struct DbColumnInfo {
 pub struct DbTableSummary {
     pub name: String,
     pub category: String,
+    pub internal: bool,
     pub row_count: i64,
     pub columns: Vec<DbColumnInfo>,
 }
@@ -86,13 +87,20 @@ fn quote_ident(name: &str) -> String {
 fn table_category(name: &str) -> &'static str {
     match name {
         "host_workspaces" | "host_sessions" | "agent_messages" | "host_preferences" => "agent",
-        "agent_usage_records" | "agent_usage_prices" | "agent_usage_cursors" => "usage",
+        "agent_usage_records" | "agent_usage_cursors" => "usage",
         "notepad_projects" | "notepad_items" | "ui_state_kv" | "shell_history_entries" => {
             "workbench"
         }
         "host_devices" | "app_cache_meta" => "system",
         _ => "other",
     }
+}
+
+fn is_internal_table(name: &str) -> bool {
+    matches!(
+        name,
+        "agent_usage_cursors" | "app_cache_meta" | "host_preferences" | "host_devices"
+    )
 }
 
 fn is_sensitive_column(name: &str) -> bool {
@@ -268,6 +276,7 @@ pub fn inspect_overview(db_path: &Path) -> Result<DbOverview, String> {
         let row_count = count_table_rows(&conn, &name)?;
         tables.push(DbTableSummary {
             category: table_category(&name).to_string(),
+            internal: is_internal_table(&name),
             name,
             row_count,
             columns,
@@ -504,8 +513,15 @@ mod tests {
             .find(|t| t.name == "host_devices")
             .expect("host_devices table must exist");
         assert_eq!(devices.category, "system");
+        assert!(devices.internal);
         assert_eq!(devices.row_count, 1);
         assert!(devices.columns.iter().any(|c| c.name == "token_hash"));
+        let ui = overview
+            .tables
+            .iter()
+            .find(|t| t.name == "ui_state_kv")
+            .expect("ui_state_kv table must exist");
+        assert!(!ui.internal);
     }
 
     #[test]

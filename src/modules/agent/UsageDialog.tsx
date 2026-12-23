@@ -52,13 +52,6 @@ type Group = {
   tokens: number;
   cost: number | null;
 };
-type Price = {
-  model: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-};
 type Data = {
   totals: Totals;
   rows: Row[];
@@ -71,7 +64,6 @@ type Data = {
   providers: Group[];
   models: Group[];
   options: Array<{ model: string; provider: string; source: string }>;
-  prices: Price[];
 };
 type Sync = {
   updated: number;
@@ -128,9 +120,7 @@ export function UsageDialog({
   const [source, setSource] = useState("");
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
-  const [tab, setTab] = useState<"logs" | "providers" | "models" | "prices">(
-    "logs",
-  );
+  const [tab, setTab] = useState<"logs" | "providers" | "models">("logs");
   const [metric, setMetric] = useState<"tokens" | "requests" | "cost">(
     "tokens",
   );
@@ -141,13 +131,6 @@ export function UsageDialog({
   const [now, setNow] = useState(Date.now);
   const [error, setError] = useState("");
   const [interval, setIntervalSeconds] = useState(60);
-  const [price, setPrice] = useState<Price>({
-    model: "",
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-  });
   const pending = useRef<Promise<void> | null>(null);
   const requestSequence = useRef(0);
   const start = rangeStart(range, customStart, now);
@@ -290,16 +273,6 @@ export function UsageDialog({
         .map((item) => item.model),
     ),
   ];
-  const savePrice = async () => {
-    try {
-      await useAgentStore.getState().command("usage.prices.save", price);
-      setError("");
-      await refresh();
-    } catch (value) {
-      setError(String(value));
-    }
-  };
-
   return (
     <Dialog
       open={open}
@@ -590,7 +563,6 @@ export function UsageDialog({
                   ["logs", "请求日志", totals?.requests],
                   ["providers", "供应商", data?.providers.length],
                   ["models", "模型", data?.models.length],
-                  ["prices", "定价", undefined],
                 ] as const
               ).map(([id, label, count]) => (
                 <button
@@ -696,80 +668,6 @@ export function UsageDialog({
                     )}
                   </tbody>
                 </table>
-              </div>
-            )}
-            {tab === "prices" && (
-              <div className="agent-usage-prices">
-                <p>价格单位为美元 / 100 万 Token，费用为估算值。</p>
-                <div className="agent-usage-price-form">
-                  <Input
-                    placeholder="模型 ID"
-                    value={price.model}
-                    onChange={(event) =>
-                      setPrice({ ...price, model: event.target.value })
-                    }
-                  />
-                  {(
-                    [
-                      ["input", "输入"],
-                      ["output", "输出"],
-                      ["cacheRead", "缓存读取"],
-                      ["cacheWrite", "缓存写入"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key}>
-                      {label}
-                      <Input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={price[key]}
-                        onChange={(event) =>
-                          setPrice({
-                            ...price,
-                            [key]: Number(event.target.value),
-                          })
-                        }
-                      />
-                    </label>
-                  ))}
-                  <Button size="sm" onClick={() => void savePrice()}>
-                    保存
-                  </Button>
-                </div>
-                <div className="agent-usage-table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>模型</th>
-                        <th>输入</th>
-                        <th>输出</th>
-                        <th>缓存读取</th>
-                        <th>缓存写入</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data?.prices.map((item) => (
-                        <tr key={item.model}>
-                          <td>{item.model}</td>
-                          <td>{item.input}</td>
-                          <td>{item.output}</td>
-                          <td>{item.cacheRead}</td>
-                          <td>{item.cacheWrite}</td>
-                          <td>
-                            <button
-                              type="button"
-                              onClick={() => setPrice(item)}
-                            >
-                              编辑
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               </div>
             )}
           </section>

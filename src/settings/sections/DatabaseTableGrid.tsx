@@ -15,18 +15,56 @@ interface SelectedCell {
   value: unknown;
 }
 
-function formatCellPreview(value: unknown): string {
-  if (value === null || value === undefined) return "NULL";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  return JSON.stringify(value);
+function isTimestampColumn(column: string): boolean {
+  return column === "timestamp" || column.endsWith("_at");
 }
 
-function formatCellDetail(value: unknown): { text: string; isJson: boolean } {
+function formatUnixTimestamp(value: number): string | null {
+  if (!Number.isFinite(value) || !Number.isInteger(value)) return null;
+  let ms: number;
+  if (value >= 1_000_000_000 && value < 10_000_000_000) {
+    ms = value * 1000;
+  } else if (value >= 1_000_000_000_000 && value < 10_000_000_000_000) {
+    ms = value;
+  } else {
+    return null;
+  }
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function formatCellPreview(value: unknown, column: string): {
+  text: string;
+  rawTooltip?: string;
+} {
+  if (value === null || value === undefined) return { text: "NULL" };
+  if (typeof value === "number" && isTimestampColumn(column)) {
+    const formatted = formatUnixTimestamp(value);
+    if (formatted) {
+      return { text: formatted, rawTooltip: `${formatted} (${value})` };
+    }
+  }
+  if (typeof value === "string") return { text: value };
+  if (typeof value === "number" || typeof value === "boolean") {
+    return { text: String(value) };
+  }
+  return { text: JSON.stringify(value) };
+}
+
+function formatCellDetail(
+  value: unknown,
+  column: string,
+): { text: string; isJson: boolean } {
   if (value === null || value === undefined) {
     return { text: "NULL", isJson: false };
+  }
+  if (typeof value === "number" && isTimestampColumn(column)) {
+    const formatted = formatUnixTimestamp(value);
+    if (formatted) {
+      return { text: `${formatted}\n原始时间戳: ${value}`, isJson: false };
+    }
   }
   if (typeof value === "string") {
     const trimmed = value.trim();
@@ -77,7 +115,8 @@ export function DatabaseTableGrid({
   }, [columnMeta]);
 
   const detail = useMemo(
-    () => (selected ? formatCellDetail(selected.value) : null),
+    () =>
+      selected ? formatCellDetail(selected.value, selected.column) : null,
     [selected],
   );
 
@@ -174,7 +213,7 @@ export function DatabaseTableGrid({
                     const isNull = value === null || value === undefined;
                     const isSelected =
                       selected?.rowIndex === rowIdx && selected?.column === col;
-                    const preview = formatCellPreview(value);
+                    const preview = formatCellPreview(value, col);
                     return (
                       <td
                         key={col}
@@ -184,9 +223,14 @@ export function DatabaseTableGrid({
                         className={`max-w-[260px] cursor-pointer truncate border-r border-border/40 px-2.5 py-1 align-top whitespace-nowrap last:border-r-0 ${
                           isNull ? "italic text-muted-foreground/70" : ""
                         } ${isSelected ? "bg-primary/15 ring-1 ring-inset ring-primary/40" : ""}`}
-                        title={preview.length > 80 ? preview.slice(0, 300) : preview}
+                        title={
+                          preview.rawTooltip ??
+                          (preview.text.length > 80
+                            ? preview.text.slice(0, 300)
+                            : preview.text)
+                        }
                       >
-                        {preview}
+                        {preview.text}
                       </td>
                     );
                   })}

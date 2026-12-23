@@ -258,14 +258,6 @@ impl Host {
                     .await
                     .map_err(|e| e.to_string())?
             }
-            "usage.prices.save" => {
-                principal.require_desktop()?;
-                let directory = self.directory.clone();
-                let payload = payload.clone();
-                tokio::task::spawn_blocking(move || super::usage::save_price(&directory, &payload))
-                    .await
-                    .map_err(|e| e.to_string())?
-            }
             "pi.models.read" => {
                 principal.require_desktop()?;
                 super::pi_settings::read_models()

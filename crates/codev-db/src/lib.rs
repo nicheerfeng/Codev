@@ -11,22 +11,30 @@ pub mod notepad;
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
+/// Retain `agent_usage_records` for at most 60 days (matching Unix-second timestamps).
+pub const USAGE_RETENTION_SECS: i64 = 60 * 24 * 60 * 60;
 
 const DB_FILENAME: &str = "codev.sqlite3";
 
-const DEFAULT_USAGE_PRICES: &[(&str, f64, f64, f64, f64)] = &[
-    ("gpt-6.1-terra", 1.0, 5.0, 0.05, 1.25),
-    ("gpt-6.1-sol", 2.0, 10.0, 0.10, 2.50),
-    ("gpt-6.2-sol", 2.0, 10.0, 0.10, 2.50),
-    ("gpt-6.2-astra", 8.0, 40.0, 0.40, 10.0),
-    ("gpt-6-astra", 10.0, 50.0, 1.0, 12.5),
-    ("gpt-6-sol", 2.0, 10.0, 0.20, 2.50),
-    ("gpt-6-luna", 0.10, 0.50, 0.01, 0.125),
-    ("gpt-5.4", 2.50, 15.0, 0.25, 0.0),
-];
+fn current_unix_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Delete usage records older than `USAGE_RETENTION_SECS` relative to `now_secs`.
+pub fn prune_expired_usage_records(conn: &Connection, now_secs: i64) -> Result<usize, String> {
+    let cutoff = now_secs.saturating_sub(USAGE_RETENTION_SECS);
+    conn.execute(
+        "DELETE FROM agent_usage_records WHERE timestamp > 0 AND timestamp < ?1",
+        params![cutoff],
+    )
+    .map_err(|e| e.to_string())
+}
 
 fn is_sqlite_busy(error: &rusqlite::Error) -> bool {
     matches!(
@@ -195,13 +203,6 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
                  modified INTEGER NOT NULL,
                  offset INTEGER NOT NULL,
                  state TEXT NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS agent_usage_prices(
-                 model TEXT PRIMARY KEY,
-                 input REAL NOT NULL,
-                 output REAL NOT NULL,
-                 cache_read REAL NOT NULL,
-                 cache_write REAL NOT NULL
              );",
         )
         .map_err(|e| e.to_string())?;
@@ -210,14 +211,9 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     ensure_notepad_columns(&tx)?;
 
-    // Reference rates per million tokens, seeded once on migration to SCHEMA_VERSION.
-    for &(model, input, output, cache_read, cache_write) in DEFAULT_USAGE_PRICES {
-        tx.execute(
-            "INSERT OR IGNORE INTO agent_usage_prices(model,input,output,cache_read,cache_write) VALUES(?1,?2,?3,?4,?5)",
-            params![model, input, output, cache_read, cache_write],
-        )
+    tx.execute_batch("DROP TABLE IF EXISTS agent_usage_prices;")
         .map_err(|e| e.to_string())?;
-    }
+    prune_expired_usage_records(&tx, current_unix_secs())?;
 
     tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))
         .map_err(|e| e.to_string())?;
@@ -333,7 +329,7 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
-    fn initializes_fresh_database_to_latest_version_with_wal_and_seed_prices() {
+    fn initializes_fresh_database_to_latest_version_with_wal_and_no_prices_table() {
         let dir = TempDir::new().unwrap();
         let conn = open_connection(dir.path()).unwrap();
 
@@ -352,23 +348,39 @@ mod tests {
             .unwrap();
         assert_eq!(fk, 1);
 
-        let price_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM agent_usage_prices", [], |r| r.get(0))
+        let has_prices: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='agent_usage_prices'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
-        assert_eq!(price_count, DEFAULT_USAGE_PRICES.len() as i64);
+        assert_eq!(has_prices, 0);
     }
 
     #[test]
-    fn upgrades_legacy_v2_database_preserving_existing_rows_without_overwriting_prices() {
+    fn upgrades_legacy_v4_database_dropping_prices_and_pruning_old_usage_records() {
         let dir = TempDir::new().unwrap();
+        let now = current_unix_secs();
+        let old_ts = now - USAGE_RETENTION_SECS - 3600;
+        let fresh_ts = now - 3600;
         {
             let legacy = Connection::open(dir.path().join(DB_FILENAME)).unwrap();
             legacy
                 .execute_batch(
                     "CREATE TABLE notepad_projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
                      CREATE TABLE notepad_items(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, project_name TEXT NOT NULL, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+                     CREATE TABLE agent_usage_prices(model TEXT PRIMARY KEY, input REAL NOT NULL, output REAL NOT NULL, cache_read REAL NOT NULL, cache_write REAL NOT NULL);
+                     CREATE TABLE agent_usage_records(id TEXT PRIMARY KEY, source TEXT NOT NULL, session_id TEXT NOT NULL, timestamp INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, reported_cost REAL, duration_ms INTEGER, first_token_ms INTEGER);
                      INSERT INTO notepad_projects(id, name) VALUES ('p1', 'Legacy Project');
-                     PRAGMA user_version=2;",
+                     INSERT INTO agent_usage_prices VALUES ('gpt-5.4', 2.5, 15.0, 0.25, 0.0);
+                     PRAGMA user_version=4;",
+                )
+                .unwrap();
+            legacy
+                .execute(
+                    "INSERT INTO agent_usage_records(id,source,session_id,timestamp,provider,model,input,output,cache_read,cache_write) VALUES ('old','pi','s1',?1,'p','m',1,1,0,0),('fresh','pi','s1',?2,'p','m',2,2,0,0)",
+                    params![old_ts, fresh_ts],
                 )
                 .unwrap();
         }
@@ -388,21 +400,52 @@ mod tests {
             .unwrap();
         assert_eq!(project_name, "Legacy Project");
 
-        // Deleting a default seeded price simulates user customization; re-opening at SCHEMA_VERSION
-        // must NOT re-seed or mutate existing data.
-        conn.execute("DELETE FROM agent_usage_prices WHERE model='gpt-5.4'", [])
-            .unwrap();
-        drop(conn);
-
-        let conn2 = open_connection(dir.path()).unwrap();
-        let remaining: i64 = conn2
+        let has_prices: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM agent_usage_prices WHERE model='gpt-5.4'",
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='agent_usage_prices'",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(remaining, 0);
+        assert_eq!(has_prices, 0);
+
+        let ids: Vec<String> = conn
+            .prepare("SELECT id FROM agent_usage_records ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(ids, vec!["fresh".to_string()]);
+    }
+
+    #[test]
+    fn prune_expired_usage_records_deletes_only_beyond_retention_window() {
+        let dir = TempDir::new().unwrap();
+        let conn = open_connection(dir.path()).unwrap();
+        let now = 2_000_000_000i64;
+        let expired = now - USAGE_RETENTION_SECS - 1;
+        let boundary = now - USAGE_RETENTION_SECS;
+        conn.execute(
+            "INSERT INTO agent_usage_records(id,source,session_id,timestamp,provider,model,input,output,cache_read,cache_write)
+             VALUES ('expired','pi','s1',?1,'p','m',1,1,0,0),
+                    ('boundary','pi','s1',?2,'p','m',2,2,0,0),
+                    ('zero','pi','s1',0,'p','m',3,3,0,0)",
+            params![expired, boundary],
+        )
+        .unwrap();
+
+        let deleted = prune_expired_usage_records(&conn, now).unwrap();
+        assert_eq!(deleted, 1);
+
+        let ids: Vec<String> = conn
+            .prepare("SELECT id FROM agent_usage_records ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(ids, vec!["boundary".to_string(), "zero".to_string()]);
     }
 
     #[test]

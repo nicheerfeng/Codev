@@ -1,7 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import {
   appDbInspectOverview,
   appDbInspectSql,
@@ -20,38 +19,18 @@ import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+  CATEGORY_ORDER,
+  formatBytes,
+  getTableLabel,
+  pickDefaultSortColumn,
+  reorderBodyLast,
+  SQL_PRESETS,
+} from "./databaseMeta";
+import { DatabaseSqlPanel } from "./DatabaseSqlPanel";
 import { DatabaseTableGrid } from "./DatabaseTableGrid";
 
 const PAGE_SIZE = 100;
-
-const CATEGORY_ORDER = [
-  { id: "agent", label: "Agent 与协作" },
-  { id: "usage", label: "用量与计费" },
-  { id: "workbench", label: "工作台与记事本" },
-  { id: "system", label: "系统与设备" },
-  { id: "other", label: "其他" },
-] as const;
-
-const SQL_PRESETS = [
-  {
-    label: "最近 50 条邮箱消息",
-    sql: "SELECT id, from_session_id, to_session_id, kind, status, created_at FROM agent_messages ORDER BY created_at DESC LIMIT 50",
-  },
-  {
-    label: "各模型 Token 汇总",
-    sql: "SELECT model, COUNT(*) AS calls, SUM(input) AS input_tokens, SUM(output) AS output_tokens FROM agent_usage_records GROUP BY model ORDER BY input_tokens DESC",
-  },
-  {
-    label: "最大 UI KV 项",
-    sql: "SELECT key, category, value_len, updated_at FROM ui_state_kv ORDER BY value_len DESC LIMIT 50",
-  },
-] as const;
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 export function DatabaseSection() {
   const [overview, setOverview] = useState<DbOverview | null>(null);
@@ -59,6 +38,7 @@ export function DatabaseSection() {
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
   const [tableFilter, setTableFilter] = useState("");
+  const [showInternal, setShowInternal] = useState(false);
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
 
   const [searchInput, setSearchInput] = useState("");
@@ -85,7 +65,14 @@ export function DatabaseSection() {
       setOverview(next);
       setSelectedTable((prev) => {
         if (prev && next.tables.some((t) => t.name === prev)) return prev;
-        return next.tables[0]?.name ?? null;
+        const initial =
+          next.tables.find((t) => !t.internal) ?? next.tables[0] ?? undefined;
+        if (initial) {
+          const defaultSort = pickDefaultSortColumn(initial);
+          setSortBy(defaultSort);
+          setSortDesc(defaultSort !== null);
+        }
+        return initial?.name ?? null;
       });
     } catch (err) {
       setOverviewError(err instanceof Error ? err.message : String(err));
@@ -145,11 +132,21 @@ export function DatabaseSection() {
     [sqlText],
   );
 
+  const internalCount = useMemo(
+    () => (overview?.tables ?? []).filter((t) => t.internal).length,
+    [overview],
+  );
+
   const groupedTables = useMemo(() => {
     const q = tableFilter.trim().toLowerCase();
-    const list = (overview?.tables ?? []).filter(
-      (t) => !q || t.name.toLowerCase().includes(q),
-    );
+    const list = (overview?.tables ?? []).filter((t) => {
+      if (!showInternal && t.internal) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        getTableLabel(t.name).toLowerCase().includes(q)
+      );
+    });
     const byCat = new Map<string, DbTableSummary[]>();
     for (const item of list) {
       const bucket = byCat.get(item.category) ?? [];
@@ -160,21 +157,33 @@ export function DatabaseSection() {
       ...cat,
       tables: byCat.get(cat.id) ?? [],
     })).filter((g) => g.tables.length > 0);
-  }, [overview, tableFilter]);
+  }, [overview, tableFilter, showInternal]);
 
   const activeTableMeta = useMemo(
     () => overview?.tables.find((t) => t.name === selectedTable) ?? null,
     [overview, selectedTable],
   );
 
+  const displayGrid = useMemo(
+    () =>
+      reorderBodyLast(
+        page?.columns ?? activeTableMeta?.columns.map((c) => c.name) ?? [],
+        activeTableMeta?.columns,
+        page?.rows ?? [],
+      ),
+    [page, activeTableMeta],
+  );
+
   const handleSelectTable = (name: string) => {
     setSqlOpen(false);
     if (name === selectedTable) return;
+    const nextMeta = overview?.tables.find((t) => t.name === name);
+    const defaultSort = pickDefaultSortColumn(nextMeta);
     setSelectedTable(name);
     setSearchInput("");
     setAppliedSearch("");
-    setSortBy(null);
-    setSortDesc(false);
+    setSortBy(defaultSort);
+    setSortDesc(defaultSort !== null);
     setOffset(0);
   };
 
@@ -297,20 +306,28 @@ export function DatabaseSection() {
                 <div className="flex flex-col gap-0.5">
                   {group.tables.map((tbl) => {
                     const active = !sqlOpen && selectedTable === tbl.name;
+                    const label = getTableLabel(tbl.name);
                     return (
                       <button
                         key={tbl.name}
                         type="button"
                         onClick={() => handleSelectTable(tbl.name)}
-                        title={tbl.name}
-                        className={`flex items-center justify-between gap-1 rounded px-1.5 py-1 text-left text-[11px] transition-colors ${
+                        title={`${label} (${tbl.name})`}
+                        className={`flex items-center justify-between gap-1.5 rounded px-1.5 py-1 text-left text-[11px] transition-colors ${
                           active
                             ? "bg-accent font-medium text-accent-foreground"
                             : "text-foreground/85 hover:bg-accent/50"
                         }`}
                       >
-                        <span className="truncate font-mono text-[10.5px]">
-                          {tbl.name}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[11px] leading-tight">
+                            {label}
+                          </span>
+                          {label !== tbl.name && (
+                            <span className="block truncate font-mono text-[9px] leading-tight text-muted-foreground">
+                              {tbl.name}
+                            </span>
+                          )}
                         </span>
                         <span className="shrink-0 font-mono text-[9.5px] text-muted-foreground">
                           {tbl.rowCount}
@@ -327,67 +344,27 @@ export function DatabaseSection() {
               </div>
             )}
           </div>
+          {internalCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowInternal((prev) => !prev)}
+              className="shrink-0 rounded border border-border/50 px-2 py-1 text-center text-[10px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+            >
+              {showInternal ? "隐藏内部表" : `显示内部表 (${internalCount})`}
+            </button>
+          )}
         </aside>
 
         <section className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden">
           {sqlOpen ? (
-            <>
-              <div className="flex shrink-0 flex-col gap-1.5">
-                <div className="flex flex-wrap items-center gap-1">
-                  {SQL_PRESETS.map((preset) => (
-                    <Button
-                      key={preset.label}
-                      variant="outline"
-                      size="xs"
-                      className="h-5 px-2 text-[10px]"
-                      onClick={() => {
-                        setSqlText(preset.sql);
-                        void runSql(preset.sql);
-                      }}
-                    >
-                      {preset.label}
-                    </Button>
-                  ))}
-                </div>
-                <Textarea
-                  value={sqlText}
-                  onChange={(e) => setSqlText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                      e.preventDefault();
-                      void runSql();
-                    }
-                  }}
-                  placeholder="输入单条只读 SQL（SELECT / WITH / EXPLAIN / PRAGMA），Ctrl+Enter 执行"
-                  className="min-h-[72px] resize-y font-mono text-[11px] select-text"
-                />
-                <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
-                  <span>
-                    {sqlResult
-                      ? `返回 ${sqlResult.rows.length} 行${sqlResult.truncated ? "（已截断，上限 200 行）" : ""} · ${sqlResult.elapsedMs} ms`
-                      : "仅允许单条只读查询，超时上限 3 秒"}
-                  </span>
-                  <Button
-                    size="xs"
-                    className="h-6 px-2.5 text-[11px]"
-                    disabled={sqlLoading || !sqlText.trim()}
-                    onClick={() => void runSql()}
-                  >
-                    {sqlLoading ? "查询中…" : "执行查询"}
-                  </Button>
-                </div>
-                {sqlError && (
-                  <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive select-text">
-                    {sqlError}
-                  </div>
-                )}
-              </div>
-              <DatabaseTableGrid
-                columns={sqlResult?.columns ?? []}
-                rows={sqlResult?.rows ?? []}
-                emptyText={sqlLoading ? "查询中…" : "点击「执行查询」或选择上方预设"}
-              />
-            </>
+            <DatabaseSqlPanel
+              sqlText={sqlText}
+              onSqlTextChange={setSqlText}
+              sqlResult={sqlResult}
+              sqlLoading={sqlLoading}
+              sqlError={sqlError}
+              onRun={(query) => void runSql(query)}
+            />
           ) : (
             <>
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
@@ -470,9 +447,9 @@ export function DatabaseSection() {
                 </div>
               )}
               <DatabaseTableGrid
-                columns={page?.columns ?? activeTableMeta?.columns.map((c) => c.name) ?? []}
-                columnMeta={activeTableMeta?.columns}
-                rows={page?.rows ?? []}
+                columns={displayGrid.columns}
+                columnMeta={displayGrid.columnMeta}
+                rows={displayGrid.rows}
                 sortBy={sortBy}
                 sortDesc={sortDesc}
                 onSort={handleSort}

@@ -18,6 +18,7 @@ export interface DbColumnInfo {
 export interface DbTableSummary {
   name: string;
   category: string;
+  internal: boolean;
   rowCount: number;
   columns: DbColumnInfo[];
 }

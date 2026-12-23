@@ -125,7 +125,6 @@ export const HOST_OPS = {
   piPluginsInstall: "pi.plugins.install",
   usageSync: "usage.sync",
   usageQuery: "usage.query",
-  usagePricesSave: "usage.prices.save",
   sessionList: "session.list",
   sessionCreate: "session.create",
   sessionOpen: "session.open",
