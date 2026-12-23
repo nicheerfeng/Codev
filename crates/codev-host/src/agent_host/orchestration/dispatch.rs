@@ -102,7 +102,7 @@ async fn dispatch(
         return Err(forbidden("当前远端设备为只读模式，禁止写向编排操作"));
     }
     let result = match cmd {
-        AgentCommand::Models { harness } => handle_models(&host, cwd, harness).await,
+        AgentCommand::Models { harness } => handle_models(&host, &parent_id, cwd, harness).await,
         AgentCommand::Spawn {
             name,
             profile,
@@ -152,9 +152,23 @@ async fn dispatch(
         AgentCommand::Send {
             target,
             mode,
+            model,
+            thinking,
             request_id,
             message,
-        } => handle_send(&host, &parent_id, &target, &mode, request_id, message).await,
+        } => {
+            handle_send(
+                &host,
+                &parent_id,
+                &target,
+                &mode,
+                model,
+                thinking,
+                request_id,
+                message,
+            )
+            .await
+        }
         AgentCommand::Rename { target, name, role } => {
             handle_rename(&host, &parent_id, &target, name, role).await
         }
@@ -231,36 +245,219 @@ fn child_json(view: &SessionView) -> Value {
     })
 }
 
+fn sanitize_pi_models(raw: &[Value]) -> Vec<Value> {
+    raw.iter()
+        .filter_map(|m| {
+            let id = m.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())?;
+            let provider = m.get("provider").and_then(Value::as_str).unwrap_or("");
+            let qualified = if provider.is_empty() {
+                id.to_string()
+            } else {
+                format!("{provider}/{id}")
+            };
+            Some(json!({
+                "id": id,
+                "provider": provider,
+                "qualified": qualified,
+                "name": m.get("name").and_then(Value::as_str).unwrap_or(id),
+                "reasoning": m.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
+            }))
+        })
+        .collect()
+}
+
+fn collect_live_harness_models(host: &Host, harness_id: &str) -> Vec<String> {
+    let state = lock(&host.state);
+    let mut out = Vec::new();
+    for v in state.sessions.values() {
+        if v.binding.harness_id != harness_id {
+            continue;
+        }
+        for entry in &v.models {
+            let id = entry
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| entry.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(mid) = id {
+                if !out.iter().any(|x| x == mid) {
+                    out.push(mid.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn collect_provider_models(host: &Host, harness_id: &str, live_models: &[String]) -> Vec<Value> {
+    let mut entries = Vec::new();
+    let mut seen = std::collections::HashSet::<String>::new();
+    let mut push = |id: &str, provider: &str, active: bool| {
+        let mid = id.trim();
+        if mid.is_empty() {
+            return;
+        }
+        let key = format!("{provider}\0{mid}");
+        if seen.insert(key) {
+            entries.push(json!({
+                "id": mid,
+                "provider": provider,
+                "active": active,
+            }));
+        }
+    };
+    if let Ok(listing) = crate::agent_host::providers::list(host, harness_id) {
+        let active_id = listing["active"].as_str().unwrap_or("");
+        let items = listing["items"].as_array().cloned().unwrap_or_default();
+        let native = &listing["native"];
+        let native_is_active = active_id.is_empty() || active_id == "@official";
+        if native_is_active && native.is_object() {
+            let pname = native["providerId"].as_str().unwrap_or("native");
+            if let Some(m) = native["model"].as_str() {
+                push(m, pname, true);
+            }
+            if let Some(arr) = native["models"].as_array() {
+                for m in arr.iter().filter_map(Value::as_str) {
+                    push(m, pname, true);
+                }
+            }
+        }
+        for item in &items {
+            let is_active = item["id"].as_str() == Some(active_id) && !active_id.is_empty();
+            if !is_active {
+                continue;
+            }
+            let pname = item["name"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| item["id"].as_str())
+                .unwrap_or("custom");
+            if let Some(m) = item["model"].as_str() {
+                push(m, pname, true);
+            }
+            if let Some(arr) = item["models"].as_array() {
+                for m in arr.iter().filter_map(Value::as_str) {
+                    push(m, pname, true);
+                }
+            }
+        }
+        if !native_is_active && native.is_object() {
+            let pname = native["providerId"].as_str().unwrap_or("native");
+            if let Some(m) = native["model"].as_str() {
+                push(m, pname, false);
+            }
+            if let Some(arr) = native["models"].as_array() {
+                for m in arr.iter().filter_map(Value::as_str) {
+                    push(m, pname, false);
+                }
+            }
+        }
+        for item in &items {
+            let is_active = item["id"].as_str() == Some(active_id) && !active_id.is_empty();
+            if is_active {
+                continue;
+            }
+            let pname = item["name"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| item["id"].as_str())
+                .unwrap_or("custom");
+            if let Some(m) = item["model"].as_str() {
+                push(m, pname, false);
+            }
+            if let Some(arr) = item["models"].as_array() {
+                for m in arr.iter().filter_map(Value::as_str) {
+                    push(m, pname, false);
+                }
+            }
+        }
+    }
+    for mid in live_models {
+        push(mid, "runtime", false);
+    }
+    entries
+}
+
+fn current_session_info(host: &Host, session_id: &str) -> Value {
+    let state = lock(&host.state);
+    let Some(view) = state.sessions.get(session_id) else {
+        return Value::Null;
+    };
+    let model = match (
+        view.binding.preferences.model_provider.as_deref(),
+        view.binding.preferences.model_id.as_deref(),
+    ) {
+        (Some(p), Some(m)) if !p.is_empty() && !m.is_empty() => Some(format!("{p}/{m}")),
+        (_, Some(m)) if !m.is_empty() => Some(m.to_string()),
+        _ => view
+            .active_model
+            .as_ref()
+            .and_then(|m| m.get("id").and_then(Value::as_str))
+            .map(str::to_string),
+    };
+    json!({
+        "sessionId": session_id,
+        "harnessId": view.binding.harness_id,
+        "model": model,
+        "thinking": view.binding.preferences.thinking_level,
+    })
+}
+
 pub(super) async fn handle_models(
     host: &Arc<Host>,
+    parent_id: &str,
     cwd: PathBuf,
     harness_filter: Option<String>,
 ) -> Result<Value, String> {
+    let include_pi_catalog = harness_filter.as_deref().is_none_or(|f| {
+        let drv = driver_for(f);
+        drv.is_managed_pi() || f == "pi"
+    });
+    let raw_pi_models = if include_pi_catalog {
+        host.refresh_pi_model_catalog()
+            .map(|c| c.models)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let pi_models = sanitize_pi_models(&raw_pi_models);
     let harnesses: Vec<Value> = host
         .harnesses()
         .into_iter()
         .filter(|h| harness_filter.as_deref().is_none_or(|f| h.id == f))
         .map(|h| {
             let drv = driver_for(&h.id);
+            let h_models = if drv.is_managed_pi() || h.id == "pi" {
+                pi_models.clone()
+            } else {
+                let live = collect_live_harness_models(host, &h.id);
+                if matches!(h.id.as_str(), "acp:codex" | "acp:antigravity") {
+                    collect_provider_models(host, &h.id, &live)
+                } else {
+                    live.into_iter()
+                        .map(|id| json!({ "id": id, "provider": "runtime", "active": false }))
+                        .collect()
+                }
+            };
             json!({
                 "id": h.id,
                 "displayName": h.display_name,
                 "installed": h.installed,
                 "supportsMaxCost": drv.supports_subagent_max_cost(),
                 "supportsFork": drv.supports_native_fork() && drv.supports_live_fork(),
+                "models": h_models,
             })
         })
         .collect();
-    let models = host
-        .refresh_pi_model_catalog()
-        .map(|c| c.models)
-        .unwrap_or_default();
+    let current_session = current_session_info(host, parent_id);
     let profiles = tokio::task::spawn_blocking(move || super::profiles::list_profiles(&cwd))
         .await
         .unwrap_or_default();
     Ok(json!({
+        "currentSession": current_session,
         "harnesses": harnesses,
-        "models": models,
+        "models": pi_models,
         "profiles": profiles,
     }))
 }
@@ -387,11 +584,14 @@ async fn handle_wait(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_send(
     host: &Arc<Host>,
     parent_id: &str,
     target: &str,
     mode: &str,
+    model_override: Option<String>,
+    thinking_override: Option<String>,
     request_id: Option<String>,
     message: String,
 ) -> Result<Value, String> {
@@ -400,6 +600,13 @@ async fn handle_send(
         if let Some(cached) = host.orchestration.get_idempotent(parent_id, req_id) {
             return Ok(cached);
         }
+    }
+    let has_pref_override = model_override.is_some() || thinking_override.is_some();
+    if mode == "steer" && has_pref_override {
+        return Err(
+            "--mode steer 暂不支持同时切换 --model 或 --thinking，请等待回合结束后使用默认 followup 模式发送"
+                .into(),
+        );
     }
     let max = host.orchestration_settings().max_concurrent as usize;
     if mode == "steer" && host.view(&child_id)?.busy() {
@@ -411,7 +618,7 @@ async fn handle_send(
             return Ok(result);
         }
     }
-    let (name, next_seq) = {
+    let (name, next_seq, effective_model, effective_thinking) = {
         let _admission = lock(&host.orchestration.admission);
         let mut state = lock(&host.state);
         let active = state.sessions.values().filter(|v| v.binding.subagent.as_ref().is_some_and(|m| {
@@ -420,6 +627,17 @@ async fn handle_send(
         let view = state.sessions.get_mut(&child_id).ok_or("子代理不存在")?;
         if view.busy() { return Err("子代理仍在运行，请等待回执或使用 --mode steer".into()); }
         if active >= max { return Err(format!("当前并发运行子代理已达上限（{max}），请等待回执")); }
+        if let Some(raw_model) = model_override.as_deref() {
+            let (provider, model_id) = match raw_model.split_once('/') {
+                Some((p, m)) => (Some(p.to_string()), Some(m.to_string())),
+                None => (None, Some(raw_model.to_string())),
+            };
+            view.binding.preferences.model_provider = provider;
+            view.binding.preferences.model_id = model_id;
+        }
+        if let Some(thinking) = thinking_override.clone() {
+            view.binding.preferences.thinking_level = Some(thinking);
+        }
         let meta = view.binding.subagent.as_mut().ok_or("目标不是子代理")?;
         if meta.run_seq > meta.completed_seq || (!meta.adopted && !meta.promoted && meta.completed_seq > meta.delivered_seq) {
             return Err("上一轮尚未结束或回执待确认，请先使用 agent wait 获取结果".into());
@@ -427,17 +645,35 @@ async fn handle_send(
         meta.run_seq = meta.run_seq.saturating_add(1);
         meta.last_outcome = None;
         meta.last_request_id = request_id.clone();
-        let out = (meta.agent_name.clone(), meta.run_seq);
+        let eff_model = match (
+            view.binding.preferences.model_provider.as_deref(),
+            view.binding.preferences.model_id.as_deref(),
+        ) {
+            (Some(p), Some(m)) if !p.is_empty() && !m.is_empty() => Some(format!("{p}/{m}")),
+            (_, Some(m)) if !m.is_empty() => Some(m.to_string()),
+            _ => None,
+        };
+        let out = (
+            meta.agent_name.clone(),
+            meta.run_seq,
+            eff_model,
+            view.binding.preferences.thinking_level.clone(),
+        );
         state.dirty.insert(child_id.clone());
         state.global_dirty = true;
         out
     };
+    if has_pref_override {
+        let _ = host.stop_runtime_async(&child_id, false).await;
+    }
     receipts::dispatch_run(host, &child_id, next_seq, &message).await?;
     let resp = json!({
         "sessionId": child_id,
         "runId": format!("{child_id}:{next_seq}"),
         "runSeq": next_seq,
         "name": name,
+        "model": effective_model,
+        "thinking": effective_thinking,
         "state": "working",
     });
     if let Some(req_id) = request_id.as_deref() {

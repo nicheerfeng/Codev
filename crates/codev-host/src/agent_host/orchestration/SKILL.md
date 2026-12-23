@@ -31,7 +31,7 @@ Codev provides a **single host-authoritative orchestration control plane** (`cod
 ## Complete Command Reference
 
 ### `agent models [--harness <id>]`
-Lists sanitized installed harnesses, available models (zero API keys exposed), and workspace `.agents/subagents/*.yaml` role presets. Check `supportsMaxCost` before passing `--max-cost`.
+Returns `currentSession` (`sessionId`, `harnessId`, `model`, `thinking`), sanitized installed `harnesses` (each with its own `models` list across Pi Rust, Pi, Codex, Antigravity, and ACP runtimes — zero API keys or `baseUrl` exposed), top-level Pi `models` (empty when filtering a non-Pi harness), and workspace `.agents/subagents/*.yaml` role `profiles`. Check `supportsFork` before `--fork` and `supportsMaxCost` before `--max-cost`.
 
 ### `agent spawn`
 ```text
@@ -64,8 +64,8 @@ Reads user/assistant messages from a direct child incrementally (`limit` 1–100
 - Cancelling `wait` does **not** kill still-running subagents.
 - **Avoid nested `wait` across multiple levels** (`parent wait child wait grandchild`) when `max_depth > 2`, because it can occupy all `max_concurrent` worker slots until timeout.
 
-### `agent send <name_or_id> [--mode followup|steer] [--request-id <id>] --message <text>`
-Starts a new run on an idle child after its previous receipt is acknowledged. Live `steer` updates the current run without allocating a new sequence. Auto-resumes reclaimed idle processes. Also supports `--stdin-json` with `{ "target", "mode", "requestId", "message" }`.
+### `agent send <name_or_id> [--mode followup|steer] [--model <provider/model_or_id>] [--thinking <level>] [--request-id <id>] --message <text>`
+Starts a new run on an idle child after its previous receipt is acknowledged. Passing `--model` or `--thinking` switches the child's model/thinking in place before reconnecting (only in default `followup` mode; rejected with `--mode steer`). Live `steer` updates the current run without allocating a new sequence. Auto-resumes reclaimed idle processes. Also supports `--stdin-json` with `{ "target", "mode", "model", "thinking", "requestId", "message" }`.
 
 ### `agent rename <name_or_id> --name <new_name> [--role <role>]`
 Renames a direct child (also accepts positional `agent rename <old> <new>` and `--stdin-json`). Pass `--role ""` to clear the role badge. Preserves `sessionId`, lineage, and full history.

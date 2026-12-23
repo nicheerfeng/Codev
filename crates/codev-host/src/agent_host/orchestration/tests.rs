@@ -343,13 +343,30 @@ async fn spawn_fork_validates_harness_and_models_reports_supports_fork() {
     .unwrap();
     let ws = host.workspace(ws_dir.to_str().unwrap()).unwrap();
 
-    // handle_models exposes supportsFork per harness.
-    let models_val = super::dispatch::handle_models(&host, ws_dir.clone(), None)
+    let pi_parent = host.create(&ws.id, "pi", "Parent Pi").unwrap();
+    host.update(&pi_parent, None, |v| {
+        v.binding.preferences.model_provider = Some("demo".into());
+        v.binding.preferences.model_id = Some("fast-model".into());
+        v.binding.preferences.thinking_level = Some("low".into());
+    });
+
+    // handle_models exposes currentSession, supportsFork, and sanitized per-harness models.
+    let models_val = super::dispatch::handle_models(&host, &pi_parent, ws_dir.clone(), None)
         .await
         .unwrap();
+    assert_eq!(models_val["currentSession"]["sessionId"], pi_parent);
+    assert_eq!(models_val["currentSession"]["harnessId"], "pi");
+    assert_eq!(models_val["currentSession"]["model"], "demo/fast-model");
+    assert_eq!(models_val["currentSession"]["thinking"], "low");
+
+    let serialized = models_val.to_string();
+    assert!(!serialized.contains("baseUrl"));
+    assert!(!serialized.contains("hasKey"));
+
     let harnesses = models_val["harnesses"].as_array().unwrap();
     for h in harnesses {
         assert!(h.get("supportsFork").and_then(|v| v.as_bool()).is_some());
+        assert!(h.get("models").and_then(|v| v.as_array()).is_some());
     }
     if let Some(agy) = harnesses.iter().find(|h| h["id"] == "acp:antigravity") {
         assert_eq!(agy["supportsFork"], false);
@@ -358,8 +375,18 @@ async fn spawn_fork_validates_harness_and_models_reports_supports_fork() {
         assert_eq!(pi_rust["supportsFork"], true);
     }
 
+    // Filtering by a non-Pi harness keeps top-level Pi models empty.
+    let agy_only = super::dispatch::handle_models(
+        &host,
+        &pi_parent,
+        ws_dir.clone(),
+        Some("acp:antigravity".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(agy_only["models"].as_array().unwrap().len(), 0);
+
     // Cross-harness --fork is rejected.
-    let pi_parent = host.create(&ws.id, "pi", "Parent Pi").unwrap();
     let cross_err = super::spawn::handle_spawn(
         &host,
         &pi_parent,
@@ -500,4 +527,67 @@ async fn prepare_orchestration_dedups_reinjects_after_compaction_and_scopes_leaf
     assert!(!child_msg.contains("spawn [--fork]"));
 
     host.close_all();
+}
+
+#[test]
+fn parses_send_model_and_thinking_and_rejects_with_steer() {
+    let cmd = parse_cli_request(
+        &[
+            "send".into(),
+            "scout".into(),
+            "--model".into(),
+            "YY-google/gemini-4-neon".into(),
+            "--thinking".into(),
+            "high".into(),
+            "--message".into(),
+            "retry with new model".into(),
+        ],
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        cmd,
+        AgentCommand::Send {
+            target,
+            mode,
+            model: Some(m),
+            thinking: Some(th),
+            ..
+        } if target == "scout" && mode == "followup" && m == "YY-google/gemini-4-neon" && th == "high"
+    ));
+
+    let from_stdin = parse_cli_request(
+        &["send".into(), "--stdin-json".into()],
+        Some(json!({
+            "target": "scout",
+            "model": "openai/gpt-5",
+            "thinking": "medium",
+            "message": "continue"
+        })),
+    )
+    .unwrap();
+    assert!(matches!(
+        from_stdin,
+        AgentCommand::Send {
+            model: Some(m),
+            thinking: Some(th),
+            ..
+        } if m == "openai/gpt-5" && th == "medium"
+    ));
+
+    let err = parse_cli_request(
+        &[
+            "send".into(),
+            "scout".into(),
+            "--mode".into(),
+            "steer".into(),
+            "--model".into(),
+            "openai/gpt-5".into(),
+            "--message".into(),
+            "nope".into(),
+        ],
+        None,
+    )
+    .unwrap_err();
+    assert!(err.contains("steer"));
 }

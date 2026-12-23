@@ -51,6 +51,8 @@ pub(super) enum AgentCommand {
     Send {
         target: String,
         mode: String,
+        model: Option<String>,
+        thinking: Option<String>,
         request_id: Option<String>,
         message: String,
     },
@@ -366,6 +368,8 @@ pub(super) fn parse_cli_request(
         "send" => {
             let mut target = stdin_str(&stdin, "target");
             let mut mode = stdin_str(&stdin, "mode").unwrap_or_else(|| "followup".into());
+            let mut model = stdin_str(&stdin, "model");
+            let mut thinking = stdin_str(&stdin, "thinking");
             let mut request_id =
                 stdin_str(&stdin, "requestId").or_else(|| stdin_str(&stdin, "request_id"));
             let mut message = stdin_str(&stdin, "message");
@@ -373,6 +377,8 @@ pub(super) fn parse_cli_request(
             while i < rest.len() {
                 match rest[i].as_str() {
                     "--mode" => mode = next_val(rest, &mut i, "--mode")?.to_ascii_lowercase(),
+                    "--model" => model = Some(next_val(rest, &mut i, "--model")?.into()),
+                    "--thinking" => thinking = Some(next_val(rest, &mut i, "--thinking")?.into()),
                     "--request-id" => {
                         request_id = Some(next_val(rest, &mut i, "--request-id")?.into())
                     }
@@ -388,9 +394,21 @@ pub(super) fn parse_cli_request(
             if !matches!(mode.as_str(), "followup" | "steer") {
                 return Err("--mode 仅支持 followup 或 steer".into());
             }
+            let model = model.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            let thinking = thinking
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if mode == "steer" && (model.is_some() || thinking.is_some()) {
+                return Err(
+                    "--mode steer 暂不支持同时切换 --model 或 --thinking，请等待回合结束后使用默认 followup 模式发送"
+                        .into(),
+                );
+            }
             Ok(AgentCommand::Send {
                 target: target.ok_or("send 必须指定子代理名称或 sessionId")?,
                 mode,
+                model,
+                thinking,
                 request_id,
                 message: message
                     .filter(|s| !s.trim().is_empty())
