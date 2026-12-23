@@ -132,6 +132,28 @@ pub(in crate::agent_host) fn find_codex_rollout_path(native_id: &str) -> Option<
     scan(&root, 6, &suffix, &exact)
 }
 
+pub(in crate::agent_host) fn latest_completed_codex_assistant_entry(
+    messages: &[Message],
+) -> Option<String> {
+    let last_user_idx = messages
+        .iter()
+        .rposition(|m| m.kind == "message" && m.role == "user");
+    let slice = match last_user_idx {
+        Some(idx) => &messages[..idx],
+        None => messages,
+    };
+    slice
+        .iter()
+        .rev()
+        .find(|m| {
+            m.kind == "message"
+                && m.role == "assistant"
+                && !m.text.trim().is_empty()
+                && !matches!(m.status.as_str(), "streaming" | "running" | "pending")
+        })
+        .map(|m| m.source_event_id.clone().unwrap_or_else(|| m.id.clone()))
+}
+
 pub(in crate::agent_host) fn build_codex_fork_meta(
     messages: &[Message],
     entry_id: &str,

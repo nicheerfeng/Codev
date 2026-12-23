@@ -41,6 +41,9 @@ pub trait HarnessDriver: Send + Sync {
     fn supports_native_fork(&self) -> bool {
         self.baseline_capabilities().supports_fork
     }
+    fn supports_live_fork(&self) -> bool {
+        self.baseline_capabilities().supports_live_fork
+    }
     fn supports_thinking_fallback(&self) -> bool {
         self.is_codex() || self.is_antigravity()
     }
@@ -163,6 +166,7 @@ impl HarnessDriver for PiDriver {
             supports_slash_skill_invocation: true,
             supports_background_steer_wait: false,
             supports_partial_fork: true,
+            supports_live_fork: true,
             is_desktop_only_managed: false,
         }
     }
@@ -236,6 +240,7 @@ impl HarnessDriver for PiRustDriver {
             supports_slash_skill_invocation: true,
             supports_background_steer_wait: false,
             supports_partial_fork: true,
+            supports_live_fork: true,
             is_desktop_only_managed: true,
         }
     }
@@ -301,6 +306,7 @@ impl HarnessDriver for CodexDriver {
             supports_slash_skill_invocation: false,
             supports_background_steer_wait: false,
             supports_partial_fork: true,
+            supports_live_fork: true,
             is_desktop_only_managed: false,
         }
     }
@@ -416,6 +422,7 @@ impl HarnessDriver for AntigravityDriver {
             supports_slash_skill_invocation: true,
             supports_background_steer_wait: true,
             supports_partial_fork: false,
+            supports_live_fork: false,
             is_desktop_only_managed: false,
         }
     }
@@ -465,6 +472,7 @@ impl HarnessDriver for GenericAcpDriver {
             supports_slash_skill_invocation: true,
             supports_background_steer_wait: false,
             supports_partial_fork: false,
+            supports_live_fork: false,
             is_desktop_only_managed: false,
         }
     }

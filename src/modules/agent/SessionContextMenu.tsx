@@ -94,14 +94,22 @@ export function SessionContextMenuContent({
   const canForkAsSubthread = (meta?.depth ?? 0) + 1 < maxDepth;
   const loadSession = (id: string) =>
     useAgentStore.getState().command<SessionView>("session.open", {}, id);
+  const caps =
+    views[session.id]?.capabilities ??
+    harnesses.find((h) => h.id === session.harnessId)?.capabilities;
   const supportsFork =
-    (views[session.id]?.capabilities.supportsFork ??
-      harnesses.find((h) => h.id === session.harnessId)?.capabilities
-        .supportsFork ??
-      isPiHarness(session.harnessId)) &&
-    !session.readOnly;
+    (caps?.supportsFork ?? isPiHarness(session.harnessId)) && !session.readOnly;
+  const supportsLiveFork = caps?.supportsLiveFork ?? false;
+  const forkBlockedReason =
+    liveSession.state === "starting" || liveSession.state === "compacting"
+      ? "会话正在启动或压缩中，请稍后再分叉"
+      : busy && !supportsLiveFork
+        ? "当前代理暂不支持运行中分叉，请等待当前回复完成"
+        : undefined;
+  const forkBlockedByState = Boolean(forkBlockedReason);
   const runFork = (asSubagent: boolean) => {
     const state = useAgentStore.getState();
+    const wasBusy = busy;
     if (!onForked && !canAcceptViewportSlot(state.slots)) {
       notifyAgent(
         `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
@@ -124,6 +132,9 @@ export function SessionContextMenuContent({
           sessions: { ...s.sessions, [view.id]: view },
           views: { ...s.views, [view.id]: view },
         }));
+        if (wasBusy) {
+          notifyAgent("已从最近完成的回复分叉新会话", "info");
+        }
         if (onForked) return onForked(view);
         return useAgentStore.getState().select(view.id);
       })
@@ -139,18 +150,20 @@ export function SessionContextMenuContent({
         <>
           <ContextMenuItem
             className={COMPACT_ITEM}
-            disabled={busy}
+            disabled={forkBlockedByState}
+            title={forkBlockedReason}
             onSelect={() => runFork(false)}
           >
             分叉线程
           </ContextMenuItem>
           <ContextMenuItem
             className={COMPACT_ITEM}
-            disabled={busy || !canForkAsSubthread}
+            disabled={forkBlockedByState || !canForkAsSubthread}
             title={
-              canForkAsSubthread
+              forkBlockedReason ??
+              (canForkAsSubthread
                 ? undefined
-                : `${t("Max recursion depth")} (${maxDepth})`
+                : `${t("Max recursion depth")} (${maxDepth})`)
             }
             onSelect={() => runFork(true)}
           >

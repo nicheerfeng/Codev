@@ -52,6 +52,7 @@ pub struct Capabilities {
     pub supports_slash_skill_invocation: bool,
     pub supports_background_steer_wait: bool,
     pub supports_partial_fork: bool,
+    pub supports_live_fork: bool,
     pub is_desktop_only_managed: bool,
 }
 

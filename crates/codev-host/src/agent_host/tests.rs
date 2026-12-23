@@ -2161,12 +2161,14 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(pi_caps.supports_slash_skill_invocation);
     assert!(!pi_caps.supports_background_steer_wait);
     assert!(pi_caps.supports_partial_fork);
+    assert!(pi_caps.supports_live_fork);
     assert!(!pi_caps.is_desktop_only_managed);
 
     let pi_rust = super::driver::driver_for("pi-rust");
     assert!(pi_rust.wire() == Wire::Pi);
     let pr_caps = pi_rust.baseline_capabilities();
     assert!(pr_caps.is_desktop_only_managed);
+    assert!(pr_caps.supports_live_fork);
     assert!(!pr_caps.supports_images);
     assert!(!pr_caps.supports_context_usage);
 
@@ -2177,6 +2179,7 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(codex_caps.supports_offline_model_config);
     assert!(!codex_caps.supports_slash_skill_invocation);
     assert!(codex_caps.supports_partial_fork);
+    assert!(codex_caps.supports_live_fork);
     assert!(codex_caps.supports_thinking);
 
     let agy = super::driver::driver_for("acp:antigravity");
@@ -2188,6 +2191,7 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(agy_caps.supports_slash_skill_invocation);
     assert!(agy_caps.supports_background_steer_wait);
     assert!(!agy_caps.supports_partial_fork);
+    assert!(!agy_caps.supports_live_fork);
 
     let generic = super::driver::driver_for("acp:custom");
     assert!(generic.wire() == Wire::Acp);
@@ -2197,13 +2201,226 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(!generic_caps.supports_workspace_skills);
     assert!(generic_caps.supports_slash_skill_invocation);
     assert!(!generic_caps.supports_fork);
+    assert!(!generic_caps.supports_live_fork);
 
     // Custom nativePi harness must inherit PiDriver capabilities rather than degrading to GenericAcpDriver.
     let custom_pi_caps = super::registry::baseline_capabilities("pi-custom", "nativePi");
     assert!(custom_pi_caps.supports_fork);
+    assert!(custom_pi_caps.supports_live_fork);
     assert!(custom_pi_caps.supports_thinking);
     assert!(custom_pi_caps.supports_compaction);
     assert!(custom_pi_caps.supports_offline_model_config);
+}
+
+#[test]
+fn pi_latest_completed_assistant_entry_skips_in_progress_turns_and_truncated_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("live.jsonl");
+    let dest = dir.path().join("branch.jsonl");
+    let lines = [
+        json!({"type":"session","version":3,"id":"orig-id","timestamp":"2026-12-02T00:00:00.000Z","cwd":"D:/repo"}).to_string(),
+        json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"turn 1"}]}}).to_string(),
+        json!({"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done 1"}]}}).to_string(),
+        json!({"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":[{"type":"text","text":"turn 2"}]}}).to_string(),
+        json!({"type":"message","id":"a2-tool","parentId":"u2","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"tc1","name":"bash","arguments":{}}]}}).to_string(),
+        "{\"type\":\"message\",\"id\":\"partial-unflushed".to_string(),
+    ];
+    std::fs::write(&source, lines.join("\n")).unwrap();
+
+    let latest = super::history::pi_latest_completed_assistant_entry(&source).unwrap();
+    assert_eq!(latest.as_deref(), Some("a1"));
+
+    super::history::write_pi_branch_until(&source, &dest, "a1", "branch-live", Some("实时分叉")).unwrap();
+    let written = std::fs::read_to_string(&dest).unwrap();
+    assert!(written.contains("done 1"));
+    assert!(!written.contains("turn 2"));
+    assert!(!written.contains("a2-tool"));
+
+    // 0 completed turns returns None
+    let only_user = dir.path().join("only_user.jsonl");
+    let user_lines = [
+        json!({"type":"session","version":3,"id":"u-only","timestamp":"2026-12-02T00:00:00.000Z","cwd":"D:/repo"}).to_string(),
+        json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"first"}]}}).to_string(),
+        json!({"type":"message","id":"a1-aborted","parentId":"u1","message":{"role":"assistant","stopReason":"aborted","content":[{"type":"text","text":"half"}]}}).to_string(),
+    ];
+    std::fs::write(&only_user, user_lines.join("\n")).unwrap();
+    assert_eq!(super::history::pi_latest_completed_assistant_entry(&only_user).unwrap(), None);
+
+    // copy_pi_jsonl_complete_lines drops truncated tail
+    let copied = dir.path().join("copied.jsonl");
+    super::history::copy_pi_jsonl_complete_lines(&source, &copied).unwrap();
+    let copied_text = std::fs::read_to_string(&copied).unwrap();
+    assert!(!copied_text.contains("partial-unflushed"));
+    assert!(copied_text.contains("a2-tool"));
+}
+
+#[test]
+fn latest_completed_codex_assistant_entry_excludes_active_turn() {
+    let messages = vec![
+        Message {
+            id: "u1".into(),
+            kind: "message".into(),
+            role: "user".into(),
+            text: "first".into(),
+            status: "completed".into(),
+            ..Message::default()
+        },
+        Message {
+            id: "a1".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "completed reply".into(),
+            status: "completed".into(),
+            source_event_id: Some("evt-a1".into()),
+            ..Message::default()
+        },
+        Message {
+            id: "u2".into(),
+            kind: "message".into(),
+            role: "user".into(),
+            text: "second".into(),
+            status: "completed".into(),
+            ..Message::default()
+        },
+        Message {
+            id: "a2".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "still typing...".into(),
+            status: "streaming".into(),
+            source_event_id: Some("evt-a2".into()),
+            ..Message::default()
+        },
+    ];
+    assert_eq!(
+        super::acp::latest_completed_codex_assistant_entry(&messages).as_deref(),
+        Some("evt-a1")
+    );
+
+    // 0 completed turns before active user message returns None
+    let first_turn = vec![messages[2].clone(), messages[3].clone()];
+    assert_eq!(super::acp::latest_completed_codex_assistant_entry(&first_turn), None);
+}
+
+#[tokio::test]
+async fn live_fork_gates_enforce_capability_state_and_streaming_boundaries() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+
+    // 1. Antigravity while working must be rejected cleanly.
+    let agy_id = host.create(&ws.id, "acp:antigravity", "Live Agy").unwrap();
+    host.update(&agy_id, None, |v| {
+        v.state = "working".into();
+        v.binding.native_session_id = Some("native-agy".into());
+    });
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "live-agy".into(),
+                operation: "session.fork".into(),
+                session_id: Some(agy_id),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("运行中分叉"), "unexpected error: {err}");
+
+    // 2. Pi & Codex while starting or compacting must be rejected.
+    for (harness, bad_state) in [
+        ("pi", "starting"),
+        ("pi", "compacting"),
+        ("acp:codex", "starting"),
+        ("acp:codex", "compacting"),
+    ] {
+        let sid = host.create(&ws.id, harness, "Busy Gate").unwrap();
+        host.update(&sid, None, |v| {
+            v.state = bad_state.into();
+            v.binding.native_session_id = Some("native-x".into());
+        });
+        let err = host
+            .dispatch(
+                &desktop,
+                Command {
+                    request_id: format!("gate-{harness}-{bad_state}"),
+                    operation: "session.fork".into(),
+                    session_id: Some(sid),
+                    instance_id: None,
+                    payload: json!({}),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.contains("启动或压缩中"), "unexpected error for {harness}/{bad_state}: {err}");
+    }
+
+    // 3. Pi while working with no completed assistant entry yet returns clear error.
+    let pi_file = dir.path().join("pi-turn1.jsonl");
+    std::fs::write(
+        &pi_file,
+        [
+            json!({"type":"session","version":3,"id":"p1","timestamp":"2026-12-02T00:00:00.000Z","cwd":"D:/repo"}).to_string(),
+            json!({"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"hello"}]}}).to_string(),
+        ]
+        .join("\n"),
+    )
+    .unwrap();
+    let pi_id = host.create(&ws.id, "pi", "Live Pi Turn 1").unwrap();
+    host.update(&pi_id, None, |v| {
+        v.state = "working".into();
+        v.binding.native_session_path = Some(pi_file.to_string_lossy().into_owned());
+        v.messages.push(Message {
+            id: "u1".into(),
+            kind: "message".into(),
+            role: "user".into(),
+            text: "hello".into(),
+            status: "completed".into(),
+            ..Message::default()
+        });
+        v.messages.push(Message {
+            id: "a1".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "typing".into(),
+            status: "streaming".into(),
+            source_event_id: Some("evt-live".into()),
+            ..Message::default()
+        });
+    });
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "live-pi-turn1".into(),
+                operation: "session.fork".into(),
+                session_id: Some(pi_id.clone()),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("首轮回复尚未完成"), "unexpected error: {err}");
+
+    // 4. Explicit entryId pointing at a streaming message must be rejected.
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "live-pi-streaming".into(),
+                operation: "session.fork".into(),
+                session_id: Some(pi_id),
+                instance_id: None,
+                payload: json!({ "entryId": "evt-live" }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("仍在生成中"), "unexpected error: {err}");
 }
 
 #[tokio::test]

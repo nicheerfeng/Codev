@@ -104,6 +104,7 @@ function makeView(overrides: Partial<SessionView> = {}): SessionView {
       supportsSlashSkillInvocation: true,
       supportsBackgroundSteerWait: false,
       supportsPartialFork: true,
+      supportsLiveFork: true,
       isDesktopOnlyManaged: false,
     },
     messages: [],

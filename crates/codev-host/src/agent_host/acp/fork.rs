@@ -7,7 +7,9 @@ use super::super::{
     providers, registry,
 };
 use super::antigravity::{antigravity_client_info, apply_provider_scope_to_view, detect_agy_cli_version};
-use super::codex::{build_codex_fork_meta, find_codex_rollout_path};
+use super::codex::{
+    build_codex_fork_meta, find_codex_rollout_path, latest_completed_codex_assistant_entry,
+};
 use super::protocol::{apply_session, format_acp_error, with_auth_hint, TIMEOUT};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -19,21 +21,21 @@ impl Host {
         id: &str,
         source: &SessionBinding,
         title: &str,
-        entry_id: Option<String>,
+        mut entry_id: Option<String>,
     ) -> Result<SessionView, String> {
-        let is_antigravity = crate::agent_host::driver::driver_for(&source.harness_id).is_antigravity();
+        let driver = crate::agent_host::driver::driver_for(&source.harness_id);
+        let is_antigravity = driver.is_antigravity();
         let cwd = self.session_cwd(id).ok_or("工作目录不存在")?;
-        let runtime = { lock(&self.runtimes).get(id).cloned() };
-        let source_gate = match runtime.as_ref() {
-            Some(runtime) => Some(runtime.gate.lock().await),
-            None => None,
-        };
         let snapshot = self.view(id)?;
-        if snapshot.busy() {
+        if matches!(snapshot.state.as_str(), "starting" | "compacting") {
+            return Err("会话正在启动或压缩中，请稍后再分叉".into());
+        }
+        let live = snapshot.busy();
+        if live && !driver.supports_live_fork() {
             return Err(if is_antigravity {
-                "请在空闲的 Antigravity 会话中分叉"
+                "Antigravity 暂不支持运行中分叉，请等待当前回复完成"
             } else {
-                "请在空闲的 Codex 会话中分叉"
+                "当前代理暂不支持运行中分叉，请等待当前回复完成"
             }
             .into());
         }
@@ -64,13 +66,27 @@ impl Host {
         {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
+        if live && !is_antigravity {
+            if let Some(ref eid) = entry_id {
+                let in_progress = snapshot.messages.iter().any(|m| {
+                    (m.source_event_id.as_deref() == Some(eid.as_str()) || m.id == *eid)
+                        && matches!(m.status.as_str(), "streaming" | "running" | "pending")
+                });
+                if in_progress {
+                    return Err("该消息仍在生成中，请等待完成或从已完成的历史回复分叉".into());
+                }
+            } else {
+                let resolved = latest_completed_codex_assistant_entry(&snapshot.messages)
+                    .ok_or("首轮回复尚未完成，暂无可分叉的历史节点")?;
+                entry_id = Some(resolved);
+            }
+        }
         let (fork_meta, fallback_messages, fallback_offset) = if let Some(ref eid) = entry_id {
             let (meta, target_idx) = build_codex_fork_meta(&snapshot.messages, eid)?;
             (Some(meta), snapshot.messages[..=target_idx].to_vec(), 0)
         } else {
             (None, snapshot.messages.clone(), snapshot.history_offset)
         };
-        drop(source_gate);
 
         let descriptor = self
             .harnesses()

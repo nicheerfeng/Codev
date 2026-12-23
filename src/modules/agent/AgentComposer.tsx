@@ -601,6 +601,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
             );
             return;
           }
+          const wasBusy = isBusy(session);
           const view = await state.command<SessionView>(
             "session.fork",
             {},
@@ -610,6 +611,9 @@ export function AgentComposer({ session }: { session: SessionView }) {
             sessions: { ...current.sessions, [view.id]: view },
             views: { ...current.views, [view.id]: view },
           }));
+          if (wasBusy) {
+            notifyAgent("已从最近完成的回复分叉新会话", "info");
+          }
           await useAgentStore.getState().select(view.id);
           recordPrompt(original.text);
           if (

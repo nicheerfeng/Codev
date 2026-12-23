@@ -14,7 +14,7 @@ mod tests;
 pub(super) use antigravity::refresh_view_provider_scope;
 pub(super) use codex::find_codex_rollout_path;
 #[cfg(test)]
-pub(super) use codex::build_codex_fork_meta;
+pub(super) use codex::{build_codex_fork_meta, latest_completed_codex_assistant_entry};
 #[cfg(test)]
 pub(super) use protocol::apply_session_for_test;
 pub(super) use protocol::{format_acp_error, merge_acp_prompt_usage};
