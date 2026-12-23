@@ -1053,6 +1053,11 @@ export function AgentSidebar({
             setRenaming(session.id);
             setName(session.title);
           }}
+          onForked={(view) => {
+            if (view.subagent?.originParentSessionId === session.id) {
+              setExpandedSubagents((cur) => ({ ...cur, [session.id]: true }));
+            }
+          }}
         />
       </ContextMenu>
       {subagentsExpanded && childList.length > 0 && (

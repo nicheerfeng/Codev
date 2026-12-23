@@ -249,3 +249,175 @@ fn wait_cycle_detection_and_yielding_work() {
     }
     assert!(!svc.is_yielding("a"));
 }
+
+#[test]
+fn parses_spawn_fork_flags_and_stdin_json() {
+    let cmd = parse_cli_request(
+        &[
+            "spawn".into(),
+            "--fork".into(),
+            "--name".into(),
+            "scout".into(),
+            "--prompt".into(),
+            "investigate".into(),
+        ],
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        cmd,
+        AgentCommand::Spawn {
+            fork: true,
+            entry_id: None,
+            ..
+        }
+    ));
+
+    let short = parse_cli_request(
+        &[
+            "spawn".into(),
+            "-fork".into(),
+            "--entry-id".into(),
+            "a1".into(),
+            "--name".into(),
+            "scout2".into(),
+            "--prompt".into(),
+            "investigate".into(),
+        ],
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        short,
+        AgentCommand::Spawn {
+            fork: true,
+            entry_id: Some(ref e),
+            ..
+        } if e == "a1"
+    ));
+
+    let from_stdin = parse_cli_request(
+        &["spawn".into(), "--stdin-json".into()],
+        Some(json!({
+            "name": "scout3",
+            "prompt": "branch",
+            "fork": true,
+            "entryId": "e9"
+        })),
+    )
+    .unwrap();
+    assert!(matches!(
+        from_stdin,
+        AgentCommand::Spawn {
+            fork: true,
+            entry_id: Some(ref e),
+            ..
+        } if e == "e9"
+    ));
+
+    let err = parse_cli_request(
+        &[
+            "spawn".into(),
+            "--name".into(),
+            "bad".into(),
+            "--entry-id".into(),
+            "a1".into(),
+            "--prompt".into(),
+            "nope".into(),
+        ],
+        None,
+    )
+    .unwrap_err();
+    assert!(err.contains("--fork"));
+}
+
+#[tokio::test]
+async fn spawn_fork_validates_harness_and_models_reports_supports_fork() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws_dir = dir.path().join("ws");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    let host = crate::agent_host::coordinator::Host::open(
+        dir.path().to_path_buf(),
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let ws = host.workspace(ws_dir.to_str().unwrap()).unwrap();
+
+    // handle_models exposes supportsFork per harness.
+    let models_val = super::dispatch::handle_models(&host, ws_dir.clone(), None)
+        .await
+        .unwrap();
+    let harnesses = models_val["harnesses"].as_array().unwrap();
+    for h in harnesses {
+        assert!(h.get("supportsFork").and_then(|v| v.as_bool()).is_some());
+    }
+    if let Some(agy) = harnesses.iter().find(|h| h["id"] == "acp:antigravity") {
+        assert_eq!(agy["supportsFork"], false);
+    }
+    if let Some(pi_rust) = harnesses.iter().find(|h| h["id"] == "pi-rust") {
+        assert_eq!(pi_rust["supportsFork"], true);
+    }
+
+    // Cross-harness --fork is rejected.
+    let pi_parent = host.create(&ws.id, "pi", "Parent Pi").unwrap();
+    let cross_err = super::spawn::handle_spawn(
+        &host,
+        &pi_parent,
+        &ws.id,
+        ws_dir.clone(),
+        "child_cross".into(),
+        None,
+        None,
+        Some("pi-rust".into()),
+        None,
+        None,
+        None,
+        None,
+        true,
+        None,
+        "do work".into(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        cross_err.contains("相同的代理"),
+        "unexpected error: {cross_err}"
+    );
+
+    // Unsupported live-fork parent harness (acp:antigravity) is rejected.
+    let agy_parent = host
+        .create(&ws.id, "acp:antigravity", "Parent Agy")
+        .unwrap();
+    let agy_err = super::spawn::handle_spawn(
+        &host,
+        &agy_parent,
+        &ws.id,
+        ws_dir.clone(),
+        "child_agy".into(),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        true,
+        None,
+        "do work".into(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        agy_err.contains("暂不支持运行中分叉"),
+        "unexpected error: {agy_err}"
+    );
+
+    // Parent with no native messages yet fails cleanly in fork_session_raw.
+    let empty_err = host.fork_session_raw(&pi_parent, "child", None).await.unwrap_err();
+    assert!(
+        empty_err.contains("尚未写入可分叉的原生消息"),
+        "unexpected error: {empty_err}"
+    );
+
+    host.close_all();
+}

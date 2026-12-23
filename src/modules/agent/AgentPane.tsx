@@ -31,9 +31,7 @@ import { AgentComposer } from "./AgentComposer";
 import { AgentSettings } from "./AgentSettings";
 import { UsageDialog } from "./UsageDialog";
 import {
-  canAcceptViewportSlot,
   focusAgentSession,
-  MAX_AGENT_VIEWPORTS,
   notifyAgent,
   useAgentStore,
 } from "./store";
@@ -723,13 +721,6 @@ export function AgentPane({
                         onOpenFile={onOpenFile}
                         onOpenDiff={onOpenDiff}
                         onFork={(entryId) => {
-                          if (!canAcceptViewportSlot(state.slots)) {
-                            notifyAgent(
-                              `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
-                              "info",
-                            );
-                            return;
-                          }
                           void state
                             .command<SessionView>(
                               "session.fork",
@@ -744,7 +735,7 @@ export function AgentPane({
                                 },
                                 views: { ...current.views, [view.id]: view },
                               }));
-                              return state.select(view.id);
+                              notifyAgent(`已分叉：${view.title}`, "info");
                             })
                             .catch(report);
                         }}

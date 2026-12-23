@@ -74,7 +74,12 @@ export function SubagentInvocationCard({
       !childSession?.readOnly,
   );
 
-  const opLabel = parsed.op === "spawn" ? t("Spawn subagent") : t("Send to subagent");
+  const opLabel =
+    parsed.op === "spawn"
+      ? parsed.forked
+        ? t("Fork subagent")
+        : t("Spawn subagent")
+      : t("Send to subagent");
 
   return (
     <div

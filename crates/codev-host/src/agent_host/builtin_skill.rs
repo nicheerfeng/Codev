@@ -41,7 +41,7 @@ impl Host {
                 name: "子代理编排".into(),
                 cli_command: "codev agent".into(),
                 status: if orch.enabled { "enabled" } else { "disabled" }.into(),
-                summary: "跨 Harness 派发、续聊、重命名、停止、归档子代理，默认异步完成回执唤醒。".into(),
+                summary: "跨 Harness 派发（支持 --fork 继承上下文）、续聊、重命名、停止、归档子代理，默认异步完成回执唤醒。".into(),
                 path: skill_path("codev-agent"),
                 settings_tab: Some("orchestration".into()),
                 content: super::orchestration::GUIDE.into(),
