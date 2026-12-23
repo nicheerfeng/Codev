@@ -2,7 +2,7 @@
 use super::{
     bridge::{lock, Wire},
     coordinator::{Host, State},
-    protocol::{now, SessionView, SubagentMeta},
+    protocol::{now, SessionBinding, SessionView, SubagentMeta},
 };
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
@@ -77,6 +77,93 @@ pub(super) fn unique_subagent_name(
         }
     }
     format!("sub_{}", now() % 1_000_000)
+}
+
+pub(super) fn canonical_session_title(binding: &SessionBinding) -> &str {
+    if let Some(meta) = binding.subagent.as_ref() {
+        if let Some(role) = meta.agent_role.as_deref() {
+            if binding.title == format!("{} ({role})", meta.agent_name) {
+                return meta.agent_name.as_str();
+            }
+        }
+    }
+    binding.title.as_str()
+}
+
+pub(super) fn parse_fork_title(title: &str) -> (&str, u32) {
+    let mut base = title;
+    let mut total = 0u32;
+    loop {
+        if let Some(prefix) = base.strip_suffix(" · 分叉") {
+            if !prefix.trim().is_empty() {
+                base = prefix;
+                total = total.saturating_add(1);
+                continue;
+            }
+        }
+        if let Some((prefix, count_str)) = base.rsplit_once(" · 分叉*") {
+            if !prefix.trim().is_empty()
+                && !count_str.is_empty()
+                && count_str.bytes().all(|b| b.is_ascii_digit())
+            {
+                if let Ok(n) = count_str.parse::<u32>() {
+                    if n >= 1 {
+                        base = prefix;
+                        total = total.saturating_add(n);
+                        continue;
+                    }
+                }
+            }
+        }
+        break;
+    }
+    (base, total)
+}
+
+pub(super) fn format_fork_title(base: &str, index: u32) -> String {
+    if index <= 1 {
+        format!("{base} · 分叉")
+    } else {
+        format!("{base} · 分叉*{index}")
+    }
+}
+
+pub(super) fn next_fork_title(state: &State, source: &SessionBinding) -> String {
+    let (base, source_idx) = parse_fork_title(canonical_session_title(source));
+    let mut max_idx = source_idx;
+    for v in state.sessions.values() {
+        if v.binding.workspace_id != source.workspace_id {
+            continue;
+        }
+        let (other_base, other_idx) = parse_fork_title(canonical_session_title(&v.binding));
+        if other_base == base {
+            max_idx = max_idx.max(other_idx);
+        }
+    }
+    format_fork_title(base, max_idx.saturating_add(1))
+}
+
+fn strip_fork_agent_suffix(name: &str) -> &str {
+    let mut base = name;
+    loop {
+        if let Some(prefix) = base.strip_suffix("_fork") {
+            if !prefix.is_empty() {
+                base = prefix;
+                continue;
+            }
+        }
+        if let Some((prefix, digits)) = base.rsplit_once("_fork") {
+            if !prefix.is_empty()
+                && !digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit())
+            {
+                base = prefix;
+                continue;
+            }
+        }
+        break;
+    }
+    base
 }
 
 impl Host {
@@ -405,9 +492,10 @@ impl Host {
     ) -> Result<SessionView, String> {
         {
             let mut state = lock(&self.state);
+            let base_name = strip_fork_agent_suffix(&source_meta.agent_name);
             let fork_base = format!(
                 "{}_fork",
-                source_meta.agent_name.chars().take(52).collect::<String>()
+                base_name.chars().take(52).collect::<String>()
             );
             let next_name = unique_subagent_name(
                 &state,

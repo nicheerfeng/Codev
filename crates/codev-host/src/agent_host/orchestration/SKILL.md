@@ -1,6 +1,6 @@
 ---
 name: codev-agent
-description: Delegate, inspect, message, rename, stop, and archive subagents hosted by Codev across Pi Rust, Pi, Codex, Antigravity, or custom ACP harnesses.
+description: Delegate, fork, inspect, message, rename, stop, and archive subagents hosted by Codev across Pi Rust, Pi, Codex, Antigravity, or custom ACP harnesses.
 ---
 
 # Codev Subagent Orchestration (`codev agent`)
@@ -37,14 +37,17 @@ Lists sanitized installed harnesses, available models (zero API keys exposed), a
 ```text
 agent spawn --name <short> [--profile <yaml_name>] [--role <role>]
             [--harness <id>] [--model <provider/model_or_id>] [--thinking <level>]
+            [--fork [--entry-id <id>]]
             [--max-cost <usd>] [--request-id <id>] --prompt <text>
 ```
 - `--name`: required short identifier (`[a-zA-Z0-9_-]{1,64}`), unique among active (non-archived) children of the same parent.
+- `--fork` (alias `-fork`): fork the current parent session's conversation history up to the latest completed assistant reply (or `--entry-id <id>`) into the new subagent before sending `--prompt`. Requires the same harness as the parent, a live-fork capable harness (`supportsFork: true` in `agent models`, i.e., `pi-rust`, `pi`, `acp:codex`), and at least one completed turn. Inherits parent model/thinking unless explicitly overridden.
+- `--entry-id <id>` (alias `--fork-entry`): optional historical entry anchor when used with `--fork` (rejected without `--fork`).
 - `--model`: accepts `provider/model` or model id from `agent models`.
 - `--thinking`: e.g. `low`, `medium`, `high` (when supported by target harness/model).
 - `--max-cost`: finite positive USD cap passed to harnesses supporting cost limits (`pi-rust`).
 - `--request-id`: idempotency key so retries never spawn duplicate children.
-- `--stdin-json`: pass `{ "name", "profile", "role", "harness", "model", "thinking", "maxCostUsd", "requestId", "prompt" }` on stdin.
+- `--stdin-json`: pass `{ "name", "profile", "role", "harness", "model", "thinking", "fork", "entryId", "maxCostUsd", "requestId", "prompt" }` on stdin.
 - Permissions: a subagent has the same tool permissions as a normal session of the same harness. To restrict file writes, adjust that harness's permissions in Agent settings; there is no spawn-time access flag (`--access` is rejected).
 - Enforces `max_concurrent` (global busy subagents), `max_per_parent` (active spawned children per direct parent; excludes archived, adopted, and promoted threads), and `max_depth` (total tree levels including root session; default `2` = single subagent layer, configurable `1..=5` in Settings).
 
@@ -103,5 +106,6 @@ instructions: |
 - **Reached `max_per_parent` quota**: Check `agent list` and archive finished spawned children (`agent archive <name>`), or reuse an existing child via `agent send`. Archived, adopted, and promoted threads do **not** occupy quota.
 - **Reached `max_depth` limit**: Default is `2` (root + single subagent layer). If multi-level delegation is intentionally required, ask the user to raise **Max recursion depth** (`1–5`) in **Settings → Infinite Evolution → Subagent Orchestration**.
 - **Model self-report mismatch**: Subagents cannot reliably introspect their own model/thinking level from prompts; trust the `model` / `thinking` values reported by `agent spawn` / `agent list` or native JSONL metadata.
+- **`agent spawn --fork` rejected**: Check `supportsFork` in `agent models` (live fork requires `pi-rust`, `pi`, or `acp:codex` and the same harness as the parent), and wait until at least one assistant reply has completed before forking. Otherwise omit `--fork` to spawn a fresh child.
 - **No `sleep` polling**: Never run `sleep` loops to poll subagent progress.
 - **Cross-skill boundaries**: Use `codev session` to browse/search/organize workspace thread history (when enabled), and `codev browser` for interactive browser pages.

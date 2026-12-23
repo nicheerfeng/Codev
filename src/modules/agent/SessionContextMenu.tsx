@@ -12,8 +12,6 @@ import {
 } from "@/shared/ui-primitives";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
-  canAcceptViewportSlot,
-  MAX_AGENT_VIEWPORTS,
   notifyAgent,
   useAgentStore,
 } from "./store";
@@ -108,15 +106,7 @@ export function SessionContextMenuContent({
         : undefined;
   const forkBlockedByState = Boolean(forkBlockedReason);
   const runFork = (asSubagent: boolean) => {
-    const state = useAgentStore.getState();
     const wasBusy = busy;
-    if (!onForked && !canAcceptViewportSlot(state.slots)) {
-      notifyAgent(
-        `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
-        "info",
-      );
-      return;
-    }
     void loadSession(session.id)
       .then(() =>
         useAgentStore
@@ -132,11 +122,13 @@ export function SessionContextMenuContent({
           sessions: { ...s.sessions, [view.id]: view },
           views: { ...s.views, [view.id]: view },
         }));
-        if (wasBusy) {
-          notifyAgent("已从最近完成的回复分叉新会话", "info");
-        }
+        notifyAgent(
+          wasBusy
+            ? `已从最近完成的回复分叉：${view.title}`
+            : `已分叉：${view.title}`,
+          "info",
+        );
         if (onForked) return onForked(view);
-        return useAgentStore.getState().select(view.id);
       })
       .catch(report);
   };

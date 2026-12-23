@@ -4,6 +4,7 @@ mod dispatch;
 pub(super) mod mailbox;
 mod profiles;
 mod receipts;
+mod spawn;
 #[cfg(test)]
 mod tests;
 
@@ -359,7 +360,7 @@ impl Host {
         let path = builtin_skill::ensure_skill_file(&self.directory, "codev-agent", GUIDE).await?;
         let exe = builtin_skill::current_exe_display()?;
         message.push_str(&format!(
-            "\n\n<codev-agent>\n命令入口：\"{exe}\" agent help。首次派发前请阅读技能：{}\n支持子代理编排与可靠邮箱（spawn/list/read/wait/send/rename/stop/archive/models 及 mail send/ask/reply/inbox）。默认异步派发：spawn/send 后立即结束本回合等待 <codev-subagent-result> 自动回执；仅在需要短时卡点时使用 wait。请勿使用 sleep 轮询。\n</codev-agent>",
+            "\n\n<codev-agent>\n命令入口：\"{exe}\" agent help。首次派发前请阅读技能：{}\n支持子代理编排与可靠邮箱（spawn [--fork]/list/read/wait/send/rename/stop/archive/models 及 mail send/ask/reply/inbox）。默认异步派发：spawn/send 后立即结束本回合等待 <codev-subagent-result> 自动回执；仅在需要短时卡点时使用 wait。请勿使用 sleep 轮询。\n</codev-agent>",
             super::metadata::display_path(&path)
         ));
         Ok(())

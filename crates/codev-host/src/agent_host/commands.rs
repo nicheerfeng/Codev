@@ -766,11 +766,22 @@ impl Host {
         Ok(())
     }
 
-    async fn fork_pi_session(
+    pub(super) fn remove_uncommitted_session(&self, id: &str) {
+        let _ = self.stop_runtime(id);
+        let mut st = lock(&self.state);
+        st.sessions.remove(id);
+        st.published_messages.remove(id);
+        st.dirty.remove(id);
+        st.global_dirty = true;
+        let _ = lock(&self.store).remove_session(id);
+    }
+
+    pub(super) async fn fork_session_raw(
         self: &Arc<Self>,
         id: &str,
-        payload: &Value,
-    ) -> Result<Value, String> {
+        title: &str,
+        mut entry_id: Option<String>,
+    ) -> Result<String, String> {
         let source = self.view(id)?;
         let driver = driver_for(&source.binding.harness_id);
         if !driver.supports_native_fork() {
@@ -783,12 +794,6 @@ impl Host {
         if live && !driver.supports_live_fork() {
             return Err("当前代理暂不支持运行中分叉，请等待当前回复完成".into());
         }
-        let mut entry_id = payload
-            .get("entryId")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
         if live {
             if let Some(ref eid) = entry_id {
                 let in_progress = source.messages.iter().any(|m| {
@@ -800,44 +805,25 @@ impl Host {
                 }
             }
         }
-        let title = format!("{} · 分叉", source.binding.title);
-        let source_subagent = source.binding.subagent.clone();
-        let as_subagent = payload
-            .get("asSubagent")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if as_subagent {
-            let max_depth = self.orchestration_settings().max_depth;
-            let parent_depth = source_subagent.as_ref().map(|m| m.depth).unwrap_or(0);
-            if u32::from(parent_depth.saturating_add(1)) >= max_depth {
-                return Err(format!(
-                    "已达最大递归层级上限（max_depth={}，含顶层主会话）。如需更深层级，请在「设置 → 无限进化 → 子代理编排」调整最大递归层级（最高 5）。",
-                    max_depth
-                ));
-            }
-        }
-        let finalize_fork = |next_id: &str| -> Result<SessionView, String> {
-            if as_subagent {
-                self.attach_subagent(next_id, id, None, None)
-            } else if let Some(meta) = source_subagent.as_ref() {
-                self.attach_forked_subagent(meta, next_id)
-            } else {
-                self.view(next_id)
-            }
-        };
         if driver.uses_acp_fork() {
-            let view = self.fork_acp(id, &source.binding, &title, entry_id).await?;
-            return Ok(json!(finalize_fork(&view.binding.id)?));
+            let view = self.fork_acp(id, &source.binding, title, entry_id).await?;
+            return Ok(view.binding.id);
         }
         let managed = driver.is_managed_pi();
-        if !managed && (source.binding.native_session_path.is_none()
-            || !source.messages.iter().any(|m| m.role == "user" || m.role == "assistant"))
+        if !managed
+            && (source.binding.native_session_path.is_none()
+                || !source
+                    .messages
+                    .iter()
+                    .any(|m| m.role == "user" || m.role == "assistant"))
         {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
         if managed {
-            let view = self.fork_pi_rust(id, &source.binding, &title, entry_id, live).await?;
-            return Ok(json!(finalize_fork(&view.binding.id)?));
+            let view = self
+                .fork_pi_rust(id, &source.binding, title, entry_id, live)
+                .await?;
+            return Ok(view.binding.id);
         }
         if live && entry_id.is_none() {
             let source_file = source
@@ -855,12 +841,17 @@ impl Host {
             entry_id = Some(completed);
         }
         let source_path = source.binding.native_session_path.clone();
-        let branch_entry = entry_id.as_deref().filter(|eid| {
-            source_path
-                .as_deref()
-                .and_then(|path| super::history::pi_entry_is_user(std::path::Path::new(path), eid))
-                != Some(true)
-        }).map(str::to_string);
+        let branch_entry = entry_id
+            .as_deref()
+            .filter(|eid| {
+                source_path
+                    .as_deref()
+                    .and_then(|path| {
+                        super::history::pi_entry_is_user(std::path::Path::new(path), eid)
+                    })
+                    != Some(true)
+            })
+            .map(str::to_string);
         if let Some(eid) = branch_entry {
             let source_file = source_path
                 .map(std::path::PathBuf::from)
@@ -873,7 +864,7 @@ impl Host {
             let write_dest = dest.clone();
             let write_eid = eid.clone();
             let write_native = native_id.clone();
-            let write_title = title.clone();
+            let write_title = title.to_string();
             if let Err(error) = tokio::task::spawn_blocking(move || {
                 super::history::write_pi_branch_until(
                     &write_src,
@@ -890,15 +881,9 @@ impl Host {
                 let _ = trash::delete(&dest);
                 return Err(error);
             }
-            let next = self.create(&source.binding.workspace_id, "pi", &title)?;
+            let next = self.create(&source.binding.workspace_id, "pi", title)?;
             let cleanup_branch_fork = |next_id: &str| {
-                let _ = self.stop_runtime(next_id);
-                let mut st = lock(&self.state);
-                st.sessions.remove(next_id);
-                st.published_messages.remove(next_id);
-                st.dirty.remove(next_id);
-                st.global_dirty = true;
-                let _ = lock(&self.store).remove_session(next_id);
+                self.remove_uncommitted_session(next_id);
                 let _ = trash::delete(&dest);
             };
             self.update(&next, None, |v| {
@@ -920,44 +905,40 @@ impl Host {
                 }
             };
             let _gate = runtime.gate.lock().await;
+            let title_owned = title.to_string();
             let prepared = async {
                 self.refresh_pi(&next, &runtime, true).await?;
                 self.update(&next, Some(&runtime.instance), |v| {
                     v.binding.read_only = false;
-                    v.binding.title = title;
+                    v.binding.title = title_owned;
                     v.binding.title_is_placeholder = false;
                 });
                 self.persist(&next)?;
-                Ok(json!(finalize_fork(&next)?))
-            }.await;
+                Ok(next.clone())
+            }
+            .await;
             drop(_gate);
-            if prepared.is_err() { cleanup_branch_fork(&next); }
+            if prepared.is_err() {
+                cleanup_branch_fork(&next);
+            }
             return prepared;
         }
-        let next = self.create(&source.binding.workspace_id, "pi", &title)?;
+        let next = self.create(&source.binding.workspace_id, "pi", title)?;
         self.update(&next, None, |v| {
             v.binding.native_session_path = source.binding.native_session_path.clone();
             v.binding.preferences = source.binding.preferences.clone();
             v.binding.read_only = true;
         });
         self.persist(&next)?;
-        let cleanup_failed_fork = |next_id: &str| {
-            let _ = self.stop_runtime(next_id);
-            let mut st = lock(&self.state);
-            st.sessions.remove(next_id);
-            st.published_messages.remove(next_id);
-            st.dirty.remove(next_id);
-            st.global_dirty = true;
-            let _ = lock(&self.store).remove_session(next_id);
-        };
         let runtime = match self.ensure_fork_runtime(&next).await {
             Ok(rt) => rt,
             Err(error) => {
-                cleanup_failed_fork(&next);
+                self.remove_uncommitted_session(&next);
                 return Err(error);
             }
         };
         let _gate = runtime.gate.lock().await;
+        let title_owned = title.to_string();
         let prepared = async {
             request_pi_fork(&runtime.bridge, entry_id).await?;
             self.refresh_pi(&next, &runtime, true).await?;
@@ -965,18 +946,70 @@ impl Host {
             if new_path.is_none() || new_path == source.binding.native_session_path {
                 return Err("Pi 没有生成独立会话，分叉已撤销".into());
             }
-            let _ = runtime.bridge.request("set_session_name", json!({"name": title}), Duration::from_secs(5)).await;
+            let _ = runtime
+                .bridge
+                .request(
+                    "set_session_name",
+                    json!({"name": &title_owned}),
+                    Duration::from_secs(5),
+                )
+                .await;
             self.update(&next, Some(&runtime.instance), |v| {
                 v.binding.read_only = false;
-                v.binding.title = title;
+                v.binding.title = title_owned;
                 v.binding.title_is_placeholder = false;
             });
             self.persist(&next)?;
-            Ok(json!(finalize_fork(&next)?))
-        }.await;
+            Ok(next.clone())
+        }
+        .await;
         drop(_gate);
-        if prepared.is_err() { cleanup_failed_fork(&next); }
+        if prepared.is_err() {
+            self.remove_uncommitted_session(&next);
+        }
         prepared
+    }
+
+    async fn fork_pi_session(
+        self: &Arc<Self>,
+        id: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        let source = self.view(id)?;
+        let entry_id = payload
+            .get("entryId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let source_subagent = source.binding.subagent.clone();
+        let as_subagent = payload
+            .get("asSubagent")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if as_subagent {
+            let max_depth = self.orchestration_settings().max_depth;
+            let parent_depth = source_subagent.as_ref().map(|m| m.depth).unwrap_or(0);
+            if u32::from(parent_depth.saturating_add(1)) >= max_depth {
+                return Err(format!(
+                    "已达最大递归层级上限（max_depth={}，含顶层主会话）。如需更深层级，请在「设置 → 无限进化 → 子代理编排」调整最大递归层级（最高 5）。",
+                    max_depth
+                ));
+            }
+        }
+        let title = {
+            let state = lock(&self.state);
+            super::session_ops::next_fork_title(&state, &source.binding)
+        };
+        let next_id = self.fork_session_raw(id, &title, entry_id).await?;
+        let view = if as_subagent {
+            self.attach_subagent(&next_id, id, None, None)?
+        } else if let Some(meta) = source_subagent.as_ref() {
+            self.attach_forked_subagent(meta, &next_id)?
+        } else {
+            self.view(&next_id)?
+        };
+        Ok(json!(view))
     }
 
     async fn fork_pi_rust(

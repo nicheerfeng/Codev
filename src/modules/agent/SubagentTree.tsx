@@ -239,7 +239,6 @@ export function SubagentChildList({
                 setRenaming(child.id);
                 setDraftName(displayName);
               }}
-              onForked={(view) => onOpen(view.id)}
               onPromoteOrDetach={() => {
                 void promoteSubagent(child.id).catch(report);
               }}

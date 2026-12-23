@@ -90,6 +90,44 @@ describe("parseSubagentToolCall", () => {
     });
   });
 
+  it("parses spawn --fork and -fork alias and forked JSON flag", () => {
+    const withLongFlag = parseSubagentToolCall({
+      toolName: "bash",
+      arguments: {
+        command: 'codev agent spawn --fork --name scout --prompt "branch analysis"',
+      },
+      text: JSON.stringify({
+        sessionId: "child-4",
+        runSeq: 1,
+        name: "scout",
+        harnessId: "pi-rust",
+        state: "working",
+        forked: true,
+      }),
+    });
+    expect(withLongFlag?.op).toBe("spawn");
+    expect(withLongFlag?.forked).toBe(true);
+
+    const withShortFlag = parseSubagentToolCall({
+      toolName: "bash",
+      arguments: {
+        command: 'codev agent spawn -fork --name scout2 --prompt "branch analysis"',
+      },
+      text: "working...",
+    });
+    expect(withShortFlag?.op).toBe("spawn");
+    expect(withShortFlag?.forked).toBe(true);
+
+    const plainSpawn = parseSubagentToolCall({
+      toolName: "bash",
+      arguments: {
+        command: 'codev agent spawn --name plain --prompt "fresh task"',
+      },
+      text: "working...",
+    });
+    expect(plainSpawn?.forked).toBe(false);
+  });
+
   it("returns null for regular shell commands", () => {
     expect(
       parseSubagentToolCall({

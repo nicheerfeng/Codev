@@ -33,6 +33,7 @@ export type ParsedSubagentCall = {
   state?: string;
   lastOutcome?: RunOutcome | null;
   summary?: string;
+  forked?: boolean;
   results?: ParsedSubagentResultRow[];
 };
 
@@ -98,6 +99,7 @@ export function parseSubagentToolCall(
     role: extractFlag(command, "--role") ?? null,
     harnessId: extractFlag(command, "--harness"),
     model: extractFlag(command, "--model") ?? null,
+    forked: op === "spawn" && /(?:^|\s)--?fork(?:\s|$)/.test(command),
   };
   if (!out.name && (op === "send" || op === "rename" || op === "stop" || op === "read" || op === "archive")) {
     const afterOp = command.slice((match.index ?? 0) + match[0].length).trim();
@@ -123,6 +125,7 @@ export function parseSubagentToolCall(
       out.lastOutcome = json.lastOutcome as RunOutcome;
     }
     if (typeof json.summary === "string") out.summary = json.summary;
+    if (typeof json.forked === "boolean") out.forked = json.forked;
     if (Array.isArray(json.results)) {
       out.results = json.results
         .filter((r): r is Record<string, unknown> => !!r && typeof r === "object")

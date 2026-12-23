@@ -152,16 +152,95 @@ async fn workspace_session_read_and_manage_respect_switches_and_boundaries() {
     host.detach_or_promote_session(&grandchild).unwrap();
     host.detach_or_promote_session(&peer).unwrap();
 
-    // Subagent fork keeps sibling metadata with _fork suffix.
+    // Subagent fork keeps sibling metadata with _fork suffix and deduplicated numbers.
     host.attach_subagent(&peer, &caller, Some("scout"), Some("research".into()))
         .unwrap();
-    let forked = host.create(&ws.id, "pi", "scout (research) · 分叉").unwrap();
+    let forked = host.create(&ws.id, "pi", "scout · 分叉").unwrap();
     let source_meta = host.view(&peer).unwrap().binding.subagent.unwrap();
     let forked_view = host.attach_forked_subagent(&source_meta, &forked).unwrap();
     let forked_meta = forked_view.binding.subagent.unwrap();
     assert_eq!(forked_meta.agent_name, "scout_fork");
     assert_eq!(forked_meta.origin_parent_session_id, caller);
     assert_eq!(forked_meta.run_seq, 0);
+
+    // Chained fork of a forked subagent stays scout_fork2 (never scout_fork_fork).
+    let forked2 = host.create(&ws.id, "pi", "scout · 分叉*2").unwrap();
+    let forked2_view = host.attach_forked_subagent(&forked_meta, &forked2).unwrap();
+    let forked2_meta = forked2_view.binding.subagent.unwrap();
+    assert_eq!(forked2_meta.agent_name, "scout_fork2");
+
+    // Repeated fork titles collapse into `· 分叉`, `· 分叉*2`, `· 分叉*3`.
+    {
+        use crate::agent_host::session_ops::{next_fork_title, parse_fork_title};
+        assert_eq!(parse_fork_title("任务"), ("任务", 0));
+        assert_eq!(parse_fork_title("任务 · 分叉"), ("任务", 1));
+        assert_eq!(parse_fork_title("任务 · 分叉*3"), ("任务", 3));
+        assert_eq!(parse_fork_title("任务 · 分叉 · 分叉"), ("任务", 2));
+        assert_eq!(parse_fork_title(" · 分叉"), (" · 分叉", 0));
+
+        let peer_binding = host.view(&peer).unwrap().binding;
+        let state = crate::agent_host::bridge::lock(&host.state);
+        assert_eq!(next_fork_title(&state, &peer_binding), "旧线程调研 · 分叉");
+    }
+
+    // Spawned subagent titled "<name> (<role>)" strips redundant (<role>) and deduplicates.
+    let spawned_sub = host.create(&ws.id, "pi", "scout (research)").unwrap();
+    host.update(&spawned_sub, None, |v| {
+        v.binding.title = "scout (research)".into();
+        v.binding.subagent = Some(crate::agent_host::protocol::SubagentMeta {
+            origin_parent_session_id: caller.clone(),
+            root_session_id: caller.clone(),
+            depth: 1,
+            agent_name: "scout".into(),
+            agent_role: Some("research".into()),
+            run_seq: 1,
+            completed_seq: 0,
+            delivered_seq: 0,
+            pending_summary: None,
+            last_request_id: None,
+            last_outcome: None,
+            max_cost_usd: None,
+            promoted: false,
+            adopted: false,
+            trace_id: None,
+        });
+    });
+    assert_eq!(
+        {
+            let spawned_binding = host.view(&spawned_sub).unwrap().binding;
+            let state = crate::agent_host::bridge::lock(&host.state);
+            crate::agent_host::session_ops::next_fork_title(&state, &spawned_binding)
+        },
+        "scout · 分叉*3"
+    );
+
+    let plain = host.create(&ws.id, "pi", "设计方案").unwrap();
+    let plain_binding = host.view(&plain).unwrap().binding;
+    assert_eq!(
+        {
+            let state = crate::agent_host::bridge::lock(&host.state);
+            crate::agent_host::session_ops::next_fork_title(&state, &plain_binding)
+        },
+        "设计方案 · 分叉"
+    );
+    let f1 = host.create(&ws.id, "pi", "设计方案 · 分叉").unwrap();
+    let f1_binding = host.view(&f1).unwrap().binding;
+    assert_eq!(
+        {
+            let state = crate::agent_host::bridge::lock(&host.state);
+            crate::agent_host::session_ops::next_fork_title(&state, &f1_binding)
+        },
+        "设计方案 · 分叉*2"
+    );
+    let legacy = host.create(&ws.id, "pi", "设计方案 · 分叉 · 分叉").unwrap();
+    let legacy_binding = host.view(&legacy).unwrap().binding;
+    assert_eq!(
+        {
+            let state = crate::agent_host::bridge::lock(&host.state);
+            crate::agent_host::session_ops::next_fork_title(&state, &legacy_binding)
+        },
+        "设计方案 · 分叉*3"
+    );
 
     // Strip helper strips <codev-workspace-sessions>.
     assert_eq!(

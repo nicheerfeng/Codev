@@ -30,6 +30,8 @@ pub(super) enum AgentCommand {
         thinking: Option<String>,
         max_cost_usd: Option<f64>,
         request_id: Option<String>,
+        fork: bool,
+        entry_id: Option<String>,
         prompt: String,
     },
     List {
@@ -202,6 +204,14 @@ pub(super) fn parse_cli_request(
                 .and_then(Value::as_f64);
             let mut request_id =
                 stdin_str(&stdin, "requestId").or_else(|| stdin_str(&stdin, "request_id"));
+            let mut fork = stdin
+                .as_ref()
+                .and_then(|v| v.get("fork"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let mut entry_id = stdin_str(&stdin, "entryId")
+                .or_else(|| stdin_str(&stdin, "entry_id"))
+                .or_else(|| stdin_str(&stdin, "forkEntryId"));
             let mut prompt = stdin_str(&stdin, "prompt");
             let mut i = 0;
             while i < rest.len() {
@@ -212,6 +222,11 @@ pub(super) fn parse_cli_request(
                     "--harness" => harness = Some(next_val(rest, &mut i, "--harness")?.into()),
                     "--model" => model = Some(next_val(rest, &mut i, "--model")?.into()),
                     "--thinking" => thinking = Some(next_val(rest, &mut i, "--thinking")?.into()),
+                    "--fork" | "-fork" => fork = true,
+                    "--entry-id" => entry_id = Some(next_val(rest, &mut i, "--entry-id")?.into()),
+                    "--fork-entry" => {
+                        entry_id = Some(next_val(rest, &mut i, "--fork-entry")?.into())
+                    }
                     "--access" => {
                         return Err("--access 已移除：子代理与同 harness 的普通会话拥有相同工具权限，请在 Agent 设置中调整该 harness 的权限".into())
                     }
@@ -232,6 +247,12 @@ pub(super) fn parse_cli_request(
                 }
                 i += 1;
             }
+            let entry_id = entry_id
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if entry_id.is_some() && !fork {
+                return Err("--entry-id 仅可与 --fork 同时使用".into());
+            }
             let name = name
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
@@ -248,6 +269,8 @@ pub(super) fn parse_cli_request(
                 thinking,
                 max_cost_usd,
                 request_id,
+                fork,
+                entry_id,
                 prompt,
             })
         }

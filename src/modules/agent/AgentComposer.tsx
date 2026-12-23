@@ -42,8 +42,6 @@ import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
 import {
-  canAcceptViewportSlot,
-  MAX_AGENT_VIEWPORTS,
   notifyAgent,
   resolveAgentImageSupport,
   useAgentStore,
@@ -594,13 +592,6 @@ export function AgentComposer({ session }: { session: SessionView }) {
             return;
           }
           const state = useAgentStore.getState();
-          if (!canAcceptViewportSlot(state.slots)) {
-            notifyAgent(
-              `最多支持 ${MAX_AGENT_VIEWPORTS} 个视口，请先清空或关闭一个视口后再分叉`,
-              "info",
-            );
-            return;
-          }
           const wasBusy = isBusy(session);
           const view = await state.command<SessionView>(
             "session.fork",
@@ -611,10 +602,12 @@ export function AgentComposer({ session }: { session: SessionView }) {
             sessions: { ...current.sessions, [view.id]: view },
             views: { ...current.views, [view.id]: view },
           }));
-          if (wasBusy) {
-            notifyAgent("已从最近完成的回复分叉新会话", "info");
-          }
-          await useAgentStore.getState().select(view.id);
+          notifyAgent(
+            wasBusy
+              ? `已从最近完成的回复分叉：${view.title}`
+              : `已分叉：${view.title}`,
+            "info",
+          );
           recordPrompt(original.text);
           if (
             useAgentStore.getState().drafts[session.id]?.text === original.text

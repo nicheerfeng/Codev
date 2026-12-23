@@ -25,6 +25,9 @@ pub(super) fn messages(rows: &[Message], wanted: Option<u32>) -> impl DoubleEnde
             if let Some((seq, body)) = text.strip_prefix("<codev-run seq=\"").and_then(|s| s.split_once("\"/>\n")) {
                 current = seq.parse::<u32>().ok();
                 text = body;
+                if wanted.is_some() && current == wanted {
+                    result.clear();
+                }
             }
         }
         if wanted.is_none() || current == wanted {
@@ -156,4 +159,15 @@ fn isolates_turns_and_marks_truncation() {
     assert_eq!(messages(&rows, Some(2)).map(|(_,s)| s).collect::<Vec<_>>(), ["b"]);
     assert_eq!(messages(&rows, Some(1)).count(), 2);
     assert!(clipped(&"中".repeat(20001)).contains("已截断"));
+
+    let forked_rows = [
+        msg("user", tagged(1, "parent-run")),
+        msg("assistant", "parent-reply".into()),
+        msg("user", tagged(1, "grandchild-run")),
+        msg("assistant", "grandchild-reply".into()),
+    ];
+    assert_eq!(
+        messages(&forked_rows, Some(1)).map(|(_, s)| s).collect::<Vec<_>>(),
+        ["grandchild-run", "grandchild-reply"]
+    );
 }
