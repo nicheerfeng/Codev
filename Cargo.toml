@@ -14,8 +14,8 @@ incremental = true
 debug = "line-tables-only"
 
 [profile.release]
-codegen-units = 1
-lto = "fat"
+codegen-units = 16
+lto = "thin"
 opt-level = "s"
 panic = "abort"
 strip = true
@@ -23,4 +23,13 @@ strip = true
 # rust-lang/rust#110536: stripping proc-macro dylibs breaks the dlopen rustc does
 # at compile time on macOS, reported as a bogus E0463. Never shipped, so nothing to strip.
 [profile.release.build-override]
+strip = false
+
+# Optional max-compression release profile for official CI distribution builds.
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+lto = "fat"
+
+[profile.dist.build-override]
 strip = false
