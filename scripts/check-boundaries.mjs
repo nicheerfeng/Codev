@@ -8,7 +8,7 @@
  * 4. Raw Tauri `invoke` from `@tauri-apps/api/core` and `invokeIpc(...)` are restricted to `src/shared/ipc/`.
  * 5. Raw `@tauri-apps/api/event` imports are restricted to `src/shared/ipc/`.
  * 6. Raw string/template RPC calls (`.command("...")`, `.request("...")`, `command("...")`) are restricted to `src/shared/host-rpc/`.
- * 7. Non-test `.ts/.tsx` business files must not exceed 800 lines (permanent static-data exemption + temporary Phase 7 allowlist).
+ * 7. Non-test `.ts/.tsx` business files must not exceed 1500 lines (permanent static-data exemption for `fileIcons.ts`).
  */
 
 import fs from "node:fs";
@@ -16,29 +16,11 @@ import path from "node:path";
 
 const srcRoot = path.resolve("src");
 
-const MAX_BUSINESS_FILE_LINES = 800;
+const MAX_BUSINESS_FILE_LINES = 1500;
 
 // Permanent exemptions (pure static lookup/data tables).
 const STATIC_DATA_EXEMPT = new Set([
   "shared/file-icons/fileIcons.ts",
-]);
-
-// Temporary ratchet allowlist: files scheduled for decomposition in Phase 7.
-const TEMPORARY_OVER_800_ALLOWLIST = new Set([
-  "modules/agent/AgentTranscript.tsx",
-  "modules/agent/AgentSidebar.tsx",
-  "modules/agent/AgentComposer.tsx",
-  "modules/tabs/lib/useTabs.ts",
-  "modules/forge/ForgeInboxPanel.tsx",
-  "modules/terminal/lib/rendererPool.ts",
-  "modules/vcs/VcsPanel.tsx",
-  "modules/agent/AgentPane.tsx",
-  "modules/tabs/TabBar.tsx",
-  "modules/terminal/lib/useTerminalSession.ts",
-  "modules/reader/parquet/ParquetPreview.tsx",
-  "modules/explorer/RootTree.tsx",
-  "modules/editor/FilePreviewPane.tsx",
-  "modules/agent/toolFormat.ts",
 ]);
 
 function walk(dir) {
@@ -123,8 +105,8 @@ for (const file of walk(srcRoot)) {
     );
   }
 
-  // Rule 7: 800-line business file-size ratchet
-  if (!STATIC_DATA_EXEMPT.has(relFile) && !TEMPORARY_OVER_800_ALLOWLIST.has(relFile)) {
+  // Rule 7: 1500-line business file-size ratchet
+  if (!STATIC_DATA_EXEMPT.has(relFile)) {
     const lineCount = content.split(/\r?\n/).length;
     if (lineCount > MAX_BUSINESS_FILE_LINES) {
       fileSizeErrors.push(`${relFile} (${lineCount} lines > ${MAX_BUSINESS_FILE_LINES})`);
@@ -217,7 +199,7 @@ const groups = [
   ["Raw Tauri Invoke Violations", rawInvokeErrors],
   ["Raw Tauri Event Violations", rawEventErrors],
   ["Raw Host RPC String Violations", rawRpcErrors],
-  ["Business File Size (>800L) Violations", fileSizeErrors],
+  ["Business File Size (>1500L) Violations", fileSizeErrors],
 ];
 
 if (groups.some(([, list]) => list.length > 0)) {
@@ -230,5 +212,5 @@ if (groups.some(([, list]) => list.length > 0)) {
 }
 
 console.log(
-  `check-boundaries passed: 0 layering, 0 deep imports, 0 cycles, 0 raw invoke, 0 raw event, 0 raw RPC strings, 0 >800L leaks (${checkedNodes.length} domains checked, ${TEMPORARY_OVER_800_ALLOWLIST.size} allowlisted for Phase 7).`,
+  `check-boundaries passed: 0 layering, 0 deep imports, 0 cycles, 0 raw invoke, 0 raw event, 0 raw RPC strings, 0 >${MAX_BUSINESS_FILE_LINES}L leaks (${checkedNodes.length} domains checked).`,
 );

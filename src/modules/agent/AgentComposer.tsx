@@ -16,7 +16,6 @@ import { VoiceInputButton } from "@/modules/voice";
 import { BrowserGrantButton, BrowserNotice, resolveBrowserGrantForSend, useThreadBrowser } from "./BrowserControls";
 import { SessionReferences } from "./SessionReferenceChips";
 import {
-  formatSpecialNoticePreview,
   mergeReferences,
   referenceChoices,
   referenceTrigger,
@@ -28,7 +27,6 @@ import {
   base64ImageSrc,
   draftHasPayload,
   prepareAgentImageFromFile,
-  splitUserAttachmentText,
   withAttachmentPrompt,
 } from "./attachments";
 import {
@@ -39,8 +37,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
-import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
-import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
 import {
   notifyAgent,
   resolveAgentImageSupport,
@@ -60,6 +56,7 @@ import {
   type SessionView,
 } from "./types";
 import "./agent.css";
+import { AgentComposerQueue } from "./AgentComposerQueue";
 import { HOST_OPS } from "@/shared/host-rpc";
 
 type Skill = {
@@ -803,134 +800,14 @@ export function AgentComposer({
             </span>
           </div>
         )}
-      {!!session.queue.length && (
-        <div className="agent-queue-card" data-testid="agent-queue-card">
-          <div className="agent-queue-head">
-            <span>
-              {session.queuePaused ? "发送已暂停" : "待发送"} ·{" "}
-              {session.queue.length}
-            </span>
-            <div className="agent-queue-head-actions">
-              {!busy && (
-                <button
-                  type="button"
-                  className="agent-queue-head-btn"
-                  onClick={() => void action("session.queue.flush")}
-                >
-                  继续发送
-                </button>
-              )}
-              <button
-                type="button"
-                className="agent-queue-head-btn"
-                onClick={() => void action("session.queue.clear")}
-              >
-                清空
-              </button>
-            </div>
-          </div>
-          {session.queue.map((item, idx) => {
-            const firstImage = item.images?.[0];
-            const firstImagePayload =
-              firstImage?.thumbnailData || firstImage?.data;
-            return (
-              <div
-                className="agent-queue-row"
-                key={item.id || `${idx}:${item.text.slice(0, 80)}`}
-              >
-                {firstImagePayload && firstImage?.mimeType && (
-                  <img
-                    className="agent-queue-thumb"
-                    src={base64ImageSrc(firstImagePayload, firstImage.mimeType)}
-                    alt="待发送图片"
-                  />
-                )}
-                <div className="agent-queue-text">
-                  {item.steer && (
-                    <span className="agent-queue-badge">插队</span>
-                  )}
-                  <span>
-                    {item.sessionRefs?.map((r) => `@${r.title} `)}
-                    {(() => {
-                      const parsed = splitReferences(item.text);
-                      return (
-                        formatSpecialNoticePreview(parsed) ||
-                        parsed.text ||
-                        (item.imageCount ? `图片附件 (${item.imageCount})` : "")
-                      );
-                    })()}
-                  </span>
-                </div>
-                <div className="agent-queue-actions">
-                  <button
-                    type="button"
-                    title="插队优先发送"
-                    aria-label="插队优先发送"
-                    disabled={
-                      session.state === "stopping" ||
-                      Boolean(item.steer && idx === 0 && !busy)
-                    }
-                    onClick={() =>
-                      void action("session.queue.steer", {
-                        id: item.id,
-                        index: idx,
-                      })
-                    }
-                  >
-                    <HugeiconsIcon icon={ArrowUp01Icon} size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    title="退回输入框编辑"
-                    aria-label="退回输入框编辑"
-                    onClick={() => {
-                      const state = useAgentStore.getState();
-                      void state
-                        .command<{ text: string; images: AgentImage[] }>(
-                          HOST_OPS.sessionQueueTake,
-                          { id: item.id, index: idx },
-                          session.id,
-                        )
-                        .then((entry) => {
-                          const parsed = splitReferences(entry.text);
-                          const { body, attachments } = splitUserAttachmentText(parsed.text);
-                          const current =
-                            useAgentStore.getState().drafts[session.id] ??
-                            EMPTY;
-                          update({
-                            text: [current.text, body]
-                              .filter(Boolean)
-                              .join("\n"),
-                            sessionRefs: mergeReferences(current.sessionRefs, parsed.refs),
-                            files: [...(current.files ?? []), ...attachments],
-                            images: [...current.images, ...entry.images],
-                          });
-                          input.current?.focus();
-                        })
-                        .catch(report);
-                    }}
-                  >
-                    <HugeiconsIcon icon={PencilEdit01Icon} size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    title="删除待发送消息"
-                    aria-label="删除待发送消息"
-                    onClick={() =>
-                      void action("session.queue.remove", {
-                        id: item.id,
-                        index: idx,
-                      })
-                    }
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} size={13} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <AgentComposerQueue
+        session={session}
+        busy={busy}
+        inputRef={input}
+        onAction={action}
+        onUpdateDraft={update}
+        onReport={report}
+      />
       {(() => {
         if (!session.statuses) return null;
         const items = Object.entries(session.statuses)

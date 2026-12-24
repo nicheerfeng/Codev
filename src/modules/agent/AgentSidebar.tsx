@@ -1,6 +1,6 @@
 import { useT } from "@/lib/i18n";
 import { useShallow } from "zustand/react/shallow";
-import { STORAGE_KEYS, readJson, writeJson } from "@/lib/clientStorage";
+import { writeJson } from "@/lib/clientStorage";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   useEffect,
@@ -10,7 +10,6 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   ContextMenu,
@@ -27,13 +26,6 @@ import {
   COMPACT_ITEM,
   writeClipboardText,
 } from "@/shared/ui-primitives";
-import { SessionContextMenuContent } from "./SessionContextMenu";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
@@ -48,7 +40,6 @@ import {
   sortSessionsNaturally,
   type SessionManualAnchors,
 } from "@/modules/agent/sidebarOrder";
-import { BotAvatar } from "./bot/BotAvatar";
 import { sortSessionsWithBotsPinned, useBotStore } from "./bot/store";
 import type { BotBinding } from "./bot/types";
 import {
@@ -63,7 +54,6 @@ import {
   useAgentProjectColorSyncEnabled,
 } from "./projectColors";
 import {
-  type AgentOrganization,
   assignAgentProjectGroup,
   dissolveAgentGroup,
   getVisibleAgentGroups,
@@ -71,7 +61,6 @@ import {
   normalizeAgentOrganization,
   reorderAgentGroups,
   resolveAgentProjectGroupId,
-  upsertAgentGroup,
 } from "./projectGroups";
 import {
   pushAgentOrganization,
@@ -83,67 +72,29 @@ import {
 } from "./store";
 import { ArchivedSessionsSection } from "./ArchivedSessionsSection";
 import { HarnessIcon } from "./HarnessIcon";
-import { SubagentChildList, SubagentParentCapsule } from "./SubagentTree";
 import {
   isBusy,
   isChatWorkspace,
-  statusLabel,
   type SessionSummary,
 } from "./types";
 import { HOST_OPS } from "@/shared/host-rpc";
-
-const WS_ORDER_KEY = STORAGE_KEYS.agentWorkspaceOrder;
-const SESSION_ANCHORS_KEY = STORAGE_KEYS.agentSessionManualOrder;
-const ORGANIZATION_KEY = STORAGE_KEYS.agentProjectOrganization;
-const CHAT_GROUP_ID = "__chat__";
-const SESSION_PAGE = 5;
-const SESSION_MORE = 50;
-
-type Organization = AgentOrganization;
-
-function readOrganization(): Organization {
-  return normalizeAgentOrganization(
-    readJson<Record<string, unknown>>(ORGANIZATION_KEY, {}),
-  );
-}
-
-function readOrder(key: string): string[] {
-  const raw = readJson<unknown>(key, []);
-  return Array.isArray(raw)
-    ? raw.filter((v): v is string => typeof v === "string")
-    : [];
-}
-
-function readSessionAnchors(key: string): SessionManualAnchors {
-  const raw = readJson<unknown>(key, {});
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const result: SessionManualAnchors = {};
-  for (const [id, entry] of Object.entries(raw)) {
-    if (
-      entry &&
-      typeof entry === "object" &&
-      typeof (entry as { sortTime?: unknown }).sortTime === "number" &&
-      Number.isFinite((entry as { sortTime: number }).sortTime) &&
-      typeof (entry as { baseUpdatedAt?: unknown }).baseUpdatedAt ===
-        "number" &&
-      Number.isFinite((entry as { baseUpdatedAt: number }).baseUpdatedAt)
-    ) {
-      result[id] = {
-        sortTime: (entry as { sortTime: number }).sortTime,
-        baseUpdatedAt: (entry as { baseUpdatedAt: number }).baseUpdatedAt,
-      };
-    }
-  }
-  return result;
-}
-
-function saveSessionAnchors(key: string, anchors: SessionManualAnchors) {
-  writeJson(key, anchors);
-}
-
-function saveOrder(key: string, order: string[]) {
-  writeJson(key, order);
-}
+import { AgentSidebarChatSection } from "./AgentSidebarChatSection";
+import { AgentSidebarDialogs } from "./AgentSidebarDialogs";
+import { AgentSidebarSessionRow } from "./AgentSidebarSessionRow";
+import {
+  CHAT_GROUP_ID,
+  ORGANIZATION_KEY,
+  readOrder,
+  readOrganization,
+  readSessionAnchors,
+  saveOrder,
+  saveSessionAnchors,
+  SESSION_ANCHORS_KEY,
+  SESSION_MORE,
+  SESSION_PAGE,
+  WS_ORDER_KEY,
+  type Organization,
+} from "./AgentSidebarStorage";
 
 export function AgentSidebar({
   onAdd,
@@ -940,180 +891,55 @@ export function AgentSidebar({
   };
 
   const slots = useAgentStore((s) => s.slots);
-  const renderSessionRow = (session: SessionSummary) => {
-    const liveSession = views[session.id] ?? session;
-    const boundBot = botsBySessionId.get(session.id);
-    const displayTitle = boundBot?.displayName ?? session.title;
-    const childList = childrenByParent.get(session.id) ?? [];
-    const subagentsExpanded = !!expandedSubagents[session.id];
-    return (
-      <div key={session.id}>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <div
-            className={`agent-session-row ${session.id === selected ? "is-selected" : ""} ${dropTarget?.kind === "session" && dropTarget.id === session.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
-            data-agent-session-row={session.id}
-            onContextMenu={() => {
-              if (selectTimer.current) clearTimeout(selectTimer.current);
-              selectTimer.current = null;
-            }}
-          >
-            {renaming === session.id ? (
-              <form
-                className="flex min-w-0 flex-1"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  finishRename(session);
-                }}
-              >
-                <Input
-                  autoFocus
-                  aria-label="重命名会话"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  onBlur={() => finishRename(session)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setRenaming(null);
-                  }}
-                  className="h-6 text-xs!"
-                />
-              </form>
-            ) : (
-              <button
-                type="button"
-                className="agent-session-select"
-                onPointerDown={(e) =>
-                  startPointerReorder(e, "session", session.id)
-                }
-                onPointerMove={movePointerReorder}
-                onPointerUp={endPointerReorder}
-                onPointerCancel={cancelPointerReorder}
-                onLostPointerCapture={cancelPointerReorder}
-                onDoubleClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (selectTimer.current) clearTimeout(selectTimer.current);
-                  selectTimer.current = null;
-                  setRenaming(session.id);
-                  setName(displayTitle);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "F2") {
-                    e.preventDefault();
-                    if (selectTimer.current) clearTimeout(selectTimer.current);
-                    selectTimer.current = null;
-                    setRenaming(session.id);
-                    setName(displayTitle);
-                  }
-                }}
-                onClick={() => {
-                  if (suppressClick.current) {
-                    suppressClick.current = false;
-                    return;
-                  }
-                  if (selectTimer.current) clearTimeout(selectTimer.current);
-                  selectTimer.current = setTimeout(() => {
-                    selectTimer.current = null;
-                    choose(session);
-                  }, 220);
-                }}
-                title={`${displayTitle}${boundBot ? (boundBot.role === "chief" ? " · 全局总管家（永久置顶，不可删除）" : " · 项目 Bot（永久置顶，不可删除）") : ""}\n${harnesses.find((h) => h.id === session.harnessId)?.displayName ?? session.harnessId} · ${statusLabel(liveSession.state)}\n可拖拽排序或拖入视口；双击或 F2 重命名`}
-              >
-                <span
-                  role="img"
-                  aria-label={
-                    views[session.id]?.pendingRequests?.length
-                      ? "等待输入"
-                      : isBusy(liveSession)
-                        ? "运行中"
-                        : unread.includes(session.id)
-                          ? "已完成，待查看"
-                          : "就绪"
-                  }
-                  className={`agent-state-dot ${views[session.id]?.pendingRequests?.length ? "is-waiting" : isBusy(liveSession) ? "is-working" : unread.includes(session.id) ? "is-unread" : ""}`}
-                />
-                {boundBot ? (
-                  <BotAvatar avatar={boundBot.avatar} size={15} />
-                ) : (
-                  <HarnessIcon
-                    harnessId={session.harnessId}
-                    harness={harnesses.find((h) => h.id === session.harnessId)}
-                    readOnly={session.readOnly}
-                    size={14}
-                  />
-                )}
-                <span className="min-w-0 flex-1 truncate">
-                  {!boundBot && session.pinned ? "· " : ""}
-                  {displayTitle || "新会话"}
-                </span>
-                {boundBot && (
-                  <span
-                    className={`bot-sidebar-badge ${boundBot.role === "chief" ? "is-chief" : ""}`}
-                  >
-                    {boundBot.role === "chief" ? "总管家" : "Bot"}
-                  </span>
-                )}
-              </button>
-            )}
-            {renaming !== session.id && (session.unreadMail ?? 0) > 0 && (
-              <span
-                title={`${session.unreadMail} 条未读邮件`}
-                className="mr-1 shrink-0 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] leading-none text-sky-600 dark:text-sky-400 tabular-nums"
-              >
-                ✉ {session.unreadMail}
-              </span>
-            )}
-            {renaming !== session.id && childList.length > 0 && (
-              <SubagentParentCapsule
-                childrenSessions={childList}
-                views={views}
-                expanded={subagentsExpanded}
-                onToggle={() =>
-                  setExpandedSubagents((cur) => ({
-                    ...cur,
-                    [session.id]: !cur[session.id],
-                  }))
-                }
-              />
-            )}
-          </div>
-        </ContextMenuTrigger>
-        <SessionContextMenuContent
-          session={session}
-          liveSession={liveSession}
-          harnesses={harnesses}
-          mobile={mobile}
-          onRenameStart={() => {
-            setRenaming(session.id);
-            setName(displayTitle);
-          }}
-          onForked={(view) => {
-            if (view.subagent?.originParentSessionId === session.id) {
-              setExpandedSubagents((cur) => ({ ...cur, [session.id]: true }));
-            }
-          }}
-        />
-      </ContextMenu>
-      {subagentsExpanded && childList.length > 0 && (
-        <SubagentChildList
-          childrenSessions={childList}
-          childrenByParent={childrenByParent}
-          views={views}
-          harnesses={harnesses}
-          selected={selected}
-          slots={slots}
-          mobile={mobile}
-          onOpen={(childId) => {
-            void useAgentStore
-              .getState()
-              .select(childId)
-              .catch((err) => useAgentStore.getState().report(err));
-          }}
-        />
-      )}
-      </div>
-    );
-  };
+  const renderSessionRow = (session: SessionSummary) => (
+    <AgentSidebarSessionRow
+      key={session.id}
+      session={session}
+      liveSession={views[session.id] ?? session}
+      boundBot={botsBySessionId.get(session.id)}
+      childList={childrenByParent.get(session.id) ?? []}
+      childrenByParent={childrenByParent}
+      subagentsExpanded={!!expandedSubagents[session.id]}
+      onToggleSubagents={() =>
+        setExpandedSubagents((cur) => ({
+          ...cur,
+          [session.id]: !cur[session.id],
+        }))
+      }
+      onExpandSubagents={() =>
+        setExpandedSubagents((cur) => ({ ...cur, [session.id]: true }))
+      }
+      views={views}
+      harnesses={harnesses}
+      selected={selected}
+      slots={slots}
+      unread={unread}
+      mobile={mobile}
+      dropClass={
+        dropTarget?.kind === "session" && dropTarget.id === session.id
+          ? dropTarget.after
+            ? "agent-drop-after"
+            : "agent-drop-before"
+          : ""
+      }
+      renaming={renaming === session.id}
+      renameValue={name}
+      onRenameChange={setName}
+      onRenameStart={(initial) => {
+        setRenaming(session.id);
+        setName(initial);
+      }}
+      onRenameCancel={() => setRenaming(null)}
+      onRenameSubmit={() => finishRename(session)}
+      selectTimerRef={selectTimer}
+      suppressClickRef={suppressClick}
+      onChoose={choose}
+      onPointerDown={(e) => startPointerReorder(e, "session", session.id)}
+      onPointerMove={movePointerReorder}
+      onPointerUp={endPointerReorder}
+      onPointerCancel={cancelPointerReorder}
+    />
+  );
 
   return (
     <aside className="agent-sidebar">
@@ -1573,113 +1399,35 @@ export function AgentSidebar({
         {!workspaces.some((w) => !isChatWorkspace(w)) && (
           <div className="agent-sidebar-empty">点击上方文件夹图标添加工作目录。</div>
         )}
-        <section className="agent-project-group" data-agent-chat-section="">
-          <ContextMenu>
-            <ContextMenuTrigger asChild>
-              <div
-                className={`agent-sidebar-root agent-chat-heading ${!chatOpen && hasActiveChat ? "is-live" : ""}`}
-              >
-                <button
-                  type="button"
-                  className="agent-group-toggle"
-                  aria-expanded={!collapsedGroups.includes(CHAT_GROUP_ID)}
-                  onClick={() =>
-                    setCollapsedGroups((current) =>
-                      current.includes(CHAT_GROUP_ID)
-                        ? current.filter((id) => id !== CHAT_GROUP_ID)
-                        : [...current, CHAT_GROUP_ID],
-                    )
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={
-                      collapsedGroups.includes(CHAT_GROUP_ID)
-                        ? ArrowRight01Icon
-                        : ArrowDown01Icon
-                    }
-                    size={12}
-                  />
-                  <span className="truncate">聊天</span>
-                  {!chatOpen && hasActiveChat && (
-                    <span
-                      role="img"
-                      aria-label="聊天运行中"
-                      className="agent-state-dot is-working agent-project-activity"
-                    />
-                  )}
-                </button>
-                <div className="agent-project-actions">
-                  {quickHarnesses.map((id) => {
-                    const harness = harnesses.find((item) => item.id === id);
-                    if (!harness || (harness.capabilities.installableInApp && !harness.installed))
-                      return null;
-                    return (
-                      <button
-                        type="button"
-                        key={id}
-                        disabled={creating}
-                        title={`使用 ${harness.displayName} 新建聊天`}
-                        aria-label={`使用 ${harness.displayName} 新建聊天`}
-                        onClick={() => startChatSession(id)}
-                      >
-                        <HarnessIcon harnessId={id} harness={harness} />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </ContextMenuTrigger>
-            <ContextMenuContent className={COMPACT_CONTENT}>
-              {harnesses.map((harness) => (
-                <ContextMenuItem
-                  key={harness.id}
-                  className={COMPACT_ITEM}
-                  disabled={
-                    creating ||
-                    (mobile && harness.capabilities.installableInApp && !harness.installed)
-                  }
-                  onSelect={() => {
-                    if (harness.capabilities.installableInApp && !harness.installed)
-                      onPiRustSettings?.();
-                    else startChatSession(harness.id);
-                  }}
-                >
-                  <HarnessIcon harnessId={harness.id} harness={harness} />
-                  {harness.capabilities.installableInApp && !harness.installed
-                    ? mobile
-                      ? `配置 ${harness.displayName}（需桌面端安装）`
-                      : `配置 ${harness.displayName}`
-                    : `使用 ${harness.displayName} 新建聊天`}
-                </ContextMenuItem>
-              ))}
-            </ContextMenuContent>
-          </ContextMenu>
-          {chatOpen && (
-            <>
-              {!chatRows.length && (
-                <p className="agent-sidebar-empty">
-                  {search ? "暂无匹配聊天" : "暂无聊天，悬停选择代理开始"}
-                </p>
-              )}
-              {chatVisible.map(renderSessionRow)}
-              {chatRows.length > chatVisible.length && (
-                <button
-                  type="button"
-                  className="agent-sidebar-empty"
-                  onClick={() =>
-                    setLimits((s) => ({
-                      ...s,
-                      [CHAT_GROUP_ID]:
-                        (s[CHAT_GROUP_ID] ?? SESSION_PAGE) + SESSION_MORE,
-                    }))
-                  }
-                >
-                  显示更多（{chatRows.length - chatVisible.length}）
-                </button>
-              )}
-            </>
-          )}
-        </section>
+        <AgentSidebarChatSection
+          collapsed={collapsedGroups.includes(CHAT_GROUP_ID)}
+          onToggleCollapse={() =>
+            setCollapsedGroups((current) =>
+              current.includes(CHAT_GROUP_ID)
+                ? current.filter((id) => id !== CHAT_GROUP_ID)
+                : [...current, CHAT_GROUP_ID],
+            )
+          }
+          chatOpen={chatOpen}
+          hasActiveChat={hasActiveChat}
+          quickHarnesses={quickHarnesses}
+          harnesses={harnesses}
+          creating={creating}
+          mobile={mobile}
+          search={search}
+          chatRows={chatRows}
+          chatVisible={chatVisible}
+          renderSessionRow={renderSessionRow}
+          onStartChatSession={startChatSession}
+          onPiRustSettings={onPiRustSettings}
+          onShowMore={() =>
+            setLimits((s) => ({
+              ...s,
+              [CHAT_GROUP_ID]:
+                (s[CHAT_GROUP_ID] ?? SESSION_PAGE) + SESSION_MORE,
+            }))
+          }
+        />
         <ArchivedSessionsSection
           archive={archive}
           onToggleArchive={() => setArchive(!archive)}
@@ -1697,83 +1445,15 @@ export function AgentSidebar({
           onDelete={(sessionId) => command(HOST_OPS.sessionDelete, {}, sessionId)}
         />
       </div>
-      <Dialog
-        open={!!removeTarget}
-        onOpenChange={(open) => {
-          if (!open) setRemoveTarget(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-sm" showCloseButton={false}>
-          <DialogTitle>移除项目“{removeTarget?.title}”？</DialogTitle>
-          <DialogDescription>
-            仅从 Agent 侧边栏移除该项目，不会删除本地目录或任何会话文件。
-          </DialogDescription>
-          <div className="mt-2 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setRemoveTarget(null)}
-            >
-              取消
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={confirmRemoveWorkspace}
-            >
-              仅移除
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={!!groupEdit}
-        onOpenChange={(open) => {
-          if (!open) setGroupEdit(null);
-        }}
-      >
-        <DialogContent showCloseButton={false}>
-          <DialogTitle>
-            {organization.groups.some((group) => group.id === groupEdit?.id)
-              ? "重命名组"
-              : "新建组"}
-          </DialogTitle>
-          <DialogDescription>将项目整理到组中。</DialogDescription>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!groupEdit?.name.trim()) return;
-              const value = { ...groupEdit, name: groupEdit.name.trim() };
-              updateOrganization(upsertAgentGroup(organization, value));
-              setGroupEdit(null);
-            }}
-          >
-            <Input
-              autoFocus
-              aria-label="组名称"
-              value={groupEdit?.name ?? ""}
-              onChange={(event) =>
-                setGroupEdit((current) =>
-                  current ? { ...current, name: event.target.value } : current,
-                )
-              }
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setGroupEdit(null)}
-              >
-                取消
-              </Button>
-              <Button type="submit" disabled={!groupEdit?.name.trim()}>
-                保存
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <AgentSidebarDialogs
+        removeTarget={removeTarget}
+        onCloseRemove={() => setRemoveTarget(null)}
+        onConfirmRemove={confirmRemoveWorkspace}
+        groupEdit={groupEdit}
+        onChangeGroupEdit={setGroupEdit}
+        organization={organization}
+        onUpdateOrganization={updateOrganization}
+      />
     </aside>
   );
 }
