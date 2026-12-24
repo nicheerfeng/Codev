@@ -66,23 +66,6 @@ impl Host {
                         .ok_or("Bot 不存在")?;
                     let mut actor_cfg = actor.parsed_config();
                     let mut hb_changed = false;
-                    if let Some(raw_auto) = payload.get("autoHandoff") {
-                        actor_cfg.auto_handoff = if raw_auto.is_null() {
-                            None
-                        } else {
-                            raw_auto.as_bool()
-                        };
-                    }
-                    if let Some(raw_thresh) = payload.get("handoffThresholdPercent") {
-                        actor_cfg.handoff_threshold_percent = if raw_thresh.is_null() {
-                            None
-                        } else {
-                            raw_thresh
-                                .as_u64()
-                                .and_then(|v| u8::try_from(v.min(255)).ok())
-                                .map(super::handoff::clamp_handoff_threshold)
-                        };
-                    }
                     if let Some(raw_hb) = payload.get("heartbeatIntervalMins") {
                         hb_changed = true;
                         actor_cfg.heartbeat_interval_mins = if raw_hb.is_null() {

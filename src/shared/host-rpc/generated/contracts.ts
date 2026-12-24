@@ -79,7 +79,7 @@ createdAt: number, rawKind: string, sourceEventId: string | null, };
 
 export type PendingRequest = { id: string, kind: string, title: string, message: string, options: Array<string | { optionId: string; name: string; kind?: string }>, defaultValue: string, };
 
-export type BotActorConfig = { autoHandoff: boolean | null, handoffThresholdPercent: number | null, heartbeatIntervalMins: number | null, };
+export type BotActorConfig = { heartbeatIntervalMins: number | null, };
 
 export type BotActorRow = { id: string, role: string, workspaceId: string, displayName: string, customName: boolean, avatar: string, homeDir: string, activeSessionId: string, preferredHarness: string | null, preferredModel: string | null, rotationEpoch: number, configJson: string, createdAt: number, updatedAt: number, };
 

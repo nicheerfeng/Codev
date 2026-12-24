@@ -107,22 +107,14 @@ impl Host {
         }
     }
 
-    /// Check if `session_id` is an active Bot session that just reached its effective auto-handoff threshold.
+    /// Check if `session_id` is an active Bot session that just reached the global auto-handoff threshold.
     pub(crate) fn try_begin_auto_handoff(&self, session_id: &str) -> Option<String> {
         let cfg = self.bot_config();
-        if !cfg.enabled {
+        if !cfg.enabled || !cfg.auto_handoff {
             return None;
         }
         let actor = self.find_bot_actor_by_session(session_id)?;
-        let actor_cfg = actor.parsed_config();
-        let effective_auto = actor_cfg.auto_handoff.unwrap_or(cfg.auto_handoff);
-        if !effective_auto {
-            return None;
-        }
-        let effective_threshold = actor_cfg
-            .handoff_threshold_percent
-            .unwrap_or(cfg.handoff_threshold_percent);
-        let threshold = f64::from(clamp_handoff_threshold(effective_threshold));
+        let threshold = f64::from(clamp_handoff_threshold(cfg.handoff_threshold_percent));
         let view = self.view(session_id).ok()?;
         if view.busy() || view.error.is_some() {
             return None;
@@ -441,12 +433,7 @@ impl Host {
                 let pct_str = old_context_percent
                     .map(|p| format!("（{}%）", p.round() as u32))
                     .unwrap_or_default();
-                let thresh = clamp_handoff_threshold(
-                    actor
-                        .parsed_config()
-                        .handoff_threshold_percent
-                        .unwrap_or(self.bot_config().handoff_threshold_percent),
-                );
+                let thresh = clamp_handoff_threshold(self.bot_config().handoff_threshold_percent);
                 format!(
                     "上一段对话上下文已达 {thresh}% 阈值{pct_str}，已自动整理交接摘要并开启新对话，直接继续提问即可。"
                 )

@@ -24,7 +24,6 @@ import {
   mapBlackboardRow,
   mapInboxRow,
   parseBotMentions,
-  resolveEffectiveBotHandoff,
   sortSessionsWithBotsPinned,
 } from "./helpers";
 import type {
@@ -60,7 +59,6 @@ export {
   defaultBotHomeDir,
   defaultBotName,
   parseBotMentions,
-  resolveEffectiveBotHandoff,
   sortSessionsWithBotsPinned,
 };
 

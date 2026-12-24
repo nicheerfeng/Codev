@@ -32,7 +32,6 @@ import { computeBotHealth, filterBotCronJobs, type BotHealthLevel } from "./botH
 import {
   CHIEF_BOT_ID,
   parseBotMentions,
-  resolveEffectiveBotHandoff,
   useBotStore,
 } from "./store";
 import type { BotActorConfig, BotBinding } from "./types";
@@ -162,18 +161,14 @@ export function BotChatPanel({
     [inbox, activeBot],
   );
 
-  const effectiveHandoff = useMemo(
-    () => resolveEffectiveBotHandoff(activeBot, botConfig),
-    [activeBot, botConfig],
-  );
   const sessionError = activeView?.error ?? activeSummary?.error ?? null;
   const health = useMemo(
     () =>
       computeBotHealth({
         activeBot,
         contextPercent,
-        handoffThresholdPercent: effectiveHandoff.thresholdPercent,
-        autoHandoff: effectiveHandoff.autoHandoff,
+        handoffThresholdPercent: botConfig.handoffThresholdPercent,
+        autoHandoff: botConfig.autoHandoff,
         pendingCount,
         hasSessionError: Boolean(sessionError),
         sessionErrorMessage: sessionError,
@@ -183,8 +178,8 @@ export function BotChatPanel({
     [
       activeBot,
       contextPercent,
-      effectiveHandoff.thresholdPercent,
-      effectiveHandoff.autoHandoff,
+      botConfig.handoffThresholdPercent,
+      botConfig.autoHandoff,
       pendingCount,
       sessionError,
       botInboxItems,

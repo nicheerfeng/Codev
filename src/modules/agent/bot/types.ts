@@ -9,8 +9,6 @@ export type BotAvatarKey =
   | "shield";
 
 export interface BotActorConfig {
-  autoHandoff?: boolean | null;
-  handoffThresholdPercent?: number | null;
   heartbeatIntervalMins?: number | null;
 }
 

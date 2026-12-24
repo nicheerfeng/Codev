@@ -8,7 +8,6 @@ import type {
   BotAvatarKey,
   BotBinding,
   BotConfig,
-  BotHostConfig,
   BotOrbMood,
   BotRole,
   InboxItem,
@@ -85,18 +84,6 @@ function parseActorConfig(raw: unknown): BotActorConfig {
   }
   if (!obj) return {};
   const config: BotActorConfig = {};
-  if (typeof obj.autoHandoff === "boolean") {
-    config.autoHandoff = obj.autoHandoff;
-  }
-  if (
-    typeof obj.handoffThresholdPercent === "number" &&
-    Number.isFinite(obj.handoffThresholdPercent)
-  ) {
-    config.handoffThresholdPercent = Math.min(
-      95,
-      Math.max(50, Math.round(obj.handoffThresholdPercent)),
-    );
-  }
   if (
     typeof obj.heartbeatIntervalMins === "number" &&
     Number.isFinite(obj.heartbeatIntervalMins) &&
@@ -108,26 +95,6 @@ function parseActorConfig(raw: unknown): BotActorConfig {
     );
   }
   return config;
-}
-
-export function resolveEffectiveBotHandoff(
-  bot: BotBinding | null,
-  globalCfg: Pick<BotHostConfig, "autoHandoff" | "handoffThresholdPercent">,
-): {
-  autoHandoff: boolean;
-  thresholdPercent: number;
-  isCustom: boolean;
-} {
-  const actorCfg = bot?.config ?? {};
-  const hasCustomAuto = typeof actorCfg.autoHandoff === "boolean";
-  const hasCustomThreshold = typeof actorCfg.handoffThresholdPercent === "number";
-  return {
-    autoHandoff: hasCustomAuto ? (actorCfg.autoHandoff as boolean) : globalCfg.autoHandoff,
-    thresholdPercent: hasCustomThreshold
-      ? (actorCfg.handoffThresholdPercent as number)
-      : globalCfg.handoffThresholdPercent,
-    isCustom: hasCustomAuto || hasCustomThreshold,
-  };
 }
 
 export function mapActorRow(row: Record<string, unknown>): BotBinding {

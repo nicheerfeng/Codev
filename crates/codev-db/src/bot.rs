@@ -68,8 +68,6 @@ fn default_config_json() -> String {
 #[serde(rename_all = "camelCase", default)]
 #[ts(rename_all = "camelCase")]
 pub struct BotActorConfig {
-    pub auto_handoff: Option<bool>,
-    pub handoff_threshold_percent: Option<u8>,
     pub heartbeat_interval_mins: Option<u32>,
 }
 
@@ -382,8 +380,6 @@ mod tests {
         let conn = open_connection(dir.path()).unwrap();
         let mut actor = sample_actor("bot:ws1", "project", "ws1", "s1");
         actor.config_json = serde_json::to_string(&BotActorConfig {
-            auto_handoff: Some(false),
-            handoff_threshold_percent: Some(85),
             heartbeat_interval_mins: Some(30),
         })
         .unwrap();
@@ -392,9 +388,18 @@ mod tests {
         assert_eq!(
             loaded.parsed_config(),
             BotActorConfig {
-                auto_handoff: Some(false),
-                handoff_threshold_percent: Some(85),
                 heartbeat_interval_mins: Some(30),
+            }
+        );
+
+        // Legacy per-bot handoff fields stored in older DBs must be ignored cleanly.
+        actor.config_json =
+            r#"{"autoHandoff":false,"handoffThresholdPercent":85,"heartbeatIntervalMins":15}"#
+                .into();
+        assert_eq!(
+            actor.parsed_config(),
+            BotActorConfig {
+                heartbeat_interval_mins: Some(15),
             }
         );
     }

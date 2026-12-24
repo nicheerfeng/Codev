@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ScheduleRow } from "@/shared/host-rpc";
 import { computeBotHealth, filterBotCronJobs } from "./botHealth";
-import { mapActorRow, resolveEffectiveBotHandoff } from "./helpers";
+import { mapActorRow } from "./helpers";
 import type { BotBinding, InboxItem } from "./types";
 
 const sampleBot: BotBinding = {
@@ -151,16 +151,8 @@ describe("computeBotHealth", () => {
   });
 });
 
-describe("resolveEffectiveBotHandoff & mapActorRow", () => {
-  it("inherits global defaults when per-bot config is empty", () => {
-    const eff = resolveEffectiveBotHandoff(sampleBot, {
-      autoHandoff: true,
-      handoffThresholdPercent: 70,
-    });
-    expect(eff).toEqual({ autoHandoff: true, thresholdPercent: 70, isCustom: false });
-  });
-
-  it("parses configJson and overrides global defaults per bot", () => {
+describe("mapActorRow", () => {
+  it("parses heartbeatIntervalMins and ignores legacy per-bot handoff overrides", () => {
     const mapped = mapActorRow({
       id: "bot:ws-a",
       role: "project",
@@ -174,14 +166,7 @@ describe("resolveEffectiveBotHandoff & mapActorRow", () => {
       }),
     });
     expect(mapped.config).toEqual({
-      autoHandoff: false,
-      handoffThresholdPercent: 85,
       heartbeatIntervalMins: 30,
     });
-    const eff = resolveEffectiveBotHandoff(mapped, {
-      autoHandoff: true,
-      handoffThresholdPercent: 70,
-    });
-    expect(eff).toEqual({ autoHandoff: false, thresholdPercent: 85, isCustom: true });
   });
 });

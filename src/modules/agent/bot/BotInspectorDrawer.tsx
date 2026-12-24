@@ -12,7 +12,6 @@ import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import {
   agentClient,
   HOST_OPS,
@@ -20,7 +19,6 @@ import {
   type ScheduleRow,
 } from "@/shared/host-rpc";
 import type { BotHealthStatus } from "./botHealth";
-import { resolveEffectiveBotHandoff } from "./helpers";
 import type { BotActorConfig, BotBinding, BotConfig } from "./types";
 
 const HEARTBEAT_PRESETS: Array<{ label: string; mins: number | null }> = [
@@ -133,8 +131,7 @@ export function BotInspectorDrawer({
   const visual = healthVisual(health.level);
   const clampedPercent =
     contextPercent !== null ? Math.min(100, Math.max(0, Math.round(contextPercent))) : null;
-  const effective = resolveEffectiveBotHandoff(activeBot, botConfig);
-  const threshold = effective.thresholdPercent;
+  const threshold = botConfig.handoffThresholdPercent;
   const currentHeartbeat = activeBot?.config?.heartbeatIntervalMins ?? null;
   const barColor =
     health.level === "error"
@@ -172,6 +169,11 @@ export function BotInspectorDrawer({
             <div className="truncate text-[12px] font-medium">
               {activeBot ? activeBot.displayName : "Bot 详情"}
             </div>
+            {activeBot && (
+              <div className="truncate text-[10px] text-muted-foreground">
+                {activeBot.role === "chief" ? "总管家" : "项目 Bot"} · 班次 #{activeBot.rotationEpoch}
+              </div>
+            )}
           </div>
           <Button
             variant="ghost"
@@ -221,65 +223,14 @@ export function BotInspectorDrawer({
                   <div
                     className="absolute inset-y-0 w-px bg-foreground/45"
                     style={{ left: `${threshold}%` }}
-                    title={`自动交接阈值 ${threshold}%`}
+                    title={`全局自动交接阈值 ${threshold}%`}
                   />
                 </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[11px]">
-                      <span>自动交接</span>
-                      <span className="rounded bg-muted px-1 py-0.25 text-[9.5px] text-muted-foreground">
-                        {effective.isCustom ? "自定义" : "跟随全局"}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      达阈值时整理摘要并开启新对话
-                    </div>
-                  </div>
-                  <Switch
-                    checked={effective.autoHandoff}
-                    onCheckedChange={(checked: boolean) =>
-                      onUpdateBotActorConfig({ autoHandoff: checked })
-                    }
-                  />
-                </div>
-
-                <div className="space-y-1 pt-0.5">
-                  <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
-                    <span>单 Bot 交接阈值</span>
-                    <div className="flex items-center gap-1.5">
-                      {effective.isCustom && (
-                        <button
-                          type="button"
-                          className="text-[10px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                          onClick={() =>
-                            onUpdateBotActorConfig({
-                              autoHandoff: null,
-                              handoffThresholdPercent: null,
-                            })
-                          }
-                        >
-                          恢复全局({botConfig.handoffThresholdPercent}%)
-                        </button>
-                      )}
-                      <span className="font-mono text-foreground">{threshold}%</span>
-                    </div>
-                  </div>
-                  <input
-                    type="range"
-                    min={50}
-                    max={95}
-                    step={5}
-                    value={threshold}
-                    aria-label="单 Bot 自动交接阈值百分比"
-                    className="w-full accent-primary"
-                    onChange={(e) =>
-                      onUpdateBotActorConfig({
-                        handoffThresholdPercent: Number(e.target.value),
-                      })
-                    }
-                  />
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span>全局自动交接</span>
+                  <span>
+                    {botConfig.autoHandoff ? `已开启 · ${threshold}%` : "已关闭"}
+                  </span>
                 </div>
 
                 <Button
@@ -469,27 +420,6 @@ export function BotInspectorDrawer({
                   })}
                 </div>
               )}
-            </section>
-          )}
-
-          {activeBot && (
-            <section className="space-y-1.5 border-t border-border/60 pt-3 text-[10.5px] text-muted-foreground">
-              <div className="font-medium">基础信息与预留</div>
-              <div className="flex items-center justify-between">
-                <span>角色</span>
-                <span className="text-foreground">
-                  {activeBot.role === "chief" ? "总管家" : "项目 Bot"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>当前班次</span>
-                <span className="font-mono text-foreground">
-                  #{activeBot.rotationEpoch}
-                </span>
-              </div>
-              <p className="pt-1 text-[10px] leading-relaxed text-muted-foreground/85">
-                关联技能（Skills）与默认模型偏好将在此处扩展。
-              </p>
             </section>
           )}
         </div>
