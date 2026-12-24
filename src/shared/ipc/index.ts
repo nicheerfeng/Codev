@@ -25,6 +25,7 @@ export {
   botAppearanceImportImage,
   botAppearanceImportPetDir,
   type BotAppearancePack,
+  type BotOrbStatusPayload,
   botAppearancesDir,
   botAppearancesList,
   closeBotFloatWindow,
@@ -36,6 +37,7 @@ export {
   type DbTableSummary,
   focusMainWindowFromBot,
   focusSessionInMainFromBot,
+  getBotOrbStatus,
   githubLatestRelease,
   isBotFloatOpen,
   openBotFloatWindow,
@@ -48,6 +50,7 @@ export {
   setBotFloatExpanded,
   setBotFloatOrbSize,
   setWindowMaterial,
+  syncBotOrbStatus,
 } from "./app";
 export {
   fsAllowAsset,

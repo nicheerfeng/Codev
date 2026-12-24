@@ -4,7 +4,7 @@ export { composeExplorerPathDropTargets, createAgentComposerPathDropTarget, useN
 export { useAgentReminderPreferences } from "./reminders/preferences";
 export { useTaskbarUnreadBadge } from "./reminders/useTaskbarUnreadBadge";
 export { setAgentPanelVisible, subscribeDesktopWindowFocus } from "./reminders/visibility";
-export { flushPendingDraftSave, useAgentStore } from "./store";
+export { disconnectDesktop, flushPendingDraftSave, useAgentStore } from "./store";
 export { BotOrb } from "./bot/BotOrb";
 export { BotWorkspaceView } from "./bot/BotWorkspaceView";
 export {

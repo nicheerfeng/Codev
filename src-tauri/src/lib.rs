@@ -881,6 +881,8 @@ pub fn run() {
             modules::bot_window::set_bot_float_expanded,
             modules::bot_window::set_bot_float_orb_size,
             modules::bot_window::set_bot_float_always_on_top,
+            modules::bot_window::sync_bot_orb_status,
+            modules::bot_window::get_bot_orb_status,
             modules::bot_window::reset_bot_float_position,
             modules::bot_window::close_bot_float_window,
             modules::bot_window::focus_main_window_from_bot,

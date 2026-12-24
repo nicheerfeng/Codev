@@ -1,7 +1,3 @@
-import "../styles/globals.css";
-
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { ThemeProvider } from "@/modules/theme";
 import ReactDOM from "react-dom/client";
 import { BotFloatApp } from "./BotFloatApp";
 
@@ -15,9 +11,5 @@ window.addEventListener("contextmenu", (event) => {
 });
 
 ReactDOM.createRoot(document.getElementById("bot-root") as HTMLElement).render(
-  <ThemeProvider manageWindowMaterial={false}>
-    <TooltipProvider>
-      <BotFloatApp />
-    </TooltipProvider>
-  </ThemeProvider>,
+  <BotFloatApp />,
 );

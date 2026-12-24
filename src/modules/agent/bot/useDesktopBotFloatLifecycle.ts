@@ -6,10 +6,16 @@ import {
   openBotFloatWindow,
   setBotFloatAlwaysOnTop,
   setBotFloatOrbSize,
+  syncBotOrbStatus,
 } from "@/shared/ipc";
 import { useAgentStore } from "../store";
 import { effectiveEntrySize } from "./appearance";
-import { subscribeBotStorageSync, useBotPrototypeStore } from "./store";
+import {
+  computeBotMood,
+  countNeedsYou,
+  subscribeBotStorageSync,
+  useBotPrototypeStore,
+} from "./store";
 
 export interface DesktopBotFloatLifecycleOptions {
   onOpenFile: (path: string) => void;
@@ -19,6 +25,7 @@ export interface DesktopBotFloatLifecycleOptions {
 /**
  * Owns the single unrestricted OS-level `bot-float` window lifecycle on desktop.
  * Keeps `bot-float` alive when main hides to tray, destroys it when disabled/hidden,
+ * pushes lightweight `{ mood, needsYouCount }` scalars so the collapsed orb needs zero WS,
  * persists screen coordinates, and bridges open-file / jump-session / tray toggle events.
  */
 export function useDesktopBotFloatLifecycle({
@@ -27,10 +34,20 @@ export function useDesktopBotFloatLifecycle({
 }: DesktopBotFloatLifecycleOptions): void {
   const hydrated = useBotPrototypeStore((s) => s.hydrated);
   const botConfig = useBotPrototypeStore((s) => s.botConfig);
+  const bots = useBotPrototypeStore((s) => s.bots);
+  const inbox = useBotPrototypeStore((s) => s.inbox);
   const floatPos = useBotPrototypeStore((s) => s.floatPos);
   const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
   const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
   const refreshFromHost = useBotPrototypeStore((s) => s.refreshFromHost);
+  const sessions = useAgentStore((s) => s.sessions);
+  const views = useAgentStore((s) => s.views);
+
+  const needsYouCount = useMemo(() => countNeedsYou(inbox), [inbox]);
+  const mood = useMemo(
+    () => computeBotMood(Object.values(bots), sessions, views, inbox),
+    [bots, sessions, views, inbox],
+  );
 
   const activeEntrySize = useMemo(
     () =>
@@ -47,6 +64,10 @@ export function useDesktopBotFloatLifecycle({
   floatPosRef.current = floatPos;
   const entrySizeRef = useRef(activeEntrySize);
   entrySizeRef.current = activeEntrySize;
+  const moodRef = useRef(mood);
+  moodRef.current = mood;
+  const needsYouRef = useRef(needsYouCount);
+  needsYouRef.current = needsYouCount;
   const onOpenFileRef = useRef(onOpenFile);
   onOpenFileRef.current = onOpenFile;
   const onFocusAgentDockRef = useRef(onFocusAgentDock);
@@ -74,11 +95,18 @@ export function useDesktopBotFloatLifecycle({
         x: floatPosRef.current?.x,
         y: floatPosRef.current?.y,
         focus: false,
-      }).catch(() => {});
+      })
+        .then(() => syncBotOrbStatus(moodRef.current, needsYouRef.current))
+        .catch(() => {});
     } else {
       void closeBotFloatWindow().catch(() => {});
     }
   }, [hydrated, botConfig.enabled, botConfig.orbVisible]);
+
+  useEffect(() => {
+    if (!isTauri() || !hydrated || !botConfig.enabled || !botConfig.orbVisible) return;
+    void syncBotOrbStatus(mood, needsYouCount).catch(() => {});
+  }, [hydrated, botConfig.enabled, botConfig.orbVisible, mood, needsYouCount]);
 
   useEffect(() => {
     if (!isTauri() || !hydrated || !botConfig.enabled || !botConfig.orbVisible) return;
@@ -119,6 +147,10 @@ export function useDesktopBotFloatLifecycle({
         useBotPrototypeStore.getState().setFloatPos(null);
       } else if (event.payload === "hide_orb") {
         useBotPrototypeStore.getState().updateBotConfig({ orbVisible: false });
+      } else if (event.payload === "top_on") {
+        useBotPrototypeStore.getState().updateBotConfig({ alwaysOnTop: true });
+      } else if (event.payload === "top_off") {
+        useBotPrototypeStore.getState().updateBotConfig({ alwaysOnTop: false });
       }
     });
 

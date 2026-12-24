@@ -146,6 +146,22 @@ export function setBotFloatAlwaysOnTop(alwaysOnTop: boolean): Promise<void> {
   return invokeIpc<void>("set_bot_float_always_on_top", { alwaysOnTop });
 }
 
+export interface BotOrbStatusPayload {
+  mood: "idle" | "working" | "alert";
+  needsYouCount: number;
+}
+
+export function syncBotOrbStatus(
+  mood: "idle" | "working" | "alert",
+  needsYouCount: number,
+): Promise<void> {
+  return invokeIpc<void>("sync_bot_orb_status", { mood, needsYouCount });
+}
+
+export function getBotOrbStatus(): Promise<BotOrbStatusPayload> {
+  return invokeIpc<BotOrbStatusPayload>("get_bot_orb_status");
+}
+
 export function resetBotFloatPosition(): Promise<void> {
   return invokeIpc<void>("reset_bot_float_position");
 }

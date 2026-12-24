@@ -8,6 +8,7 @@ const BOT_WINDOW_LABEL: &str = "bot-float";
 const BOT_VISIBILITY_EVENT: &str = "codev:bot-float-visibility";
 const BOT_ACTION_EVENT: &str = "codev:bot-float-action";
 const BOT_MOVED_EVENT: &str = "codev:bot-float-moved";
+const BOT_ORB_STATUS_EVENT: &str = "codev:bot-orb-status";
 const BOT_OPEN_FILE_EVENT: &str = "codev:bot-open-file";
 const BOT_JUMP_SESSION_EVENT: &str = "codev:bot-jump-session";
 const OPEN_BOT_SETTINGS_EVENT: &str = "codev:open-bot-settings";
@@ -18,10 +19,35 @@ const EXPANDED_LOGICAL_H: f64 = 620.0;
 const EDGE_MARGIN_LOGICAL: f64 = 24.0;
 const MONITOR_EDGE_PAD_PHYS: i32 = 8;
 
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotOrbStatusPayload {
+    pub mood: String,
+    pub needs_you_count: u32,
+}
+
+impl Default for BotOrbStatusPayload {
+    fn default() -> Self {
+        Self {
+            mood: "idle".to_string(),
+            needs_you_count: 0,
+        }
+    }
+}
+
+fn normalize_orb_mood(mood: &str) -> String {
+    match mood {
+        "working" => "working".to_string(),
+        "alert" => "alert".to_string(),
+        _ => "idle".to_string(),
+    }
+}
+
 pub struct BotFloatState {
     pub orb_box_logical: Mutex<f64>,
     pub expanded: Mutex<bool>,
     pub always_on_top: Mutex<bool>,
+    pub orb_status: Mutex<BotOrbStatusPayload>,
 }
 
 impl Default for BotFloatState {
@@ -30,6 +56,7 @@ impl Default for BotFloatState {
             orb_box_logical: Mutex::new(DEFAULT_ORB_BOX_LOGICAL),
             expanded: Mutex::new(false),
             always_on_top: Mutex::new(true),
+            orb_status: Mutex::new(BotOrbStatusPayload::default()),
         }
     }
 }
@@ -405,11 +432,9 @@ pub async fn open_bot_float_window(
                 if let Some(w) = handle_for_menu.get_webview_window(BOT_WINDOW_LABEL) {
                     let _ = w.set_always_on_top(next);
                 }
-                let _ = handle_for_menu.emit_to(
-                    BOT_WINDOW_LABEL,
-                    BOT_ACTION_EVENT,
-                    if next { "top_on" } else { "top_off" },
-                );
+                let action = if next { "top_on" } else { "top_off" };
+                let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, action);
+                let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, action);
             }
             "bot-orb:reset_pos" => {
                 snap_to_primary_bottom_right(&handle_for_menu);
@@ -463,6 +488,36 @@ pub async fn set_bot_float_always_on_top(
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// 从主窗口推送精简的悬浮球状态标量（mood 与待拍板计数），让收起态无需建立第二条 WS。
+#[tauri::command]
+pub async fn sync_bot_orb_status(
+    app: tauri::AppHandle,
+    mood: String,
+    needs_you_count: u32,
+) -> Result<(), String> {
+    let payload = BotOrbStatusPayload {
+        mood: normalize_orb_mood(&mood),
+        needs_you_count,
+    };
+    if let Some(state) = app.try_state::<BotFloatState>() {
+        if let Ok(mut guard) = state.orb_status.lock() {
+            *guard = payload.clone();
+        }
+    }
+    if app.get_webview_window(BOT_WINDOW_LABEL).is_some() {
+        let _ = app.emit_to(BOT_WINDOW_LABEL, BOT_ORB_STATUS_EVENT, payload);
+    }
+    Ok(())
+}
+
+/// 读取最近一次主窗口推送的悬浮球状态标量，供收起态冷启动初始化。
+#[tauri::command]
+pub fn get_bot_orb_status(app: tauri::AppHandle) -> BotOrbStatusPayload {
+    app.try_state::<BotFloatState>()
+        .and_then(|s| s.orb_status.lock().ok().map(|v| v.clone()))
+        .unwrap_or_default()
 }
 
 /// 重置桌面悬浮窗位置到主显示器右下角工作区。

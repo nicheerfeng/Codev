@@ -223,6 +223,21 @@ export function consumeFrameForTest(frame: Frame) {
   applyHostFrame(useAgentStore, frame);
 }
 
+/** Disconnect the desktop WS client and release cached session state (used by `bot-float` on collapse). */
+export function disconnectDesktop() {
+  stopReady?.();
+  stopReady = null;
+  desktopInit = null;
+  agentClient.disconnect();
+  useAgentStore.setState({
+    connection: "disconnected",
+    workspaces: [],
+    sessions: {},
+    views: {},
+    unread: [],
+  });
+}
+
 export async function withInflightPrompt<T>(
   sessionId: string | undefined,
   operation: string,
