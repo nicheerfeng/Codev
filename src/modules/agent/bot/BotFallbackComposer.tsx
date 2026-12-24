@@ -102,7 +102,7 @@ export function BotFallbackComposer({
   };
 
   return (
-    <div className="relative border-t border-border bg-card/50 p-2">
+    <div className="relative bg-background p-2">
       {mentionCandidates.length > 0 && (
         <div
           role="listbox"

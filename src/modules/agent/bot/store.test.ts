@@ -13,6 +13,7 @@ import {
   resolveSpriteRow,
 } from "./appearance";
 import { resolveFanOutTargetOutcome } from "./BotFanOutRunCard";
+import { resolveSidebarDrag } from "./BotWorkspaceView";
 import type { AgentMessage, SessionSummary, Workspace } from "../types";
 import type { BotBinding } from "./types";
 
@@ -294,5 +295,12 @@ describe("bot steward store & helpers", () => {
       reply: { text: "我是项目 Bot", streaming: false },
       errorText: "Provider HTTP 503: model_not_found",
     });
+  });
+
+  it("snaps bot sidebar to collapsed rail below threshold and clamps expanded widths", () => {
+    expect(resolveSidebarDrag(80, 196)).toEqual({ collapsed: true, width: 196 });
+    expect(resolveSidebarDrag(120, 196)).toEqual({ collapsed: false, width: 140 });
+    expect(resolveSidebarDrag(220, 196)).toEqual({ collapsed: false, width: 220 });
+    expect(resolveSidebarDrag(450, 196)).toEqual({ collapsed: false, width: 300 });
   });
 });

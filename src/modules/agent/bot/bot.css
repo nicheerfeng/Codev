@@ -356,13 +356,79 @@ html:not(.dark) .bot-orb-badge {
 }
 
 .bot-ws-sidebar {
-  width: 210px;
+  position: relative;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
   background: color-mix(in srgb, var(--card) 85%, var(--background));
   min-height: 0;
+  transition: width 120ms ease;
+}
+
+.bot-ws-sidebar.is-resizing {
+  transition: none;
+}
+
+.bot-ws-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 15;
+  touch-action: none;
+}
+
+.bot-ws-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.bot-ws-resizer:hover::after,
+.bot-ws-sidebar.is-resizing .bot-ws-resizer::after {
+  background: color-mix(in srgb, var(--ring) 70%, transparent);
+}
+
+.bot-ws-nav-item.is-collapsed {
+  position: relative;
+  justify-content: center;
+  padding: 7px 0;
+}
+
+.bot-ws-corner-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: rgba(217, 149, 66, 0.24);
+  color: #f0b35e;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
+html:not(.dark) .bot-ws-corner-badge {
+  background: rgba(217, 119, 6, 0.18);
+  color: #b45309;
+}
+
+.bot-markdown {
+  font-size: 12px !important;
+  line-height: 1.65 !important;
 }
 
 .bot-ws-main {
@@ -374,11 +440,12 @@ html:not(.dark) .bot-orb-badge {
 }
 
 .bot-ws-nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 6px 9px;
   border-radius: 7px;
   text-align: left;
   font-size: 12px;

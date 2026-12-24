@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import ArrowTurnBackwardIcon from "@hugeicons/core-free-icons/ArrowTurnBackwardIcon";
+import File01Icon from "@hugeicons/core-free-icons/File01Icon";
+import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
+import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Streamdown } from "streamdown";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MarkdownLink, MarkdownTable } from "@/modules/markdown";
 import { AgentComposer, type ComposerBotOption } from "../AgentComposer";
 import { useAgentStore } from "../store";
 import { stripBotInjectedTags } from "../sessionReferences";
@@ -11,6 +19,9 @@ import { BotFallbackComposer } from "./BotFallbackComposer";
 import { FanOutRunCard } from "./BotFanOutRunCard";
 import { CHIEF_BOT_ID, parseBotMentions, useBotPrototypeStore } from "./store";
 import type { BotBinding } from "./types";
+
+const botMarkdownComponents = { a: MarkdownLink, table: MarkdownTable };
+const BOT_STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false } as const;
 
 function formatDisplayHome(path: string): string {
   return path.replace(/\\/g, "/");
@@ -209,10 +220,12 @@ export function BotChatPanel({
             <Button
               variant="outline"
               size="xs"
-              className="shrink-0 whitespace-nowrap"
+              title="打开绑定原线程"
+              className="shrink-0 gap-1 whitespace-nowrap px-2"
               onClick={() => onJumpToSession(activeBot.sessionId)}
             >
-              原线程
+              <HugeiconsIcon icon={LinkSquare02Icon} size={12} />
+              <span>原线程</span>
             </Button>
           )}
         </div>
@@ -227,30 +240,34 @@ export function BotChatPanel({
             <div className="flex shrink-0 items-center gap-0.5">
               {onOpenFile && (
                 <>
-                  <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void handleOpenBotDoc("soul")}>
-                    SOUL.md
+                  <Button variant="ghost" size="xs" title="打开 SOUL.md" className="gap-1 whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void handleOpenBotDoc("soul")}>
+                    <HugeiconsIcon icon={File01Icon} size={11} />
+                    <span>SOUL</span>
                   </Button>
-                  <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void handleOpenBotDoc("memory")}>
-                    MEMORY.md
+                  <Button variant="ghost" size="xs" title="打开 MEMORY.md" className="gap-1 whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void handleOpenBotDoc("memory")}>
+                    <HugeiconsIcon icon={File01Icon} size={11} />
+                    <span>MEMORY</span>
                   </Button>
                 </>
               )}
               <Button
                 variant="ghost"
                 size="xs"
-                className="whitespace-nowrap px-1.5 text-[10.5px]"
+                title="开启新班次"
+                className="gap-1 whitespace-nowrap px-1.5 text-[10.5px]"
                 onClick={() => void rotateBot(activeBot.id).then((next) => toast.success(`已开启新班次 #${next.rotationEpoch}`)).catch((err) => toast.error(String(err)))}
               >
-                新班次
+                <HugeiconsIcon icon={Refresh01Icon} size={11} />
+                <span>轮换</span>
               </Button>
               {!editingName && (
-                <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => { setNameInput(activeBot.displayName); setEditingName(true); }}>
-                  改名
+                <Button variant="ghost" size="icon-xs" aria-label="改名" title="修改 Bot 名称" onClick={() => { setNameInput(activeBot.displayName); setEditingName(true); }}>
+                  <HugeiconsIcon icon={PencilEdit01Icon} size={12} />
                 </Button>
               )}
               {activeBot.customName && (
-                <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void resetBotName(activeBot.id).catch((err) => toast.error(String(err)))}>
-                  恢复默认
+                <Button variant="ghost" size="icon-xs" aria-label="恢复默认名称" title="恢复默认名称" onClick={() => void resetBotName(activeBot.id).catch((err) => toast.error(String(err)))}>
+                  <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={12} />
                 </Button>
               )}
             </div>
@@ -304,7 +321,15 @@ export function BotChatPanel({
                       </span>
                       {msg.streaming && <span>生成中…</span>}
                     </div>
-                    <div className="whitespace-pre-wrap">{msg.text}</div>
+                    <div className="agent-markdown bot-markdown">
+                      <Streamdown
+                        isAnimating={msg.streaming}
+                        controls={BOT_STREAMDOWN_CONTROLS}
+                        components={botMarkdownComponents}
+                      >
+                        {msg.text}
+                      </Streamdown>
+                    </div>
                   </div>
                 </div>
               );

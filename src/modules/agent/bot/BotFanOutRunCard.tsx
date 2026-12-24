@@ -1,8 +1,15 @@
+import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Streamdown } from "streamdown";
 import { Button } from "@/components/ui/button";
+import { MarkdownLink, MarkdownTable } from "@/modules/markdown";
 import { useAgentStore } from "../store";
 import { isBusy, type AgentMessage } from "../types";
 import { BotAvatar } from "./BotAvatar";
 import type { BotFanOutRun } from "./types";
+
+const fanoutMarkdownComponents = { a: MarkdownLink, table: MarkdownTable };
+const FANOUT_STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false } as const;
 
 interface TargetOutcome {
   reply: { text: string; streaming: boolean } | null;
@@ -117,30 +124,42 @@ export function FanOutRunCard({
                 {target.sessionId && onJumpToSession && (
                   <Button
                     variant="ghost"
-                    size="xs"
-                    className="h-5 shrink-0 px-1.5 text-[10px]"
+                    size="icon-xs"
+                    aria-label="打开原线程"
+                    title="打开原线程"
+                    className="size-5 shrink-0"
                     onClick={() => onJumpToSession(target.sessionId!)}
                   >
-                    原线程
+                    <HugeiconsIcon icon={LinkSquare02Icon} size={11} />
                   </Button>
                 )}
               </div>
               <div
-                className={`mt-1.5 whitespace-pre-wrap break-words text-[11.5px] leading-relaxed ${
+                className={`mt-1.5 break-words text-[11.5px] leading-relaxed [overflow-wrap:anywhere] ${
                   isFailed ? "text-destructive" : "text-foreground/90"
                 }`}
               >
-                {!target.accepted
-                  ? target.error ?? "派发失败"
-                  : reply?.text
-                    ? reply.text
-                    : busy
-                      ? "正在等待真实会话回复…"
-                      : errorText
-                        ? errorText
-                        : isNoReplyIdle
-                          ? "会话已结束，未返回回复（可点「原线程」查看详情）。"
-                          : "已投递至真实会话，等待状态同步…"}
+                {!target.accepted ? (
+                  target.error ?? "派发失败"
+                ) : reply?.text ? (
+                  <div className="agent-markdown bot-markdown">
+                    <Streamdown
+                      isAnimating={reply.streaming}
+                      controls={FANOUT_STREAMDOWN_CONTROLS}
+                      components={fanoutMarkdownComponents}
+                    >
+                      {reply.text}
+                    </Streamdown>
+                  </div>
+                ) : busy ? (
+                  "正在等待真实会话回复…"
+                ) : errorText ? (
+                  errorText
+                ) : isNoReplyIdle ? (
+                  "会话已结束，未返回回复（可点右上角跳转原线程）。"
+                ) : (
+                  "已投递至真实会话，等待状态同步…"
+                )}
               </div>
             </article>
           );

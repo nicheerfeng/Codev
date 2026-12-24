@@ -59,6 +59,7 @@ import {
   type AgentImage,
   type SessionView,
 } from "./types";
+import "./agent.css";
 
 type Skill = {
   name: string;
