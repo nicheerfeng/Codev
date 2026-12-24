@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import BubbleChatIcon from "@hugeicons/core-free-icons/BubbleChatIcon";
 import ClipboardListIcon from "@hugeicons/core-free-icons/ClipboardListIcon";
 import EyeOffIcon from "@hugeicons/core-free-icons/EyeOffIcon";
@@ -8,11 +8,20 @@ import PinIcon from "@hugeicons/core-free-icons/PinIcon";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import SidebarLeft01Icon from "@hugeicons/core-free-icons/SidebarLeft01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { BotAvatar } from "./BotAvatar";
 import { BotBlackboardPanel } from "./BotBlackboardPanel";
 import { BotChatPanel } from "./BotChatPanel";
 import { BotInboxPanel } from "./BotInboxPanel";
+import type { BotBinding } from "./types";
 import {
   CHIEF_BOT_ID,
   countNeedsYou,
@@ -98,9 +107,12 @@ export function BotWorkspaceView({
   const setActiveBotId = useBotPrototypeStore((s) => s.setActiveBotId);
   const setActiveTab = useBotPrototypeStore((s) => s.setActiveTab);
   const refreshFromHost = useBotPrototypeStore((s) => s.refreshFromHost);
+  const resetBotName = useBotPrototypeStore((s) => s.resetBotName);
+  const ensureBotFiles = useBotPrototypeStore((s) => s.ensureBotFiles);
 
   const [sidebar, setSidebar] = useState<SidebarLayout>(readSidebarLayout);
   const [resizing, setResizing] = useState(false);
+  const [renameTrigger, setRenameTrigger] = useState<{ botId: string; nonce: number } | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -240,6 +252,7 @@ export function BotWorkspaceView({
             <BotChatPanel
               activeBot={activeBot}
               allBots={allBots}
+              showAvatar
               onJumpToSession={onJumpToSession}
               onOpenFile={onOpenFile}
             />
@@ -345,37 +358,98 @@ export function BotWorkspaceView({
                   总管家
                 </div>
               )}
-              <button
-                type="button"
-                title={chief?.displayName ?? "总管家（未绑定）"}
-                className={`bot-ws-nav-item ${collapsed ? "is-collapsed" : ""} ${
-                  activeTab === "chat" && (activeBotId === CHIEF_BOT_ID || !activeBot)
-                    ? "is-active"
-                    : ""
-                }`}
-                onClick={() => {
-                  setActiveBotId(CHIEF_BOT_ID);
-                  setActiveTab("chat");
-                }}
-              >
-                <BotAvatar avatar={chief?.avatar ?? "orbit"} size={18} />
-                {!collapsed && (
-                  <span className="min-w-0 flex-1 truncate">
-                    {chief?.displayName ?? "未绑定"}
-                  </span>
-                )}
-                {needsYou > 0 && (
-                  <span
-                    className={
-                      collapsed
-                        ? "bot-ws-corner-badge"
-                        : "rounded-full bg-amber-500/20 px-1.5 text-[9px] font-semibold leading-4 text-amber-600 dark:text-amber-300"
+              {(() => {
+                const wrapBotMenu = (bot: BotBinding | null, trigger: ReactNode) => {
+                  if (!bot) return trigger;
+                  const openDoc = async (which: "soul" | "memory") => {
+                    if (!onOpenFile) return;
+                    try {
+                      const files = await ensureBotFiles(bot.id);
+                      onOpenFile(which === "soul" ? files.soulPath : files.memoryPath);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err));
                     }
+                  };
+                  return (
+                    <ContextMenu>
+                      <ContextMenuTrigger asChild>{trigger}</ContextMenuTrigger>
+                      <ContextMenuContent>
+                        <ContextMenuItem
+                          onSelect={() => {
+                            setActiveBotId(bot.id);
+                            setActiveTab("chat");
+                            setRenameTrigger({ botId: bot.id, nonce: Date.now() });
+                          }}
+                        >
+                          重命名
+                        </ContextMenuItem>
+                        {bot.customName && (
+                          <ContextMenuItem
+                            onSelect={() => {
+                              void resetBotName(bot.id).catch((err) =>
+                                toast.error(String(err)),
+                              );
+                            }}
+                          >
+                            恢复默认名称
+                          </ContextMenuItem>
+                        )}
+                        {(onJumpToSession || onOpenFile) && <ContextMenuSeparator />}
+                        {onJumpToSession && (
+                          <ContextMenuItem onSelect={() => onJumpToSession(bot.sessionId)}>
+                            打开原线程
+                          </ContextMenuItem>
+                        )}
+                        {onOpenFile && (
+                          <>
+                            <ContextMenuItem onSelect={() => void openDoc("soul")}>
+                              打开 SOUL.md
+                            </ContextMenuItem>
+                            <ContextMenuItem onSelect={() => void openDoc("memory")}>
+                              打开 MEMORY.md
+                            </ContextMenuItem>
+                          </>
+                        )}
+                      </ContextMenuContent>
+                    </ContextMenu>
+                  );
+                };
+
+                return wrapBotMenu(
+                  chief,
+                  <button
+                    type="button"
+                    title={chief?.displayName ?? "总管家（未绑定）"}
+                    className={`bot-ws-nav-item ${collapsed ? "is-collapsed" : ""} ${
+                      activeTab === "chat" && (activeBotId === CHIEF_BOT_ID || !activeBot)
+                        ? "is-active"
+                        : ""
+                    }`}
+                    onClick={() => {
+                      setActiveBotId(CHIEF_BOT_ID);
+                      setActiveTab("chat");
+                    }}
                   >
-                    {needsYou > 99 ? "99+" : needsYou}
-                  </span>
-                )}
-              </button>
+                    <BotAvatar avatar={chief?.avatar ?? "orbit"} size={18} />
+                    {!collapsed && (
+                      <span className="min-w-0 flex-1 truncate">
+                        {chief?.displayName ?? "未绑定"}
+                      </span>
+                    )}
+                    {needsYou > 0 && (
+                      <span
+                        className={
+                          collapsed
+                            ? "bot-ws-corner-badge"
+                            : "rounded-full bg-amber-500/20 px-1.5 text-[9px] font-semibold leading-4 text-amber-600 dark:text-amber-300"
+                        }
+                      >
+                        {needsYou > 99 ? "99+" : needsYou}
+                      </span>
+                    )}
+                  </button>,
+                );
+              })()}
             </div>
 
             <div>
@@ -387,27 +461,88 @@ export function BotWorkspaceView({
               {projectBots.length > 0 ? (
                 <div className="space-y-0.5">
                   {projectBots.map((bot) => (
-                    <button
-                      key={bot.id}
-                      type="button"
-                      title={bot.displayName}
-                      className={`bot-ws-nav-item ${collapsed ? "is-collapsed" : ""} ${
-                        activeTab === "chat" && activeBotId === bot.id
-                          ? "is-active"
-                          : ""
-                      }`}
-                      onClick={() => {
-                        setActiveBotId(bot.id);
-                        setActiveTab("chat");
-                      }}
-                    >
-                      <BotAvatar avatar={bot.avatar} size={18} />
-                      {!collapsed && (
-                        <span className="min-w-0 flex-1 truncate">
-                          {bot.displayName}
-                        </span>
-                      )}
-                    </button>
+                    <ContextMenu key={bot.id}>
+                      <ContextMenuTrigger asChild>
+                        <button
+                          type="button"
+                          title={bot.displayName}
+                          className={`bot-ws-nav-item ${collapsed ? "is-collapsed" : ""} ${
+                            activeTab === "chat" && activeBotId === bot.id
+                              ? "is-active"
+                              : ""
+                          }`}
+                          onClick={() => {
+                            setActiveBotId(bot.id);
+                            setActiveTab("chat");
+                          }}
+                        >
+                          <BotAvatar avatar={bot.avatar} size={18} />
+                          {!collapsed && (
+                            <span className="min-w-0 flex-1 truncate">
+                              {bot.displayName}
+                            </span>
+                          )}
+                        </button>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent>
+                        <ContextMenuItem
+                          onSelect={() => {
+                            setActiveBotId(bot.id);
+                            setActiveTab("chat");
+                            setRenameTrigger({ botId: bot.id, nonce: Date.now() });
+                          }}
+                        >
+                          重命名
+                        </ContextMenuItem>
+                        {bot.customName && (
+                          <ContextMenuItem
+                            onSelect={() => {
+                              void resetBotName(bot.id).catch((err) =>
+                                toast.error(String(err)),
+                              );
+                            }}
+                          >
+                            恢复默认名称
+                          </ContextMenuItem>
+                        )}
+                        {(onJumpToSession || onOpenFile) && <ContextMenuSeparator />}
+                        {onJumpToSession && (
+                          <ContextMenuItem onSelect={() => onJumpToSession(bot.sessionId)}>
+                            打开原线程
+                          </ContextMenuItem>
+                        )}
+                        {onOpenFile && (
+                          <>
+                            <ContextMenuItem
+                              onSelect={() => {
+                                void ensureBotFiles(bot.id)
+                                  .then((files) => onOpenFile(files.soulPath))
+                                  .catch((err) =>
+                                    toast.error(
+                                      err instanceof Error ? err.message : String(err),
+                                    ),
+                                  );
+                              }}
+                            >
+                              打开 SOUL.md
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                              onSelect={() => {
+                                void ensureBotFiles(bot.id)
+                                  .then((files) => onOpenFile(files.memoryPath))
+                                  .catch((err) =>
+                                    toast.error(
+                                      err instanceof Error ? err.message : String(err),
+                                    ),
+                                  );
+                              }}
+                            >
+                              打开 MEMORY.md
+                            </ContextMenuItem>
+                          </>
+                        )}
+                      </ContextMenuContent>
+                    </ContextMenu>
                   ))}
                 </div>
               ) : !collapsed ? (
@@ -470,6 +605,8 @@ export function BotWorkspaceView({
             <BotChatPanel
               activeBot={activeBot}
               allBots={allBots}
+              showAvatar={false}
+              renameTrigger={renameTrigger}
               onJumpToSession={onJumpToSession}
               onOpenFile={onOpenFile}
             />
