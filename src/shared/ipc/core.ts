@@ -7,7 +7,7 @@ import {
   type InvokeOptions,
 } from "@tauri-apps/api/core";
 
-const DESKTOP_WEBVIEW_LABELS = new Set(["main", "settings"]);
+const DESKTOP_WEBVIEW_LABELS = new Set(["main", "settings", "bot-float"]);
 
 export function isTrustedTauriWebview(): boolean {
   if (

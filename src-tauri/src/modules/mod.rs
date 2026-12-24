@@ -1,4 +1,5 @@
 pub mod agent_host;
+pub mod bot_window;
 pub mod browser;
 pub mod app_db;
 pub mod fs;

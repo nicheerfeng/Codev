@@ -11,7 +11,7 @@ const rootDir = import.meta.dirname;
 // https://vite.dev/config/
 export default defineConfig({
   // 只预扫描产品入口，参考项目和 UI 核验页面不进入应用依赖图。
-  optimizeDeps: { entries: ["index.html", "settings.html", "mobile.html"] },
+  optimizeDeps: { entries: ["index.html", "settings.html", "mobile.html", "bot.html"] },
   plugins: [
     babel({
       include: /src[\\/].*\.(tsx|jsx)$/,
@@ -38,6 +38,7 @@ export default defineConfig({
         main: path.resolve(rootDir, "index.html"),
         settings: path.resolve(rootDir, "settings.html"),
         mobile: path.resolve(rootDir, "mobile.html"),
+        bot: path.resolve(rootDir, "bot.html"),
       },
       // Oxc drops `debugger` by default. These calls return undefined, so
       // marking them pure lets DCE strip them from production builds.

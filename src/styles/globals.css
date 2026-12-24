@@ -899,21 +899,3 @@ html *::-webkit-scrollbar {
   border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   background: var(--background);
 }
-/* Notepad floating button subtle rotating border arc */
-@keyframes notepad-fab-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.notepad-fab-orbit {
-  transform-origin: center;
-  will-change: transform;
-  animation: notepad-fab-spin 6s linear infinite;
-}
-.notepad-fab:hover .notepad-fab-orbit {
-  animation-duration: 2.8s;
-}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Codev — Bot</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("codev-ui-theme-shadow");
+          var resolved =
+            t === "light" || t === "dark"
+              ? t
+              : window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          document.documentElement.classList.add(resolved);
+          document.documentElement.style.backgroundColor = "transparent";
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html, body, #bot-root {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent !important;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div id="bot-root"></div>
+    <script type="module" src="/src/bot/main.tsx"></script>
+  </body>
+</html>

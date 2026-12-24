@@ -8,7 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { getLaunchDir } from "@/lib/launchDir";
-import { IS_WINDOWS, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
+import { USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import {
   composeExplorerPathDropTargets,
   createAgentComposerPathDropTarget,
@@ -672,7 +672,7 @@ export default function App() {
             <Header
               leftPanelToggle={sidePanels.left.toggle}
               rightPanelToggle={sidePanels.right.toggle}
-              dockNotepad={notepadEnabled && !IS_WINDOWS && editorTabs.hasActiveWebTab}
+              dockNotepad={notepadEnabled}
               onOpenSettings={() => void openSettingsWindow()}
               searchTarget={searchTarget}
               searchRef={searchInlineRef}
@@ -759,9 +759,7 @@ export default function App() {
             </Suspense>
           )}
 
-          {notepadEnabled && (
-            <NotepadPopover dockedToHeader={!IS_WINDOWS && editorTabs.hasActiveWebTab} />
-          )}
+          {notepadEnabled && <NotepadPopover />}
           <GlobalTitleTooltip />
           <ImageLightbox />
           <CloseDialogs

@@ -11,7 +11,15 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { isTauri } from "@/shared/ipc";
+import { isTauri, openBotFloatWindow } from "@/shared/ipc";
+import { BotOrb } from "./bot/BotOrb";
+import { BotWorkspaceView } from "./bot/BotWorkspaceView";
+import {
+  computeBotMood,
+  countNeedsYou,
+  subscribeBotStorageSync,
+  useBotPrototypeStore,
+} from "./bot/store";
 import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
@@ -166,6 +174,31 @@ export function AgentPane({
   const [settings, setSettings] = useState<"pi" | "pi-rust" | null>(null);
   const [usage, setUsage] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [botMode, setBotMode] = useState(false);
+  const botMap = useBotPrototypeStore((s) => s.bots);
+  const botInbox = useBotPrototypeStore((s) => s.inbox);
+  const orbPosition = useBotPrototypeStore((s) => s.orbPosition);
+  const setOrbPosition = useBotPrototypeStore((s) => s.setOrbPosition);
+  const syncWorkspaceTitles = useBotPrototypeStore((s) => s.syncWorkspaceTitles);
+  const botNeedsYou = useMemo(() => countNeedsYou(botInbox), [botInbox]);
+  const botMood = useMemo(
+    () =>
+      computeBotMood(
+        Object.values(botMap),
+        state.sessions,
+        state.views,
+        botInbox,
+      ),
+    [botMap, state.sessions, state.views, botInbox],
+  );
+  useEffect(() => {
+    if (mobile) return;
+    return subscribeBotStorageSync();
+  }, [mobile]);
+  useEffect(() => {
+    if (state.workspaces.length === 0) return;
+    syncWorkspaceTitles(state.workspaces);
+  }, [state.workspaces, syncWorkspaceTitles]);
   const [creating, setCreating] = useState(false);
   const [welcomeDismissed, setWelcomeDismissed] = useState(
     () => readNullableString(STORAGE_KEYS.agentWelcomeDismissed) === "1",
@@ -537,8 +570,22 @@ export function AgentPane({
       <div
         className={`agent-body ${dockSide === "left" ? "is-dock-left" : ""}`}
       >
-        <main className="agent-main">
-          {!state.selected &&
+        <main className="agent-main relative">
+          {!mobile && botMode ? (
+            <BotWorkspaceView
+              mode="in-app"
+              onClose={() => setBotMode(false)}
+              onPopOutFloat={() => {
+                void openBotFloatWindow()
+                  .then(() => setBotMode(false))
+                  .catch(report);
+              }}
+              onJumpToSession={(sessionId) => {
+                setBotMode(false);
+                void useAgentStore.getState().select(sessionId).catch(report);
+              }}
+            />
+          ) : !state.selected &&
           !state.slots.some(Boolean) &&
           state.slots.length === 1 ? (
             <div className="agent-empty">
@@ -873,6 +920,16 @@ export function AgentPane({
                 );
               })}
             </ResizableViewportGrid>
+          )}
+          {!mobile && !botMode && (
+            <BotOrb
+              mode="in-app"
+              mood={botMood}
+              needsYouCount={botNeedsYou}
+              position={orbPosition}
+              onPositionChange={setOrbPosition}
+              onOpen={() => setBotMode(true)}
+            />
           )}
         </main>
         {sidebar && (

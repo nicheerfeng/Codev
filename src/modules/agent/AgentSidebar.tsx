@@ -48,6 +48,9 @@ import {
   sortSessionsNaturally,
   type SessionManualAnchors,
 } from "@/modules/agent/sidebarOrder";
+import { BotAvatar } from "./bot/BotAvatar";
+import { sortSessionsWithBotsPinned, useBotPrototypeStore } from "./bot/store";
+import type { BotBinding } from "./bot/types";
 import {
   useAgentProjectRequest,
   useWorkspaceOrganization,
@@ -186,6 +189,15 @@ export function AgentSidebar({
       quickHarnesses: s.quickHarnesses,
     })),
   );
+  const botMap = useBotPrototypeStore((s) => s.bots);
+  const renameBot = useBotPrototypeStore((s) => s.renameBot);
+  const botsBySessionId = useMemo(() => {
+    const map = new Map<string, BotBinding>();
+    for (const bot of Object.values(botMap)) {
+      map.set(bot.sessionId, bot);
+    }
+    return map;
+  }, [botMap]);
   const [search, setSearch] = useState("");
   const [archive, setArchive] = useState(false);
   const [limits, setLimits] = useState<Record<string, number>>({});
@@ -435,8 +447,11 @@ export function AgentSidebar({
   const finishRename = (session: SessionSummary) => {
     const title = name.trim();
     setRenaming(null);
-    if (title && title !== session.title)
+    const boundBot = botsBySessionId.get(session.id);
+    if (title && title !== (boundBot?.displayName ?? session.title)) {
       command("session.rename", { title }, session.id);
+      if (boundBot) renameBot(boundBot.id, title);
+    }
   };
 
   const matchesSearch = (s: SessionSummary) => {
@@ -476,7 +491,7 @@ export function AgentSidebar({
 
   const rows = useMemo(
     () =>
-      sortSessionsNaturally(
+      sortSessionsWithBotsPinned(
         Object.values(sessions).filter(
           (s) =>
             !s.archived &&
@@ -487,8 +502,9 @@ export function AgentSidebar({
             matchesSearch(s),
         ),
         sessionAnchors,
+        botsBySessionId,
       ),
-    [sessions, search, sessionAnchors, workspaces],
+    [sessions, search, sessionAnchors, workspaces, botsBySessionId],
   );
 
   const activeProjectIds = useMemo(() => {
@@ -787,7 +803,8 @@ export function AgentSidebar({
         : !isChatSession(sessions[id ?? ""]) &&
           sessions[id ?? ""]?.workspaceId ===
             sessions[cur.id]?.workspaceId) &&
-      sessions[id ?? ""]?.pinned === sessions[cur.id]?.pinned;
+      sessions[id ?? ""]?.pinned === sessions[cur.id]?.pinned &&
+      botsBySessionId.has(cur.id) === botsBySessionId.has(id ?? "");
     if (hit && id && id !== cur.id && sameContainer) {
       const rect = hit.getBoundingClientRect();
       setDropTarget({
@@ -864,7 +881,8 @@ export function AgentSidebar({
           (draggedChat
             ? !targetChat
             : targetChat || sessions[targetId]?.workspaceId !== workspace) ||
-          sessions[targetId]?.pinned !== sessions[cur.id]?.pinned
+          sessions[targetId]?.pinned !== sessions[cur.id]?.pinned ||
+          botsBySessionId.has(cur.id) !== botsBySessionId.has(targetId)
         )
           return;
         const limitKey = draggedChat ? CHAT_GROUP_ID : workspace;
@@ -921,6 +939,8 @@ export function AgentSidebar({
   const slots = useAgentStore((s) => s.slots);
   const renderSessionRow = (session: SessionSummary) => {
     const liveSession = views[session.id] ?? session;
+    const boundBot = botsBySessionId.get(session.id);
+    const displayTitle = boundBot?.displayName ?? session.title;
     const childList = childrenByParent.get(session.id) ?? [];
     const subagentsExpanded = !!expandedSubagents[session.id];
     return (
@@ -972,7 +992,7 @@ export function AgentSidebar({
                   if (selectTimer.current) clearTimeout(selectTimer.current);
                   selectTimer.current = null;
                   setRenaming(session.id);
-                  setName(session.title);
+                  setName(displayTitle);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "F2") {
@@ -980,7 +1000,7 @@ export function AgentSidebar({
                     if (selectTimer.current) clearTimeout(selectTimer.current);
                     selectTimer.current = null;
                     setRenaming(session.id);
-                    setName(session.title);
+                    setName(displayTitle);
                   }
                 }}
                 onClick={() => {
@@ -994,7 +1014,7 @@ export function AgentSidebar({
                     choose(session);
                   }, 220);
                 }}
-                title={`${session.title}\n${harnesses.find((h) => h.id === session.harnessId)?.displayName ?? session.harnessId} · ${statusLabel(liveSession.state)}\n可拖拽排序或拖入视口；双击或 F2 重命名`}
+                title={`${displayTitle}${boundBot ? (boundBot.role === "chief" ? " · 全局总管家（永久置顶，不可删除）" : " · 项目 Bot（永久置顶，不可删除）") : ""}\n${harnesses.find((h) => h.id === session.harnessId)?.displayName ?? session.harnessId} · ${statusLabel(liveSession.state)}\n可拖拽排序或拖入视口；双击或 F2 重命名`}
               >
                 <span
                   role="img"
@@ -1009,16 +1029,27 @@ export function AgentSidebar({
                   }
                   className={`agent-state-dot ${views[session.id]?.pendingRequests?.length ? "is-waiting" : isBusy(liveSession) ? "is-working" : unread.includes(session.id) ? "is-unread" : ""}`}
                 />
-                <HarnessIcon
-                  harnessId={session.harnessId}
-                  harness={harnesses.find((h) => h.id === session.harnessId)}
-                  readOnly={session.readOnly}
-                  size={14}
-                />
+                {boundBot ? (
+                  <BotAvatar avatar={boundBot.avatar} size={15} />
+                ) : (
+                  <HarnessIcon
+                    harnessId={session.harnessId}
+                    harness={harnesses.find((h) => h.id === session.harnessId)}
+                    readOnly={session.readOnly}
+                    size={14}
+                  />
+                )}
                 <span className="min-w-0 flex-1 truncate">
-                  {session.pinned ? "· " : ""}
-                  {session.title || "新会话"}
+                  {!boundBot && session.pinned ? "· " : ""}
+                  {displayTitle || "新会话"}
                 </span>
+                {boundBot && (
+                  <span
+                    className={`bot-sidebar-badge ${boundBot.role === "chief" ? "is-chief" : ""}`}
+                  >
+                    {boundBot.role === "chief" ? "总管家" : "Bot"}
+                  </span>
+                )}
               </button>
             )}
             {renaming !== session.id && (session.unreadMail ?? 0) > 0 && (
@@ -1051,7 +1082,7 @@ export function AgentSidebar({
           mobile={mobile}
           onRenameStart={() => {
             setRenaming(session.id);
-            setName(session.title);
+            setName(displayTitle);
           }}
           onForked={(view) => {
             if (view.subagent?.originParentSessionId === session.id) {

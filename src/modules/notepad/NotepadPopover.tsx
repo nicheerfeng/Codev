@@ -13,50 +13,22 @@ import { isActiveItem, isActiveProject } from "./model";
 import type { NoteProject } from "./types";
 import { NotepadPanel } from "./NotepadPanel";
 import { useNotePad, notepadSync } from "./store";
-const BUBBLE = 28;
-const POSITION_KEY = "codev.notepad.bubble";
 const PANEL_KEY = "codev.notepad.panel";
 const MIN_PANEL_WIDTH = 300;
 const MIN_PANEL_HEIGHT = 240;
 type PanelBox = { x: number; y: number; w: number; h: number };
 type Edge = "n" | "s" | "e" | "w";
-function readBubble() {
-  try {
-    const saved = JSON.parse(uiState.getItem(POSITION_KEY) ?? "null") as {
-      x?: number;
-      y?: number;
-    } | null;
-    if (typeof saved?.x === "number" && typeof saved?.y === "number") {
-      return { x: saved.x, y: saved.y };
-    }
-  } catch {
-    /* 首次使用放在右下角附近。 */
-  }
+
+function defaultPanel(): PanelBox {
   return {
-    x: Math.max(16, window.innerWidth - 72),
-    y: Math.max(72, window.innerHeight - 96),
+    x: 12,
+    y: 46,
+    w: 360,
+    h: 440,
   };
 }
 
-function clampBubble(x: number, y: number) {
-  return {
-    x: Math.max(8, Math.min(x, window.innerWidth - BUBBLE - 8)),
-    y: Math.max(40, Math.min(y, window.innerHeight - BUBBLE - 8)),
-  };
-}
-
-function defaultPanel(bubble: { x: number; y: number }): PanelBox {
-  const w = 360;
-  const h = 420;
-  return {
-    x: Math.max(8, bubble.x + BUBBLE - w),
-    y: Math.max(48, bubble.y - h - 8),
-    w,
-    h,
-  };
-}
-
-function readPanel(bubble: { x: number; y: number }): PanelBox {
+function readPanel(): PanelBox {
   try {
     const saved = JSON.parse(
       uiState.getItem(PANEL_KEY) ?? "null",
@@ -72,7 +44,7 @@ function readPanel(bubble: { x: number; y: number }): PanelBox {
   } catch {
     /* 首次打开用默认尺寸。 */
   }
-  return clampPanel(defaultPanel(bubble));
+  return clampPanel(defaultPanel());
 }
 
 function clampPanel(box: PanelBox): PanelBox {
@@ -133,7 +105,7 @@ function NotepadTriggerIcon({ pending }: { pending: number }) {
   );
 }
 
-/** 顶栏收靠记事本按钮：网页展示期间替代悬浮气泡触发记事本面板。 */
+/** 顶栏固定记事本按钮：常驻于左侧文件树开关图标右侧。 */
 export function NotepadHeaderButton() {
   const open = useNotePad((state) => state.panelOpen);
   const togglePanelOpen = useNotePad((state) => state.togglePanelOpen);
@@ -146,9 +118,7 @@ export function NotepadHeaderButton() {
       data-no-drag
       data-note-trigger="true"
       aria-label="记事本"
-      title={
-        "记事本（已暂靠顶栏）\n网页展示期间自动收靠至此以防遮挡，切回文件后恢复悬浮。"
-      }
+      title="记事本"
       aria-expanded={open}
       className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
       onClick={togglePanelOpen}
@@ -158,29 +128,12 @@ export function NotepadHeaderButton() {
   );
 }
 
-export function NotepadPopover({
-  dockedToHeader = false,
-}: {
-  dockedToHeader?: boolean;
-}) {
+export function NotepadPopover() {
   const open = useNotePad((state) => state.panelOpen);
-  const setOpen = useNotePad((state) => state.setPanelOpen);
   useOverlayLock(open, "notepad");
   useEffect(notepadSync.subscribe, []);
-  const projects = useNotePad((s) => s.projects);
-  const pending = useMemo(() => countPendingNotes(projects), [projects]);
-  const [position, setPosition] = useState(readBubble);
-  const [panel, setPanel] = useState(() => readPanel(readBubble()));
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [panel, setPanel] = useState(readPanel);
   const panelElement = useRef<HTMLDivElement>(null);
-  const drag = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-    moved: boolean;
-  } | null>(null);
   const panelDrag = useRef<{
     pointerId: number;
     startX: number;
@@ -198,7 +151,6 @@ export function NotepadPopover({
 
   useEffect(() => {
     const onResize = () => {
-      setPosition((current) => clampBubble(current.x, current.y));
       setPanel((current) => clampPanel(current));
     };
     window.addEventListener("resize", onResize);
@@ -282,95 +234,9 @@ export function NotepadPopover({
   const edgeClass = (cursor: string, extra: string) =>
     `pointer-events-auto absolute z-10 border-0 bg-transparent p-0 ${cursor} ${extra}`;
 
-  const trigger = dockedToHeader ? null : (
-    <div
-      className="pointer-events-none fixed z-40"
-      style={{ left: position.x, top: position.y }}
-    >
-      <button
-        ref={triggerRef}
-        data-web-overlay="true"
-        type="button"
-        data-note-trigger="true"
-        aria-label="记事本"
-        title="记事本"
-        aria-expanded={open}
-        className="notepad-fab pointer-events-auto relative flex size-7 cursor-grab items-center justify-center rounded-full border border-border/65 bg-popover text-[#8ec2e2] shadow-md hover:text-[#a8d4ef] active:cursor-grabbing dark:text-[#9ed0f0] dark:hover:text-[#bce2fa]"
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          drag.current = {
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            originX: position.x,
-            originY: position.y,
-            moved: false,
-          };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={(event) => {
-          const current = drag.current;
-          if (!current || current.pointerId !== event.pointerId) return;
-          const dx = event.clientX - current.startX;
-          const dy = event.clientY - current.startY;
-          if (!current.moved && Math.hypot(dx, dy) < 4) return;
-          current.moved = true;
-          setPosition(clampBubble(current.originX + dx, current.originY + dy));
-        }}
-        onPointerUp={(event) => {
-          const current = drag.current;
-          if (!current || current.pointerId !== event.pointerId) return;
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          }
-          if (current.moved) {
-            const next = clampBubble(position.x, position.y);
-            setPosition(next);
-            uiState.setItem(POSITION_KEY, JSON.stringify(next));
-          } else {
-            setOpen(!open);
-          }
-          drag.current = null;
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
-        }}
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 32 32"
-          className="notepad-fab-orbit pointer-events-none absolute -inset-[2px] size-[calc(100%+4px)]"
-        >
-          <circle
-            cx="16"
-            cy="16"
-            r="14.2"
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.22"
-            strokeWidth="1.4"
-          />
-          <circle
-            cx="16"
-            cy="16"
-            r="14.2"
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.72"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeDasharray="16 74"
-          />
-        </svg>
-        <NotepadTriggerIcon pending={pending} />
-      </button>
-    </div>
-  );
+  if (!open) return null;
 
   return (
-    <>
-      {trigger}
-      {open && (
         <div
           ref={panelElement}
           data-note-panel=""
@@ -445,7 +311,5 @@ export function NotepadPopover({
             }}
           />
         </div>
-      )}
-    </>
   );
 }

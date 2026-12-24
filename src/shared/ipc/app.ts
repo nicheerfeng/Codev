@@ -89,6 +89,22 @@ export function openSettingsWindow(): Promise<void> {
   return invokeIpc<void>("open_settings_window");
 }
 
+export function openBotFloatWindow(): Promise<void> {
+  return invokeIpc<void>("open_bot_float_window");
+}
+
+export function setBotFloatExpanded(expanded: boolean): Promise<void> {
+  return invokeIpc<void>("set_bot_float_expanded", { expanded });
+}
+
+export function closeBotFloatWindow(): Promise<void> {
+  return invokeIpc<void>("close_bot_float_window");
+}
+
+export function focusMainWindowFromBot(): Promise<void> {
+  return invokeIpc<void>("focus_main_window_from_bot");
+}
+
 export function setWindowMaterial(args: {
   glass: boolean;
   dark: boolean;

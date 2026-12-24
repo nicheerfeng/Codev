@@ -21,14 +21,18 @@ export {
   appDbNotepadSave,
   appDbUiLoadAll,
   appDbUiSet,
+  closeBotFloatWindow,
   codevInstallStamp,
   type DbColumnInfo,
   type DbOverview,
   type DbRowsPage,
   type DbSqlResult,
   type DbTableSummary,
+  focusMainWindowFromBot,
   githubLatestRelease,
+  openBotFloatWindow,
   openSettingsWindow,
+  setBotFloatExpanded,
   setWindowMaterial,
 } from "./app";
 export {

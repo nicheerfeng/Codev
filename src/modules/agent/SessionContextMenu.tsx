@@ -18,10 +18,12 @@ import {
 import {
   type Harness,
   isBusy,
+  isChatWorkspace,
   isPiHarness,
   type SessionSummary,
   type SessionView,
 } from "./types";
+import { CHIEF_BOT_ID, useBotPrototypeStore } from "./bot/store";
 
 function exportSessionMarkdown(
   view: SessionView | undefined,
@@ -86,7 +88,23 @@ export function SessionContextMenuContent({
   const command = useAgentStore((s) => s.command);
   const report = useAgentStore((s) => s.report);
   const views = useAgentStore((s) => s.views);
+  const workspaces = useAgentStore((s) => s.workspaces);
   const maxDepth = useAgentStore((s) => s.orchestrationSettings.maxDepth);
+  const botMap = useBotPrototypeStore((s) => s.bots);
+  const bindChief = useBotPrototypeStore((s) => s.bindChief);
+  const bindProjectBot = useBotPrototypeStore((s) => s.bindProjectBot);
+  const unbindBot = useBotPrototypeStore((s) => s.unbindBot);
+  const workspace = workspaces.find((w) => w.id === session.workspaceId);
+  const isChat = isChatWorkspace(workspace);
+  const boundBot = Object.values(botMap).find(
+    (bot) => bot.sessionId === session.id,
+  );
+  const workspaceProjectBot = !isChat
+    ? Object.values(botMap).find(
+        (bot) => bot.role === "project" && bot.workspaceId === session.workspaceId,
+      )
+    : undefined;
+  const existingChief = botMap[CHIEF_BOT_ID];
   const busy = isBusy(liveSession);
   const meta = session.subagent;
   const canForkAsSubthread = (meta?.depth ?? 0) + 1 < maxDepth;
@@ -215,6 +233,66 @@ export function SessionContextMenuContent({
         </ContextMenuItem>
       )}
       <ContextMenuSeparator className="my-0.5" />
+      {!session.archived && !session.readOnly && isChat && (
+        <ContextMenuItem
+          className={COMPACT_ITEM}
+          onSelect={() => {
+            if (boundBot?.role === "chief") {
+              unbindBot(boundBot.id);
+              notifyAgent("已解绑总管家", "info");
+              return;
+            }
+            const next = bindChief({
+              workspaceId: session.workspaceId,
+              sessionId: session.id,
+            });
+            void command("session.pin", { value: true }, session.id).catch(report);
+            void command(
+              "session.rename",
+              { title: next.displayName },
+              session.id,
+            ).catch(report);
+            notifyAgent(`已设为全局唯一总管家：${next.displayName}`, "info");
+          }}
+        >
+          {boundBot?.role === "chief"
+            ? "解绑总管家"
+            : existingChief
+              ? "替换为总管家（轮换）"
+              : "设为总管家"}
+        </ContextMenuItem>
+      )}
+      {!session.archived && !session.readOnly && !isChat && workspace && (
+        <ContextMenuItem
+          className={COMPACT_ITEM}
+          onSelect={() => {
+            if (boundBot?.role === "project") {
+              unbindBot(boundBot.id);
+              notifyAgent(`已解绑项目 Bot：${boundBot.displayName}`, "info");
+              return;
+            }
+            const next = bindProjectBot({
+              workspaceId: workspace.id,
+              workspaceTitle: workspace.title,
+              workspaceCwd: workspace.cwd,
+              sessionId: session.id,
+            });
+            void command("session.pin", { value: true }, session.id).catch(report);
+            void command(
+              "session.rename",
+              { title: next.displayName },
+              session.id,
+            ).catch(report);
+            notifyAgent(`已绑定项目 Bot：${next.displayName}`, "info");
+          }}
+        >
+          {boundBot?.role === "project"
+            ? "解绑项目 Bot"
+            : workspaceProjectBot
+              ? "替换为项目 Bot（轮换）"
+              : "绑定为项目 Bot"}
+        </ContextMenuItem>
+      )}
       {busy && !session.readOnly && (
         <ContextMenuItem
           className={COMPACT_ITEM}
@@ -227,6 +305,8 @@ export function SessionContextMenuContent({
       )}
       <ContextMenuItem
         className={COMPACT_ITEM}
+        disabled={Boolean(boundBot) && session.pinned}
+        title={boundBot ? "Bot 绑定线程始终置顶，请先解绑 Bot" : undefined}
         onSelect={() =>
           void command(
             "session.pin",
@@ -235,7 +315,7 @@ export function SessionContextMenuContent({
           ).catch(report)
         }
       >
-        {session.pinned ? "取消置顶" : "置顶"}
+        {boundBot ? "始终置顶（Bot）" : session.pinned ? "取消置顶" : "置顶"}
       </ContextMenuItem>
       <ContextMenuItem
         className={COMPACT_ITEM}
@@ -282,7 +362,8 @@ export function SessionContextMenuContent({
       </ContextMenuItem>
       <ContextMenuItem
         className={`${COMPACT_ITEM} text-destructive`}
-        disabled={busy}
+        disabled={busy || Boolean(boundBot)}
+        title={boundBot ? "请先解绑 Bot 后再删除线程" : undefined}
         onSelect={() => {
           void confirmDialog(
             `确认永久删除「${meta ? subagentDisplayName(session) : session.title}」？`,
@@ -298,7 +379,7 @@ export function SessionContextMenuContent({
           });
         }}
       >
-        删除线程
+        {boundBot ? "删除线程（需先解绑 Bot）" : "删除线程"}
       </ContextMenuItem>
     </ContextMenuContent>
   );

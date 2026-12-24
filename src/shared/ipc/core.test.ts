@@ -59,6 +59,10 @@ describe("isTauri / isTrustedTauriWebview", () => {
     expect(isTrustedTauriWebview()).toBe(true);
     expect(isTauri()).toBe(true);
 
+    setGlobals({ rawTauri: true, label: "bot-float" });
+    expect(isTrustedTauriWebview()).toBe(true);
+    expect(isTauri()).toBe(true);
+
     setGlobals({ rawTauri: true });
     expect(isTrustedTauriWebview()).toBe(true);
     expect(isTauri()).toBe(true);
