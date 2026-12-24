@@ -345,7 +345,7 @@ impl Query {
                 )
             })
             .collect();
-        items.sort_by(|a, b| b.0.cmp(&a.0));
+        items.sort_by_key(|b| std::cmp::Reverse(b.0));
         let total = items.len();
         let sessions: Vec<Value> = items.into_iter().take(self.limit).map(|(_, v)| v).collect();
         Ok(json!({

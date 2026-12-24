@@ -235,7 +235,11 @@ export function NotepadPanel({
   }, [projects, viewMode, markdownDirty]);
 
   if (error && !ready)
-    return <button onClick={notepadSync.reload}>{error} · 重试</button>;
+    return (
+      <button type="button" onClick={notepadSync.reload}>
+        {error} · 重试
+      </button>
+    );
   if (!ready)
     return <p className="text-xs text-muted-foreground">正在读取记事本…</p>;
   return (
@@ -252,6 +256,7 @@ export function NotepadPanel({
     >
       {error && (
         <button
+          type="button"
           className="text-xs text-destructive"
           onClick={notepadSync.reload}
         >

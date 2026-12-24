@@ -161,60 +161,6 @@ pub fn sort_recent(v: &mut [HistEntry]) {
     v.sort_by(|a, b| b.last.cmp(&a.last).then(b.count.cmp(&a.count)));
 }
 
-// fish-style autosuggestion: the most recent full command that extends `line`.
-pub fn suggest(index: &[HistEntry], line: &str) -> Option<String> {
-    if line.is_empty() {
-        return None;
-    }
-    index
-        .iter()
-        .filter(|e| e.cmd.len() > line.len() && e.cmd.starts_with(line))
-        .max_by(|a, b| a.last.cmp(&b.last).then(a.count.cmp(&b.count)))
-        .map(|e| e.cmd.clone())
-}
-
-// Command-name list for the current token: history first-words (by frequency)
-// first, then PATH executables (alphabetical), deduped.
-pub fn complete_commands(
-    index: &[HistEntry],
-    path_cmds: &[String],
-    prefix: &str,
-    limit: usize,
-) -> Vec<String> {
-    use std::collections::{HashMap, HashSet};
-    let mut freq: HashMap<&str, u32> = HashMap::new();
-    for e in index {
-        let w = e.cmd.split_whitespace().next().unwrap_or("");
-        if !w.is_empty() && w.starts_with(prefix) {
-            *freq.entry(w).or_insert(0) += e.count;
-        }
-    }
-    let mut hist_words: Vec<(&str, u32)> = freq.into_iter().collect();
-    hist_words.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut out: Vec<String> = Vec::new();
-    for (w, _) in hist_words {
-        if seen.insert(w.to_string()) {
-            out.push(w.to_string());
-            if out.len() >= limit {
-                return out;
-            }
-        }
-    }
-    let mut paths: Vec<&String> = path_cmds.iter().filter(|c| c.starts_with(prefix)).collect();
-    paths.sort();
-    for c in paths {
-        if seen.insert(c.clone()) {
-            out.push(c.clone());
-            if out.len() >= limit {
-                break;
-            }
-        }
-    }
-    out
-}
-
 // Recency-ranked, deduped commands for the Ctrl-R style popover. Substring,
 // case-insensitive; `index` is already most-recent-first.
 pub fn list(index: &[HistEntry], query: &str, limit: usize) -> Vec<String> {
@@ -299,18 +245,6 @@ mod tests {
     }
 
     #[test]
-    fn suggest_picks_most_recent_match() {
-        let idx = build_index(vec![
-            ("git status".into(), 10),
-            ("git stash".into(), 99),
-            ("git push".into(), 50),
-        ]);
-        assert_eq!(suggest(&idx, "git st"), Some("git stash".into()));
-        assert_eq!(suggest(&idx, "git status"), None); // exact, nothing longer
-        assert_eq!(suggest(&idx, ""), None);
-    }
-
-    #[test]
     fn list_filters_by_query_recent_first() {
         let idx = build_index(vec![
             ("git status".into(), 10),
@@ -322,20 +256,5 @@ mod tests {
             list(&idx, "GIT", 10),
             vec!["git push".to_string(), "git status".to_string()]
         );
-    }
-
-    #[test]
-    fn complete_commands_history_then_path() {
-        let idx = build_index(vec![
-            ("git status".into(), 10),
-            ("git status".into(), 11),
-            ("grep x".into(), 5),
-        ]);
-        let path = vec!["git".to_string(), "gzip".to_string(), "grep".to_string()];
-        let got = complete_commands(&idx, &path, "g", 10);
-        // "git" (count 2) ranks before "grep" (count 1); PATH-only "gzip" last.
-        assert_eq!(got[0], "git");
-        assert_eq!(got[1], "grep");
-        assert!(got.contains(&"gzip".to_string()));
     }
 }

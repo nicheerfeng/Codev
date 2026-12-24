@@ -76,23 +76,33 @@ pub fn bootstrap_registry(registry: &WorkspaceRegistry) {
 
 #[tauri::command]
 pub async fn workspace_authorize(
+    app: tauri::AppHandle,
     path: String,
     workspace: Option<WorkspaceEnv>,
-    registry: tauri::State<'_, WorkspaceRegistry>,
 ) -> Result<String, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let resolved = resolve_path(&path, &workspace);
-    let canonical = registry.authorize(&resolved).map_err(|e| e.to_string())?;
-    Ok(crate::modules::fs::to_canon(&canonical))
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let registry = app.state::<WorkspaceRegistry>();
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let resolved = resolve_path(&path, &workspace);
+        let canonical = registry.authorize(&resolved).map_err(|e| e.to_string())?;
+        Ok(crate::modules::fs::to_canon(&canonical))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub async fn workspace_current_dir(
-    registry: tauri::State<'_, WorkspaceRegistry>,
-) -> Result<String, String> {
-    let launch = resolve_launch_dir();
-    let canonical = registry.authorize(&launch).map_err(|e| e.to_string())?;
-    Ok(crate::modules::fs::to_canon(&canonical))
+pub async fn workspace_current_dir(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let registry = app.state::<WorkspaceRegistry>();
+        let launch = resolve_launch_dir();
+        let canonical = registry.authorize(&launch).map_err(|e| e.to_string())?;
+        Ok(crate::modules::fs::to_canon(&canonical))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // Snapshotted once at app startup so the live `current_dir()` drifting later
@@ -504,29 +514,7 @@ pub async fn wsl_list_distros() -> Result<Vec<WslDistro>, String> {
     }
 }
 
-#[tauri::command]
-pub async fn wsl_default_distro() -> Result<Option<String>, String> {
-    #[cfg(not(windows))]
-    {
-        Ok(None)
-    }
-    #[cfg(windows)]
-    {
-        tauri::async_runtime::spawn_blocking(|| {
-            let distros = list_distros_blocking()?;
-            Ok(distros
-                .iter()
-                .find(|d| d.default)
-                .map(|d| d.name.clone())
-                .or_else(|| distros.first().map(|d| d.name.clone())))
-        })
-        .await
-        .map_err(|e| e.to_string())?
-    }
-}
-
-#[tauri::command]
-pub fn wsl_home(distro: String) -> Result<String, String> {
+pub fn wsl_home_sync(distro: &str) -> Result<String, String> {
     #[cfg(not(windows))]
     {
         let _ = distro;
@@ -534,7 +522,7 @@ pub fn wsl_home(distro: String) -> Result<String, String> {
     }
     #[cfg(windows)]
     {
-        let out = run_wsl_sh(&distro, "printf %s \"$HOME\"")?;
+        let out = run_wsl_sh(distro, "printf %s \"$HOME\"")?;
         let home = normalize_wsl_value(out, "");
         if home.is_empty() {
             Err(format!("could not resolve WSL home for {distro}"))
@@ -542,6 +530,13 @@ pub fn wsl_home(distro: String) -> Result<String, String> {
             Ok(home)
         }
     }
+}
+
+#[tauri::command]
+pub async fn wsl_home(distro: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || wsl_home_sync(&distro))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(windows)]

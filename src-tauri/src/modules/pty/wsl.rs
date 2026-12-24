@@ -177,7 +177,7 @@ fn probe_wsl_zdotdir(distro: &str, shell_path: &str) -> Result<String, String> {
 }
 
 fn prepare_wsl_integration_dir(distro: &str, shell: &str) -> Result<(String, PathBuf), String> {
-    let home = crate::modules::workspace::wsl_home(distro.to_string())?;
+    let home = crate::modules::workspace::wsl_home_sync(distro)?;
     let linux_dir = format!(
         "{}/.cache/codev/shell-integration/{shell}",
         home.trim_end_matches('/')
@@ -222,7 +222,7 @@ fn prepare_wsl_bash_rcfile(distro: &str) -> Result<String, String> {
 }
 
 fn prepare_wsl_fish_conf_d(distro: &str) -> Result<(), String> {
-    let home = crate::modules::workspace::wsl_home(distro.to_string())?;
+    let home = crate::modules::workspace::wsl_home_sync(distro)?;
     let linux_dir = format!("{}/.config/fish/conf.d", home.trim_end_matches('/'));
     let unc_dir = crate::modules::workspace::wsl_path_to_unc(distro, &linux_dir);
     fs::create_dir_all(&unc_dir).map_err(|e| format!("create {}: {e}", unc_dir.display()))?;

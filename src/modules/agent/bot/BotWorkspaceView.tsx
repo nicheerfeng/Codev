@@ -588,6 +588,11 @@ export function BotWorkspaceView({
             role="separator"
             aria-orientation="vertical"
             aria-label="调整侧边栏宽度"
+            aria-valuemin={SIDEBAR_COLLAPSED_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={
+              sidebar.collapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebar.width
+            }
             title="拖动调整宽度，左拖收起为图标栏，双击复位"
             className="bot-ws-resizer"
             onPointerDown={handleResizeDown}

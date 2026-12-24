@@ -371,6 +371,7 @@ pub(super) async fn prepare_background(app: tauri::AppHandle, tab_id: i64, url: 
     sync_child(app.clone(), app.state::<WebChildState>(), tab_id, url, Some(bounds), false, true, WebChildOverlay::default()).await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn sync_child(
     app: tauri::AppHandle, state: State<'_, WebChildState>, tab_id: i64,
     url: String, bounds: Option<WebChildBounds>, visible: bool, background: bool,

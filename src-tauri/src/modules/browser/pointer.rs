@@ -48,13 +48,15 @@ struct DibSurface {
 
 impl DibSurface {
     fn new(side: i32) -> Result<Self, String> {
-        let mut info = BITMAPINFO::default();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: side,
-            biHeight: -side,
-            biPlanes: 1,
-            biBitCount: 32,
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: side,
+                biHeight: -side,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
             ..Default::default()
         };
         unsafe {
@@ -482,7 +484,7 @@ fn sample_color(lx: f64, ly: f64, visual: Visual) -> [f64; 4] {
 
     if matches!(visual, Visual::Idle) {
         // Resting cursor stays visible at 68% opacity instead of disappearing.
-        for k in 0..4 { c[k] *= 0.68; }
+        for ch in &mut c { *ch *= 0.68; }
     }
 
     c
@@ -604,6 +606,7 @@ fn draw(owner: HWND, parent: HWND, cursor: &mut Cursor, point: Point, visual: Vi
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn frame(view: &tauri::Webview, permit: &Permit, point: Point, visual: Visual, t: f64, seq: u64, curved: bool, busy: bool) -> Result<bool, String> {
     let (tx, rx) = oneshot::channel();
     let label = view.label().to_owned();

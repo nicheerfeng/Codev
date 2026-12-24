@@ -18,29 +18,34 @@ impl Host {
         if !write && policy.read == "deny" {
             return Err("当前策略禁止代理读取工作区文件".into());
         }
-        let root = lock(&self.state)
+        let root_raw = lock(&self.state)
             .workspaces
             .get(&view.binding.workspace_id)
             .map(|w| w.cwd.clone())
             .ok_or("工作区不存在")?;
-        let root = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
-        let requested = PathBuf::from(text(params, "path"));
-        let requested = if requested.is_absolute() {
-            requested
-        } else {
-            root.join(requested)
-        };
-        let canonical = if requested.exists() {
-            std::fs::canonicalize(&requested)
-        } else {
-            requested
-                .parent()
-                .ok_or("文件路径无效")
-                .and_then(|p| std::fs::canonicalize(p).map_err(|_| "父目录不存在"))
-                .map(|p| p.join(requested.file_name().unwrap_or_default()))
-                .map_err(std::io::Error::other)
-        }
-        .map_err(|e| e.to_string())?;
+        let req_raw = PathBuf::from(text(params, "path"));
+        let (root, canonical) = tokio::task::spawn_blocking(move || {
+            let root = std::fs::canonicalize(root_raw).map_err(|e| e.to_string())?;
+            let requested = if req_raw.is_absolute() {
+                req_raw
+            } else {
+                root.join(req_raw)
+            };
+            let canonical = if requested.exists() {
+                std::fs::canonicalize(&requested)
+            } else {
+                requested
+                    .parent()
+                    .ok_or("文件路径无效")
+                    .and_then(|p| std::fs::canonicalize(p).map_err(|_| "父目录不存在"))
+                    .map(|p| p.join(requested.file_name().unwrap_or_default()))
+                    .map_err(std::io::Error::other)
+            }
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>((root, canonical))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         let outside_allowed = allow_outside_policy
             && (policy.allow_outside_workspace
                 || policy.permission == "allow_all"

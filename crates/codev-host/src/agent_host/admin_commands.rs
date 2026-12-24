@@ -371,7 +371,10 @@ impl Host {
                     .workspaces
                     .get(&workspace_id)
                     .map(|w| w.cwd.clone());
-                super::pi_settings::assets(&text(payload, "kind"), cwd.as_deref())
+                let kind = text(payload, "kind");
+                tokio::task::spawn_blocking(move || super::pi_settings::assets(&kind, cwd.as_deref()))
+                    .await
+                    .map_err(|e| e.to_string())?
             }
             "harness.assets.list" => {
                 principal.require_desktop()?;
@@ -395,17 +398,34 @@ impl Host {
             }
             "harness.providers.list" => {
                 principal.require_desktop()?;
-                super::providers::list(self, &text(payload, "harnessId"))
+                let host = self.clone();
+                let harness = text(payload, "harnessId");
+                tokio::task::spawn_blocking(move || super::providers::list(&host, &harness))
+                    .await
+                    .map_err(|e| e.to_string())?
             }
             "harness.providers.save" => {
                 principal.require_desktop()?;
                 let _gate = self.provider_gate.write().await;
-                super::providers::save(self, &text(payload, "harnessId"), payload)
+                let host = self.clone();
+                let harness = text(payload, "harnessId");
+                let payload = payload.clone();
+                tokio::task::spawn_blocking(move || {
+                    super::providers::save(&host, &harness, &payload)
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "harness.providers.native.save" => {
                 principal.require_desktop()?;
                 let _gate = self.provider_gate.write().await;
-                super::providers::save_codex_native(self, payload)
+                let host = self.clone();
+                let payload = payload.clone();
+                tokio::task::spawn_blocking(move || {
+                    super::providers::save_codex_native(&host, &payload)
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "harness.providers.import"
             | "harness.providers.duplicate"
@@ -593,94 +613,105 @@ impl Host {
             }
             "harness.docs.read" => {
                 principal.require_desktop()?;
-                let pi_home = super::history::pi_home();
-                let pi_append_path = pi_home.as_ref().map(|p| p.join("APPEND_SYSTEM.md"));
-                let pi_rust_append_path = super::pi_rust::append_system_path(&self.directory);
-                let pi_rust_append = super::pi_rust::effective_append_system(&pi_rust_append_path);
-                let pi_models_path = pi_home.as_ref().map(|p| p.join("models.json"));
-                let codex_agents_path = dirs::home_dir().map(|h| h.join(".codex/AGENTS.md"));
-                let antigravity_agents_path = dirs::home_dir().map(|h| h.join(".gemini/AGENTS.md"));
-                let read_opt = |p: Option<&std::path::PathBuf>| -> Result<String, String> {
-                    let Some(path) = p else {
-                        return Ok(String::new());
-                    };
-                    match std::fs::read_to_string(path) {
-                        Ok(content) => Ok(content),
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                            Ok(String::new())
+                let directory = self.directory.clone();
+                tokio::task::spawn_blocking(move || {
+                    let pi_home = super::history::pi_home();
+                    let pi_append_path = pi_home.as_ref().map(|p| p.join("APPEND_SYSTEM.md"));
+                    let pi_rust_append_path = super::pi_rust::append_system_path(&directory);
+                    let pi_rust_append = super::pi_rust::effective_append_system(&pi_rust_append_path);
+                    let pi_models_path = pi_home.as_ref().map(|p| p.join("models.json"));
+                    let codex_agents_path = dirs::home_dir().map(|h| h.join(".codex/AGENTS.md"));
+                    let antigravity_agents_path = dirs::home_dir().map(|h| h.join(".gemini/AGENTS.md"));
+                    let read_opt = |p: Option<&std::path::PathBuf>| -> Result<String, String> {
+                        let Some(path) = p else {
+                            return Ok(String::new());
+                        };
+                        match std::fs::read_to_string(path) {
+                            Ok(content) => Ok(content),
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                                Ok(String::new())
+                            }
+                            Err(error) => Err(format!("读取 {} 失败：{error}", path.display())),
                         }
-                        Err(error) => Err(format!("读取 {} 失败：{error}", path.display())),
-                    }
-                };
-                let pi_models_providers = pi_models_path
-                    .as_ref()
-                    .and_then(|p| std::fs::read_to_string(p).ok())
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .and_then(|v| {
-                        v.get("providers")
-                            .and_then(|p| p.as_object())
-                            .map(|o| o.keys().cloned().collect::<Vec<_>>())
-                    })
-                    .unwrap_or_default();
-                Ok(json!({
-                    "piAppendSystemPath": pi_append_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
-                    "piAppendSystem": read_opt(pi_append_path.as_ref())?,
-                    "piRustAppendSystemPath": super::metadata::display_path(&pi_rust_append_path),
-                    "piRustAppendSystem": pi_rust_append.as_ref().ok(),
-                    "piRustAppendSystemError": pi_rust_append.as_ref().err(),
-                    "piModelsPath": pi_models_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
-                    "piModelsProviders": pi_models_providers,
-                    "codexAgentsPath": codex_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
-                    "codexAgents": read_opt(codex_agents_path.as_ref())?,
-                    "antigravityAgentsPath": antigravity_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
-                    "antigravityAgents": read_opt(antigravity_agents_path.as_ref())?,
-                }))
+                    };
+                    let pi_models_providers = pi_models_path
+                        .as_ref()
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                        .and_then(|v| {
+                            v.get("providers")
+                                .and_then(|p| p.as_object())
+                                .map(|o| o.keys().cloned().collect::<Vec<_>>())
+                        })
+                        .unwrap_or_default();
+                    Ok(json!({
+                        "piAppendSystemPath": pi_append_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
+                        "piAppendSystem": read_opt(pi_append_path.as_ref())?,
+                        "piRustAppendSystemPath": super::metadata::display_path(&pi_rust_append_path),
+                        "piRustAppendSystem": pi_rust_append.as_ref().ok(),
+                        "piRustAppendSystemError": pi_rust_append.as_ref().err(),
+                        "piModelsPath": pi_models_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
+                        "piModelsProviders": pi_models_providers,
+                        "codexAgentsPath": codex_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
+                        "codexAgents": read_opt(codex_agents_path.as_ref())?,
+                        "antigravityAgentsPath": antigravity_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
+                        "antigravityAgents": read_opt(antigravity_agents_path.as_ref())?,
+                    }))
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "harness.docs.save" => {
                 principal.require_desktop()?;
                 let target = text(payload, "target");
                 let content = text(payload, "content");
+                let expected = payload.get("expected").and_then(Value::as_str).map(str::to_owned);
+                let directory = self.directory.clone();
                 if content.len() > 256 * 1024 {
                     return Err("配置文本超过 256 KiB 限制".into());
                 }
-                let path = match target.as_str() {
-                    "piAppendSystem" => super::history::pi_home()
-                        .map(|p| p.join("APPEND_SYSTEM.md"))
-                        .ok_or("找不到 Pi 配置目录")?,
-                    "piRustAppendSystem" => super::pi_rust::append_system_path(&self.directory),
-                    "codexAgents" => dirs::home_dir()
-                        .map(|h| h.join(".codex/AGENTS.md"))
-                        .ok_or("找不到 Codex 主目录")?,
-                    "antigravityAgents" => dirs::home_dir()
-                        .map(|h| h.join(".gemini/AGENTS.md"))
-                        .ok_or("找不到 Antigravity 主目录")?,
-                    _ => return Err("不支持的配置文件目标".into()),
-                };
-                if let Some(expected) = payload.get("expected").and_then(Value::as_str) {
-                    let current = if target == "piRustAppendSystem" {
-                        super::pi_rust::effective_append_system(&path)?
-                    } else {
-                        match std::fs::read_to_string(&path) {
-                            Ok(content) => content,
-                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-                            Err(error) => return Err(format!("读取配置失败：{error}")),
-                        }
+                tokio::task::spawn_blocking(move || {
+                    let path = match target.as_str() {
+                        "piAppendSystem" => super::history::pi_home()
+                            .map(|p| p.join("APPEND_SYSTEM.md"))
+                            .ok_or("找不到 Pi 配置目录")?,
+                        "piRustAppendSystem" => super::pi_rust::append_system_path(&directory),
+                        "codexAgents" => dirs::home_dir()
+                            .map(|h| h.join(".codex/AGENTS.md"))
+                            .ok_or("找不到 Codex 主目录")?,
+                        "antigravityAgents" => dirs::home_dir()
+                            .map(|h| h.join(".gemini/AGENTS.md"))
+                            .ok_or("找不到 Antigravity 主目录")?,
+                        _ => return Err("不支持的配置文件目标".into()),
                     };
-                    if current != expected {
-                        return Err("配置文件已被其他程序修改，请重新打开设置后再保存".into());
+                    if let Some(expected) = expected.as_deref() {
+                        let current = if target == "piRustAppendSystem" {
+                            super::pi_rust::effective_append_system(&path)?
+                        } else {
+                            match std::fs::read_to_string(&path) {
+                                Ok(content) => content,
+                                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                                Err(error) => return Err(format!("读取配置失败：{error}")),
+                            }
+                        };
+                        if current != expected {
+                            return Err("配置文件已被其他程序修改，请重新打开设置后再保存".into());
+                        }
                     }
-                }
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                    let mut file =
-                        tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-                    std::io::Write::write_all(&mut file, content.as_bytes())
-                        .map_err(|e| e.to_string())?;
-                    file.persist(&path).map_err(|e| e.error.to_string())?;
-                } else {
-                    return Err("无法定位配置目录".into());
-                }
-                Ok(json!({ "saved": super::metadata::display_path(&path) }))
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                        let mut file =
+                            tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+                        std::io::Write::write_all(&mut file, content.as_bytes())
+                            .map_err(|e| e.to_string())?;
+                        file.persist(&path).map_err(|e| e.error.to_string())?;
+                    } else {
+                        return Err("无法定位配置目录".into());
+                    }
+                    Ok(json!({ "saved": super::metadata::display_path(&path) }))
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             op => Err(format!("不支持的代理配置操作：{op}")),
         }

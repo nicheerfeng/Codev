@@ -5,7 +5,13 @@ use std::time::Duration;
 
 pub fn run_web_cli() {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new("web")) { return; }
+    let cmd = args.next();
+    if !matches!(
+        cmd.as_deref().and_then(|s| s.to_str()),
+        Some("web" | "browser")
+    ) {
+        return;
+    }
     let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
     if args.is_empty() || matches!(args[0].as_str(), "help" | "-h" | "--help") {
         println!("{GUIDE}");

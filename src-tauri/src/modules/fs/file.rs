@@ -1,9 +1,6 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
-use std::{
-    fs,
-    io::{BufReader, Read, Seek, SeekFrom, Write},
-};
+use std::{fs, io::Write};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -15,10 +12,6 @@ use codev_host::fs::text_rows::{read_text_line_previews_sync, TextLinePreviewWin
 use codev_host::fs::{text_codec::decode_file, DEFAULT_MAX_TEXT_BYTES as MAX_READ_BYTES};
 /// Ceiling for explicit "open anyway"; mirrored as FORCE_READ_LIMIT in useDocument.ts.
 const FORCE_MAX_READ_BYTES: u64 = 50 * 1024 * 1024;
-const PREVIEW_MAX_BYTES: u64 = 512 * 1024;
-const PREVIEW_MAX_LINES: u64 = 300;
-const LINE_INDEX_MAX: usize = 2_000_000;
-const LINE_WINDOW_MAX: u64 = 400;
 const LINE_PREVIEW_CHARS: usize = 240;
 const SEARCH_MAX_MATCHES: usize = 2_000;
 const ASSET_MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
@@ -59,32 +52,6 @@ pub struct FileStat {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TextWindow {
-    pub content: String,
-    pub offset: u64,
-    pub next_offset: u64,
-    pub total_bytes: u64,
-    pub has_more: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TextLineIndex {
-    pub offsets: Vec<u64>,
-    pub total_bytes: u64,
-    pub truncated: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TextLineWindow {
-    pub start_line: u64,
-    pub lines: Vec<String>,
-    pub total_bytes: u64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TextMatch {
     pub offset: u64,
     pub line_start: u64,
@@ -106,61 +73,6 @@ fn mtime_millis(meta: &fs::Metadata) -> u64 {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-/// 以固定字节和行数上限读取 UTF-8 文本窗口，避免把大日志整体载入内存。
-fn read_text_window_sync(
-    p: &Path,
-    offset: u64,
-    max_bytes: u64,
-    max_lines: u64,
-) -> Result<TextWindow, String> {
-    let total_bytes = fs::metadata(p).map_err(|e| e.to_string())?.len();
-    let start = offset.min(total_bytes);
-    let byte_limit = max_bytes.clamp(1024, PREVIEW_MAX_BYTES) as usize;
-    let line_limit = max_lines.clamp(1, PREVIEW_MAX_LINES) as usize;
-    let mut file = fs::File::open(p).map_err(|e| e.to_string())?;
-    file.seek(SeekFrom::Start(start))
-        .map_err(|e| e.to_string())?;
-    let mut bytes = Vec::with_capacity(byte_limit);
-    let mut buffer = [0_u8; 8192];
-    let mut line_count = 0_usize;
-    while bytes.len() < byte_limit && line_count < line_limit {
-        let remaining = (byte_limit - bytes.len()).min(buffer.len());
-        let count = file
-            .read(&mut buffer[..remaining])
-            .map_err(|e| e.to_string())?;
-        if count == 0 {
-            break;
-        }
-        for byte in &buffer[..count] {
-            bytes.push(*byte);
-            if *byte == b'\n' {
-                line_count += 1;
-                if line_count >= line_limit {
-                    break;
-                }
-            }
-        }
-    }
-
-    if bytes.contains(&0) {
-        return Err("该文件包含二进制内容，无法按文本窗口预览".to_string());
-    }
-    let valid_len = match std::str::from_utf8(&bytes) {
-        Ok(_) => bytes.len(),
-        Err(error) if error.error_len().is_none() && error.valid_up_to() > 0 => error.valid_up_to(),
-        Err(_) => return Err("该文件不是 UTF-8 文本，无法按文本窗口预览".to_string()),
-    };
-    let content = String::from_utf8(bytes[..valid_len].to_vec()).map_err(|e| e.to_string())?;
-    let next_offset = start + valid_len as u64;
-    Ok(TextWindow {
-        content,
-        offset: start,
-        next_offset,
-        total_bytes,
-        has_more: next_offset < total_bytes,
-    })
 }
 
 #[tauri::command]
@@ -197,94 +109,6 @@ pub async fn fs_read_asset_bytes(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-/// 扫描换行位置，供大文本按行虚拟滚动，不把文件内容载入内存。
-fn index_text_lines_sync(path: &Path) -> Result<TextLineIndex, String> {
-    let total_bytes = fs::metadata(path).map_err(|e| e.to_string())?.len();
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
-    let mut offsets = Vec::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    let mut offset = 0_u64;
-    let mut line_start = 0_u64;
-    let mut saw_nul = false;
-    offsets.push(0);
-    loop {
-        let count = reader.read(&mut buffer).map_err(|e| e.to_string())?;
-        if count == 0 {
-            break;
-        }
-        for byte in &buffer[..count] {
-            if *byte == 0 {
-                saw_nul = true;
-            }
-            offset += 1;
-            if *byte == b'\n' && offsets.len() < LINE_INDEX_MAX {
-                line_start = offset;
-                offsets.push(offset);
-            }
-        }
-        if offsets.len() >= LINE_INDEX_MAX {
-            break;
-        }
-    }
-    if saw_nul {
-        return Err("该文件包含二进制内容，无法按文本窗口预览".to_string());
-    }
-    if line_start == total_bytes && total_bytes > 0 {
-        offsets.pop();
-    }
-    let truncated = offsets.len() >= LINE_INDEX_MAX && offset < total_bytes;
-    Ok(TextLineIndex {
-        offsets,
-        total_bytes,
-        truncated,
-    })
-}
-
-/// 按行号窗口读取完整行文本，供虚拟列表只挂载可视区。
-fn read_text_lines_sync(
-    path: &Path,
-    start_line: u64,
-    start_offset: u64,
-    end_offset: u64,
-    max_lines: u64,
-) -> Result<TextLineWindow, String> {
-    let total_bytes = fs::metadata(path).map_err(|e| e.to_string())?.len();
-    let start = start_offset.min(total_bytes);
-    let stop = end_offset.min(total_bytes).max(start);
-    let line_limit = max_lines.clamp(1, LINE_WINDOW_MAX) as usize;
-    if start == stop {
-        return Ok(TextLineWindow {
-            start_line,
-            lines: Vec::new(),
-            total_bytes,
-        });
-    }
-    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
-    file.seek(SeekFrom::Start(start))
-        .map_err(|e| e.to_string())?;
-    let mut bytes = vec![0_u8; (stop - start) as usize];
-    file.read_exact(&mut bytes).map_err(|e| e.to_string())?;
-    if bytes.contains(&0) {
-        return Err("该文件包含二进制内容，无法按文本窗口预览".to_string());
-    }
-    let text = String::from_utf8(bytes).map_err(|_| {
-        "该文件不是 UTF-8 文本，无法按文本窗口预览".to_string()
-    })?;
-    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
-    if lines.last().is_some_and(|line| line.is_empty()) {
-        lines.pop();
-    }
-    if lines.len() > line_limit {
-        lines.truncate(line_limit);
-    }
-    Ok(TextLineWindow {
-        start_line,
-        lines,
-        total_bytes,
-    })
 }
 
 /// 按行起点读取完整原文，只用于复制，不进入预览 DOM。
@@ -338,66 +162,6 @@ pub async fn fs_read_full_text_lines(
     tokio::task::spawn_blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
         read_full_text_lines_sync(&resolve_path(&path, &workspace), &offsets)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// 返回大文本换行索引，供前端按行滚动。
-#[tauri::command]
-pub async fn fs_index_text_lines(
-    path: String,
-    workspace: Option<WorkspaceEnv>,
-) -> Result<TextLineIndex, String> {
-    tokio::task::spawn_blocking(move || {
-        let workspace = WorkspaceEnv::from_option(workspace);
-        index_text_lines_sync(&resolve_path(&path, &workspace))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// 按行号窗口返回完整行，避免把整份 JSONL 载入 WebView。
-#[tauri::command]
-pub async fn fs_read_text_lines(
-    path: String,
-    start_line: u64,
-    start_offset: u64,
-    end_offset: u64,
-    max_lines: u64,
-    workspace: Option<WorkspaceEnv>,
-) -> Result<TextLineWindow, String> {
-    tokio::task::spawn_blocking(move || {
-        let workspace = WorkspaceEnv::from_option(workspace);
-        read_text_lines_sync(
-            &resolve_path(&path, &workspace),
-            start_line,
-            start_offset,
-            end_offset,
-            max_lines,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// 按页返回大文本的局部内容，供日志和 JSONL 预览使用。
-#[tauri::command]
-pub async fn fs_read_text_window(
-    path: String,
-    offset: u64,
-    max_bytes: u64,
-    max_lines: u64,
-    workspace: Option<WorkspaceEnv>,
-) -> Result<TextWindow, String> {
-    tokio::task::spawn_blocking(move || {
-        let workspace = WorkspaceEnv::from_option(workspace);
-        read_text_window_sync(
-            &resolve_path(&path, &workspace),
-            offset,
-            max_bytes,
-            max_lines,
-        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -720,21 +484,6 @@ pub async fn fs_write_file(
 }
 
 #[tauri::command]
-pub async fn fs_canonicalize(
-    path: String,
-    workspace: Option<WorkspaceEnv>,
-) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || {
-        let workspace = WorkspaceEnv::from_option(workspace);
-        let p = resolve_path(&path, &workspace);
-        let canon = std::fs::canonicalize(&p).map_err(|e| e.to_string())?;
-        Ok(super::to_canon(&canon))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
 pub async fn fs_stat(path: String, workspace: Option<WorkspaceEnv>) -> Result<FileStat, String> {
     tokio::task::spawn_blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
@@ -829,45 +578,6 @@ mod tests {
         std::fs::write(&target, b"old").unwrap();
         write_atomic(&target, b"new").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
-    }
-
-    // 校验文本预览仅保留当前窗口，并能从下一偏移继续读取。
-    #[test]
-    fn text_window_reads_in_bounded_pages() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("service.log");
-        std::fs::write(&file, "first\nsecond\nthird\n").unwrap();
-
-        let first = read_text_window_sync(&file, 0, 1024, 1).unwrap();
-        assert_eq!(first.content, "first\n");
-        assert!(first.has_more);
-
-        let second = read_text_window_sync(&file, first.next_offset, 1024, 1).unwrap();
-        assert_eq!(second.content, "second\n");
-    }
-
-    /// 换行索引去掉文件末尾空行，按行窗口读回完整记录。
-    #[test]
-    fn indexes_and_reads_text_by_line() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("rows.jsonl");
-        std::fs::write(&file, "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n").unwrap();
-
-        let index = index_text_lines_sync(&file).unwrap();
-        assert_eq!(index.offsets.len(), 3);
-        assert!(!index.truncated);
-
-        let first = read_text_lines_sync(&file, 0, index.offsets[0], index.offsets[1], 1).unwrap();
-        assert_eq!(first.lines, vec!["{\"a\":1}\n"]);
-        let rest = read_text_lines_sync(
-            &file,
-            1,
-            index.offsets[1],
-            index.total_bytes,
-            8,
-        )
-        .unwrap();
-        assert_eq!(rest.lines, vec!["{\"b\":2}\n", "{\"c\":3}\n"]);
     }
 
     /// 短预览只保留行首，复制再按偏移读回整行。

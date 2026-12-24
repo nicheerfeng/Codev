@@ -34,11 +34,14 @@ impl Host {
         let root = text(payload, "root");
         if !root.trim().is_empty() {
             if !principal.desktop {
+                let ws_cwds: Vec<String> = {
+                    let st = lock(&self.state);
+                    st.workspaces.values().map(|w| w.cwd.clone()).collect()
+                };
                 let canon_root = std::fs::canonicalize(&root)
                     .map_err(|_| "远程设备无权访问未注册工作区之外的仓库".to_string())?;
-                let st = lock(&self.state);
-                let allowed = st.workspaces.values().any(|w| {
-                    std::fs::canonicalize(&w.cwd)
+                let allowed = ws_cwds.iter().any(|cwd| {
+                    std::fs::canonicalize(cwd)
                         .ok()
                         .is_some_and(|ws_root| canon_root.starts_with(&ws_root))
                 });

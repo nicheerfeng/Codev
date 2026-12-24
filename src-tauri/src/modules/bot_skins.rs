@@ -164,7 +164,7 @@ fn parse_webp_dims(bytes: &[u8]) -> Option<(u32, u32)> {
             let b2 = bytes[23] as u32;
             let b3 = bytes[24] as u32;
             let w = (b0 | ((b1 & 0x3f) << 8)) + 1;
-            let h = (((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10))) + 1;
+            let h = ((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)) + 1;
             Some((w, h))
         }
         b"VP8 " if bytes.len() >= 30 && &bytes[23..26] == b"\x9d\x01\x2a" => {
@@ -390,7 +390,7 @@ pub async fn bot_appearances_list(
         if include_codex {
             packs.extend(scan_codex_pets_dir());
         }
-        packs.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+        packs.sort_by_key(|a| a.display_name.to_lowercase());
         Ok(packs)
     })
     .await

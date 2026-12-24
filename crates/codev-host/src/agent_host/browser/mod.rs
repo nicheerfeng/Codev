@@ -71,6 +71,11 @@ pub struct BrowserOpen {
 
 #[derive(Clone)]
 pub struct Permit(Arc<AtomicBool>, Arc<String>, Arc<AtomicBool>);
+impl Default for Permit {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Permit {
     pub fn new() -> Self { Self(Arc::new(AtomicBool::new(true)), Arc::new(new_id()), Arc::default()) }
     // Per-action marker shared with the UI-thread CDP call, never with the next action.

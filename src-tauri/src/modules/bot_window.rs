@@ -395,14 +395,12 @@ pub async fn open_bot_float_window(
             set_expanded_flag(&handle_for_event, false);
             emit_visibility(&handle_for_event, false);
         }
-        tauri::WindowEvent::Moved(pos) => {
-            if !is_expanded(&handle_for_event) {
-                let _ = handle_for_event.emit_to(
-                    "main",
-                    BOT_MOVED_EVENT,
-                    serde_json::json!({ "x": pos.x, "y": pos.y }),
-                );
-            }
+        tauri::WindowEvent::Moved(pos) if !is_expanded(&handle_for_event) => {
+            let _ = handle_for_event.emit_to(
+                "main",
+                BOT_MOVED_EVENT,
+                serde_json::json!({ "x": pos.x, "y": pos.y }),
+            );
         }
         _ => {}
     });

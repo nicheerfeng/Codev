@@ -18,16 +18,25 @@ pub(super) async fn detect_agy_cli_version() -> Option<(u32, u32, u32)> {
     use std::time::UNIX_EPOCH;
     type VersionCacheEntry = (String, u64, u64, (u32, u32, u32));
     static CACHED: OnceLock<Mutex<Option<VersionCacheEntry>>> = OnceLock::new();
-    let bin = super::super::runtime_updates::resolve_tool_binary("agy")?;
-    let meta = std::fs::metadata(&bin).ok()?;
-    let len = meta.len();
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let canon = bin.canonicalize().unwrap_or_else(|_| bin.clone()).to_string_lossy().into_owned();
+    let (bin, len, mtime, canon) = tokio::task::spawn_blocking(|| {
+        let bin = super::super::runtime_updates::resolve_tool_binary("agy")?;
+        let meta = std::fs::metadata(&bin).ok()?;
+        let len = meta.len();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let canon = bin
+            .canonicalize()
+            .unwrap_or_else(|_| bin.clone())
+            .to_string_lossy()
+            .into_owned();
+        Some((bin, len, mtime, canon))
+    })
+    .await
+    .ok()??;
     let lock = CACHED.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = lock.lock() {
         if let Some((ref p, l, m, ver)) = *guard {

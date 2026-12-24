@@ -284,6 +284,7 @@ pub fn update_schedule_state(
     Ok(changed > 0)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn record_schedule_run(
     conn: &Connection,
     id: &str,
@@ -307,7 +308,7 @@ pub fn record_schedule_run(
     if increment_count {
         row.run_count = row.run_count.saturating_add(1);
     }
-    if let Some(nr) = Some(next_run_at).filter(|_| next_status.is_some() || next_run_at.is_some()) {
+    if let Some(nr) = (next_status.is_some() || next_run_at.is_some()).then_some(next_run_at) {
         row.next_run_at = nr;
     }
     if let Some(en) = next_enabled {

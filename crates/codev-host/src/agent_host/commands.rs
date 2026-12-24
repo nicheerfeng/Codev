@@ -1810,36 +1810,43 @@ impl Host {
             .map_err(|e| e.to_string())?;
         }
         let path = super::history::file_uri_to_path(uri).ok_or("图片地址格式无效")?;
-        let canonical = std::fs::canonicalize(&path).map_err(|_| "原图文件已不存在")?;
-        let is_session_image_ref = view.messages.iter().any(|message| {
-            message.images.iter().any(|image| {
+        let session_refs: Vec<std::path::PathBuf> = view
+            .messages
+            .iter()
+            .flat_map(|m| m.images.iter())
+            .filter_map(|image| {
                 image
                     .get("uri")
                     .and_then(Value::as_str)
                     .and_then(super::history::file_uri_to_path)
-                    .and_then(|p| std::fs::canonicalize(p).ok())
-                    .is_some_and(|p| p == canonical)
             })
-        });
-        let allowed_root = is_session_image_ref
-            || self
-                .session_cwd(id)
-                .and_then(|cwd| std::fs::canonicalize(cwd).ok())
-                .is_some_and(|root| canonical.starts_with(root))
-            || std::fs::canonicalize(&self.directory)
-                .ok()
-                .is_some_and(|root| canonical.starts_with(root))
-            || super::providers::agy_roots(self)
-                .into_iter()
-                .filter_map(|root| std::fs::canonicalize(root).ok())
-                .any(|root| canonical.starts_with(root));
-        if !allowed_root {
-            return Err("无权读取该路径的图片".into());
-        }
+            .collect();
+        let session_cwd = self.session_cwd(id);
+        let host_dir = self.directory.clone();
+        let agy_roots = super::providers::agy_roots(self);
         let uri_hint = uri.to_string();
         tokio::task::spawn_blocking(move || -> Result<Value, String> {
             use std::io::Read;
             const MAX_IMAGE_FILE_BYTES: u64 = 12 * 1024 * 1024;
+            let canonical = std::fs::canonicalize(&path).map_err(|_| "原图文件已不存在")?;
+            let is_session_image_ref = session_refs
+                .into_iter()
+                .filter_map(|p| std::fs::canonicalize(p).ok())
+                .any(|p| p == canonical);
+            let allowed_root = is_session_image_ref
+                || session_cwd
+                    .and_then(|cwd| std::fs::canonicalize(cwd).ok())
+                    .is_some_and(|root| canonical.starts_with(root))
+                || std::fs::canonicalize(&host_dir)
+                    .ok()
+                    .is_some_and(|root| canonical.starts_with(root))
+                || agy_roots
+                    .into_iter()
+                    .filter_map(|root| std::fs::canonicalize(root).ok())
+                    .any(|root| canonical.starts_with(root));
+            if !allowed_root {
+                return Err("无权读取该路径的图片".into());
+            }
             let file = std::fs::File::open(&canonical).map_err(|e| format!("读取原图失败：{e}"))?;
             let len = file.metadata().map_err(|e| e.to_string())?.len();
             if len > MAX_IMAGE_FILE_BYTES {

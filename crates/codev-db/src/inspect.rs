@@ -377,9 +377,9 @@ pub fn inspect_table_rows(
 
     let mapper = |row: &rusqlite::Row<'_>| {
         let mut cells = Vec::with_capacity(col_count);
-        for idx in 0..col_count {
+        for (idx, &masked) in mask_flags.iter().enumerate().take(col_count) {
             let val = row.get_ref(idx)?;
-            cells.push(value_ref_to_json(val, mask_flags[idx]));
+            cells.push(value_ref_to_json(val, masked));
         }
         Ok(cells)
     };
@@ -430,7 +430,8 @@ pub fn run_readonly_sql(db_path: &Path, sql: &str, max_rows: usize) -> Result<Db
     });
 
     let started = Instant::now();
-    let exec_result = (|| -> Result<(Vec<String>, Vec<Vec<Value>>, bool), String> {
+    type SqlRowsResult = (Vec<String>, Vec<Vec<Value>>, bool);
+    let exec_result = (|| -> Result<SqlRowsResult, String> {
         let mut stmt = conn.prepare(&validated).map_err(|e| e.to_string())?;
         let columns: Vec<String> = stmt.column_names().into_iter().map(str::to_string).collect();
         let mask_flags: Vec<bool> = columns.iter().map(|c| is_sensitive_column(c)).collect();
@@ -445,9 +446,9 @@ pub fn run_readonly_sql(db_path: &Path, sql: &str, max_rows: usize) -> Result<Db
                 break;
             }
             let mut cells = Vec::with_capacity(col_count);
-            for idx in 0..col_count {
+            for (idx, &masked) in mask_flags.iter().enumerate().take(col_count) {
                 let val = row.get_ref(idx).map_err(|e| e.to_string())?;
-                cells.push(value_ref_to_json(val, mask_flags[idx]));
+                cells.push(value_ref_to_json(val, masked));
             }
             rows.push(cells);
         }

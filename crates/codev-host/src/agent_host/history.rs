@@ -1007,9 +1007,9 @@ pub fn pi_entry_is_user(path: &Path, entry_id: &str) -> Option<bool> {
     None
 }
 
-fn parse_pi_jsonl_complete(
-    source: &Path,
-) -> Result<(Value, Vec<Value>, HashMap<String, usize>), String> {
+type ParsedPiJsonl = (Value, Vec<Value>, HashMap<String, usize>);
+
+fn parse_pi_jsonl_complete(source: &Path) -> Result<ParsedPiJsonl, String> {
     let metadata = std::fs::metadata(source).map_err(|error| error.to_string())?;
     if metadata.len() > 128 * 1024 * 1024 {
         return Err("会话文件过大，请缩减后再分叉".into());

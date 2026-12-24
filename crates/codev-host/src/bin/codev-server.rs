@@ -4,6 +4,7 @@ fn main() {
     codev_host::agent_host::run_session_cli();
     codev_host::agent_host::run_agent_cli();
     codev_host::agent_host::run_bot_cli();
+    codev_host::agent_host::run_cron_cli();
     serve()
 }
 

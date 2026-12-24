@@ -41,11 +41,13 @@ fn forbidden(msg: impl Into<String>) -> (StatusCode, String) {
     (StatusCode::FORBIDDEN, msg.into())
 }
 
+type AuthorizedCaller = (String, Arc<Runtime>, String, PathBuf);
+
 fn authorize_caller(
     host: &Host,
     peer: SocketAddr,
     headers: &HeaderMap,
-) -> Result<(String, Arc<Runtime>, String, PathBuf), (StatusCode, String)> {
+) -> Result<AuthorizedCaller, (StatusCode, String)> {
     if !peer.ip().is_loopback() {
         return Err(forbidden("仅允许本机回环请求"));
     }
@@ -415,7 +417,10 @@ pub(super) async fn handle_models(
         drv.is_managed_pi() || f == "pi"
     });
     let raw_pi_models = if include_pi_catalog {
-        host.refresh_pi_model_catalog()
+        let host_clone = host.clone();
+        tokio::task::spawn_blocking(move || host_clone.refresh_pi_model_catalog())
+            .await
+            .map_err(|e| e.to_string())?
             .map(|c| c.models)
             .unwrap_or_default()
     } else {

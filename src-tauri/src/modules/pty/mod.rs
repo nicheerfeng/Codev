@@ -192,14 +192,6 @@ pub fn pty_has_foreground_job(
 ) -> Result<bool, String> {
     Ok(session(&state, id)?.has_foreground_job())
 }
-#[tauri::command]
-pub fn pty_shell_name() -> String {
-    shell::detect_shell_name()
-}
-#[tauri::command]
-pub fn pty_list_shells() -> Vec<shell::ShellInfo> {
-    shell::list_shells()
-}
 
 #[cfg(test)]
 mod tests {

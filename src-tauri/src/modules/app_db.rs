@@ -189,20 +189,27 @@ impl AppDbState {
 }
 
 #[tauri::command]
-pub fn app_db_notepad_load(
-    app: AppHandle,
-    state: tauri::State<'_, AppDbState>,
-) -> Result<NotepadSnapshot, String> {
-    state.with_db(&app, AppDb::load_notepad)
+pub async fn app_db_notepad_load(app: AppHandle) -> Result<NotepadSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppDbState>();
+        state.with_db(&app, AppDb::load_notepad)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn app_db_notepad_save(
+pub async fn app_db_notepad_save(
     app: AppHandle,
-    state: tauri::State<'_, AppDbState>,
     pad: NotepadSnapshot,
 ) -> Result<u32, String> {
-    let revision = state.with_db(&app, |db| db.save_notepad(&pad))?;
+    let app_clone = app.clone();
+    let revision = tauri::async_runtime::spawn_blocking(move || {
+        let state = app_clone.state::<AppDbState>();
+        state.with_db(&app_clone, |db| db.save_notepad(&pad))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     if let Some(host) = app.state::<super::agent_host::AgentHostState>().core() {
         host.notepad_changed(revision);
     }
@@ -210,21 +217,23 @@ pub fn app_db_notepad_save(
 }
 
 #[tauri::command]
-pub fn app_db_ui_load_all(
-    app: AppHandle,
-    state: tauri::State<'_, AppDbState>,
-) -> Result<HashMap<String, String>, String> {
-    state.with_db(&app, |db| db.load_ui_all())
+pub async fn app_db_ui_load_all(app: AppHandle) -> Result<HashMap<String, String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppDbState>();
+        state.with_db(&app, |db| db.load_ui_all())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn app_db_ui_set(
-    app: AppHandle,
-    state: tauri::State<'_, AppDbState>,
-    key: String,
-    value: String,
-) -> Result<(), String> {
-    state.with_db(&app, |db| db.set_ui(&key, &value))
+pub async fn app_db_ui_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppDbState>();
+        state.with_db(&app, |db| db.set_ui(&key, &value))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -239,6 +248,7 @@ pub async fn app_db_inspect_overview(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn app_db_inspect_table(
     app: AppHandle,
     state: tauri::State<'_, AppDbState>,

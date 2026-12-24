@@ -594,12 +594,6 @@ fn quit_app(app: &tauri::AppHandle) {
     app.exit(0);
 }
 
-/// 托盘「退出」走这条路径，先停 Pi 再结束进程。
-#[tauri::command]
-fn codev_quit(app: tauri::AppHandle) {
-    quit_app(&app);
-}
-
 fn install_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let menu = MenuBuilder::new(app)
         .text("show", "显示主窗口")
@@ -824,16 +818,10 @@ pub fn run() {
             pty::pty_close_all,
             pty::pty_has_foreground_process,
             pty::pty_has_foreground_job,
-            pty::pty_shell_name,
-            pty::pty_list_shells,
-            fs::tree::list_subdirs,
             fs::tree::fs_read_dir,
             fs::clipboard::fs_get_file_clipboard,
             fs::file::fs_read_file,
             fs::file::fs_read_asset_bytes,
-            fs::file::fs_read_text_window,
-            fs::file::fs_index_text_lines,
-            fs::file::fs_read_text_lines,
             fs::file::fs_read_text_line_previews,
             fs::file::fs_read_full_text_lines,
             fs::file::fs_find_text,
@@ -846,7 +834,6 @@ pub fn run() {
             fs::file::fs_allow_asset,
             fs::file::fs_write_file,
             fs::file::fs_stat,
-            fs::file::fs_canonicalize,
             fs::properties::fs_properties_inspect,
             fs::properties::fs_properties_scan_start,
             fs::properties::fs_properties_scan_cancel,
@@ -854,7 +841,6 @@ pub fn run() {
             fs::mutate::fs_create_dir,
             fs::mutate::fs_rename,
             fs::mutate::fs_delete,
-            fs::mutate::fs_copy,
             fs::transfer::fs_transfer_execute,
             fs::transfer::fs_transfer_cancel,
             fs::transfer::fs_transfer_undo,
@@ -862,11 +848,8 @@ pub fn run() {
             fs::watch::fs_watch_remove,
             fs::search::fs_search_query,
             fs::search::fs_search_cancel,
-            fs::search::fs_list_files,
             fs::grep::fs_grep_interactive,
-            fs::grep::fs_glob,
             workspace::wsl_list_distros,
-            workspace::wsl_default_distro,
             workspace::wsl_home,
             workspace::workspace_authorize,
             workspace::workspace_current_dir,
@@ -894,8 +877,6 @@ pub fn run() {
             modules::bot_skins::bot_appearance_import_pet_dir,
             modules::bot_skins::bot_appearance_delete,
             set_window_material,
-            history::history_suggest,
-            history::history_commands,
             history::history_list,
             app_db::app_db_notepad_load,
             app_db::app_db_notepad_save,
@@ -929,7 +910,6 @@ pub fn run() {
             web::web_child_history,
             web::web_child_close,
             web::web_child_prune,
-            codev_quit,
         ])
         .build(context)
         .expect("error while building tauri application")

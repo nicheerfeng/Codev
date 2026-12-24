@@ -84,6 +84,7 @@ impl Host {
         self.emit_event("cron.changed", self.cron_snapshot_value());
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn create_cron_schedule(
         &self,
         title: String,

@@ -83,7 +83,7 @@ impl Host {
             BuiltinSkillInfo {
                 id: "codev-web".into(),
                 name: "内置浏览器".into(),
-                cli_command: "codev browser".into(),
+                cli_command: "codev web".into(),
                 status: browser_status.into(),
                 summary: "操作 Codev 内置 WebView 进行导航、点击、表单输入与页面快照；子代理控制受高级开关保护。".into(),
                 path: skill_path("codev-web"),

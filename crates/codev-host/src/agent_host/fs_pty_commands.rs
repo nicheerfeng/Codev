@@ -27,8 +27,12 @@ impl Host {
     ) -> Result<Value, String> {
         let payload = &command.payload;
         match command.operation.as_str() {
-            "fs.roots" => Ok(json!({ "roots": list_host_roots() })),
+            "fs.roots" => {
+                self.require_device_write(principal)?;
+                Ok(json!({ "roots": list_host_roots() }))
+            }
             "fs.browseDir" => {
+                self.require_device_write(principal)?;
                 // Authenticated host directory browsing for RemoteDirectoryPickerModal.
                 let path = text(payload, "path");
                 let show_hidden = payload
@@ -43,15 +47,15 @@ impl Host {
                     path
                 };
                 let fs = self.fs.clone();
-                let target_clone = target.clone();
-                let entries = tokio::task::spawn_blocking(move || {
-                    fs.read_dir(&target_clone, show_hidden, &WorkspaceEnv::Local)
+                let (canonical, entries) = tokio::task::spawn_blocking(move || {
+                    let entries = fs.read_dir(&target, show_hidden, &WorkspaceEnv::Local)?;
+                    let canonical = std::fs::canonicalize(&target)
+                        .map(|p| to_canon(&p))
+                        .unwrap_or(target);
+                    Ok::<_, String>((canonical, entries))
                 })
                 .await
                 .map_err(|e| e.to_string())??;
-                let canonical = std::fs::canonicalize(&target)
-                    .map(|p| to_canon(&p))
-                    .unwrap_or(target);
                 Ok(json!({
                     "path": canonical,
                     "entries": entries,

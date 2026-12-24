@@ -59,7 +59,7 @@ impl HostAppDb {
     pub fn set_ui_value(&self, key: &str, value: &Value) -> Result<(), String> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
+            .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         let text = serde_json::to_string(value).map_err(|e| e.to_string())?;
         self.db.with_conn(|conn| {

@@ -205,6 +205,13 @@ pub fn resolve_repo_context(input: &Path) -> Result<Option<VcsRepoContext>, Stri
     }))
 }
 
+async fn ensure_repo_context_async(root: &str) -> Result<VcsRepoContext, String> {
+    let owned = root.to_owned();
+    tokio::task::spawn_blocking(move || ensure_repo_context(Path::new(&owned)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 pub fn ensure_repo_context(input: &Path) -> Result<VcsRepoContext, String> {
     resolve_repo_context(input)?.ok_or_else(|| {
         VcsError::new(
@@ -844,7 +851,7 @@ impl VcsService {
     }
 
     pub async fn stage(&self, root: &str, paths: Vec<String>, staged: bool) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -873,7 +880,7 @@ impl VcsService {
     }
 
     pub async fn stage_all(&self, root: &str, staged: bool) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -898,7 +905,7 @@ impl VcsService {
         cached: bool,
         reverse: bool,
     ) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -930,7 +937,7 @@ impl VcsService {
     }
 
     pub async fn discard_files(&self, root: &str, paths: Vec<String>) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -982,7 +989,7 @@ impl VcsService {
     }
 
     pub async fn commit(&self, root: &str, message: String, amend: bool) -> Result<String, String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1092,7 +1099,7 @@ impl VcsService {
     }
 
     pub async fn checkout(&self, root: &str, target: String) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1112,7 +1119,7 @@ impl VcsService {
         start_point: Option<String>,
         checkout: bool,
     ) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1146,7 +1153,7 @@ impl VcsService {
         force: bool,
         delete_remote: bool,
     ) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1174,7 +1181,7 @@ impl VcsService {
     }
 
     pub async fn merge(&self, root: &str, source: String) -> Result<String, String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1187,7 +1194,7 @@ impl VcsService {
     }
 
     pub async fn rebase(&self, root: &str, upstream: String) -> Result<String, String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1200,7 +1207,7 @@ impl VcsService {
     }
 
     pub async fn cherry_pick(&self, root: &str, hash: String) -> Result<String, String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1213,7 +1220,7 @@ impl VcsService {
     }
 
     pub async fn revert_commit(&self, root: &str, hash: String) -> Result<String, String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1231,7 +1238,7 @@ impl VcsService {
     }
 
     pub async fn continue_or_abort(&self, root: &str, abort: bool) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1300,7 +1307,7 @@ impl VcsService {
         strategy: String,
         content: Option<String>,
     ) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1369,7 +1376,7 @@ impl VcsService {
         message: Option<String>,
         include_untracked: bool,
     ) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1391,7 +1398,7 @@ impl VcsService {
     }
 
     pub async fn stash_apply(&self, root: &str, index: usize, pop: bool) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1406,7 +1413,7 @@ impl VcsService {
     }
 
     pub async fn stash_drop(&self, root: &str, index: usize) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1497,7 +1504,7 @@ impl VcsService {
         start_point: Option<String>,
         reason: Option<String>,
     ) -> Result<VcsWorktree, String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1575,17 +1582,35 @@ impl VcsService {
     }
 
     pub async fn worktree_remove(&self, root: &str, wt_path: String, force: bool) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
-        let wt_canon = display_path(&canon_path(Path::new(&wt_path))?);
-        if path_key(Path::new(&wt_canon)) == path_key(Path::new(&ctx.worktree_root))
-            && !ctx.is_worktree
-        {
-            return Err("不能移除主工作树".into());
-        }
+        let main_root = ctx.worktree_root.clone();
+        let is_worktree = ctx.is_worktree;
         tokio::task::spawn_blocking(move || {
+            let wt_canon = display_path(&canon_path(Path::new(&wt_path))?);
+            let target_key = path_key(Path::new(&wt_canon));
+            if target_key == path_key(Path::new(&main_root)) && !is_worktree {
+                return Err("不能移除主工作树".into());
+            }
+            let listed = git(
+                &repo,
+                &["worktree", "list", "--porcelain"],
+                PromptPolicy::SilentRead,
+                READ_TIMEOUT,
+            )?;
+            let belongs = listed.lines().any(|line| {
+                let Some(p) = line.strip_prefix("worktree ") else {
+                    return false;
+                };
+                canon_path(Path::new(p))
+                    .map(|c| path_key(Path::new(&display_path(&c))) == target_key)
+                    .unwrap_or_else(|_| path_key(Path::new(p)) == target_key)
+            });
+            if !belongs {
+                return Err("目标路径不属于当前仓库的 worktree".into());
+            }
             let _ = git(&repo, &["worktree", "unlock", &wt_canon], PromptPolicy::SilentRead, READ_TIMEOUT);
             let mut args = vec!["worktree", "remove"];
             if force {
@@ -1798,7 +1823,7 @@ impl VcsService {
     }
 
     pub async fn fetch(&self, root: &str, prune: bool) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1815,7 +1840,7 @@ impl VcsService {
     }
 
     pub async fn pull(&self, root: &str, rebase: Option<bool>) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);
@@ -1833,7 +1858,7 @@ impl VcsService {
     }
 
     pub async fn push(&self, root: &str, set_upstream: bool) -> Result<(), String> {
-        let ctx = ensure_repo_context(Path::new(root))?;
+        let ctx = ensure_repo_context_async(root).await?;
         let slot = self.write_slot(&ctx.common_git_dir);
         let _guard = slot.lock().await;
         let repo = PathBuf::from(&ctx.worktree_root);

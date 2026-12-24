@@ -1736,7 +1736,8 @@ impl Host {
             .map(|w| (w.cwd.clone(), w.is_chat()))
             .ok_or("工作区不存在")?;
         if is_chat_ws {
-            std::fs::create_dir_all(&cwd)
+            tokio::fs::create_dir_all(&cwd)
+                .await
                 .map_err(|e| format!("无法准备聊天隔离目录（{cwd}）：{e}"))?;
         }
         let is_pi_rust = descriptor.id == super::pi_rust_install::ID;

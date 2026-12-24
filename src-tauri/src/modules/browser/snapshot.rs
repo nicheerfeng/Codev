@@ -304,7 +304,7 @@ impl Page {
             Err(_) => {
                 match self.recover_backend_node(&entry).await {
                     Some(recovered) => {
-                        if let Some(mut locked) = snapshots().lock().ok() {
+                        if let Ok(mut locked) = snapshots().lock() {
                             if let Some(s) = locked.get_mut(&tab_id) {
                                 if let Some(r) = s.refs.get_mut(target) {
                                     r.backend_node_id = recovered;

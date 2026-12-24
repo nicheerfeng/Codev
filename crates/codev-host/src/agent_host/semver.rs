@@ -129,7 +129,7 @@ pub(super) fn extract_version(raw: &str) -> Option<String> {
             continue;
         }
         // Optional -prerelease and +build metadata
-        for prefix in [b'-', b'+'] {
+        for prefix in *b"-+" {
             if j < bytes.len() && bytes[j] == prefix {
                 let mark = j;
                 j += 1;

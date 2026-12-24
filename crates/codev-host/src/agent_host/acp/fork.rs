@@ -149,7 +149,7 @@ impl Host {
                 .take(12)
                 .collect();
             let temp_root = std::env::temp_dir().join(format!("cv-agy-fork-{short_key}"));
-            if std::fs::create_dir_all(&temp_root).is_ok() {
+            if tokio::fs::create_dir_all(&temp_root).await.is_ok() {
                 let temp_str = temp_root.to_string_lossy().into_owned();
                 if cfg!(windows) {
                     environment.push(("TEMP", Some(temp_str.clone())));
@@ -171,7 +171,7 @@ impl Host {
             Ok(v) => v,
             Err(error) => {
                 if let Some(dir) = agy_temp_dir.take() {
-                    let _ = std::fs::remove_dir_all(dir);
+                    let _ = tokio::fs::remove_dir_all(dir).await;
                 }
                 return Err(error);
             }
