@@ -875,6 +875,7 @@ impl Host {
         self.browser.finish(id, &runtime.instance);
         runtime.references.clear();
         let _ = self.persist(id);
+        self.notify_handoff_turn(id);
         self.on_subagent_turn_finished(id, runtime);
         let host = self.clone();
         let id = id.to_string();
@@ -885,6 +886,20 @@ impl Host {
             None
         };
         tokio::spawn(async move {
+            if let Some(actor_id) = host.try_begin_auto_handoff(&id) {
+                if let Err(err) = host
+                    .execute_bot_handoff(
+                        &actor_id,
+                        super::bot::handoff::HandoffTrigger::Auto,
+                        None,
+                        true,
+                        true,
+                    )
+                    .await
+                {
+                    log::warn!("[agent_host] bot auto handoff failed ({actor_id}): {err}");
+                }
+            }
             let queue_runtime = if runtime.bridge.wire == Wire::Pi && host.view(&id).is_ok_and(|v| {
                 !v.busy() && v.error.is_none()
                     && ((!v.queue_paused && !v.queue.is_empty()) || !lock(&runtime.pending_config).is_empty())

@@ -238,6 +238,7 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     ("botRename", "bot.rename"),
     ("botAvatarSet", "bot.avatar.set"),
     ("botRotate", "bot.rotate"),
+    ("botHandoff", "bot.handoff"),
     ("botFilesEnsure", "bot.files.ensure"),
     ("botFanout", "bot.fanout"),
     ("botBoardPost", "bot.board.post"),

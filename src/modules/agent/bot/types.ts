@@ -25,6 +25,8 @@ export interface BotBinding {
 
 export interface BotHostConfig {
   enabled: boolean;
+  autoHandoff: boolean;
+  handoffThresholdPercent: number;
   chiefSoulTemplate: string;
   projectSoulTemplate: string;
   runtimeProtocolNote: string;

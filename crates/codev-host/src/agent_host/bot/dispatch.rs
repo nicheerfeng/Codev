@@ -1,5 +1,8 @@
 //! Loopback HTTP dispatcher for `POST /v1/bot` with hard role enforcement.
-use super::{cli::BotCliEnvelope, inbox_row_to_json, make_blackboard_row, CHIEF_ACTOR_ID, ROUTE};
+use super::{
+    cli::BotCliEnvelope, inbox_row_to_json, make_blackboard_row, CHIEF_ACTOR_ID, HANDOFF_GUIDE,
+    ROUTE,
+};
 use crate::agent_host::{
     auth,
     bridge::lock,
@@ -237,6 +240,22 @@ async fn dispatch(
             host.emit_bot_changed();
             Ok(Json(inbox_row_to_json(saved)))
         }
-        other => Err(bad(format!("未知 bot 子命令：{other}（支持 status|board|report|inbox）"))),
+        "handoff" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("help");
+            let rest = if args.len() > 2 { &args[2..] } else { &[] };
+            match sub {
+                "help" | "--help" | "-h" => Ok(Json(json!({ "guide": HANDOFF_GUIDE }))),
+                "save" => {
+                    let content = flag_value(rest, "--content")
+                        .or_else(|| body.stdin_content.clone())
+                        .ok_or_else(|| bad("handoff save 必须提供 --content 或 --stdin-json"))?;
+                    host.save_handoff_draft_from_cli(&session_id, &actor, &content)
+                        .map(Json)
+                        .map_err(bad)
+                }
+                other => Err(bad(format!("未知 handoff 子命令：{other}（支持 help|save）"))),
+            }
+        }
+        other => Err(bad(format!("未知 bot 子命令：{other}（支持 status|board|report|inbox|handoff）"))),
     }
 }

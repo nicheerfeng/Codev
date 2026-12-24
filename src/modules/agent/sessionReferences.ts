@@ -70,6 +70,10 @@ const BOT_TURN_TRAILER =
   /\r?\n\r?\n<codev-bot-turn\b[^>]*>[\s\S]*?<\/codev-bot-turn>\s*$/;
 const BOT_ENVELOPE_OPEN_RE = /\r?\n\r?\n<codev-bot\s+role="[^"]*"[^>]*>\r?\n/;
 const BOT_ENVELOPE_CLOSE_RE = /<\/codev-bot>\s*$/;
+const BOT_HANDOFF_REQUEST_RE =
+  /^<codev-bot-handoff-request>\r?\n[\s\S]*?\r?\n<\/codev-bot-handoff-request>\s*$/;
+const BOT_HANDOFF_REQUEST_TRAILER_RE =
+  /\r?\n\r?\n<codev-bot-handoff-request>[\s\S]*?<\/codev-bot-handoff-request>\s*$/;
 
 function stripTrailingBotEnvelope(raw: string): string | null {
   if (!BOT_ENVELOPE_CLOSE_RE.test(raw)) return null;
@@ -79,24 +83,41 @@ function stripTrailingBotEnvelope(raw: string): string | null {
   return raw.slice(0, lastOpen.index);
 }
 
+function stripTrailingBotInjectedBlocks(raw: string): { next: string; changed: boolean } {
+  let current = raw;
+  let changed = false;
+  const strippedEnvelope = stripTrailingBotEnvelope(current);
+  if (strippedEnvelope !== null) {
+    current = strippedEnvelope;
+    changed = true;
+  }
+  const turnMatch = current.match(BOT_TURN_TRAILER);
+  if (turnMatch) {
+    current = current.slice(0, turnMatch.index);
+    changed = true;
+  }
+  const handoffTrailerMatch = current.match(BOT_HANDOFF_REQUEST_TRAILER_RE);
+  if (handoffTrailerMatch) {
+    current = current.slice(0, handoffTrailerMatch.index);
+    changed = true;
+  }
+  return { next: current, changed };
+}
+
 /** Strips host-injected `<codev-bot>` / `<codev-bot-turn>` trailers from a message. */
 export function stripBotInjectedTags(raw: string): string {
   let current = raw;
   let changed = true;
   while (changed) {
-    changed = false;
-    const strippedEnvelope = stripTrailingBotEnvelope(current);
-    if (strippedEnvelope !== null) {
-      current = strippedEnvelope;
-      changed = true;
-    }
-    const turnMatch = current.match(BOT_TURN_TRAILER);
-    if (turnMatch) {
-      current = current.slice(0, turnMatch.index);
-      changed = true;
-    }
+    const res = stripTrailingBotInjectedBlocks(current);
+    current = res.next;
+    changed = res.changed;
   }
-  return current.trim();
+  const trimmed = current.trim();
+  if (BOT_HANDOFF_REQUEST_RE.test(trimmed)) {
+    return "整理交接摘要";
+  }
+  return trimmed;
 }
 const RUN_TAG_PREFIX = /^<codev-run\s+seq="(\d+)"\s*\/>\r?\n/;
 const SUBAGENT_RESULT_RE =
@@ -174,16 +195,14 @@ export function splitReferences(raw: string) {
       raw = raw.slice(0, browserMatch.index);
       changed = true;
     }
-    const strippedBot = stripTrailingBotEnvelope(raw);
-    if (strippedBot !== null) {
-      raw = strippedBot;
+    const botStripped = stripTrailingBotInjectedBlocks(raw);
+    if (botStripped.changed) {
+      raw = botStripped.next;
       changed = true;
     }
-    const botTurnMatch = raw.match(BOT_TURN_TRAILER);
-    if (botTurnMatch) {
-      raw = raw.slice(0, botTurnMatch.index);
-      changed = true;
-    }
+  }
+  if (BOT_HANDOFF_REQUEST_RE.test(raw.trim())) {
+    raw = "整理交接摘要";
   }
 
   const runMatch = raw.match(RUN_TAG_PREFIX);

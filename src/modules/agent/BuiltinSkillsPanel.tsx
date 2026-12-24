@@ -144,7 +144,8 @@ export function BuiltinSkillsPanel({
                           onClick={() => {
                             if (
                               skill.settingsTab === "browser" ||
-                              skill.settingsTab === "orchestration"
+                              skill.settingsTab === "orchestration" ||
+                              skill.settingsTab === "bot"
                             ) {
                               onJumpTab(skill.settingsTab);
                             }

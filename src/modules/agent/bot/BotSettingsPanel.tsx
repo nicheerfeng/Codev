@@ -50,6 +50,7 @@ export function BotSettingsPanel() {
   const resetBotPrompts = useBotPrototypeStore((s) => s.resetBotPrompts);
   const resetFloatPos = useBotPrototypeStore((s) => s.resetFloatPos);
 
+  const [handoffOpen, setHandoffOpen] = useState(false);
   const [tuningOpen, setTuningOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
   const [openPromptKey, setOpenPromptKey] = useState<PromptKey | null>(null);
@@ -316,7 +317,74 @@ export function BotSettingsPanel() {
         />
       </SettingCard>
 
-      {/* Collapsible section 1: appearance fine-tuning (collapsed by default) */}
+      {/* Collapsible section 1: auto handoff policy (collapsed by default) */}
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
+        <button
+          type="button"
+          aria-expanded={handoffOpen}
+          onClick={() => setHandoffOpen((v) => !v)}
+          className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:bg-accent/35"
+        >
+          <HugeiconsIcon
+            icon={handoffOpen ? ArrowDown01Icon : ArrowRight01Icon}
+            size={13}
+            className="text-muted-foreground"
+          />
+          <span className="font-medium text-foreground">上下文自动交接（Handoff）</span>
+          <span className="ml-auto text-[11px] text-muted-foreground">
+            {botConfig.autoHandoff
+              ? `已开启 · ${botConfig.handoffThresholdPercent}%`
+              : "已关闭"}
+          </span>
+        </button>
+        {handoffOpen && (
+          <div className="border-t border-border/60 p-3">
+            <SettingCard>
+              <SettingRow
+                htmlFor="bot-auto-handoff-switch"
+                title="达阈值自动交接新对话"
+                description="默认开启。当上下文占用达到阈值后，将在本轮回复结束时自动整理交接摘要并无缝延续到新对话。"
+                control={
+                  <Switch
+                    id="bot-auto-handoff-switch"
+                    checked={botConfig.autoHandoff}
+                    onCheckedChange={(autoHandoff) => updateBotConfig({ autoHandoff })}
+                  />
+                }
+              />
+              <SettingRow
+                htmlFor="bot-handoff-threshold"
+                title="自动交接触发阈值"
+                description="推荐 70%：为交接摘要与收尾工作留出充足上下文空间。"
+                control={
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="bot-handoff-threshold"
+                      type="range"
+                      min={50}
+                      max={95}
+                      step={5}
+                      disabled={!botConfig.autoHandoff}
+                      value={botConfig.handoffThresholdPercent}
+                      onChange={(e) =>
+                        updateBotConfig({
+                          handoffThresholdPercent: Number(e.target.value),
+                        })
+                      }
+                      className="w-28 accent-primary disabled:opacity-45"
+                    />
+                    <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
+                      {botConfig.handoffThresholdPercent}%
+                    </span>
+                  </div>
+                }
+              />
+            </SettingCard>
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible section 2: appearance fine-tuning (collapsed by default) */}
       <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
         <button
           type="button"

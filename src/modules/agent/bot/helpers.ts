@@ -33,8 +33,13 @@ export const DEFAULT_RUNTIME_PROTOCOL_NOTE = `<codev-bot-protocol version="1">
 - Attention Budget：常规进展静默落盘（FYI），仅审批/决策/交接异常进入 Needs you。
 </codev-bot-protocol>`;
 
+export const DEFAULT_AUTO_HANDOFF = true;
+export const DEFAULT_HANDOFF_THRESHOLD_PERCENT = 70;
+
 export const DEFAULT_BOT_CONFIG: BotConfig = {
   enabled: true,
+  autoHandoff: DEFAULT_AUTO_HANDOFF,
+  handoffThresholdPercent: DEFAULT_HANDOFF_THRESHOLD_PERCENT,
   orbVisible: true,
   alwaysOnTop: true,
   appearanceId: DEFAULT_APPEARANCE_ID,
@@ -136,6 +141,11 @@ export function clampPetSize(size: number): number {
 export function clampIdleOpacity(opacity: number): number {
   if (!Number.isFinite(opacity)) return DEFAULT_BOT_CONFIG.idleOpacity;
   return Math.max(0.35, Math.min(1, Math.round(opacity * 100) / 100));
+}
+
+export function clampHandoffThreshold(percent: number): number {
+  if (!Number.isFinite(percent)) return DEFAULT_HANDOFF_THRESHOLD_PERCENT;
+  return Math.max(50, Math.min(95, Math.round(percent)));
 }
 
 export function defaultBotName(role: BotRole, workspaceTitle?: string): string {

@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   CHIEF_BOT_ID,
+  clampHandoffThreshold,
   computeBotMood,
   defaultBotHomeDir,
   parseBotMentions,
   sortSessionsWithBotsPinned,
   useBotPrototypeStore,
 } from "./store";
+import { splitReferences, stripBotInjectedTags } from "../sessionReferences";
 import {
   effectiveEntrySize,
   resolveSpriteCol,
@@ -302,5 +304,48 @@ describe("bot steward store & helpers", () => {
     expect(resolveSidebarDrag(120, 196)).toEqual({ collapsed: false, width: 140 });
     expect(resolveSidebarDrag(220, 196)).toEqual({ collapsed: false, width: 220 });
     expect(resolveSidebarDrag(450, 196)).toEqual({ collapsed: false, width: 300 });
+  });
+
+  it("defaults autoHandoff to true at 70%, clamps threshold, and syncs host snapshot", () => {
+    const initial = useBotPrototypeStore.getState().botConfig;
+    expect(initial.autoHandoff).toBe(true);
+    expect(initial.handoffThresholdPercent).toBe(70);
+
+    expect(clampHandoffThreshold(20)).toBe(50);
+    expect(clampHandoffThreshold(99)).toBe(95);
+    expect(clampHandoffThreshold(Number.NaN)).toBe(70);
+
+    useBotPrototypeStore.getState().updateBotConfig({
+      autoHandoff: false,
+      handoffThresholdPercent: 40,
+    });
+    expect(useBotPrototypeStore.getState().botConfig.autoHandoff).toBe(false);
+    expect(useBotPrototypeStore.getState().botConfig.handoffThresholdPercent).toBe(50);
+
+    useBotPrototypeStore.getState().applyHostSnapshot({
+      config: { autoHandoff: true, handoffThresholdPercent: 85 },
+      actors: [],
+      blackboard: [],
+      inbox: [],
+    });
+    expect(useBotPrototypeStore.getState().botConfig.autoHandoff).toBe(true);
+    expect(useBotPrototypeStore.getState().botConfig.handoffThresholdPercent).toBe(85);
+  });
+
+  it("strips bot envelopes, turn trailers, and handoff requests in stripBotInjectedTags & splitReferences", () => {
+    const withEnvelope =
+      '帮我看下构建状态\n\n<codev-bot role="chief" id="bot:chief">\n<soul-pointer/>\n</codev-bot>\n\n<codev-bot-turn sessionId="s-1" name="总管家">\n注意边界\n</codev-bot-turn>';
+    expect(stripBotInjectedTags(withEnvelope)).toBe("帮我看下构建状态");
+    expect(splitReferences(withEnvelope).text).toBe("帮我看下构建状态");
+
+    const handoffReq =
+      "<codev-bot-handoff-request>\n请整理六段交接摘要\n</codev-bot-handoff-request>";
+    expect(stripBotInjectedTags(handoffReq)).toBe("整理交接摘要");
+    expect(splitReferences(handoffReq).text).toBe("整理交接摘要");
+
+    const trailingHandoff =
+      "用户消息\n\n<codev-bot-handoff-request>\nignore\n</codev-bot-handoff-request>";
+    expect(stripBotInjectedTags(trailingHandoff)).toBe("用户消息");
+    expect(splitReferences(trailingHandoff).text).toBe("用户消息");
   });
 });

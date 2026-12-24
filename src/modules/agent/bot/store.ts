@@ -4,10 +4,13 @@ import { botAppearancesList, isTauri, type BotAppearancePack } from "@/shared/ip
 import type { Workspace } from "../types";
 import {
   CHIEF_BOT_ID,
+  DEFAULT_AUTO_HANDOFF,
   DEFAULT_BOT_CONFIG,
   DEFAULT_CHIEF_SOUL_TEMPLATE,
+  DEFAULT_HANDOFF_THRESHOLD_PERCENT,
   DEFAULT_PROJECT_SOUL_TEMPLATE,
   DEFAULT_RUNTIME_PROTOCOL_NOTE,
+  clampHandoffThreshold,
   clampIdleOpacity,
   clampOrbSize,
   clampPetSize,
@@ -38,10 +41,13 @@ import type {
 
 export {
   CHIEF_BOT_ID,
+  DEFAULT_AUTO_HANDOFF,
   DEFAULT_BOT_CONFIG,
   DEFAULT_CHIEF_SOUL_TEMPLATE,
+  DEFAULT_HANDOFF_THRESHOLD_PERCENT,
   DEFAULT_PROJECT_SOUL_TEMPLATE,
   DEFAULT_RUNTIME_PROTOCOL_NOTE,
+  clampHandoffThreshold,
   clampIdleOpacity,
   clampOrbSize,
   clampPetSize,
@@ -215,6 +221,7 @@ export interface BotPrototypeState {
   inbox: InboxItem[];
   fanoutRuns: BotFanOutRun[];
   pendingActions: PendingBotAction[];
+  handoffInflight: Record<string, boolean>;
   activeBotId: string | null;
   activeTab: BotWorkspaceTab;
   floatPos: BotFloatPosition | null;
@@ -243,6 +250,10 @@ export interface BotPrototypeState {
   renameBot: (botId: string, nextName: string) => Promise<void>;
   resetBotName: (botId: string) => Promise<void>;
   setBotAvatar: (botId: string, avatar: BotAvatarKey) => Promise<void>;
+  handoffBot: (
+    botId: string,
+    options?: { harnessId?: string; skipSummary?: boolean },
+  ) => Promise<BotBinding>;
   rotateBot: (botId: string, harnessId?: string) => Promise<BotBinding>;
   ensureBotFiles: (
     botId: string,
@@ -307,6 +318,7 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
     inbox: [],
     fanoutRuns: readFanOutRuns(),
     pendingActions: readPendingQueue(),
+    handoffInflight: {},
     activeBotId: initialUi.activeBotId,
     activeTab: initialUi.activeTab,
     floatPos: initialUi.floatPos,
@@ -341,6 +353,12 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
         botConfig: {
           ...s.botConfig,
           enabled: typeof cfg.enabled === "boolean" ? cfg.enabled : s.botConfig.enabled,
+          autoHandoff:
+            typeof cfg.autoHandoff === "boolean" ? cfg.autoHandoff : s.botConfig.autoHandoff,
+          handoffThresholdPercent:
+            typeof cfg.handoffThresholdPercent === "number"
+              ? clampHandoffThreshold(cfg.handoffThresholdPercent)
+              : s.botConfig.handoffThresholdPercent,
           chiefSoulTemplate:
             typeof cfg.chiefSoulTemplate === "string"
               ? cfg.chiefSoulTemplate
@@ -483,14 +501,39 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
       set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
     },
 
+    handoffBot: async (botId, options) => {
+      if (get().handoffInflight[botId]) {
+        const existing = get().bots[botId];
+        if (existing) return existing;
+      }
+      set((s) => ({
+        handoffInflight: { ...s.handoffInflight, [botId]: true },
+      }));
+      try {
+        const raw = await agentClient.request<Record<string, unknown>>(
+          HOST_OPS.botHandoff,
+          {
+            actorId: botId,
+            ...(options?.harnessId ? { harnessId: options.harnessId } : {}),
+            ...(options?.skipSummary !== undefined
+              ? { skipSummary: options.skipSummary }
+              : {}),
+          },
+        );
+        const actor = mapActorRow(raw);
+        set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
+        return actor;
+      } finally {
+        set((s) => {
+          const next = { ...s.handoffInflight };
+          delete next[botId];
+          return { handoffInflight: next };
+        });
+      }
+    },
+
     rotateBot: async (botId, harnessId) => {
-      const raw = await agentClient.request<Record<string, unknown>>(
-        HOST_OPS.botRotate,
-        { actorId: botId, harnessId },
-      );
-      const actor = mapActorRow(raw);
-      set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
-      return actor;
+      return get().handoffBot(botId, harnessId ? { harnessId } : undefined);
     },
 
     ensureBotFiles: async (botId) => {
@@ -623,10 +666,18 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
     consumeOpenSettings: () => set({ pendingOpenSettings: false }),
 
     updateBotConfig: (patch) => {
+      const clampedThreshold =
+        patch.handoffThresholdPercent !== undefined
+          ? clampHandoffThreshold(patch.handoffThresholdPercent)
+          : undefined;
       commitUi((s) => ({
         botConfig: {
           ...s.botConfig,
           ...patch,
+          handoffThresholdPercent:
+            clampedThreshold !== undefined
+              ? clampedThreshold
+              : s.botConfig.handoffThresholdPercent,
           orbSize:
             patch.orbSize !== undefined ? clampOrbSize(patch.orbSize) : s.botConfig.orbSize,
           petSize:
@@ -639,6 +690,10 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
       }));
       const hostPatch: Partial<BotHostConfig> = {};
       if (patch.enabled !== undefined) hostPatch.enabled = patch.enabled;
+      if (patch.autoHandoff !== undefined) hostPatch.autoHandoff = patch.autoHandoff;
+      if (clampedThreshold !== undefined) {
+        hostPatch.handoffThresholdPercent = clampedThreshold;
+      }
       if (patch.chiefSoulTemplate !== undefined) {
         hostPatch.chiefSoulTemplate = patch.chiefSoulTemplate;
       }

@@ -245,6 +245,7 @@ export const HOST_OPS = {
   botRename: "bot.rename",
   botAvatarSet: "bot.avatar.set",
   botRotate: "bot.rotate",
+  botHandoff: "bot.handoff",
   botFilesEnsure: "bot.files.ensure",
   botFanout: "bot.fanout",
   botBoardPost: "bot.board.post",

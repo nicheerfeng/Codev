@@ -76,6 +76,16 @@ impl Host {
                 settings_tab: Some("bot".into()),
                 content: super::bot::GUIDE.into(),
             },
+            BuiltinSkillInfo {
+                id: "codev-handoff".into(),
+                name: "上下文交接（Handoff）".into(),
+                cli_command: "codev bot handoff".into(),
+                status: if self.bot_config().enabled { "enabled" } else { "disabled" }.into(),
+                summary: "长对话达到 70% 阈值自动触发或点击「交接新对话」提前触发，按 6 段式交接摘要无缝开启新对话并核对真实状态。".into(),
+                path: skill_path("codev-handoff"),
+                settings_tab: Some("bot".into()),
+                content: super::bot::HANDOFF_GUIDE.into(),
+            },
         ]
     }
 }

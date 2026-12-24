@@ -162,7 +162,7 @@ impl Host {
         }
     }
 
-    async fn execute_session_command(
+    pub(in crate::agent_host) async fn execute_session_command(
         self: &Arc<Self>,
         principal: &Principal,
         command: &Command,

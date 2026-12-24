@@ -2,6 +2,9 @@
 mod cli;
 mod commands;
 mod dispatch;
+mod envelope;
+pub(super) mod handoff;
+mod handoff_summary;
 
 pub use cli::run_bot_cli;
 pub(super) use dispatch::routes;
@@ -20,12 +23,15 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
+use tokio::sync::Notify;
 
 pub(super) const ROUTE: &str = "/v1/bot";
 pub(super) const GUIDE: &str = include_str!("SKILL.md");
+pub(super) const HANDOFF_GUIDE: &str = include_str!("HANDOFF_SKILL.md");
 pub(super) const PREFERENCE_KEY: &str = "botSteward";
+const PENDING_HANDOFFS_PREF_KEY: &str = "botPendingHandoffs";
 pub const CHIEF_ACTOR_ID: &str = "bot:chief";
-const MAX_MEMORY_BYTES: usize = 8 * 1024;
+const MAX_MEMORY_BYTES: usize = 4 * 1024;
 const MAX_SOUL_BYTES: usize = 8 * 1024;
 const FANOUT_COOLDOWN_MS: u64 = 1_500;
 
@@ -63,10 +69,22 @@ fn normalize_protocol_note(raw: &str) -> String {
     trimmed.to_string()
 }
 
+const fn default_auto_handoff() -> bool {
+    true
+}
+
+const fn default_handoff_threshold_percent() -> u8 {
+    handoff::DEFAULT_HANDOFF_THRESHOLD_PERCENT
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BotHostConfig {
     pub enabled: bool,
+    #[serde(default = "default_auto_handoff")]
+    pub auto_handoff: bool,
+    #[serde(default = "default_handoff_threshold_percent")]
+    pub handoff_threshold_percent: u8,
     pub chief_soul_template: String,
     pub project_soul_template: String,
     pub runtime_protocol_note: String,
@@ -76,6 +94,8 @@ impl Default for BotHostConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            auto_handoff: default_auto_handoff(),
+            handoff_threshold_percent: default_handoff_threshold_percent(),
             chief_soul_template: DEFAULT_CHIEF_SOUL.into(),
             project_soul_template: DEFAULT_PROJECT_SOUL.into(),
             runtime_protocol_note: DEFAULT_RUNTIME_PROTOCOL.into(),
@@ -83,10 +103,23 @@ impl Default for BotHostConfig {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PendingHandoff {
+    pub path: String,
+    pub summary: String,
+    pub from_session_id: String,
+    pub created_at: i64,
+}
+
 #[derive(Default)]
 pub(super) struct BotService {
     injected: Mutex<HashSet<(String, String)>>,
     cooldowns: Mutex<HashMap<(String, String), u64>>,
+    pub(super) handoff_inflight: Mutex<HashSet<String>>,
+    pub(super) auto_handoff_attempted: Mutex<HashSet<String>>,
+    pub(super) handoff_waiters: Mutex<HashMap<String, Arc<Notify>>>,
+    pub(super) saved_handoff_drafts: Mutex<HashMap<String, String>>,
 }
 
 impl BotService {
@@ -142,17 +175,59 @@ async fn read_bounded_utf8(path: &Path, max_bytes: usize) -> String {
     format!("{}\n…（已截断）", &raw[..end])
 }
 
+use std::sync::Arc;
+
 impl Host {
     pub(super) fn bot_config(&self) -> BotHostConfig {
-        lock(&self.store)
+        let mut cfg = lock(&self.store)
             .preference(PREFERENCE_KEY)
             .and_then(|v| serde_json::from_value::<BotHostConfig>(v).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        cfg.handoff_threshold_percent =
+            handoff::clamp_handoff_threshold(cfg.handoff_threshold_percent);
+        cfg
     }
 
     pub(super) fn set_bot_config(&self, config: &BotHostConfig) -> Result<(), String> {
-        let val = serde_json::to_value(config).map_err(|e| e.to_string())?;
+        let mut normalized = config.clone();
+        normalized.handoff_threshold_percent =
+            handoff::clamp_handoff_threshold(normalized.handoff_threshold_percent);
+        let val = serde_json::to_value(&normalized).map_err(|e| e.to_string())?;
         lock(&self.store).set_preference(PREFERENCE_KEY, &val)
+    }
+
+    pub(super) fn set_pending_handoff(&self, session_id: &str, pending: PendingHandoff) {
+        let store = lock(&self.store);
+        let mut map: HashMap<String, PendingHandoff> = store
+            .preference(PENDING_HANDOFFS_PREF_KEY)
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        map.insert(session_id.to_string(), pending);
+        if map.len() > 24 {
+            let mut entries: Vec<(String, i64)> =
+                map.iter().map(|(k, v)| (k.clone(), v.created_at)).collect();
+            entries.sort_by_key(|(_, ts)| *ts);
+            let remove_count = entries.len().saturating_sub(24);
+            for (k, _) in entries.into_iter().take(remove_count) {
+                map.remove(&k);
+            }
+        }
+        if let Ok(val) = serde_json::to_value(&map) {
+            let _ = store.set_preference(PENDING_HANDOFFS_PREF_KEY, &val);
+        }
+    }
+
+    pub(super) fn take_pending_handoff(&self, session_id: &str) -> Option<PendingHandoff> {
+        let store = lock(&self.store);
+        let mut map: HashMap<String, PendingHandoff> = store
+            .preference(PENDING_HANDOFFS_PREF_KEY)
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        let taken = map.remove(session_id)?;
+        if let Ok(val) = serde_json::to_value(&map) {
+            let _ = store.set_preference(PENDING_HANDOFFS_PREF_KEY, &val);
+        }
+        Some(taken)
     }
 
     pub(super) fn is_bound_bot_session(&self, session_id: &str) -> bool {
@@ -313,7 +388,7 @@ impl Host {
         }
     }
 
-    /// Inject `<codev-bot>` + `SOUL.md` + bounded `MEMORY.md` + compact blackboard digest once per runtime.
+    /// Inject thin `<codev-bot>` identity, conditional SOUL/MEMORY, and any pending handoff context once per runtime.
     pub(super) async fn prepare_bot_prompt(
         &self,
         session_id: &str,
@@ -339,47 +414,9 @@ impl Host {
         }
 
         let (soul_path, memory_path) = self.ensure_bot_home_files(&actor).await?;
-        let skill_path = builtin_skill::ensure_skill_file(&self.directory, "codev-bot", GUIDE).await?;
-        let exe = builtin_skill::current_exe_display()?;
-        let soul = read_bounded_utf8(&soul_path, MAX_SOUL_BYTES).await;
-        let memory = read_bounded_utf8(&memory_path, MAX_MEMORY_BYTES).await;
-        let board_lines: Vec<String> = self
-            .app_db
-            .with_conn(|conn| bot::list_blackboard(conn, 8))
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|e| e.status == "active" || e.status == "flagged")
-            .map(|e| format!("- [{}|{}] {}: {}", e.status, e.kind, e.author_name, e.content))
-            .collect();
-
-        let role_label = if actor.role == "chief" {
-            "总管家（chief · 可治理白板）"
-        } else {
-            "项目 Bot（project · 白板仅可追加与标记本人误写）"
-        };
-        let protocol_note = normalize_protocol_note(&cfg.runtime_protocol_note);
-        let display_home = super::metadata::display_path(Path::new(&actor.home_dir));
-        let mut block = format!(
-            "\n\n<codev-bot role=\"{}\" actor=\"{}\" epoch=\"{}\">\n身份：{}（{}）\nCLI：\"{exe}\" bot help（技能：{}）\nHome：{}\n{}\n",
-            actor.role,
-            actor.id,
-            actor.rotation_epoch,
-            actor.display_name,
-            role_label,
-            super::metadata::display_path(&skill_path),
-            display_home,
-            protocol_note,
-        );
-        if !soul.trim().is_empty() {
-            block.push_str(&format!("\n### SOUL.md\n{}\n", soul.trim()));
-        }
-        if !memory.trim().is_empty() {
-            block.push_str(&format!("\n### MEMORY.md\n{}\n", memory.trim()));
-        }
-        if !board_lines.is_empty() {
-            block.push_str(&format!("\n### 当前共享白板摘要\n{}\n", board_lines.join("\n")));
-        }
-        block.push_str("</codev-bot>");
+        let block = self
+            .build_thin_bot_envelope(session_id, &actor, &cfg, &soul_path, &memory_path)
+            .await?;
         message.push_str(&block);
         Ok(())
     }

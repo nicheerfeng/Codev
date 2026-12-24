@@ -260,7 +260,7 @@ export function SessionContextMenuContent({
           {boundBot?.role === "chief"
             ? "解绑总管家"
             : existingChief
-              ? "替换为总管家（轮换）"
+              ? "替换为总管家"
               : "设为总管家"}
         </ContextMenuItem>
       )}
@@ -293,7 +293,7 @@ export function SessionContextMenuContent({
           {boundBot?.role === "project"
             ? "解绑项目 Bot"
             : workspaceProjectBot
-              ? "替换为项目 Bot（轮换）"
+              ? "替换为项目 Bot"
               : "绑定为项目 Bot"}
         </ContextMenuItem>
       )}

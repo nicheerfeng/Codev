@@ -13,6 +13,7 @@ import { MarkdownLink, MarkdownTable } from "@/modules/markdown";
 import { AgentComposer, type ComposerBotOption } from "../AgentComposer";
 import { SessionReferences } from "../SessionReferenceChips";
 import { useAgentStore } from "../store";
+import { resolveContextPercent } from "../ContextViz";
 import { splitReferences } from "../sessionReferences";
 import { isBusy } from "../types";
 import { BotAvatar } from "./BotAvatar";
@@ -23,10 +24,6 @@ import type { BotBinding } from "./types";
 
 const botMarkdownComponents = { a: MarkdownLink, table: MarkdownTable };
 const BOT_STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false } as const;
-
-function formatDisplayHome(path: string): string {
-  return path.replace(/\\/g, "/");
-}
 
 export function BotChatPanel({
   activeBot,
@@ -41,7 +38,10 @@ export function BotChatPanel({
 }) {
   const renameBot = useBotPrototypeStore((s) => s.renameBot);
   const resetBotName = useBotPrototypeStore((s) => s.resetBotName);
-  const rotateBot = useBotPrototypeStore((s) => s.rotateBot);
+  const handoffBot = useBotPrototypeStore((s) => s.handoffBot);
+  const handoffInflight = useBotPrototypeStore((s) => s.handoffInflight);
+  const botConfig = useBotPrototypeStore((s) => s.botConfig);
+  const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
   const ensureBotFiles = useBotPrototypeStore((s) => s.ensureBotFiles);
   const sendFanOut = useBotPrototypeStore((s) => s.sendFanOut);
   const fanoutRuns = useBotPrototypeStore((s) => s.fanoutRuns);
@@ -61,6 +61,11 @@ export function BotChatPanel({
 
   const threadKey = activeBot?.id ?? CHIEF_BOT_ID;
   const activeBusy = activeView ? isBusy(activeView) : activeSummary ? isBusy(activeSummary) : false;
+  const isHandoffing = activeBot ? Boolean(handoffInflight[activeBot.id]) : false;
+  const contextPercent = useMemo(
+    () => resolveContextPercent(activeView?.context),
+    [activeView?.context],
+  );
 
   useEffect(() => {
     if (!activeBot?.sessionId || connection !== "connected") return;
@@ -75,7 +80,12 @@ export function BotChatPanel({
   const visibleMessages = useMemo(() => {
     const raw = activeView?.messages ?? [];
     return raw
-      .filter((m) => m.kind === "message" || (m.kind === "notice" && m.isError))
+      .filter(
+        (m) =>
+          m.kind === "message" ||
+          (m.kind === "notice" &&
+            (m.isError || m.rawKind === "bot_handoff_notice")),
+      )
       .slice(-40);
   }, [activeView?.messages]);
 
@@ -127,7 +137,7 @@ export function BotChatPanel({
       allBots.map((bot) => ({
         id: bot.id,
         label: bot.displayName,
-        description: formatDisplayHome(bot.homeDir),
+        description: bot.role === "chief" ? "全局唯一总管家" : "工作区常驻管家",
         roleLabel: bot.role === "chief" ? "总管家" : "项目 Bot",
       })),
     [allBots],
@@ -196,18 +206,39 @@ export function BotChatPanel({
                   {activeBot?.displayName ?? "总管家（未绑定）"}
                 </span>
                 {activeBot && (
-                  <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateBotConfig({ autoHandoff: !botConfig.autoHandoff })
+                    }
+                    title={
+                      botConfig.autoHandoff
+                        ? `已开启自动交接：上下文达 ${botConfig.handoffThresholdPercent}% 时自动生成交接摘要并开启新对话，点击可关闭`
+                        : "自动交接已关闭，点击开启（默认 70%）"
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] transition-colors ${
+                      botConfig.autoHandoff
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                        : "border-border bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
                     <span
-                      className={`bot-sidebar-badge shrink-0 whitespace-nowrap ${
-                        activeBot.role === "chief" ? "is-chief" : ""
+                      className={`size-1.5 rounded-full ${
+                        botConfig.autoHandoff
+                          ? "bg-emerald-500"
+                          : "bg-muted-foreground/50"
                       }`}
-                    >
-                      {activeBot.role === "chief" ? "总管家" : "项目 Bot"}
+                    />
+                    <span>
+                      {botConfig.autoHandoff
+                        ? `自动交接 ${
+                            contextPercent !== null
+                              ? `${Math.round(contextPercent)}%/`
+                              : ""
+                          }${botConfig.handoffThresholdPercent}%`
+                        : "自动交接 关"}
                     </span>
-                    <span className="shrink-0 whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                      班次 #{activeBot.rotationEpoch}
-                    </span>
-                  </>
+                  </button>
                 )}
                 {pendingCount > 0 && (
                   <span className="shrink-0 whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-300">
@@ -231,14 +262,8 @@ export function BotChatPanel({
           )}
         </div>
         {activeBot && (
-          <div className="flex items-center gap-2">
-            <div
-              className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground"
-              title={formatDisplayHome(activeBot.homeDir)}
-            >
-              {formatDisplayHome(activeBot.homeDir)}
-            </div>
-            <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
               {onOpenFile && (
                 <>
                   <Button variant="ghost" size="xs" title="打开 SOUL.md" className="gap-1 whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void handleOpenBotDoc("soul")}>
@@ -251,16 +276,6 @@ export function BotChatPanel({
                   </Button>
                 </>
               )}
-              <Button
-                variant="ghost"
-                size="xs"
-                title="开启新班次"
-                className="gap-1 whitespace-nowrap px-1.5 text-[10.5px]"
-                onClick={() => void rotateBot(activeBot.id).then((next) => toast.success(`已开启新班次 #${next.rotationEpoch}`)).catch((err) => toast.error(String(err)))}
-              >
-                <HugeiconsIcon icon={Refresh01Icon} size={11} />
-                <span>轮换</span>
-              </Button>
               {!editingName && (
                 <Button variant="ghost" size="icon-xs" aria-label="改名" title="修改 Bot 名称" onClick={() => { setNameInput(activeBot.displayName); setEditingName(true); }}>
                   <HugeiconsIcon icon={PencilEdit01Icon} size={12} />
@@ -272,6 +287,27 @@ export function BotChatPanel({
                 </Button>
               )}
             </div>
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={isHandoffing}
+              className="shrink-0 gap-1 whitespace-nowrap px-2 text-[10.5px]"
+              title="立即整理当前对话关键上下文并交接到新对话"
+              onClick={() =>
+                void handoffBot(activeBot.id)
+                  .then(() => toast.success("已生成交接摘要并开启新对话"))
+                  .catch((err) =>
+                    toast.error(err instanceof Error ? err.message : String(err)),
+                  )
+              }
+            >
+              <HugeiconsIcon
+                icon={Refresh01Icon}
+                size={11}
+                className={isHandoffing ? "animate-spin" : undefined}
+              />
+              <span>{isHandoffing ? "交接中…" : "交接新对话"}</span>
+            </Button>
           </div>
         )}
       </div>
@@ -292,6 +328,16 @@ export function BotChatPanel({
           <>
             {visibleMessages.map((msg) => {
               if (msg.kind === "notice") {
+                if (msg.rawKind === "bot_handoff_notice") {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="break-words rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
+                    >
+                      {msg.text}
+                    </div>
+                  );
+                }
                 return (
                   <div
                     key={msg.id}

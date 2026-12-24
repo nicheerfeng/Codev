@@ -29,6 +29,16 @@ impl Host {
                 if let Some(enabled) = payload.get("enabled").and_then(Value::as_bool) {
                     cfg.enabled = enabled;
                 }
+                if let Some(auto_handoff) = payload.get("autoHandoff").and_then(Value::as_bool) {
+                    cfg.auto_handoff = auto_handoff;
+                }
+                if let Some(threshold) = payload
+                    .get("handoffThresholdPercent")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u8::try_from(v.min(255)).ok())
+                {
+                    cfg.handoff_threshold_percent = super::handoff::clamp_handoff_threshold(threshold);
+                }
                 if let Some(s) = payload.get("chiefSoulTemplate").and_then(Value::as_str) {
                     cfg.chief_soul_template = s.to_string();
                 }
@@ -226,66 +236,27 @@ impl Host {
                 self.emit_bot_changed();
                 Ok(json!(updated))
             }
-            "bot.rotate" => {
+            "bot.handoff" | "bot.rotate" => {
                 self.require_device_write(principal)?;
                 let actor_id = text(payload, "actorId");
-                let actor = self
-                    .list_bot_actors()?
-                    .into_iter()
-                    .find(|a| a.id == actor_id)
-                    .ok_or("Bot 不存在")?;
-                let old_view = self.view(&actor.active_session_id).ok();
-                let harness_id = payload
+                let harness_override = payload
                     .get("harnessId")
                     .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .or_else(|| old_view.as_ref().map(|v| v.binding.harness_id.clone()))
-                    .or(actor.preferred_harness.clone())
-                    .unwrap_or_else(|| "pi-rust".into());
-                let create_payload = if actor.role == "chief" {
-                    json!({ "kind": "chat", "harnessId": harness_id, "connect": false, "autoConnect": false })
-                } else {
-                    json!({ "workspaceId": actor.workspace_id, "harnessId": harness_id, "connect": false, "autoConnect": false })
-                };
-                let created = self
-                    .dispatch(
-                        principal,
-                        Command {
-                            request_id: format!("bot-rotate-create-{}", new_id()),
-                            operation: "session.create".into(),
-                            session_id: None,
-                            instance_id: None,
-                            payload: create_payload,
-                        },
+                    .map(str::to_string);
+                let generate_summary = !payload
+                    .get("skipSummary")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    && payload.get("handoff").and_then(Value::as_bool).unwrap_or(true);
+                let updated = self
+                    .execute_bot_handoff(
+                        &actor_id,
+                        super::handoff::HandoffTrigger::Manual,
+                        harness_override,
+                        generate_summary,
+                        false,
                     )
                     .await?;
-                let new_session_id = text(&created, "id");
-                if new_session_id.is_empty() {
-                    return Err("创建新班次会话失败".into());
-                }
-                let updated = self.app_db.with_conn(|conn| {
-                    let mut next = actor.clone();
-                    next.active_session_id = new_session_id.clone();
-                    next.preferred_harness = Some(harness_id.clone());
-                    next.rotation_epoch = next.rotation_epoch.saturating_add(1);
-                    next.updated_at = now_ms() as i64;
-                    bot::upsert_actor(conn, &next)?;
-                    Ok(next)
-                })?;
-                if let Err(err) = self.ensure_bot_home_files(&updated).await {
-                    log::warn!("[agent_host] bot.rotate ensure_bot_home_files failed: {err}");
-                }
-                if let Err(err) = self.pin_session(&new_session_id, Some(true)) {
-                    log::warn!("[agent_host] bot.rotate pin_session failed: {err}");
-                }
-                if let Err(err) = self
-                    .rename_session(&new_session_id, &updated.display_name, None, false)
-                    .await
-                {
-                    log::warn!("[agent_host] bot.rotate rename_session failed: {err}");
-                }
-                self.emit_bot_changed();
                 Ok(json!(updated))
             }
             "bot.files.ensure" => {
