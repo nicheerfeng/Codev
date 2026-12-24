@@ -321,6 +321,14 @@ impl Host {
                 if prompt_text.trim().is_empty() {
                     return Err("消息内容不能为空".into());
                 }
+                let thread_key = {
+                    let raw = text(payload, "threadKey");
+                    if raw.trim().is_empty() {
+                        CHIEF_ACTOR_ID.to_string()
+                    } else {
+                        raw.trim().to_string()
+                    }
+                };
                 let target_ids: Vec<String> = payload
                     .get("targets")
                     .and_then(Value::as_array)
@@ -336,6 +344,7 @@ impl Host {
                 }
                 let actors = self.list_bot_actors()?;
                 let fanout_id = format!("fanout-{}", new_id());
+                let created_at = now_ms();
                 let mut results: Vec<Option<Value>> = vec![None; target_ids.len()];
                 let mut pending_tasks = Vec::new();
                 for (idx, target_id) in target_ids.into_iter().enumerate() {
@@ -343,6 +352,7 @@ impl Host {
                         results[idx] = Some(json!({
                             "actorId": target_id,
                             "accepted": false,
+                            "status": "failed",
                             "error": "Bot 未绑定",
                         }));
                         continue;
@@ -354,43 +364,82 @@ impl Host {
                             "displayName": actor.display_name,
                             "avatar": actor.avatar,
                             "accepted": false,
+                            "status": "failed",
                             "error": "请求过于频繁，请稍候重试",
                         }));
                         continue;
                     }
-                    let baseline_count = self
-                        .view(&actor.active_session_id)
-                        .map(|v| v.messages.len())
-                        .unwrap_or(0);
-                    let wrapped = format!(
-                        "{prompt_text}\n\n<codev-bot-turn reply-to=\"human\" peer-cascade=\"false\" terminal=\"true\">请直接回答人类当前问题，禁止在本回合再互相 @ 唤醒其他 Bot。</codev-bot-turn>"
-                    );
+                    let mail_row = codev_db::mailbox::AgentMessageRow {
+                        id: new_id(),
+                        trace_id: fanout_id.clone(),
+                        workspace_id: actor.workspace_id.clone(),
+                        from_session_id: format!("human:{thread_key}"),
+                        to_session_id: actor.active_session_id.clone(),
+                        kind: "ask".into(),
+                        reply_to_id: None,
+                        request_id: None,
+                        payload_hash: crate::agent_host::orchestration::mailbox::payload_hash(
+                            "ask",
+                            &actor.active_session_id,
+                            &prompt_text,
+                            true,
+                        ),
+                        body: prompt_text.clone(),
+                        reply_body: None,
+                        wake: true,
+                        hop_count: 1,
+                        status: "queued".into(),
+                        read_at: None,
+                        deadline_at: None,
+                        created_at,
+                        updated_at: created_at,
+                    };
+                    let saved_row = match lock(&self.store).with_conn(|conn| {
+                        match codev_db::mailbox::insert_mail_idempotent(conn, &mail_row)? {
+                            codev_db::mailbox::InsertMailResult::Inserted(r)
+                            | codev_db::mailbox::InsertMailResult::Deduplicated(r) => Ok(r),
+                        }
+                    }) {
+                        Ok(r) => r,
+                        Err(err) => {
+                            results[idx] = Some(json!({
+                                "actorId": actor.id,
+                                "sessionId": actor.active_session_id,
+                                "displayName": actor.display_name,
+                                "avatar": actor.avatar,
+                                "accepted": false,
+                                "status": "failed",
+                                "error": err,
+                            }));
+                            continue;
+                        }
+                    };
                     let actor_clone = actor.clone();
                     let host = Arc::clone(self);
-                    let req = Command {
-                        request_id: format!("bot-fanout-{}", new_id()),
-                        operation: "session.prompt".into(),
-                        session_id: Some(actor.active_session_id.clone()),
-                        instance_id: None,
-                        payload: json!({ "text": wrapped }),
-                    };
                     pending_tasks.push(async move {
-                        let send_res = host.dispatch(principal, req).await;
+                        let send_res = crate::agent_host::orchestration::mailbox::deliver_wake(
+                            &host,
+                            &saved_row,
+                            "人类",
+                        )
+                        .await;
                         let item = match send_res {
-                            Ok(_) => json!({
+                            Ok(status) => json!({
+                                "mailId": saved_row.id,
                                 "actorId": actor_clone.id,
                                 "sessionId": actor_clone.active_session_id,
                                 "displayName": actor_clone.display_name,
                                 "avatar": actor_clone.avatar,
-                                "baselineMsgCount": baseline_count,
+                                "status": status,
                                 "accepted": true,
                             }),
                             Err(err) => json!({
+                                "mailId": saved_row.id,
                                 "actorId": actor_clone.id,
                                 "sessionId": actor_clone.active_session_id,
                                 "displayName": actor_clone.display_name,
                                 "avatar": actor_clone.avatar,
-                                "baselineMsgCount": baseline_count,
+                                "status": "failed",
                                 "accepted": false,
                                 "error": err,
                             }),
@@ -401,12 +450,15 @@ impl Host {
                 for (idx, item) in futures_util::future::join_all(pending_tasks).await {
                     results[idx] = Some(item);
                 }
+                self.refresh_unread_mail_cache();
+                self.emit_bot_changed();
                 let results: Vec<Value> = results.into_iter().flatten().collect();
                 Ok(json!({
                     "fanoutId": fanout_id,
+                    "threadKey": thread_key,
                     "text": prompt_text,
                     "targets": results,
-                    "createdAt": now_ms() as i64,
+                    "createdAt": created_at as i64,
                 }))
             }
             "bot.board.post" => {

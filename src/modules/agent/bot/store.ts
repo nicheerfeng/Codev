@@ -65,7 +65,6 @@ export {
 export const BOT_UI_STORAGE_KEY = STORAGE_KEYS.botUi;
 export const BOT_QUEUE_STORAGE_KEY = STORAGE_KEYS.botQueue;
 export const BOT_FANOUT_STORAGE_KEY = STORAGE_KEYS.botFanouts;
-const MAX_PERSISTED_FANOUTS = 30;
 
 function canUseLocalStorage(): boolean {
   try {
@@ -173,28 +172,18 @@ function writePendingQueue(queue: PendingBotAction[]) {
   }
 }
 
-function readFanOutRuns(): BotFanOutRun[] {
-  if (!canUseLocalStorage()) return [];
-  try {
-    const raw = window.localStorage.getItem(BOT_FANOUT_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(-MAX_PERSISTED_FANOUTS) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeFanOutRuns(runs: BotFanOutRun[]) {
-  if (!canUseLocalStorage()) return;
-  try {
-    window.localStorage.setItem(
-      BOT_FANOUT_STORAGE_KEY,
-      JSON.stringify(runs.slice(-MAX_PERSISTED_FANOUTS)),
-    );
-  } catch {
-    /* ignore */
-  }
+function mapFanOutRuns(raw: unknown): BotFanOutRun[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      fanoutId: String(item.fanoutId ?? ""),
+      threadKey: String(item.threadKey ?? CHIEF_BOT_ID),
+      text: String(item.text ?? ""),
+      targets: Array.isArray(item.targets) ? (item.targets as BotFanOutRun["targets"]) : [],
+      createdAt: typeof item.createdAt === "number" ? item.createdAt : 0,
+    }))
+    .filter((run) => Boolean(run.fanoutId));
 }
 
 export interface BotStoreState {
@@ -300,7 +289,7 @@ export const useBotStore = create<BotStoreState>((set, get) => {
     bots: {},
     blackboard: [],
     inbox: [],
-    fanoutRuns: readFanOutRuns(),
+    fanoutRuns: [],
     pendingActions: readPendingQueue(),
     handoffInflight: {},
     activeBotId: initialUi.activeBotId,
@@ -329,11 +318,14 @@ export const useBotStore = create<BotStoreState>((set, get) => {
       const inbox = Array.isArray(payload.inbox)
         ? (payload.inbox as Array<Record<string, unknown>>).map(mapInboxRow)
         : [];
+      const hasFanouts = Array.isArray(payload.fanouts);
+      const fanoutRuns = hasFanouts ? mapFanOutRuns(payload.fanouts) : null;
       set((s) => ({
         hydrated: true,
         bots,
         blackboard,
         inbox,
+        fanoutRuns: fanoutRuns ?? s.fanoutRuns,
         botConfig: {
           ...s.botConfig,
           enabled: typeof cfg.enabled === "boolean" ? cfg.enabled : s.botConfig.enabled,
@@ -595,20 +587,23 @@ export const useBotStore = create<BotStoreState>((set, get) => {
     sendFanOut: async ({ threadKey, targets, text }) => {
       const res = await agentClient.request<{
         fanoutId: string;
+        threadKey?: string;
         text: string;
         targets: BotFanOutRun["targets"];
         createdAt: number;
-      }>(HOST_OPS.botFanout, { targets, text });
+      }>(HOST_OPS.botFanout, { threadKey, targets, text });
       const run: BotFanOutRun = {
         fanoutId: res.fanoutId,
-        threadKey,
+        threadKey: res.threadKey ?? threadKey,
         text: res.text,
         targets: res.targets ?? [],
         createdAt: res.createdAt ?? Date.now(),
       };
       set((s) => {
-        const fanoutRuns = [...s.fanoutRuns, run].slice(-MAX_PERSISTED_FANOUTS);
-        writeFanOutRuns(fanoutRuns);
+        const exists = s.fanoutRuns.some((item) => item.fanoutId === run.fanoutId);
+        const fanoutRuns = exists
+          ? s.fanoutRuns.map((item) => (item.fanoutId === run.fanoutId ? run : item))
+          : [...s.fanoutRuns, run].slice(-20);
         return { fanoutRuns };
       });
       return run;

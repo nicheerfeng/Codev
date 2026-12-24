@@ -877,6 +877,7 @@ impl Host {
         let _ = self.persist(id);
         self.notify_handoff_turn(id);
         self.on_subagent_turn_finished(id, runtime);
+        self.settle_bot_mail_asks(id);
         let host = self.clone();
         let id = id.to_string();
         let runtime = runtime.clone();

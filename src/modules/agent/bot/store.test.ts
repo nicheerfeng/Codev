@@ -259,7 +259,7 @@ describe("bot steward store & helpers", () => {
     expect(resolveSpriteCol(0, 8, 180, true)).toBe(4);
   });
 
-  it("extracts assistant replies and post-baseline error notices for fan-out cards", () => {
+  it("extracts assistant replies and post-mail error notices anchored by mailId", () => {
     const mk = (overrides: Partial<AgentMessage>): AgentMessage => ({
       id: "m",
       kind: "message",
@@ -277,21 +277,30 @@ describe("bot steward store & helpers", () => {
     });
     const messages: AgentMessage[] = [
       mk({ id: "m0", kind: "notice", role: "system", text: "old error", isError: true }),
-      mk({ id: "m1", kind: "message", role: "user", text: "hi" }),
+      mk({
+        id: "m1",
+        kind: "message",
+        role: "user",
+        text: '<codev-mail id="mail-1" from="human:bot:chief" fromName="人类" kind="ask" hop="1">\nhi\n</codev-mail>',
+      }),
       mk({ id: "m2", kind: "notice", role: "system", text: "Provider HTTP 503: model_not_found", isError: true }),
     ];
-    expect(resolveFanOutTargetOutcome(messages, 1, null)).toEqual({
+    expect(resolveFanOutTargetOutcome(messages, "mail-1", null)).toEqual({
       reply: null,
       errorText: "Provider HTTP 503: model_not_found",
     });
-    expect(resolveFanOutTargetOutcome(messages, 3, "view fallback error")).toEqual({
+    expect(resolveFanOutTargetOutcome(messages, "mail-missing", "view fallback error")).toEqual({
       reply: null,
       errorText: "view fallback error",
     });
     expect(
       resolveFanOutTargetOutcome(
-        [...messages, mk({ id: "m3", kind: "message", role: "assistant", text: "我是项目 Bot", streaming: false })],
-        1,
+        [
+          ...messages,
+          mk({ id: "m2b", kind: "message", role: "assistant", text: "", thinking: "thinking..." }),
+          mk({ id: "m3", kind: "message", role: "assistant", text: "我是项目 Bot", streaming: false }),
+        ],
+        "mail-1",
         null,
       ),
     ).toEqual({

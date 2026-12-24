@@ -17,7 +17,7 @@ use std::{
 
 const MAX_HOP_COUNT: u32 = 5;
 
-fn payload_hash(kind: &str, to_id: &str, body: &str, wake: bool) -> String {
+pub(in crate::agent_host) fn payload_hash(kind: &str, to_id: &str, body: &str, wake: bool) -> String {
     let mut hasher = Sha256::new();
     hasher.update(kind.as_bytes());
     hasher.update(b"\0");
@@ -33,8 +33,22 @@ fn resolve_target(
     caller_id: &str,
     raw_target: &str,
 ) -> Result<(String, String, String, String), String> {
-    let target = raw_target.strip_prefix("codev://session/").unwrap_or(raw_target);
+    let target = raw_target
+        .trim()
+        .strip_prefix("codev://session/")
+        .unwrap_or_else(|| raw_target.trim());
+    let target_name = target.strip_prefix('@').unwrap_or(target);
     let allow_cross_ws = host.orchestration_settings().allow_cross_workspace_mail;
+    let bot_actors = host.list_bot_actors().unwrap_or_default();
+    let bot_target_session_id = bot_actors
+        .iter()
+        .find(|a| {
+            a.id.eq_ignore_ascii_case(target_name)
+                || a.display_name.eq_ignore_ascii_case(target_name)
+        })
+        .map(|a| a.active_session_id.clone());
+    let caller_is_bot = bot_actors.iter().any(|a| a.active_session_id == caller_id);
+
     let state = lock(&host.state);
     let caller = state.sessions.get(caller_id).ok_or("发起会话不存在")?;
     let caller_ws = &caller.binding.workspace_id;
@@ -48,11 +62,16 @@ fn resolve_target(
         .sessions
         .get(target)
         .or_else(|| {
+            bot_target_session_id
+                .as_deref()
+                .and_then(|sid| state.sessions.get(sid))
+        })
+        .or_else(|| {
             state.sessions.values().find(|v| {
                 !v.binding.archived
                     && v.binding.subagent.as_ref().is_some_and(|m| {
                         m.origin_parent_session_id == caller_id
-                            && m.agent_name.eq_ignore_ascii_case(target)
+                            && m.agent_name.eq_ignore_ascii_case(target_name)
                     })
             })
         })
@@ -63,7 +82,13 @@ fn resolve_target(
     if target_view.binding.id == caller_id {
         return Err("不能给自己发送邮箱消息".into());
     }
-    if !allow_cross_ws && &target_view.binding.workspace_id != caller_ws {
+    let target_is_bot = bot_actors
+        .iter()
+        .any(|a| a.active_session_id == target_view.binding.id);
+    if !allow_cross_ws
+        && !(caller_is_bot && target_is_bot)
+        && &target_view.binding.workspace_id != caller_ws
+    {
         return Err("跨工作区邮箱通信默认关闭，请在「设置 → 高级选项」中开启".into());
     }
     let trace_id = target_view
@@ -110,7 +135,7 @@ fn format_mail_block(row: &AgentMessageRow, from_name: &str) -> String {
     )
 }
 
-async fn deliver_wake(
+pub(in crate::agent_host) async fn deliver_wake(
     host: &Arc<Host>,
     row: &AgentMessageRow,
     from_name: &str,

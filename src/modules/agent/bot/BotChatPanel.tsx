@@ -18,12 +18,9 @@ import {
   type ScheduleRow,
 } from "@/shared/host-rpc";
 import { AgentComposer, type ComposerBotOption } from "../AgentComposer";
-import { AgentMarkdown } from "../AgentMarkdown";
-import { SessionReferences } from "../SessionReferenceChips";
+import { AgentTranscript } from "../AgentTranscript";
 import { useAgentStore } from "../store";
 import { resolveContextPercent } from "../ContextViz";
-import { splitReferences } from "../sessionReferences";
-import { isBusy } from "../types";
 import { BotAvatar } from "./BotAvatar";
 import { BotFallbackComposer } from "./BotFallbackComposer";
 import { FanOutRunCard } from "./BotFanOutRunCard";
@@ -109,10 +106,8 @@ export function BotChatPanel({
     settings: { enabled: true },
     jobs: [],
   });
-  const scrollRef = useRef<HTMLDivElement>(null);
 
   const threadKey = activeBot?.id ?? CHIEF_BOT_ID;
-  const activeBusy = activeView ? isBusy(activeView) : activeSummary ? isBusy(activeSummary) : false;
   const isHandoffing = activeBot ? Boolean(handoffInflight[activeBot.id]) : false;
   const contextPercent = useMemo(
     () => resolveContextPercent(activeView?.context),
@@ -197,18 +192,6 @@ export function BotChatPanel({
     }
   }, [activeBot?.sessionId, connection]);
 
-  const visibleMessages = useMemo(() => {
-    const raw = activeView?.messages ?? [];
-    return raw
-      .filter(
-        (m) =>
-          m.kind === "message" ||
-          (m.kind === "notice" &&
-            (m.isError || m.rawKind === "bot_handoff_notice")),
-      )
-      .slice(-40);
-  }, [activeView?.messages]);
-
   const threadFanouts = useMemo(
     () => fanoutRuns.filter((r) => r.threadKey === threadKey),
     [fanoutRuns, threadKey],
@@ -236,11 +219,6 @@ export function BotChatPanel({
       }
     }
   }, [connection, threadFanouts]);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [visibleMessages.length, threadFanouts.length, activeView?.messages]);
 
   const handleOpenBotDoc = async (which: "soul" | "memory") => {
     if (!activeBot || !onOpenFile) return;
@@ -442,95 +420,37 @@ export function BotChatPanel({
         onRefreshCron={loadCronSnapshot}
       />
 
-      <div
-        ref={scrollRef}
-        className="reader-scrollbar min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-5 py-3 [scrollbar-gutter:stable]"
-      >
-        {!activeBot ? (
-          <div className="flex h-full items-center justify-center p-6 text-center text-xs leading-relaxed text-muted-foreground">
-            请在 Agent 侧栏右键聊天线程选择「设为总管家」，或右键项目线程选择「绑定为项目 Bot」。
-          </div>
-        ) : visibleMessages.length === 0 && threadFanouts.length === 0 ? (
-          <div className="flex h-full items-center justify-center p-6 text-center text-xs text-muted-foreground">
-            发送消息将直连真实会话；输入 <code>@</code> 可向上弹出选择多个 Bot 并发单跳派发。
-          </div>
-        ) : (
-          <>
-            {visibleMessages.map((msg) => {
-              if (msg.kind === "notice") {
-                if (msg.rawKind === "bot_handoff_notice") {
-                  return (
-                    <div
-                      key={msg.id}
-                      className="break-words rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
-                    >
-                      {msg.text}
-                    </div>
-                  );
-                }
-                return (
-                  <div
-                    key={msg.id}
-                    className="break-words rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[11px] text-destructive [overflow-wrap:anywhere]"
-                  >
-                    {msg.text}
-                  </div>
-                );
-              }
-              if (msg.role === "user") {
-                const parsed = splitReferences(msg.text);
-                const body = parsed.text.trim();
-                if (!body && !parsed.refs.length && !parsed.cronNotice) return null;
-                return (
-                  <div key={msg.id} className="flex flex-col items-end gap-1">
-                    {parsed.cronNotice && (
-                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">
-                        定时任务 · {parsed.cronNotice.title || parsed.cronNotice.id}
-                      </span>
-                    )}
-                    {parsed.refs.length > 0 && <SessionReferences items={parsed.refs} />}
-                    {body && (
-                      <div className="max-w-[82%] break-words rounded-2xl bg-muted px-3 py-2 text-[12px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
-                        <div className="whitespace-pre-wrap">{body}</div>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-              return (
-                <div key={msg.id} className="flex min-w-0 items-start gap-2">
-                  <BotAvatar avatar={activeBot.avatar} size={18} className="mt-0.5" />
-                  <div className="min-w-0 max-w-[85%] break-words rounded-lg border border-border bg-card px-3 py-2 text-[12px] leading-relaxed [overflow-wrap:anywhere]">
-                    <div className="mb-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                      <span className="font-medium text-foreground/80">
-                        {activeBot.displayName}
-                      </span>
-                      {msg.streaming && <span>生成中…</span>}
-                    </div>
-                    <div className="agent-markdown bot-markdown">
-                      <AgentMarkdown isAnimating={msg.streaming}>
-                        {msg.text}
-                      </AgentMarkdown>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-            {threadFanouts.map((run) => (
-              <FanOutRunCard
-                key={run.fanoutId}
-                run={run}
-                onJumpToSession={onJumpToSession}
-              />
-            ))}
-            {activeBusy && (
-              <div className="text-[11px] text-muted-foreground">
-                {activeBot.displayName} 正在执行…
+      {!activeBot ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-xs leading-relaxed text-muted-foreground">
+          请在 Agent 侧栏右键聊天线程选择「设为总管家」，或右键项目线程选择「绑定为项目 Bot」。
+        </div>
+      ) : activeView ? (
+        <AgentTranscript
+          session={activeView}
+          compact
+          onOpenFile={onOpenFile}
+          searchOpen={false}
+          onCloseSearch={() => {}}
+          emptyHint={`直接向 ${activeBot.displayName} 发消息即可对话；输入 @ 可派发给其他 Bot。`}
+          footer={
+            threadFanouts.length > 0 ? (
+              <div className="mt-4 space-y-3 border-t border-border/50 pt-3">
+                {threadFanouts.map((run) => (
+                  <FanOutRunCard
+                    key={run.fanoutId}
+                    run={run}
+                    onJumpToSession={onJumpToSession}
+                  />
+                ))}
               </div>
-            )}
-          </>
-        )}
-      </div>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-xs text-muted-foreground">
+          正在连接 {activeBot.displayName} 的真实会话…
+        </div>
+      )}
 
       {activeBot && activeView && connection === "connected" ? (
         <AgentComposer
@@ -538,7 +458,7 @@ export function BotChatPanel({
           compact
           botMentions={botMentionOptions}
           onInterceptSend={handleInterceptSend}
-          placeholderOverride={`给 ${activeBot.displayName} 发消息，@ Bot 单跳派发或引用线程，/ 查看命令…`}
+          placeholderOverride={`直接给 ${activeBot.displayName} 发消息，或 @ 其他 Bot 派发任务…`}
         />
       ) : (
         <BotFallbackComposer

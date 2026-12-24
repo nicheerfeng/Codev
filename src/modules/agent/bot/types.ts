@@ -87,12 +87,24 @@ export interface InboxItem {
   resolvedAt?: number;
 }
 
+export type BotMailStatus =
+  | "queued"
+  | "delivering"
+  | "accepted"
+  | "replied"
+  | "failed"
+  | "timed_out"
+  | "cancelled"
+  | "unknown";
+
 export interface BotFanOutTarget {
+  mailId?: string;
   actorId: string;
   sessionId?: string;
   displayName?: string;
   avatar?: BotAvatarKey;
-  baselineMsgCount?: number;
+  status?: BotMailStatus;
+  replyBody?: string | null;
   accepted: boolean;
   error?: string;
 }

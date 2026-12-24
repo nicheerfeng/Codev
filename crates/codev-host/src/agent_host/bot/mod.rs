@@ -318,12 +318,147 @@ impl Host {
             .app_db
             .with_conn(|conn| bot::list_inbox(conn, 150))
             .unwrap_or_default();
+        let fanouts = self.bot_fanout_runs_value(&actors);
         json!({
             "config": config,
             "actors": actors,
             "blackboard": blackboard,
             "inbox": inbox.into_iter().map(inbox_row_to_json).collect::<Vec<_>>(),
+            "fanouts": fanouts,
         })
+    }
+
+    fn bot_fanout_runs_value(&self, actors: &[BotActorRow]) -> Vec<Value> {
+        let rows = lock(&self.store)
+            .with_conn(|conn| codev_db::mailbox::list_human_fanout_mails(conn, 60))
+            .unwrap_or_default();
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        // Group rows by `trace_id` (preserving oldest-to-newest display order for last 20 runs).
+        let mut order: Vec<String> = Vec::new();
+        let mut grouped: HashMap<String, Vec<codev_db::mailbox::AgentMessageRow>> = HashMap::new();
+        for row in rows {
+            if !grouped.contains_key(&row.trace_id) {
+                order.push(row.trace_id.clone());
+            }
+            grouped.entry(row.trace_id.clone()).or_default().push(row);
+        }
+        order.truncate(20);
+        order.reverse();
+
+        let mut runs = Vec::with_capacity(order.len());
+        for trace_id in order {
+            let Some(mut group) = grouped.remove(&trace_id) else {
+                continue;
+            };
+            group.reverse();
+            let first = &group[0];
+            let thread_key = first
+                .from_session_id
+                .strip_prefix("human:")
+                .unwrap_or(CHIEF_ACTOR_ID)
+                .to_string();
+            let text = first.body.clone();
+            let created_at = first.created_at as i64;
+            let targets: Vec<Value> = group
+                .into_iter()
+                .map(|row| {
+                    let actor = actors.iter().find(|a| a.active_session_id == row.to_session_id);
+                    let accepted = row.status != "failed";
+                    json!({
+                        "mailId": row.id,
+                        "actorId": actor.map(|a| a.id.as_str()).unwrap_or(&row.to_session_id),
+                        "sessionId": row.to_session_id,
+                        "displayName": actor.map(|a| a.display_name.as_str()),
+                        "avatar": actor.map(|a| a.avatar.as_str()),
+                        "status": row.status,
+                        "replyBody": row.reply_body,
+                        "accepted": accepted,
+                        "error": if row.status == "failed" { row.reply_body.clone() } else { None },
+                    })
+                })
+                .collect();
+            runs.push(json!({
+                "fanoutId": trace_id,
+                "threadKey": thread_key,
+                "text": text,
+                "targets": targets,
+                "createdAt": created_at,
+            }));
+        }
+        runs
+    }
+
+    /// Settle any pending human-initiated Bot mailbox `ask` rows when `session_id` finishes a turn.
+    pub(in crate::agent_host) fn settle_bot_mail_asks(&self, session_id: &str) {
+        let pending = lock(&self.store)
+            .with_conn(|conn| codev_db::mailbox::list_active_human_asks_for_session(conn, session_id))
+            .unwrap_or_default();
+        if pending.is_empty() {
+            return;
+        }
+        let Ok(view) = self.view(session_id) else {
+            return;
+        };
+        let mut any_changed = false;
+        let ts = now_ms();
+        for row in pending {
+            let marker = format!("<codev-mail id=\"{}\"", row.id);
+            let Some(prompt_idx) = view
+                .messages
+                .iter()
+                .rposition(|m| m.kind == "message" && m.role == "user" && m.text.contains(&marker))
+            else {
+                // Mail prompt has not yet been dequeued into this session's transcript; keep waiting.
+                continue;
+            };
+            let reply_text = view.messages[prompt_idx + 1..]
+                .iter()
+                .rev()
+                .find_map(|m| {
+                    if m.kind == "message" && m.role == "assistant" && !m.text.trim().is_empty() {
+                        Some(m.text.trim().to_string())
+                    } else {
+                        None
+                    }
+                });
+            let (next_status, body) = if let Some(reply) = reply_text {
+                ("replied", Some(reply))
+            } else if let Some(err) = view.error.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                ("failed", Some(err.to_string()))
+            } else {
+                // Turn ended with tool-only actions and no explicit error; mark replied with empty body
+                // only if there is no queued work remaining.
+                if !view.queue.is_empty() || view.busy() {
+                    continue;
+                }
+                ("replied", Some(String::new()))
+            };
+            let res = lock(&self.store).with_conn(|conn| {
+                let updated = codev_db::mailbox::resolve_ask_cas(
+                    conn,
+                    &row.id,
+                    next_status,
+                    body.as_deref(),
+                    ts,
+                )?;
+                let _ = codev_db::mailbox::mark_read(
+                    conn,
+                    session_id,
+                    std::slice::from_ref(&row.id),
+                    ts,
+                );
+                Ok(updated)
+            });
+            if res.is_ok() {
+                any_changed = true;
+            }
+        }
+        if any_changed {
+            self.refresh_unread_mail_cache();
+            self.emit_bot_changed();
+        }
     }
 
     pub(super) fn emit_bot_changed(&self) {

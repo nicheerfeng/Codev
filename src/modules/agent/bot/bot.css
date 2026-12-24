@@ -205,3 +205,16 @@ html:not(.dark) .bot-ws-corner-badge {
   color: var(--popover-foreground);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.22);
 }
+
+.bot-workspace .agent-transcript-wrap[data-compact="true"] {
+  background: transparent;
+}
+
+.bot-workspace .agent-transcript-wrap[data-compact="true"] .agent-transcript-content {
+  max-width: none;
+  padding: 12px 16px 20px;
+}
+
+.bot-workspace .agent-transcript-wrap[data-compact="true"] .agent-empty {
+  padding: 28px 16px;
+}

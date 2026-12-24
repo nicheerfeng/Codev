@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
@@ -95,6 +102,9 @@ export function AgentTranscript({
   onFork,
   searchOpen,
   onCloseSearch,
+  compact = false,
+  footer,
+  emptyHint,
 }: {
   session: SessionView;
   onOpenFile?: (path: string) => void;
@@ -106,6 +116,9 @@ export function AgentTranscript({
   onFork?: (entryId: string) => void;
   searchOpen: boolean;
   onCloseSearch: () => void;
+  compact?: boolean;
+  footer?: ReactNode;
+  emptyHint?: string;
 }) {
   const t = useT();
   const scroll = useRef<HTMLElement>(null);
@@ -632,7 +645,10 @@ export function AgentTranscript({
     }
   };
   return (
-    <div className="agent-transcript-wrap">
+    <div
+      className="agent-transcript-wrap"
+      data-compact={compact ? "true" : undefined}
+    >
       <PlanProgressStrip messages={session.messages} />
       {searchOpen && (
         <div className="agent-transcript-actions is-searching">
@@ -879,13 +895,14 @@ export function AgentTranscript({
                   为保持阅读流畅，较早内容已从实时视图释放；原生历史保留。
                 </p>
               )}
-              {!session.messages.length && !running && (
+              {!session.messages.length && !running && !footer && (
                 <div className="agent-empty">
                   <h3>从一个任务开始</h3>
                   <p>
-                    {session.readOnly
-                      ? "这份原生历史当前以只读方式打开。"
-                      : "在下方输入任务。模型、权限和会话由当前代理管理。"}
+                    {emptyHint ??
+                      (session.readOnly
+                        ? "这份原生历史当前以只读方式打开。"
+                        : "在下方输入任务。模型、权限和会话由当前代理管理。")}
                   </p>
                 </div>
               )}
@@ -1006,6 +1023,7 @@ export function AgentTranscript({
                   {statusLabel(session.state)}
                 </div>
               )}
+              {footer}
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent
@@ -1026,7 +1044,7 @@ export function AgentTranscript({
           </ContextMenuContent>
         </ContextMenu>
       </section>
-      {userTurns.length >= 4 && (
+      {!compact && userTurns.length >= 4 && (
         <nav
           ref={navRef}
           className="agent-conv-nav"

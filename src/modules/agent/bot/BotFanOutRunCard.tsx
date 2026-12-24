@@ -12,28 +12,42 @@ interface TargetOutcome {
   errorText: string | null;
 }
 
+/**
+ * Locate live streaming reply / post-mail error in the target session transcript
+ * anchored strictly to `<codev-mail id="{mailId}"` (never brittle array indices).
+ */
 export function resolveFanOutTargetOutcome(
   messages: AgentMessage[] | undefined,
-  baselineCount: number,
+  mailId: string | undefined,
   viewError?: string | null,
 ): TargetOutcome {
   let reply: TargetOutcome["reply"] = null;
   let errorText: string | null = null;
-  const safeStart = Math.max(0, baselineCount);
-  if (messages && messages.length > safeStart) {
-    for (let i = messages.length - 1; i >= safeStart; i -= 1) {
+  if (messages && messages.length > 0 && mailId) {
+    const marker = `<codev-mail id="${mailId}"`;
+    let anchorIdx = -1;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
       const m = messages[i];
-      if (!reply && m.kind === "message" && m.role === "assistant") {
-        reply = { text: m.text, streaming: Boolean(m.streaming) };
-      } else if (
-        !errorText &&
-        m.kind === "notice" &&
-        (m.isError || m.status === "error" || m.status === "failed") &&
-        m.text.trim()
-      ) {
-        errorText = m.text.trim();
+      if (m.kind === "message" && m.role === "user" && m.text.includes(marker)) {
+        anchorIdx = i;
+        break;
       }
-      if (reply && errorText) break;
+    }
+    if (anchorIdx >= 0) {
+      for (let i = messages.length - 1; i > anchorIdx; i -= 1) {
+        const m = messages[i];
+        if (!reply && m.kind === "message" && m.role === "assistant" && m.text.trim()) {
+          reply = { text: m.text, streaming: Boolean(m.streaming) };
+        } else if (
+          !errorText &&
+          m.kind === "notice" &&
+          (m.isError || m.status === "error" || m.status === "failed") &&
+          m.text.trim()
+        ) {
+          errorText = m.text.trim();
+        }
+        if (reply && errorText) break;
+      }
     }
   }
   if (!errorText && viewError && viewError.trim()) {
@@ -52,17 +66,18 @@ export function FanOutRunCard({
   const views = useAgentStore((s) => s.views);
   const sessions = useAgentStore((s) => s.sessions);
 
-  const label =
-    run.targets.length === 1
-      ? "单跳派发 · 1 个 Bot"
-      : `单跳并发派发 · ${run.targets.length} 个 Bot`;
+  const recipientNames = run.targets
+    .map((t) => `@${t.displayName ?? t.actorId}`)
+    .join(" ");
 
   return (
     <div className="space-y-1.5">
       <div className="flex justify-end">
         <div className="max-w-[85%] rounded-2xl bg-muted px-3 py-2 text-[12px] leading-relaxed text-foreground">
+          <div className="mb-0.5 text-[10px] text-muted-foreground">
+            你 → {recipientNames}
+          </div>
           <div className="whitespace-pre-wrap">{run.text}</div>
-          <div className="mt-1 text-[10px] text-muted-foreground">{label}</div>
         </div>
       </div>
       <div className="bot-fanout-grid">
@@ -70,39 +85,47 @@ export function FanOutRunCard({
           const liveView = target.sessionId ? views[target.sessionId] : undefined;
           const liveSummary = target.sessionId ? sessions[target.sessionId] : undefined;
           const busy = liveView ? isBusy(liveView) : liveSummary ? isBusy(liveSummary) : false;
-          const { reply, errorText } = resolveFanOutTargetOutcome(
+          const status = target.status ?? (target.accepted ? "accepted" : "failed");
+          const settledReply = target.replyBody?.trim() || null;
+          const live = resolveFanOutTargetOutcome(
             liveView?.messages,
-            target.baselineMsgCount ?? 0,
+            target.mailId,
             liveView?.error,
           );
-          const isFailed = !target.accepted || (!busy && !reply?.text && Boolean(errorText));
-          const isDone = Boolean(reply?.text) && !busy && !reply?.streaming;
-          const isNoReplyIdle =
-            target.accepted && Boolean(liveView) && !busy && !reply?.text && !errorText;
 
-          const statusText = !target.accepted
-            ? "未送达"
-            : busy || reply?.streaming
-              ? "生成中…"
-              : isDone
-                ? "已完成"
-                : isFailed
-                  ? "执行失败"
-                  : isNoReplyIdle
-                    ? "暂无回复"
-                    : "已派发";
+          const isFailed =
+            !target.accepted ||
+            status === "failed" ||
+            status === "timed_out" ||
+            status === "cancelled" ||
+            status === "unknown";
+          const isReplied = status === "replied";
+          const isPending = !isFailed && !isReplied;
+          const displayText = settledReply ?? live.reply?.text ?? null;
+          const isStreaming = isPending && Boolean(live.reply?.streaming);
+          const errorMessage = target.error ?? (isFailed ? settledReply ?? live.errorText : null);
+
+          const statusText = isFailed
+            ? status === "timed_out"
+              ? "已超时"
+              : "派发失败"
+            : isReplied
+              ? "已回复"
+              : busy || isStreaming
+                ? "执行中…"
+                : status === "queued" || status === "delivering"
+                  ? "投递中…"
+                  : "等待执行…";
 
           const statusClass = isFailed
             ? "text-destructive font-medium"
-            : isDone
+            : isReplied
               ? "text-emerald-600 dark:text-emerald-400"
-              : busy || reply?.streaming
-                ? "text-amber-600 dark:text-amber-300"
-                : "text-muted-foreground";
+              : "text-amber-600 dark:text-amber-300";
 
           return (
             <article
-              key={`${run.fanoutId}-${target.actorId}`}
+              key={`${run.fanoutId}-${target.mailId ?? target.actorId}`}
               className={`rounded-lg border p-2.5 ${
                 isFailed
                   ? "border-destructive/40 bg-destructive/5"
@@ -135,22 +158,22 @@ export function FanOutRunCard({
                   isFailed ? "text-destructive" : "text-foreground/90"
                 }`}
               >
-                {!target.accepted ? (
-                  target.error ?? "派发失败"
-                ) : reply?.text ? (
+                {isFailed ? (
+                  errorMessage ?? "派发失败，请点击右上角查看原线程"
+                ) : displayText ? (
                   <div className="agent-markdown bot-markdown">
-                    <AgentMarkdown isAnimating={reply.streaming}>
-                      {reply.text}
+                    <AgentMarkdown isAnimating={isStreaming}>
+                      {displayText}
                     </AgentMarkdown>
                   </div>
-                ) : busy ? (
-                  "正在等待真实会话回复…"
-                ) : errorText ? (
-                  errorText
-                ) : isNoReplyIdle ? (
-                  "会话已结束，未返回回复（可点右上角跳转原线程）。"
+                ) : isReplied ? (
+                  <span className="text-muted-foreground">
+                    已完成执行（可点右上角查看原线程完整过程）。
+                  </span>
                 ) : (
-                  "已投递至真实会话，等待状态同步…"
+                  <span className="text-muted-foreground">
+                    已通过邮箱投递，正在等待 {target.displayName ?? "Bot"} 处理…
+                  </span>
                 )}
               </div>
             </article>

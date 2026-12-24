@@ -303,6 +303,48 @@ pub fn mark_read(conn: &Connection, to_session_id: &str, ids: &[String], now_ms:
     Ok(())
 }
 
+/// List pending human-initiated Bot `ask` mails targeting `to_session_id` awaiting turn settlement.
+pub fn list_active_human_asks_for_session(
+    conn: &Connection,
+    to_session_id: &str,
+) -> Result<Vec<AgentMessageRow>, String> {
+    let sql = format!(
+        "SELECT {SELECT_COLS} FROM agent_messages
+         WHERE to_session_id = ?1
+           AND from_session_id LIKE 'human:%'
+           AND kind = 'ask'
+           AND status IN ('queued', 'delivering', 'accepted')
+         ORDER BY created_at ASC"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![to_session_id], row_from_sql)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+
+/// List recent human-initiated Bot fan-out mails (newest first) for authoritative snapshot projection.
+pub fn list_human_fanout_mails(
+    conn: &Connection,
+    limit: usize,
+) -> Result<Vec<AgentMessageRow>, String> {
+    let sql = format!(
+        "SELECT {SELECT_COLS} FROM agent_messages
+         WHERE from_session_id LIKE 'human:%'
+           AND kind = 'ask'
+         ORDER BY created_at DESC LIMIT ?1"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![limit as i64], row_from_sql)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+
 pub fn unread_counts(conn: &Connection) -> Result<HashMap<String, u32>, String> {
     let mut stmt = conn
         .prepare(
