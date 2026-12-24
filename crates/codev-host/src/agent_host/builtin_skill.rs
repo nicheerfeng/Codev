@@ -112,10 +112,10 @@ impl Host {
             },
             BuiltinSkillInfo {
                 id: "codev-bot-distill".into(),
-                name: "Bot 认知蒸馏与真源初始化".into(),
+                name: "Bot 认知蒸馏与历史对话收菜".into(),
                 cli_command: "codev bot harvest".into(),
                 status: if self.bot_config().enabled { "enabled" } else { "disabled" }.into(),
-                summary: "蒸馏前自动存档三件套（最多 3 份），采集 Git 与纠偏证据后由 Bot 极度克制地自主维护 SOUL/MEMORY/PROJECT-MAP。".into(),
+                summary: "蒸馏前自动备份三件套（最多 3 份），默认从上次快照时间增量提取本机 5 源 Agent 对话的「用户输入 + 终轮反馈」与目录层次变更。".into(),
                 path: skill_path("codev-bot-distill"),
                 settings_tab: Some("bot".into()),
                 content: super::bot::DISTILL_GUIDE.into(),

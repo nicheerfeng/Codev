@@ -1,7 +1,7 @@
 //! Loopback HTTP dispatcher for `POST /v1/bot` with hard role enforcement.
 use super::{
     cli::BotCliEnvelope,
-    harvest::{collect_workspace_harvest, HarvestOptions},
+    harvest::{collect_workspace_harvest, parse_since_arg, HarvestOptions},
     inbox_row_to_json, make_blackboard_row,
     snapshots::{
         list_actor_doc_snapshots, restore_actor_doc_snapshot, search_bot_docs, snapshot_actor_docs,
@@ -233,20 +233,24 @@ async fn dispatch(
             if matches!(rest.first().map(String::as_str), Some("help" | "--help" | "-h")) {
                 return Ok(Json(json!({ "guide": DISTILL_GUIDE })));
             }
-            let days = flag_value(rest, "--days")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(90);
-            let max_commits = flag_value(rest, "--max-commits")
+            let now_millis = now_ms() as i64;
+            let since_ms = flag_value(rest, "--since")
+                .and_then(|raw| parse_since_arg(&raw, now_millis))
+                .or_else(|| {
+                    flag_value(rest, "--days")
+                        .and_then(|raw| parse_since_arg(&format!("{raw}d"), now_millis))
+                });
+            let max_sessions = flag_value(rest, "--limit")
                 .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(200);
-            let include_chats = !rest.iter().any(|a| a == "--no-chats");
+                .unwrap_or(20);
+            let all_workspaces = rest.iter().any(|a| a == "--all-workspaces");
             let evidence = collect_workspace_harvest(
                 &host,
                 &actor,
                 HarvestOptions {
-                    days,
-                    max_commits,
-                    include_chats,
+                    since_ms,
+                    max_sessions,
+                    all_workspaces,
                 },
             )
             .await

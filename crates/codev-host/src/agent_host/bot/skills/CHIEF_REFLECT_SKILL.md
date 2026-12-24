@@ -13,10 +13,11 @@
 
 ## 标准收菜步骤
 
-1. **备份总管家自身文档**：
+1. **备份总管家自身文档并按需跨项目增量采样**：
    ```bash
-   "<codev>" bot snapshot capture
+   "<codev>" bot harvest --all-workspaces
    ```
+   （会自动备份总管家三件套，并默认从上次快照时间往后拉取全机各 Agent 的「用户输入 + 终轮反馈」；也可按需传 `--since 30d` / `--since 180d`。）
 2. **拉取待消化上供包与跨项目检索**：
    ```bash
    "<codev>" bot packets list --status pending

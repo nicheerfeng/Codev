@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const SCHEMA_VERSION: i64 = 10;
-/// Retain `agent_usage_records` for at most 60 days (matching Unix-second timestamps).
-pub const USAGE_RETENTION_SECS: i64 = 60 * 24 * 60 * 60;
+/// Retain `agent_usage_records` for at most 180 days (~6 months, matching Unix-second timestamps).
+pub const USAGE_RETENTION_SECS: i64 = 180 * 24 * 60 * 60;
 
 const DB_FILENAME: &str = "codev.sqlite3";
 

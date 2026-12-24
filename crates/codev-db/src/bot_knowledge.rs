@@ -242,6 +242,20 @@ pub fn get_doc_snapshot(
     .map_err(|e| e.to_string())
 }
 
+/// Return the latest `created_at` (Unix ms) among archived snapshots for `actor_id`.
+/// Agents can use this timestamp as a zero-overhead incremental harvest watermark.
+pub fn latest_snapshot_timestamp(
+    conn: &Connection,
+    actor_id: &str,
+) -> Result<Option<i64>, String> {
+    conn.query_row(
+        "SELECT MAX(created_at) FROM bot_doc_snapshots WHERE actor_id = ?1",
+        params![actor_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
 fn build_snippet(content: &str, terms: &[String]) -> String {
     let lines: Vec<&str> = content.lines().collect();
     for (idx, line) in lines.iter().enumerate() {

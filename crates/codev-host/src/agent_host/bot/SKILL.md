@@ -20,7 +20,7 @@
 - `"<codev>" bot board purge <entryId>` — （仅总管家）清理归档白板条目。
 - `"<codev>" bot report --title "..." --summary "..."` — 单向上供摘要至 Freedom 信息箱（FYI，免回）。
 - `"<codev>" bot report --packet-json [--stdin-json]` — 单向上供结构化 `HarvestPacket` 至总管家收菜队列（零唤醒，免回）。
-- `"<codev>" bot harvest [--days 90] [--max-commits 200] [--no-chats]` — 自动备份三件套（最多 3 份）并采样 Git 热点、返工提交与会话纠偏证据。
+- `"<codev>" bot harvest [--since 14d|<ms>] [--limit 20] [--all-workspaces]` — 自动备份三件套（最多 3 份），默认从上次快照时间增量提取本机各 Agent（Pi/Pi Rust/Codex/内置及本机 Antigravity）历史对话的「用户输入 + 终轮反馈」与目录层次变更。
 - `"<codev>" bot snapshot list|capture|restore <id>` — 查看、手动触发或一键恢复 `SOUL`/`MEMORY`/`PROJECT-MAP` 的最近 3 份快照。
 - `"<codev>" bot memory search "<关键词>" [--all]` — 对最新快照执行简单 SQL 搜索（`--all` 仅总管家可跨项目搜索）。
 - `"<codev>" bot packets list [--status pending] | digest <id...>` — （仅总管家）拉取待消化上供包并标记已消化。
