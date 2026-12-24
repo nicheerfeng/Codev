@@ -35,13 +35,11 @@ html[data-bot-float="true"] #bot-root {
 @keyframes bot-orb-alert-halo {
   0%, 100% {
     box-shadow:
-      0 2px 5px rgba(0, 0, 0, 0.28),
-      0 0 0 0 rgba(217, 149, 66, 0.36),
+      0 0 0 0 rgba(217, 149, 66, 0.42),
       inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
   50% {
     box-shadow:
-      0 2px 6px rgba(0, 0, 0, 0.32),
       0 0 0 3px rgba(217, 149, 66, 0),
       inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
@@ -84,12 +82,13 @@ html:not(.dark) .bot-float-loading {
   --orb-px: 0;
   --orb-py: 0;
 
+  box-sizing: border-box;
   position: relative;
   pointer-events: auto;
   width: var(--bot-orb-size);
   height: var(--bot-orb-size);
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   outline: none;
   padding: 0;
   cursor: pointer;
@@ -106,9 +105,7 @@ html:not(.dark) .bot-float-loading {
       var(--bot-orb-surface) 62%,
       #12151a 100%
     );
-  box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition:
     opacity 180ms ease,
     border-color 180ms ease,
@@ -119,14 +116,13 @@ html:not(.dark) .bot-float-loading {
 .bot-orb-btn:focus-visible {
   outline: none;
   box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.28),
-    0 0 0 2px color-mix(in srgb, var(--bot-orb-accent) 55%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--bot-orb-accent) 60%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 html:not(.dark) .bot-orb-btn {
   color: #334155;
-  border-color: rgba(15, 23, 42, 0.14);
+  border-color: rgba(15, 23, 42, 0.24);
   background:
     radial-gradient(
       circle at calc(50% + var(--orb-px) * 18%) calc(42% + var(--orb-py) * 18%),
@@ -134,9 +130,7 @@ html:not(.dark) .bot-orb-btn {
       #f1f5f9 65%,
       #e2e8f0 100%
     );
-  box-shadow:
-    0 2px 5px rgba(15, 23, 42, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .bot-orb-btn.is-idle {
@@ -147,9 +141,7 @@ html:not(.dark) .bot-orb-btn {
   opacity: 1;
   border-color: color-mix(in srgb, var(--bot-orb-accent) 48%, rgba(255, 255, 255, 0.18));
   transform: scale(1.05);
-  box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .bot-orb-btn.is-working {
@@ -198,9 +190,7 @@ html:not(.dark) .bot-orb-btn {
 
 .bot-orb-btn.is-image-avatar {
   background: #141820;
-  box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.32),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
 
 .bot-orb-image-clip {
@@ -229,7 +219,6 @@ html:not(.dark) .bot-orb-btn {
   width: calc(100% + 6px);
   height: calc(100% + 6px);
   color: var(--bot-orb-ring);
-  filter: drop-shadow(0 0 2px color-mix(in srgb, currentColor 38%, transparent));
   pointer-events: none;
   transform-origin: center;
   animation: bot-orb-orbit-sweep 16s linear infinite;
@@ -253,6 +242,7 @@ html:not(.dark) .bot-orb-btn {
 .bot-pet-btn {
   --bot-orb-size: 44px;
   --bot-orb-idle-opacity: 0.92;
+  box-sizing: border-box;
   position: relative;
   pointer-events: auto;
   width: var(--bot-orb-size);
@@ -267,7 +257,6 @@ html:not(.dark) .bot-orb-btn {
   align-items: center;
   justify-content: center;
   user-select: none;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.28));
   transition: opacity 180ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -315,6 +304,7 @@ html:not(.dark) .bot-orb-btn {
 }
 
 .bot-orb-badge {
+  box-sizing: border-box;
   position: absolute;
   top: -3px;
   right: -3px;
