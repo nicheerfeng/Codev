@@ -185,10 +185,6 @@ fn wait_guard_cleans_up_on_drop_and_tracks_idempotency() {
         assert!(svc.is_parent_waiting("p1", "c1"));
     }
     assert!(!svc.is_parent_waiting("p1", "c1"));
-    assert!(svc.mark_injected("p1", "inst1"));
-    assert!(!svc.mark_injected("p1", "inst1"));
-    svc.clear_session("p1");
-    assert!(svc.mark_injected("p1", "inst1"));
     svc.put_idempotent("p1", "req-1", json!({"sessionId": "c1"}));
     assert_eq!(
         svc.get_idempotent("p1", "req-1"),
@@ -459,28 +455,29 @@ async fn prepare_orchestration_dedups_reinjects_after_compaction_and_scopes_leaf
     .unwrap();
     let mut settings = host.orchestration_settings();
     settings.enabled = true;
+    settings.workspace_session_read = true;
     host.set_orchestration_settings(settings).unwrap();
     let ws = host.workspace(dir.path().to_str().unwrap()).unwrap();
     let parent = host.create(&ws.id, "pi", "parent").unwrap();
     let (rt1, _rx1) =
         crate::agent_host::tests::attach_runtime(&host, &parent, crate::agent_host::bridge::Wire::Pi);
 
-    // 1. Existing <codev-agent> in history skips re-injection on a fresh runtime instance.
+    // 1. Existing <codev cli="..."> in history skips re-injection on a fresh runtime instance.
     host.update(&parent, Some(&rt1.instance), |v| {
         v.messages.push(crate::agent_host::protocol::Message {
             id: "u1".into(),
             kind: "message".into(),
             role: "user".into(),
-            text: "hi\n\n<codev-agent>\nexisting\n</codev-agent>".into(),
+            text: "hi\n\n<codev cli=\"codev.exe\">\n- agent: existing\n</codev>".into(),
             ..Default::default()
         });
     });
     let mut msg = "next".to_string();
-    host.prepare_orchestration(&parent, &rt1, &mut msg).await.unwrap();
-    assert_eq!(msg, "next", "must skip re-injection when <codev-agent> already exists since compaction");
+    host.prepare_codev_capabilities(&parent, &rt1, &mut msg, false).await.unwrap();
+    assert_eq!(msg, "next", "must skip re-injection when <codev cli=...> already exists since compaction");
 
-    // 2. After a compaction notice, a fresh runtime instance re-injects <codev-agent>.
-    host.orchestration.clear_session(&parent);
+    // 2. After a compaction notice, a fresh runtime instance re-injects unified <codev cli="...">.
+    host.injections.clear_session(&parent);
     let (rt2, _rx2) =
         crate::agent_host::tests::attach_runtime(&host, &parent, crate::agent_host::bridge::Wire::Pi);
     host.update(&parent, Some(&rt2.instance), |v| {
@@ -493,11 +490,14 @@ async fn prepare_orchestration_dedups_reinjects_after_compaction_and_scopes_leaf
         });
     });
     let mut msg2 = "after compact".to_string();
-    host.prepare_orchestration(&parent, &rt2, &mut msg2).await.unwrap();
-    assert!(msg2.contains("<codev-agent>"), "must re-inject after compaction");
-    assert!(msg2.contains("spawn [--fork]"));
+    host.prepare_codev_capabilities(&parent, &rt2, &mut msg2, false).await.unwrap();
+    assert!(msg2.contains("<codev cli=\""), "must re-inject unified block after compaction");
+    assert!(msg2.contains("- agent: "));
+    assert!(msg2.contains("- session: "));
+    assert!(msg2.contains("- cron: "));
+    assert!(!msg2.contains("SKILL.md"));
 
-    // 3. Leaf subagent at max_depth receives compact mail-only notice without spawn.
+    // 3. Leaf subagent at max_depth receives compact mail-only line without spawn.
     let child = host.create(&ws.id, "pi", "leaf").unwrap();
     host.update(&child, None, |v| {
         v.binding.subagent = Some(crate::agent_host::protocol::SubagentMeta {
@@ -521,10 +521,9 @@ async fn prepare_orchestration_dedups_reinjects_after_compaction_and_scopes_leaf
     let (rt_child, _rx_child) =
         crate::agent_host::tests::attach_runtime(&host, &child, crate::agent_host::bridge::Wire::Pi);
     let mut child_msg = "task".to_string();
-    host.prepare_orchestration(&child, &rt_child, &mut child_msg).await.unwrap();
+    host.prepare_codev_capabilities(&child, &rt_child, &mut child_msg, false).await.unwrap();
     assert!(child_msg.contains("已达最大递归层级"));
     assert!(child_msg.contains("agent mail"));
-    assert!(!child_msg.contains("spawn [--fork]"));
 
     host.close_all();
 }

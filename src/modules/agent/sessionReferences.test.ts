@@ -53,6 +53,7 @@ it("round trips reference links without displaying the host path", () => {
     orchestration: false,
     subagentResult: null,
     mailNotice: null,
+    cronNotice: null,
     runSeq: null,
   });
   const browser =
@@ -64,6 +65,7 @@ it("round trips reference links without displaying the host path", () => {
     orchestration: false,
     subagentResult: null,
     mailNotice: null,
+    cronNotice: null,
     runSeq: null,
   });
   expect(splitReferences("浏览" + browser)).toEqual({
@@ -73,6 +75,7 @@ it("round trips reference links without displaying the host path", () => {
     orchestration: false,
     subagentResult: null,
     mailNotice: null,
+    cronNotice: null,
     runSeq: null,
   });
   expect(splitReferences("codev://session/123").refs).toEqual([]);
@@ -86,6 +89,7 @@ it("strips leading <codev-run seq=\"N\"/> prefix and preserves runSeq metadata",
     orchestration: false,
     subagentResult: null,
     mailNotice: null,
+    cronNotice: null,
     runSeq: 1,
   });
   expect(
@@ -99,7 +103,23 @@ it("strips leading <codev-run seq=\"N\"/> prefix and preserves runSeq metadata",
     orchestration: true,
     subagentResult: null,
     mailNotice: null,
+    cronNotice: null,
     runSeq: 2,
+  });
+});
+
+it("strips unified <codev cli=\"...\"> block and parses <codev-cron/> prefix", () => {
+  const raw =
+    '<codev-cron id="cron_1234" title="日报提醒"/>\n整理今日进展\n\n<codev cli="C:/codev.exe">\n- agent: 子代理\n- cron: 定时任务\n</codev>';
+  expect(splitReferences(raw)).toEqual({
+    text: "整理今日进展",
+    refs: [],
+    browser: null,
+    orchestration: true,
+    subagentResult: null,
+    mailNotice: null,
+    cronNotice: { id: "cron_1234", title: "日报提醒" },
+    runSeq: null,
   });
 });
 

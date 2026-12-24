@@ -316,6 +316,18 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
     }
     return;
   }
+  if (event.kind === "cron.changed") {
+    if (event.payload && typeof event.payload === "object") {
+      emitHostEvent("cron.changed", event.payload as Record<string, unknown>);
+    }
+    return;
+  }
+  if (event.kind === "cron.triggered") {
+    if (event.payload && typeof event.payload === "object") {
+      emitHostEvent("cron.triggered", event.payload as Record<string, unknown>);
+    }
+    return;
+  }
   if (event.kind === "host.changed") {
     const value = event.payload as Pick<
       HostSnapshot,

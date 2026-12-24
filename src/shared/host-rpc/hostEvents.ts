@@ -24,6 +24,8 @@ type HostEventMap = {
   "views.evicted": { sessionIds: string[] };
   "agent.focusSession": { cwd: string; sessionId: string };
   "bot.changed": Record<string, unknown>;
+  "cron.changed": Record<string, unknown>;
+  "cron.triggered": Record<string, unknown>;
 };
 
 type Listener<K extends keyof HostEventMap> = (
@@ -43,6 +45,8 @@ const listeners: {
   "views.evicted": new Set(),
   "agent.focusSession": new Set(),
   "bot.changed": new Set(),
+  "cron.changed": new Set(),
+  "cron.triggered": new Set(),
 };
 
 export function onHostEvent<K extends keyof HostEventMap>(

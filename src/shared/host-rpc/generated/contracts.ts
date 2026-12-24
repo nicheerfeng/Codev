@@ -39,6 +39,14 @@ export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, m
 
 export type BuiltinSkillInfo = { id: string, name: string, cliCommand: string, status: string, summary: string, path: string, settingsTab: string | null, content: string, };
 
+export type SchedulePolicy = { misfire: string, overlap: string, maxRuns: number | null, };
+
+export type ScheduleRunEntry = { at: number, status: string, trigger: string, summary?: string | null, error?: string | null, };
+
+export type ScheduleRow = { id: string, kind: string, targetKind: string, targetId: string, workspaceId: string | null, title: string, payload: string, scheduleKind: string, scheduleExpr: string, tz: string, policyJson: string, enabled: boolean, status: string, nextRunAt: number | null, lastRunAt: number | null, lastStatus: string | null, lastError: string | null, runCount: number, recentRunsJson: string, createdBy: string, createdAt: number, updatedAt: number, };
+
+export type CronSettings = { enabled: boolean, };
+
 export type TabOwner = "user" | "agent";
 
 export type BrowserTab = { id: number, owner: TabOwner, title: string, url: string, loading: boolean, };
@@ -255,6 +263,12 @@ export const HOST_OPS = {
   botInboxAnswer: "bot.inbox.answer",
   botInboxDismiss: "bot.inbox.dismiss",
   botDigest: "bot.digest",
+  cronSnapshot: "cron.snapshot",
+  cronSettingsSet: "cron.settings.set",
+  cronPause: "cron.pause",
+  cronResume: "cron.resume",
+  cronRun: "cron.run",
+  cronDelete: "cron.delete",
 } as const;
 
 export type HostOperation = (typeof HOST_OPS)[keyof typeof HOST_OPS];

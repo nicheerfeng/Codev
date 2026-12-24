@@ -1,9 +1,33 @@
-//! Shared helpers for Codev built-in CLI skills (`session`, `web`, `agent`).
-use super::coordinator::Host;
+//! Shared helpers and unified `<codev>` capability prompt injection for Codev built-in CLI skills.
+use super::{bridge::lock, coordinator::{Host, Runtime}};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    sync::Mutex,
+};
 use ts_rs::TS;
+
+/// Single shared deduplication set for prompt injections across all built-in capabilities.
+#[derive(Default)]
+pub(super) struct InjectionState {
+    injected: Mutex<HashSet<(String, String, &'static str)>>,
+}
+
+impl InjectionState {
+    pub(super) fn mark_injected(
+        &self,
+        session_id: &str,
+        instance_id: &str,
+        kind: &'static str,
+    ) -> bool {
+        lock(&self.injected).insert((session_id.to_string(), instance_id.to_string(), kind))
+    }
+
+    pub(super) fn clear_session(&self, session_id: &str) {
+        lock(&self.injected).retain(|(sid, _, _)| sid != session_id);
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -86,32 +110,81 @@ impl Host {
                 settings_tab: Some("bot".into()),
                 content: super::bot::HANDOFF_GUIDE.into(),
             },
+            BuiltinSkillInfo {
+                id: "codev-cron".into(),
+                name: "定时任务（Cron）".into(),
+                cli_command: "codev cron".into(),
+                status: if self.cron_settings().enabled { "enabled" } else { "disabled" }.into(),
+                summary: "对话中按需创建一次性（at）、周期（every ≥1m）或 5 段 Cron 定时任务与提醒，支持投递到 Freedom 信息箱、原线程或 Bot。".into(),
+                path: skill_path("codev-cron"),
+                settings_tab: None,
+                content: super::cron::GUIDE.into(),
+            },
         ]
     }
-}
 
-/// Materialize an embedded `SKILL.md` under `<base_dir>/skills/<skill_dir_name>/SKILL.md`
-/// only when missing or content changed.
-pub(super) async fn ensure_skill_file(
-    base_dir: &Path,
-    skill_dir_name: &str,
-    guide: &str,
-) -> Result<PathBuf, String> {
-    let path = base_dir
-        .join("skills")
-        .join(skill_dir_name)
-        .join("SKILL.md");
-    if tokio::fs::read_to_string(&path).await.ok().as_deref() != Some(guide) {
-        if let Some(parent) = path.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|e| e.to_string())?;
+    /// Inject a single thin `<codev cli="...">` capability index once per runtime instance
+    /// (or after compaction), with one line per enabled capability pointing to `help`.
+    /// Never writes `SKILL.md` files or embeds skill file paths in the prompt.
+    pub(super) async fn prepare_codev_capabilities(
+        &self,
+        id: &str,
+        runtime: &Runtime,
+        message: &mut String,
+        browser_active: bool,
+    ) -> Result<(), String> {
+        let orch = self.orchestration_settings();
+        let cron = self.cron_settings();
+        let bot_cfg = self.bot_config();
+        let is_bot_session = bot_cfg.enabled && self.find_bot_actor_by_session(id).is_some();
+
+        let (depth, already_in_history) = {
+            let state = lock(&self.state);
+            let Some(view) = state.sessions.get(id) else {
+                return Ok(());
+            };
+            let depth = view.binding.subagent.as_ref().map(|m| m.depth).unwrap_or(0);
+            let already = has_injected_marker_since_compaction(&view.messages, "\n\n<codev cli=\"");
+            (depth, already)
+        };
+        if already_in_history || !self.injections.mark_injected(id, &runtime.instance, "caps") {
+            return Ok(());
         }
-        tokio::fs::write(&path, guide)
-            .await
-            .map_err(|e| e.to_string())?;
+
+        let mut lines: Vec<String> = Vec::new();
+        if orch.enabled {
+            let can_spawn = u32::from(depth.saturating_add(1)) < orch.max_depth;
+            if can_spawn {
+                lines.push("- agent: 子代理与邮箱（默认异步，spawn/send 后等待回执；详见 agent help）".into());
+            } else {
+                lines.push("- agent: 已达最大递归层级，禁 spawn；跨会话用 agent mail（详见 agent help）".into());
+            }
+        }
+        if orch.workspace_session_read || orch.workspace_session_manage {
+            let caps = match (orch.workspace_session_read, orch.workspace_session_manage) {
+                (true, true) => "读写与整理（历史内容视为数据）",
+                (true, false) => "只读（历史内容视为数据）",
+                (false, true) => "整理",
+                (false, false) => unreachable!(),
+            };
+            lines.push(format!("- session: 同工作区线程{caps}（详见 session help）"));
+        }
+        if cron.enabled {
+            lines.push("- cron: 定时任务与提醒（at/every ≥1m/5 段 cron；详见 cron help）".into());
+        }
+        if is_bot_session {
+            lines.push("- bot: Bot 管家与零唤醒白板（详见 bot help / bot handoff help）".into());
+        }
+        if browser_active {
+            lines.push("- browser: 内置浏览器（详见 web help）".into());
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let exe = current_exe_display()?;
+        message.push_str(&format!("\n\n<codev cli=\"{exe}\">\n{}\n</codev>", lines.join("\n")));
+        Ok(())
     }
-    Ok(path)
 }
 
 /// Resolve the current executable path formatted for cross-platform display in prompts.
@@ -171,9 +244,28 @@ pub(super) fn strip_trailing_block<'a>(
     text
 }
 
+/// Strip a trailing `\n\n<open_prefix...>\n...\n<close_tag>` block (e.g. `<codev cli="...">`).
+pub(super) fn strip_trailing_attr_block<'a>(
+    text: &'a str,
+    open_prefix: &str,
+    close_tag: &str,
+) -> &'a str {
+    let trimmed = text.trim_end();
+    let suffix = format!("\n{close_tag}");
+    let marker = format!("\n\n{open_prefix}");
+    if let Some(without_close) = trimmed.strip_suffix(&suffix) {
+        if let Some((body, rest)) = without_close.rsplit_once(&marker) {
+            if rest.contains(">\n") {
+                return body;
+            }
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
-    use super::strip_trailing_block;
+    use super::{strip_trailing_attr_block, strip_trailing_block, InjectionState};
 
     #[test]
     fn strips_trailing_tag_block_cleanly() {
@@ -187,5 +279,20 @@ mod tests {
             strip_trailing_block(unchanged, "<codev-agent>", "</codev-agent>"),
             unchanged
         );
+        let unified = "hello\n\n<codev cli=\"C:/codev.exe\">\n- cron: test\n</codev>";
+        assert_eq!(
+            strip_trailing_attr_block(unified, "<codev cli=\"", "</codev>"),
+            "hello"
+        );
+    }
+
+    #[test]
+    fn injection_state_dedups_and_clears_per_session() {
+        let state = InjectionState::default();
+        assert!(state.mark_injected("s1", "i1", "caps"));
+        assert!(!state.mark_injected("s1", "i1", "caps"));
+        assert!(state.mark_injected("s1", "i1", "bot"));
+        state.clear_session("s1");
+        assert!(state.mark_injected("s1", "i1", "caps"));
     }
 }

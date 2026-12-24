@@ -180,6 +180,8 @@ pub struct Host {
     pub(super) references: super::session_refs::Service,
     pub(super) orchestration: super::orchestration::Service,
     pub(super) bot: super::bot::BotService,
+    pub(super) cron: super::cron::CronService,
+    pub(super) injections: super::builtin_skill::InjectionState,
     pub id: String,
     pub desktop_token: String,
     pub state: Mutex<State>,
@@ -374,6 +376,8 @@ impl Host {
             browser: Default::default(),
             orchestration: Default::default(),
             bot: Default::default(),
+            cron: Default::default(),
+            injections: Default::default(),
             state: Mutex::new(State {
                 sequence: 0,
                 workspaces,
@@ -558,6 +562,7 @@ impl Host {
     }
     pub fn start_background(self: &Arc<Self>) {
         self.start_vcs_and_forge();
+        self.start_cron_scheduler();
         let mut changes = self.pty.changed.subscribe();
         let weak = Arc::downgrade(self);
         let stop = self.shutdown.clone();
@@ -2061,7 +2066,7 @@ impl Host {
     fn prepare_stop_runtime(&self, id: &str) -> Option<(Arc<Runtime>, bool)> {
         let runtime = lock(&self.runtimes).remove(id)?;
         self.orchestration.clear_session(id);
-        self.references.clear_ws_session(id);
+        self.injections.clear_session(id);
         self.browser.finish(id, &runtime.instance);
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);

@@ -8,13 +8,14 @@ pub mod bot;
 pub mod inspect;
 pub mod mailbox;
 pub mod notepad;
+pub mod schedules;
 
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 /// Retain `agent_usage_records` for at most 60 days (matching Unix-second timestamps).
 pub const USAGE_RETENTION_SECS: i64 = 60 * 24 * 60 * 60;
 
@@ -199,6 +200,8 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
     tx.execute_batch(mailbox::CREATE_MAILBOX_SQL)
         .map_err(|e| e.to_string())?;
     tx.execute_batch(bot::CREATE_BOT_SQL)
+        .map_err(|e| e.to_string())?;
+    tx.execute_batch(schedules::CREATE_SCHEDULES_SQL)
         .map_err(|e| e.to_string())?;
     ensure_notepad_columns(&tx)?;
 

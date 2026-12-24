@@ -256,11 +256,19 @@ async fn workspace_session_read_and_manage_respect_switches_and_boundaries() {
         "你好"
     );
     assert_eq!(display_body("<codev-run seq=\"2\"/>\r\nhello"), "hello");
+    assert_eq!(
+        body("hi\n\n<codev cli=\"C:/codev.exe\">\n- cron: test\n</codev>"),
+        "hi"
+    );
+    assert_eq!(
+        display_body("<codev-cron id=\"c1\" title=\"日报\"/>\n生成今日进展"),
+        "生成今日进展"
+    );
     host.close_all();
 }
 
 #[tokio::test]
-async fn prepare_workspace_sessions_skips_duplicate_post_compaction() {
+async fn prepare_codev_capabilities_skips_duplicate_post_compaction() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
     let mut s = host.orchestration_settings();
@@ -274,12 +282,12 @@ async fn prepare_workspace_sessions_skips_duplicate_post_compaction() {
             id: "u1".into(),
             kind: "message".into(),
             role: "user".into(),
-            text: "hi\n\n<codev-workspace-sessions>\nexisting\n</codev-workspace-sessions>".into(),
+            text: "hi\n\n<codev cli=\"codev.exe\">\n- session: existing\n</codev>".into(),
             ..Default::default()
         });
     });
     let mut msg = "next".to_string();
-    host.prepare_workspace_sessions(&sid, &rt, &mut msg).await.unwrap();
-    assert_eq!(msg, "next", "must not duplicate <codev-workspace-sessions> already in history");
+    host.prepare_codev_capabilities(&sid, &rt, &mut msg, false).await.unwrap();
+    assert_eq!(msg, "next", "must not duplicate <codev cli=...> already in history");
     host.close_all();
 }

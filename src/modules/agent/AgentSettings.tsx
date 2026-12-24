@@ -18,6 +18,7 @@ import {
 import { AgentSettingsNavigation, AgentSettingsTabs, HARNESS_PANELS } from "./AgentSettingsNavigation";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
 import { BuiltinSkillsPanel } from "./BuiltinSkillsPanel";
+import { CronSettingsCard } from "./CronSettingsCard";
 import { BotSettingsPanel } from "./bot/BotSettingsPanel";
 import { OrchestrationSettingsPanel } from "./OrchestrationSettingsPanel";
 import { useCallback, useEffect, useState } from "react";
@@ -672,25 +673,28 @@ export function AgentSettings({
                 )}
 
                 {panel === "general" && generalTab === "prefs" && (
-                  <section className="space-y-4">
-                    <SettingSectionHeader title="项目外观" />
-                    <SettingCard>
-                      <SettingRow
-                        htmlFor="agent-project-color-sync-switch"
-                        title="同步左侧工作区颜色"
-                        description="同名项目复用左侧文件夹配色"
-                        control={
-                          <Switch
-                            id="agent-project-color-sync-switch"
-                            checked={projectColorSyncEnabled}
-                            onCheckedChange={(checked) => {
-                              setAgentProjectColorSyncEnabled(checked);
-                            }}
-                          />
-                        }
-                      />
-                    </SettingCard>
-                  </section>
+                  <div className="space-y-6">
+                    <section className="space-y-4">
+                      <SettingSectionHeader title="项目外观" />
+                      <SettingCard>
+                        <SettingRow
+                          htmlFor="agent-project-color-sync-switch"
+                          title="同步左侧工作区颜色"
+                          description="同名项目复用左侧文件夹配色"
+                          control={
+                            <Switch
+                              id="agent-project-color-sync-switch"
+                              checked={projectColorSyncEnabled}
+                              onCheckedChange={(checked) => {
+                                setAgentProjectColorSyncEnabled(checked);
+                              }}
+                            />
+                          }
+                        />
+                      </SettingCard>
+                    </section>
+                    <CronSettingsCard />
+                  </div>
                 )}
 
                 {open && voiceOpened && (

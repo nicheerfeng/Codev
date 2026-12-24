@@ -76,14 +76,6 @@ impl Host {
         soul_path: &Path,
         memory_path: &Path,
     ) -> Result<String, String> {
-        let skill_path =
-            builtin_skill::ensure_skill_file(&self.directory, "codev-bot", super::GUIDE).await?;
-        let handoff_skill_path = builtin_skill::ensure_skill_file(
-            &self.directory,
-            "codev-handoff",
-            super::HANDOFF_GUIDE,
-        )
-        .await?;
         let exe = builtin_skill::current_exe_display()?;
         let soul = super::read_bounded_utf8(soul_path, MAX_SOUL_BYTES).await;
         let memory = super::read_bounded_utf8(memory_path, super::MAX_MEMORY_BYTES).await;
@@ -105,13 +97,11 @@ impl Host {
         let memory_display = metadata::display_path(memory_path);
 
         let mut block = format!(
-            "\n\n<codev-bot role=\"{}\" actor=\"{}\">\n身份：{}（{}）\nCLI：\"{exe}\" bot help（技能：{}）\n交接技能：\"{exe}\" bot handoff help（技能：{}）\nHome：{}\n{}\n",
+            "\n\n<codev-bot role=\"{}\" actor=\"{}\">\n身份：{}（{}）\nHome：{}\n{}\n",
             actor.role,
             actor.id,
             actor.display_name,
             role_label,
-            metadata::display_path(&skill_path),
-            metadata::display_path(&handoff_skill_path),
             display_home,
             protocol_note,
         );

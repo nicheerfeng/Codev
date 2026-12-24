@@ -13,7 +13,6 @@ pub(super) use dispatch::routes;
 
 use super::{
     bridge::lock,
-    builtin_skill,
     coordinator::{Host, Runtime},
     protocol::{now_ms, OrchestrationSettings, RunOutcome},
 };
@@ -33,7 +32,6 @@ pub(super) const PREFERENCE_KEY: &str = "agentOrchestration";
 pub(super) struct Service {
     admission: Mutex<()>,
     delivering: Mutex<HashSet<String>>,
-    injected: Mutex<HashSet<(String, String)>>,
     waiters: Mutex<HashMap<String, Vec<Arc<Notify>>>>,
     parent_wait_targets: Mutex<HashMap<String, HashSet<String>>>,
     idempotency: Mutex<HashMap<(String, String), Value>>,
@@ -260,10 +258,6 @@ impl Service {
             .is_some_and(|set| set.contains(child_id))
     }
 
-    pub(super) fn mark_injected(&self, session_id: &str, instance_id: &str) -> bool {
-        lock(&self.injected).insert((session_id.to_string(), instance_id.to_string()))
-    }
-
     pub(super) fn get_idempotent(&self, parent_id: &str, request_id: &str) -> Option<Value> {
         lock(&self.idempotency)
             .get(&(parent_id.to_string(), request_id.to_string()))
@@ -287,7 +281,6 @@ impl Service {
     }
 
     pub(super) fn clear_session(&self, session_id: &str) {
-        lock(&self.injected).retain(|(sid, _)| sid != session_id);
         lock(&self.parent_wait_targets).remove(session_id);
         lock(&self.yielding).remove(session_id);
         lock(&self.wait_edges).remove(session_id);
@@ -342,51 +335,6 @@ impl Host {
             _ => {}
         }
         self.refresh_unread_mail_cache();
-    }
-
-    /// Inject `<codev-agent>` instructions once per connected runtime instance (skipping if already present since compaction).
-    pub(super) async fn prepare_orchestration(
-        &self,
-        id: &str,
-        runtime: &Runtime,
-        message: &mut String,
-    ) -> Result<(), String> {
-        let settings = self.orchestration_settings();
-        if !settings.enabled {
-            return Ok(());
-        }
-        let (can_spawn, already_in_history) = {
-            let state = lock(&self.state);
-            let Some(view) = state.sessions.get(id) else {
-                return Ok(());
-            };
-            let depth = view.binding.subagent.as_ref().map(|m| m.depth).unwrap_or(0);
-            let can_spawn = u32::from(depth.saturating_add(1)) < settings.max_depth;
-            let marker = if can_spawn {
-                "\n\n<codev-agent>\n"
-            } else {
-                "已达最大递归层级"
-            };
-            let already =
-                builtin_skill::has_injected_marker_since_compaction(&view.messages, marker);
-            (can_spawn, already)
-        };
-        if !self.orchestration.mark_injected(id, &runtime.instance) || already_in_history {
-            return Ok(());
-        }
-        let path = builtin_skill::ensure_skill_file(&self.directory, "codev-agent", GUIDE).await?;
-        let exe = builtin_skill::current_exe_display()?;
-        let skill_path = super::metadata::display_path(&path);
-        if can_spawn {
-            message.push_str(&format!(
-                "\n\n<codev-agent>\n命令入口：\"{exe}\" agent help。首次派发前请阅读技能：{skill_path}\n支持子代理编排与可靠邮箱（spawn [--fork]/list/read/wait/send/rename/stop/archive/models 及 mail send/ask/reply/inbox）。默认异步派发：spawn/send 后立即结束本回合等待 <codev-subagent-result> 自动回执；仅在需要短时卡点时使用 wait。请勿使用 sleep 轮询。\n</codev-agent>"
-            ));
-        } else {
-            message.push_str(&format!(
-                "\n\n<codev-agent>\n当前子代理已达最大递归层级（不可再调用 agent spawn）。如需跨会话协作可使用 \"{exe}\" agent mail（send/ask/reply/inbox，技能：{skill_path}）；否则直接输出最终结论即可。\n</codev-agent>"
-            ));
-        }
-        Ok(())
     }
 
     /// Settle a subagent run, notify active waiters, and optionally wake its live parent.

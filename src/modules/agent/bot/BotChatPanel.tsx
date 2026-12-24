@@ -350,9 +350,14 @@ export function BotChatPanel({
               if (msg.role === "user") {
                 const parsed = splitReferences(msg.text);
                 const body = parsed.text.trim();
-                if (!body && !parsed.refs.length) return null;
+                if (!body && !parsed.refs.length && !parsed.cronNotice) return null;
                 return (
                   <div key={msg.id} className="flex flex-col items-end gap-1">
+                    {parsed.cronNotice && (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">
+                        定时任务 · {parsed.cronNotice.title || parsed.cronNotice.id}
+                      </span>
+                    )}
                     {parsed.refs.length > 0 && <SessionReferences items={parsed.refs} />}
                     {body && (
                       <div className="max-w-[82%] break-words rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground [overflow-wrap:anywhere]">

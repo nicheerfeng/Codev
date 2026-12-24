@@ -248,6 +248,13 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     ("botInboxAnswer", "bot.inbox.answer"),
     ("botInboxDismiss", "bot.inbox.dismiss"),
     ("botDigest", "bot.digest"),
+    // Built-in Cron Control Plane
+    ("cronSnapshot", "cron.snapshot"),
+    ("cronSettingsSet", "cron.settings.set"),
+    ("cronPause", "cron.pause"),
+    ("cronResume", "cron.resume"),
+    ("cronRun", "cron.run"),
+    ("cronDelete", "cron.delete"),
 ];
 
 fn export_decl<T: TS>(cfg: &Config) -> String {
@@ -289,6 +296,10 @@ pub fn render_ts_contracts() -> String {
         export_decl::<SubagentMeta>(&cfg),
         export_decl::<OrchestrationSettings>(&cfg),
         export_decl::<super::builtin_skill::BuiltinSkillInfo>(&cfg),
+        export_decl::<codev_db::schedules::SchedulePolicy>(&cfg),
+        export_decl::<codev_db::schedules::ScheduleRunEntry>(&cfg),
+        export_decl::<codev_db::schedules::ScheduleRow>(&cfg),
+        export_decl::<super::cron::CronSettings>(&cfg),
         export_decl::<super::browser::TabOwner>(&cfg),
         export_decl::<super::browser::BrowserTab>(&cfg),
         export_decl::<super::browser::BrowserSource>(&cfg),

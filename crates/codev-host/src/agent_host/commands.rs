@@ -153,6 +153,9 @@ impl Host {
             op if op.starts_with("bot.") => {
                 Box::pin(self.execute_bot_command(principal, &command)).await
             }
+            op if op.starts_with("cron.") => {
+                Box::pin(self.execute_cron_command(principal, &command)).await
+            }
             op if op.starts_with("session.")
                 || matches!(op, "runtime.subscribe" | "permission.respond" | "extension.respond") =>
             {
@@ -1700,12 +1703,12 @@ impl Host {
         }
         let mut payload = payload;
         let mut message = text(&payload, "text");
-        if !payload["browser"].is_null() || payload["browserSession"].is_string() {
+        let browser_active = !payload["browser"].is_null() || payload["browserSession"].is_string();
+        if browser_active {
             self.start_browser(id, runtime, &payload["browser"], payload["browserSession"].as_str(), &mut message).await?;
             payload["text"] = json!(message);
         }
-        self.prepare_orchestration(id, runtime, &mut message).await?;
-        self.prepare_workspace_sessions(id, runtime, &mut message).await?;
+        self.prepare_codev_capabilities(id, runtime, &mut message, browser_active).await?;
         self.prepare_bot_prompt(id, runtime, &mut message).await?;
         payload["text"] = json!(message);
         let images = payload
@@ -2012,5 +2015,6 @@ fn is_read_only_operation(operation: &str) -> bool {
             | "forge.image"
             | "bot.snapshot"
             | "bot.files.ensure"
+            | "cron.snapshot"
     )
 }

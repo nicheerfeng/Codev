@@ -114,7 +114,6 @@ pub(super) struct PendingHandoff {
 
 #[derive(Default)]
 pub(super) struct BotService {
-    injected: Mutex<HashSet<(String, String)>>,
     cooldowns: Mutex<HashMap<(String, String), u64>>,
     pub(super) handoff_inflight: Mutex<HashSet<String>>,
     pub(super) auto_handoff_attempted: Mutex<HashSet<String>>,
@@ -123,10 +122,6 @@ pub(super) struct BotService {
 }
 
 impl BotService {
-    pub(super) fn mark_injected(&self, session_id: &str, instance_id: &str) -> bool {
-        lock(&self.injected).insert((session_id.to_string(), instance_id.to_string()))
-    }
-
     pub(super) fn check_cooldown(&self, from: &str, target: &str) -> bool {
         let now = now_ms();
         let mut map = lock(&self.cooldowns);
@@ -409,7 +404,7 @@ impl Host {
                 .get(session_id)
                 .is_some_and(|v| builtin_skill::has_injected_marker_since_compaction(&v.messages, "<codev-bot "))
         };
-        if !self.bot.mark_injected(session_id, &runtime.instance) || already_in_history {
+        if !self.injections.mark_injected(session_id, &runtime.instance, "bot") || already_in_history {
             return Ok(());
         }
 

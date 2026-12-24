@@ -605,6 +605,11 @@ const Message = memo(function Message({
         </details>
       )}
       {user && imageList}
+      {user && referenced?.cronNotice && (
+        <span className="mb-1 inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">
+          定时任务 · {referenced.cronNotice.title || referenced.cronNotice.id}
+        </span>
+      )}
       {!!referenced?.refs.length && <SessionReferences items={referenced.refs} />}
       {resolved.text && (
         <div className={user ? "agent-user-bubble" : "agent-markdown"}>
