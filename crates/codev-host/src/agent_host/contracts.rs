@@ -233,6 +233,7 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     // Bot Steward Control Plane
     ("botSnapshot", "bot.snapshot"),
     ("botConfigSet", "bot.config.set"),
+    ("botActorConfigSet", "bot.actor.config.set"),
     ("botBind", "bot.bind"),
     ("botUnbind", "bot.unbind"),
     ("botRename", "bot.rename"),

@@ -37,6 +37,7 @@ function makeBot(overrides: Partial<BotBinding>): BotBinding {
     avatar: "beacon",
     homeDir: "D:\\proj\\alpha\\.agents\\.codev\\bot",
     rotationEpoch: 1,
+    config: {},
     boundAt: 1,
     updatedAt: 1,
     ...overrides,

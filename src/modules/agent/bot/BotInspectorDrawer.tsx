@@ -20,7 +20,16 @@ import {
   type ScheduleRow,
 } from "@/shared/host-rpc";
 import type { BotHealthStatus } from "./botHealth";
-import type { BotBinding, BotConfig } from "./types";
+import { resolveEffectiveBotHandoff } from "./helpers";
+import type { BotActorConfig, BotBinding, BotConfig } from "./types";
+
+const HEARTBEAT_PRESETS: Array<{ label: string; mins: number | null }> = [
+  { label: "关闭", mins: null },
+  { label: "15m", mins: 15 },
+  { label: "30m", mins: 30 },
+  { label: "1h", mins: 60 },
+  { label: "2h", mins: 120 },
+];
 
 function formatNextRun(ms: number | null): string {
   if (!ms) return "—";
@@ -89,7 +98,7 @@ export function BotInspectorDrawer({
   isHandoffing,
   cronEnabled,
   botCronJobs,
-  onUpdateBotConfig,
+  onUpdateBotActorConfig,
   onHandoff,
   onOpenDoc,
   onRefreshCron,
@@ -103,7 +112,7 @@ export function BotInspectorDrawer({
   isHandoffing: boolean;
   cronEnabled: boolean;
   botCronJobs: ScheduleRow[];
-  onUpdateBotConfig: (patch: Partial<BotConfig>) => void;
+  onUpdateBotActorConfig: (patch: Partial<BotActorConfig>) => void;
   onHandoff: () => void;
   onOpenDoc?: (which: "soul" | "memory") => void;
   onRefreshCron: () => void;
@@ -124,7 +133,9 @@ export function BotInspectorDrawer({
   const visual = healthVisual(health.level);
   const clampedPercent =
     contextPercent !== null ? Math.min(100, Math.max(0, Math.round(contextPercent))) : null;
-  const threshold = botConfig.handoffThresholdPercent;
+  const effective = resolveEffectiveBotHandoff(activeBot, botConfig);
+  const threshold = effective.thresholdPercent;
+  const currentHeartbeat = activeBot?.config?.heartbeatIntervalMins ?? null;
   const barColor =
     health.level === "error"
       ? "bg-destructive"
@@ -216,23 +227,44 @@ export function BotInspectorDrawer({
 
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <div className="min-w-0">
-                    <div className="text-[11px]">自动交接（全局默认）</div>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span>自动交接</span>
+                      <span className="rounded bg-muted px-1 py-0.25 text-[9.5px] text-muted-foreground">
+                        {effective.isCustom ? "自定义" : "跟随全局"}
+                      </span>
+                    </div>
                     <div className="text-[10px] text-muted-foreground">
                       达阈值时整理摘要并开启新对话
                     </div>
                   </div>
                   <Switch
-                    checked={botConfig.autoHandoff}
+                    checked={effective.autoHandoff}
                     onCheckedChange={(checked: boolean) =>
-                      onUpdateBotConfig({ autoHandoff: checked })
+                      onUpdateBotActorConfig({ autoHandoff: checked })
                     }
                   />
                 </div>
 
                 <div className="space-y-1 pt-0.5">
                   <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
-                    <span>交接阈值</span>
-                    <span className="font-mono text-foreground">{threshold}%</span>
+                    <span>单 Bot 交接阈值</span>
+                    <div className="flex items-center gap-1.5">
+                      {effective.isCustom && (
+                        <button
+                          type="button"
+                          className="text-[10px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                          onClick={() =>
+                            onUpdateBotActorConfig({
+                              autoHandoff: null,
+                              handoffThresholdPercent: null,
+                            })
+                          }
+                        >
+                          恢复全局({botConfig.handoffThresholdPercent}%)
+                        </button>
+                      )}
+                      <span className="font-mono text-foreground">{threshold}%</span>
+                    </div>
                   </div>
                   <input
                     type="range"
@@ -240,10 +272,10 @@ export function BotInspectorDrawer({
                     max={95}
                     step={5}
                     value={threshold}
-                    aria-label="自动交接阈值百分比"
+                    aria-label="单 Bot 自动交接阈值百分比"
                     className="w-full accent-primary"
                     onChange={(e) =>
-                      onUpdateBotConfig({
+                      onUpdateBotActorConfig({
                         handoffThresholdPercent: Number(e.target.value),
                       })
                     }
@@ -299,6 +331,43 @@ export function BotInspectorDrawer({
           {activeBot && (
             <section className="space-y-2 border-t border-border/60 pt-3">
               <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-medium text-muted-foreground">
+                  心跳自检周期
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  {currentHeartbeat ? `每 ${currentHeartbeat} 分钟` : "已关闭"}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {HEARTBEAT_PRESETS.map((preset) => {
+                  const active = currentHeartbeat === preset.mins;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        onUpdateBotActorConfig({ heartbeatIntervalMins: preset.mins })
+                      }
+                      className={`rounded-md border px-1.5 py-1 text-[10.5px] transition-colors ${
+                        active
+                          ? "border-primary/60 bg-primary/12 font-medium text-foreground"
+                          : "border-border/70 bg-card/40 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] leading-relaxed text-muted-foreground">
+                开启后由内置 Cron 调度器驱动，休眠错过自动跳过、运行中不抢占对话。
+              </p>
+            </section>
+          )}
+
+          {activeBot && (
+            <section className="space-y-2 border-t border-border/60 pt-3">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 text-[10.5px] font-medium text-muted-foreground">
                   <HugeiconsIcon icon={Clock01Icon} size={12} />
                   <span>定时任务（{botCronJobs.length}）</span>
@@ -312,7 +381,7 @@ export function BotInspectorDrawer({
 
               {botCronJobs.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border/70 px-2.5 py-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
-                  暂无绑定到当前 Bot 的 Cron 任务。可直接在对话中说「每天早上 9 点帮我巡检…」创建。
+                  暂无绑定到当前 Bot 的 Cron 任务。可直接在对话中说「每天早上 9 点帮我巡检…」创建，或在上方开启心跳自检。
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -320,15 +389,23 @@ export function BotInspectorDrawer({
                     const badge = jobStatusBadge(job);
                     const paused = !job.enabled || job.status === "paused";
                     const busy = busyJobId === job.id;
+                    const isHeartbeat = job.createdBy === "bot:heartbeat";
                     return (
                       <div
                         key={job.id}
                         className="rounded-lg border border-border/60 bg-card/40 p-2 text-[10.5px]"
                       >
                         <div className="flex items-center justify-between gap-1.5">
-                          <span className="truncate font-medium text-foreground">
-                            {job.title}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-1">
+                            {isHeartbeat && (
+                              <span className="shrink-0 rounded bg-primary/12 px-1 py-0.25 text-[9px] text-primary">
+                                心跳
+                              </span>
+                            )}
+                            <span className="truncate font-medium text-foreground">
+                              {job.title}
+                            </span>
+                          </div>
                           <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] ${badge.cls}`}>
                             {badge.label}
                           </span>
@@ -411,7 +488,7 @@ export function BotInspectorDrawer({
                 </span>
               </div>
               <p className="pt-1 text-[10px] leading-relaxed text-muted-foreground/85">
-                单 Bot 独立阈值、心跳自检周期与关联 Skills 将在此处扩展。
+                关联技能（Skills）与默认模型偏好将在此处扩展。
               </p>
             </section>
           )}

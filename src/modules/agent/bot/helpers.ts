@@ -4,9 +4,11 @@ import { DEFAULT_APPEARANCE_ID } from "./appearance";
 import type {
   BlackboardEntry,
   BlackboardEntryKind,
+  BotActorConfig,
   BotAvatarKey,
   BotBinding,
   BotConfig,
+  BotHostConfig,
   BotOrbMood,
   BotRole,
   InboxItem,
@@ -67,6 +69,67 @@ function asAvatar(raw: unknown): BotAvatarKey {
     : "orbit";
 }
 
+function parseActorConfig(raw: unknown): BotActorConfig {
+  let obj: Record<string, unknown> | null = null;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      obj = null;
+    }
+  } else if (raw && typeof raw === "object") {
+    obj = raw as Record<string, unknown>;
+  }
+  if (!obj) return {};
+  const config: BotActorConfig = {};
+  if (typeof obj.autoHandoff === "boolean") {
+    config.autoHandoff = obj.autoHandoff;
+  }
+  if (
+    typeof obj.handoffThresholdPercent === "number" &&
+    Number.isFinite(obj.handoffThresholdPercent)
+  ) {
+    config.handoffThresholdPercent = Math.min(
+      95,
+      Math.max(50, Math.round(obj.handoffThresholdPercent)),
+    );
+  }
+  if (
+    typeof obj.heartbeatIntervalMins === "number" &&
+    Number.isFinite(obj.heartbeatIntervalMins) &&
+    obj.heartbeatIntervalMins > 0
+  ) {
+    config.heartbeatIntervalMins = Math.min(
+      1440,
+      Math.max(5, Math.round(obj.heartbeatIntervalMins)),
+    );
+  }
+  return config;
+}
+
+export function resolveEffectiveBotHandoff(
+  bot: BotBinding | null,
+  globalCfg: Pick<BotHostConfig, "autoHandoff" | "handoffThresholdPercent">,
+): {
+  autoHandoff: boolean;
+  thresholdPercent: number;
+  isCustom: boolean;
+} {
+  const actorCfg = bot?.config ?? {};
+  const hasCustomAuto = typeof actorCfg.autoHandoff === "boolean";
+  const hasCustomThreshold = typeof actorCfg.handoffThresholdPercent === "number";
+  return {
+    autoHandoff: hasCustomAuto ? (actorCfg.autoHandoff as boolean) : globalCfg.autoHandoff,
+    thresholdPercent: hasCustomThreshold
+      ? (actorCfg.handoffThresholdPercent as number)
+      : globalCfg.handoffThresholdPercent,
+    isCustom: hasCustomAuto || hasCustomThreshold,
+  };
+}
+
 export function mapActorRow(row: Record<string, unknown>): BotBinding {
   return {
     id: String(row.id ?? ""),
@@ -78,6 +141,7 @@ export function mapActorRow(row: Record<string, unknown>): BotBinding {
     avatar: asAvatar(row.avatar),
     homeDir: String(row.homeDir ?? ""),
     rotationEpoch: Number(row.rotationEpoch ?? 1),
+    config: parseActorConfig(row.configJson ?? row.config),
     boundAt: Number(row.createdAt ?? row.boundAt ?? 0),
     updatedAt: Number(row.updatedAt ?? 0),
   };

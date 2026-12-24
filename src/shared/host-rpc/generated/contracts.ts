@@ -248,6 +248,7 @@ export const HOST_OPS = {
   sessionPromote: "session.promote",
   botSnapshot: "bot.snapshot",
   botConfigSet: "bot.config.set",
+  botActorConfigSet: "bot.actor.config.set",
   botBind: "bot.bind",
   botUnbind: "bot.unbind",
   botRename: "bot.rename",

@@ -167,6 +167,7 @@ mod tests {
             preferred_harness: None,
             preferred_model: None,
             rotation_epoch: 1,
+            config_json: "{}".into(),
             created_at: 1,
             updated_at: 1,
         };

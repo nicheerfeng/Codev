@@ -53,6 +53,63 @@ impl Host {
                 self.emit_bot_changed();
                 Ok(json!(next_cfg))
             }
+            "bot.actor.config.set" => {
+                self.require_device_write(principal)?;
+                let actor_id = text(payload, "actorId");
+                if actor_id.is_empty() {
+                    return Err("缺少 actorId".into());
+                }
+                let (updated, next_actor_cfg, heartbeat_changed) = self.app_db.with_conn(|conn| {
+                    let mut actor = bot::list_actors(conn)?
+                        .into_iter()
+                        .find(|a| a.id == actor_id)
+                        .ok_or("Bot 不存在")?;
+                    let mut actor_cfg = actor.parsed_config();
+                    let mut hb_changed = false;
+                    if let Some(raw_auto) = payload.get("autoHandoff") {
+                        actor_cfg.auto_handoff = if raw_auto.is_null() {
+                            None
+                        } else {
+                            raw_auto.as_bool()
+                        };
+                    }
+                    if let Some(raw_thresh) = payload.get("handoffThresholdPercent") {
+                        actor_cfg.handoff_threshold_percent = if raw_thresh.is_null() {
+                            None
+                        } else {
+                            raw_thresh
+                                .as_u64()
+                                .and_then(|v| u8::try_from(v.min(255)).ok())
+                                .map(super::handoff::clamp_handoff_threshold)
+                        };
+                    }
+                    if let Some(raw_hb) = payload.get("heartbeatIntervalMins") {
+                        hb_changed = true;
+                        actor_cfg.heartbeat_interval_mins = if raw_hb.is_null() {
+                            None
+                        } else {
+                            raw_hb
+                                .as_u64()
+                                .and_then(|v| u32::try_from(v.min(1440)).ok())
+                                .filter(|&v| v > 0)
+                                .map(|v| v.clamp(5, 1440))
+                        };
+                    }
+                    actor.config_json =
+                        serde_json::to_string(&actor_cfg).map_err(|e| e.to_string())?;
+                    actor.updated_at = now_ms() as i64;
+                    bot::upsert_actor(conn, &actor)?;
+                    Ok((actor, actor_cfg, hb_changed))
+                })?;
+                if heartbeat_changed {
+                    self.sync_bot_heartbeat_schedule(
+                        &updated,
+                        next_actor_cfg.heartbeat_interval_mins,
+                    )?;
+                }
+                self.emit_bot_changed();
+                Ok(json!(updated))
+            }
             "bot.bind" => {
                 self.require_device_write(principal)?;
                 let role = text(payload, "role");
@@ -137,6 +194,7 @@ impl Host {
                             preferred_harness: Some(session_harness.clone()),
                             preferred_model: None,
                             rotation_epoch: 1,
+                            config_json: "{}".into(),
                             created_at: ts,
                             updated_at: ts,
                         },
@@ -166,6 +224,7 @@ impl Host {
                     return Err("缺少 actorId".into());
                 }
                 self.app_db.with_conn(|conn| bot::delete_actor(conn, &actor_id))?;
+                let _ = self.delete_cron_schedule(&super::heartbeat_schedule_id(&actor_id));
                 self.emit_bot_changed();
                 Ok(json!({ "unbound": true, "actorId": actor_id }))
             }

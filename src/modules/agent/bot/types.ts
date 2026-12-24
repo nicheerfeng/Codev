@@ -8,6 +8,12 @@ export type BotAvatarKey =
   | "crystal"
   | "shield";
 
+export interface BotActorConfig {
+  autoHandoff?: boolean | null;
+  handoffThresholdPercent?: number | null;
+  heartbeatIntervalMins?: number | null;
+}
+
 export interface BotBinding {
   id: string;
   role: BotRole;
@@ -18,6 +24,7 @@ export interface BotBinding {
   avatar: BotAvatarKey;
   homeDir: string;
   rotationEpoch: number;
+  config: BotActorConfig;
   lastDigest?: string;
   boundAt: number;
   updatedAt: number;

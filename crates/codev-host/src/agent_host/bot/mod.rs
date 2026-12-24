@@ -15,7 +15,10 @@ use super::{
     coordinator::{Host, Runtime},
     protocol::{new_id, now_ms},
 };
-use codev_db::bot::{self, BlackboardRow, BotActorRow, FreedomInboxRow};
+use codev_db::{
+    bot::{self, BlackboardRow, BotActorRow, FreedomInboxRow},
+    schedules::{self, SchedulePolicy, ScheduleRow},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -415,6 +418,73 @@ impl Host {
         message.push_str(&block);
         Ok(())
     }
+
+    /// Sync a Bot's managed periodic heartbeat schedule in the shared `schedules` table.
+    pub(super) fn sync_bot_heartbeat_schedule(
+        &self,
+        actor: &BotActorRow,
+        interval_mins: Option<u32>,
+    ) -> Result<(), String> {
+        let schedule_id = heartbeat_schedule_id(&actor.id);
+        self.app_db
+            .with_conn(|conn| schedules::delete_schedule(conn, &schedule_id))?;
+
+        if let Some(mins) = interval_mins.filter(|&m| m > 0) {
+            let clamped = mins.clamp(5, 1440);
+            let expr_str = format!("{clamped}m");
+            let now = now_ms() as i64;
+            let next_run_at = super::cron::expr::compute_next_run(
+                "every",
+                &expr_str,
+                "local",
+                now,
+                true,
+            )?;
+            let policy = SchedulePolicy {
+                misfire: "skip".into(),
+                overlap: "skip".into(),
+                max_runs: None,
+            };
+            let row = ScheduleRow {
+                id: schedule_id,
+                kind: "cron".into(),
+                target_kind: "bot".into(),
+                target_id: actor.id.clone(),
+                workspace_id: Some(actor.workspace_id.clone()),
+                title: format!("{} 心跳自检", actor.display_name),
+                payload: "执行周期性心跳自检：检查当前工作区、共享白板或待处理事项是否有异常或阻塞；如一切正常仅做简短静默确认，无需打扰人类。".into(),
+                schedule_kind: "every".into(),
+                schedule_expr: expr_str,
+                tz: "local".into(),
+                policy_json: serde_json::to_string(&policy).map_err(|e| e.to_string())?,
+                enabled: true,
+                status: "active".into(),
+                next_run_at,
+                last_run_at: None,
+                last_status: None,
+                last_error: None,
+                run_count: 0,
+                recent_runs_json: "[]".into(),
+                created_by: "bot:heartbeat".into(),
+                created_at: now,
+                updated_at: now,
+            };
+            self.app_db
+                .with_conn(|conn| schedules::insert_schedule(conn, &row))?;
+        }
+
+        self.cron.wake();
+        self.emit_cron_changed();
+        Ok(())
+    }
+}
+
+pub(super) fn heartbeat_schedule_id(actor_id: &str) -> String {
+    let sanitized: String = actor_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("hb_{sanitized}")
 }
 
 pub(super) fn inbox_row_to_json(row: FreedomInboxRow) -> Value {

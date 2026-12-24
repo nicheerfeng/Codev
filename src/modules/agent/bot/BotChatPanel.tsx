@@ -30,8 +30,13 @@ import { BotFallbackComposer } from "./BotFallbackComposer";
 import { FanOutRunCard } from "./BotFanOutRunCard";
 import { BotInspectorDrawer } from "./BotInspectorDrawer";
 import { computeBotHealth, filterBotCronJobs, type BotHealthLevel } from "./botHealth";
-import { CHIEF_BOT_ID, parseBotMentions, useBotPrototypeStore } from "./store";
-import type { BotBinding } from "./types";
+import {
+  CHIEF_BOT_ID,
+  parseBotMentions,
+  resolveEffectiveBotHandoff,
+  useBotPrototypeStore,
+} from "./store";
+import type { BotActorConfig, BotBinding } from "./types";
 
 const botMarkdownComponents = { a: MarkdownLink, table: MarkdownTable };
 const BOT_STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false } as const;
@@ -86,7 +91,7 @@ export function BotChatPanel({
   const handoffBot = useBotPrototypeStore((s) => s.handoffBot);
   const handoffInflight = useBotPrototypeStore((s) => s.handoffInflight);
   const botConfig = useBotPrototypeStore((s) => s.botConfig);
-  const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
+  const updateBotActorConfig = useBotPrototypeStore((s) => s.updateBotActorConfig);
   const ensureBotFiles = useBotPrototypeStore((s) => s.ensureBotFiles);
   const sendFanOut = useBotPrototypeStore((s) => s.sendFanOut);
   const fanoutRuns = useBotPrototypeStore((s) => s.fanoutRuns);
@@ -161,14 +166,18 @@ export function BotChatPanel({
     [inbox, activeBot],
   );
 
+  const effectiveHandoff = useMemo(
+    () => resolveEffectiveBotHandoff(activeBot, botConfig),
+    [activeBot, botConfig],
+  );
   const sessionError = activeView?.error ?? activeSummary?.error ?? null;
   const health = useMemo(
     () =>
       computeBotHealth({
         activeBot,
         contextPercent,
-        handoffThresholdPercent: botConfig.handoffThresholdPercent,
-        autoHandoff: botConfig.autoHandoff,
+        handoffThresholdPercent: effectiveHandoff.thresholdPercent,
+        autoHandoff: effectiveHandoff.autoHandoff,
         pendingCount,
         hasSessionError: Boolean(sessionError),
         sessionErrorMessage: sessionError,
@@ -178,8 +187,8 @@ export function BotChatPanel({
     [
       activeBot,
       contextPercent,
-      botConfig.handoffThresholdPercent,
-      botConfig.autoHandoff,
+      effectiveHandoff.thresholdPercent,
+      effectiveHandoff.autoHandoff,
       pendingCount,
       sessionError,
       botInboxItems,
@@ -424,7 +433,12 @@ export function BotChatPanel({
         isHandoffing={isHandoffing}
         cronEnabled={cronSnapshot.settings.enabled}
         botCronJobs={botCronJobs}
-        onUpdateBotConfig={updateBotConfig}
+        onUpdateBotActorConfig={(patch: Partial<BotActorConfig>) => {
+          if (!activeBot) return;
+          void updateBotActorConfig(activeBot.id, patch).catch((err) =>
+            toast.error(err instanceof Error ? err.message : String(err)),
+          );
+        }}
         onHandoff={() => {
           if (!activeBot) return;
           void handoffBot(activeBot.id)

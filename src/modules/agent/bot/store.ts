@@ -22,11 +22,13 @@ import {
   mapBlackboardRow,
   mapInboxRow,
   parseBotMentions,
+  resolveEffectiveBotHandoff,
   sortSessionsWithBotsPinned,
 } from "./helpers";
 import type {
   BlackboardEntry,
   BlackboardEntryKind,
+  BotActorConfig,
   BotAvatarKey,
   BotBinding,
   BotConfig,
@@ -56,6 +58,7 @@ export {
   defaultBotHomeDir,
   defaultBotName,
   parseBotMentions,
+  resolveEffectiveBotHandoff,
   sortSessionsWithBotsPinned,
 };
 
@@ -250,6 +253,7 @@ export interface BotPrototypeState {
   renameBot: (botId: string, nextName: string) => Promise<void>;
   resetBotName: (botId: string) => Promise<void>;
   setBotAvatar: (botId: string, avatar: BotAvatarKey) => Promise<void>;
+  updateBotActorConfig: (botId: string, patch: Partial<BotActorConfig>) => Promise<BotBinding>;
   handoffBot: (
     botId: string,
     options?: { harnessId?: string; skipSummary?: boolean },
@@ -499,6 +503,16 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
       );
       const actor = mapActorRow(raw);
       set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
+    },
+
+    updateBotActorConfig: async (botId, patch) => {
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botActorConfigSet,
+        { actorId: botId, ...patch },
+      );
+      const actor = mapActorRow(raw);
+      set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
+      return actor;
     },
 
     handoffBot: async (botId, options) => {

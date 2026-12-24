@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS agent_actors(
     preferred_harness TEXT,
     preferred_model TEXT,
     rotation_epoch INTEGER NOT NULL DEFAULT 1,
+    config_json TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT 0
 );
@@ -73,6 +74,19 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+fn default_config_json() -> String {
+    "{}".into()
+}
+
+/// Per-Bot overrides persisted in `agent_actors.config_json` (`None` inherits global defaults).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BotActorConfig {
+    pub auto_handoff: Option<bool>,
+    pub handoff_threshold_percent: Option<u8>,
+    pub heartbeat_interval_mins: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotActorRow {
@@ -87,8 +101,16 @@ pub struct BotActorRow {
     pub preferred_harness: Option<String>,
     pub preferred_model: Option<String>,
     pub rotation_epoch: i64,
+    #[serde(default = "default_config_json")]
+    pub config_json: String,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+impl BotActorRow {
+    pub fn parsed_config(&self) -> BotActorConfig {
+        serde_json::from_str(&self.config_json).unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,8 +161,9 @@ fn map_actor(row: &rusqlite::Row<'_>) -> rusqlite::Result<BotActorRow> {
         preferred_harness: row.get(8)?,
         preferred_model: row.get(9)?,
         rotation_epoch: row.get(10)?,
-        created_at: row.get(11)?,
-        updated_at: row.get(12)?,
+        config_json: row.get::<_, Option<String>>(11)?.unwrap_or_else(default_config_json),
+        created_at: row.get(12)?,
+        updated_at: row.get(13)?,
     })
 }
 
@@ -184,7 +207,7 @@ pub fn list_actors(conn: &Connection) -> Result<Vec<BotActorRow>, String> {
         .prepare(
             "SELECT id, role, workspace_id, display_name, custom_name, avatar, home_dir,
                     active_session_id, preferred_harness, preferred_model, rotation_epoch,
-                    created_at, updated_at
+                    config_json, created_at, updated_at
              FROM agent_actors
              ORDER BY CASE role WHEN 'chief' THEN 0 ELSE 1 END, display_name ASC",
         )
@@ -204,7 +227,7 @@ pub fn find_actor_by_session(
     conn.query_row(
         "SELECT id, role, workspace_id, display_name, custom_name, avatar, home_dir,
                 active_session_id, preferred_harness, preferred_model, rotation_epoch,
-                created_at, updated_at
+                config_json, created_at, updated_at
          FROM agent_actors WHERE active_session_id = ?1 LIMIT 1",
         params![session_id],
         map_actor,
@@ -214,12 +237,17 @@ pub fn find_actor_by_session(
 }
 
 pub fn upsert_actor(conn: &Connection, actor: &BotActorRow) -> Result<(), String> {
+    let config_json = if actor.config_json.trim().is_empty() {
+        default_config_json()
+    } else {
+        actor.config_json.clone()
+    };
     conn.execute(
         "INSERT INTO agent_actors(
              id, role, workspace_id, display_name, custom_name, avatar, home_dir,
              active_session_id, preferred_harness, preferred_model, rotation_epoch,
-             created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             config_json, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT(id) DO UPDATE SET
              role = excluded.role,
              workspace_id = excluded.workspace_id,
@@ -231,6 +259,7 @@ pub fn upsert_actor(conn: &Connection, actor: &BotActorRow) -> Result<(), String
              preferred_harness = excluded.preferred_harness,
              preferred_model = excluded.preferred_model,
              rotation_epoch = excluded.rotation_epoch,
+             config_json = excluded.config_json,
              updated_at = excluded.updated_at",
         params![
             actor.id,
@@ -244,6 +273,7 @@ pub fn upsert_actor(conn: &Connection, actor: &BotActorRow) -> Result<(), String
             actor.preferred_harness,
             actor.preferred_model,
             actor.rotation_epoch,
+            config_json,
             actor.created_at,
             actor.updated_at,
         ],
@@ -510,6 +540,7 @@ mod tests {
             preferred_harness: Some("pi-rust".into()),
             preferred_model: None,
             rotation_epoch: 1,
+            config_json: "{}".into(),
             created_at: 100,
             updated_at: 100,
         }
@@ -526,6 +557,29 @@ mod tests {
         assert!(upsert_actor(&conn, &sample_actor("bot:ws1-dup", "project", "ws1", "s4")).is_err());
         assert_eq!(list_actors(&conn).unwrap().len(), 2);
         assert!(find_actor_by_session(&conn, "s3").unwrap().is_some());
+    }
+
+    #[test]
+    fn persists_per_bot_config_json() {
+        let dir = TempDir::new().unwrap();
+        let conn = open_connection(dir.path()).unwrap();
+        let mut actor = sample_actor("bot:ws1", "project", "ws1", "s1");
+        actor.config_json = serde_json::to_string(&BotActorConfig {
+            auto_handoff: Some(false),
+            handoff_threshold_percent: Some(85),
+            heartbeat_interval_mins: Some(30),
+        })
+        .unwrap();
+        upsert_actor(&conn, &actor).unwrap();
+        let loaded = find_actor_by_session(&conn, "s1").unwrap().unwrap();
+        assert_eq!(
+            loaded.parsed_config(),
+            BotActorConfig {
+                auto_handoff: Some(false),
+                handoff_threshold_percent: Some(85),
+                heartbeat_interval_mins: Some(30),
+            }
+        );
     }
 
     #[test]
