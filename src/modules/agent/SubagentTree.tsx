@@ -7,8 +7,7 @@ import {
   type RunOutcome,
   type SessionSummary,
   type SessionView,
-  statusLabel,
-} from "@/shared/host-rpc";
+  statusLabel, HOST_OPS } from "@/shared/host-rpc";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -140,7 +139,7 @@ export function SubagentChildList({
     const current = subagentDisplayName(child);
     setRenaming(null);
     if (next && next !== current && next !== child.title) {
-      void command("session.rename", { title: next }, child.id).catch(report);
+      void command(HOST_OPS.sessionRename, { title: next }, child.id).catch(report);
     }
   };
 

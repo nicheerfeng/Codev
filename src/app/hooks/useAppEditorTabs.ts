@@ -29,7 +29,6 @@ import {
   updateBrowserView,
   useBrowserView,
 } from "@/shared/browser-view";
-import { listen } from "@tauri-apps/api/event";
 import {
   type MutableRefObject,
   useCallback,
@@ -46,6 +45,7 @@ import {
   isTerminalTab as isTerminalTabKind,
   matchesDocumentPath,
 } from "../registries";
+import { listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 
 type UseAppEditorTabsOptions = {
   tabs: Tab[];
@@ -533,7 +533,7 @@ export function useAppEditorTabs({
       for (const target of targets) await applyOpenTarget(target);
     };
 
-    void listen("codev:open-target", () => {
+    void listenTauriEvent(TAURI_EVENTS.openTarget, () => {
       void drainPendingTargets();
     }).then((off) => {
       if (disposed) off();
@@ -554,7 +554,7 @@ export function useAppEditorTabs({
     let unlisten: (() => void) | undefined;
     let disposed = false;
     (async () => {
-      const off = await listen<string[]>("codev:open-file", (e) => {
+      const off = await listenTauriEvent<string[]>(TAURI_EVENTS.openFile, (e) => {
         openLaunchFiles(e.payload);
       });
       if (disposed) off();

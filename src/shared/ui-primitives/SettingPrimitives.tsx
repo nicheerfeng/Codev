@@ -25,6 +25,7 @@ export function SettingCard({
 
 /**
  * 卡片内单行设置项：左侧标题与说明，右侧固定操作控件，下方可选展开全宽表单区域。
+ * `variant="surface"` 用于独立卡片式设置行（主设置窗口）。
  */
 export function SettingRow({
   title,
@@ -32,6 +33,7 @@ export function SettingRow({
   htmlFor,
   control,
   children,
+  variant = "card",
   className,
 }: {
   title: ReactNode;
@@ -39,8 +41,36 @@ export function SettingRow({
   htmlFor?: string;
   control?: ReactNode;
   children?: ReactNode;
+  variant?: "card" | "surface";
   className?: string;
 }) {
+  if (variant === "surface") {
+    const LabelTag = htmlFor ? "label" : "span";
+    return (
+      <div
+        data-frost="setting"
+        className={cn(
+          "flex min-h-[52px] items-center justify-between gap-3 rounded-md border border-border/60 bg-card/60 px-3 py-2.5",
+          className,
+        )}
+      >
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <LabelTag
+            {...(htmlFor ? { htmlFor } : {})}
+            className={cn("text-[12.5px] font-medium", htmlFor && "cursor-pointer")}
+          >
+            {title}
+          </LabelTag>
+          {description ? (
+            <span className="text-[10px] leading-snug text-muted-foreground">
+              {description}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center">{control ?? children}</div>
+      </div>
+    );
+  }
   const LabelTag = htmlFor ? "label" : "div";
   return (
     <div className={cn("flex flex-col gap-2.5 px-4 py-3", className)}>

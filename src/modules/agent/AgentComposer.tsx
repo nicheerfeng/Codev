@@ -60,6 +60,7 @@ import {
   type SessionView,
 } from "./types";
 import "./agent.css";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 type Skill = {
   name: string;
@@ -189,7 +190,7 @@ export function AgentComposer({
     void useAgentStore
       .getState()
       .command<{ skills?: Skill[] }>(
-        "workspace.skills",
+        HOST_OPS.workspaceSkills,
         {
           workspaceId: session.workspaceId,
           harnessId: session.harnessId,
@@ -316,7 +317,7 @@ export function AgentComposer({
     )
       return;
     const store = useAgentStore.getState();
-    void store.command("session.connect", {}, session.id).catch(store.report);
+    void store.command(HOST_OPS.sessionConnect, {}, session.id).catch(store.report);
   }, [
     session.capabilities.supportsSkills,
     session.capabilities.supportsOfflineModelConfig,
@@ -361,7 +362,7 @@ export function AgentComposer({
     setSendError(null);
     void useAgentStore
       .getState()
-      .command<SessionView>("session.models.refresh", {}, session.id)
+      .command<SessionView>(HOST_OPS.sessionModelsRefresh, {}, session.id)
       .catch((error) =>
         setSendError(error instanceof Error ? error.message : String(error)),
       )
@@ -630,7 +631,7 @@ export function AgentComposer({
           await useAgentStore
             .getState()
             .command(
-              "session.compact",
+              HOST_OPS.sessionCompact,
               { instructions: localMatch?.[2] ?? "" },
               session.id,
             );
@@ -642,7 +643,7 @@ export function AgentComposer({
           const state = useAgentStore.getState();
           const wasBusy = isBusy(session);
           const view = await state.command<SessionView>(
-            "session.fork",
+            HOST_OPS.sessionFork,
             {},
             session.id,
           );
@@ -701,7 +702,7 @@ export function AgentComposer({
     const browserGrant = resolveBrowserGrantForSend(draft.browser, browserTask);
     try {
       await useAgentStore.getState().command(
-        "session.prompt",
+        HOST_OPS.sessionPrompt,
         {
           text: finalText,
           ...(browserGrant ? { browser: browserGrant } : {}),
@@ -885,7 +886,7 @@ export function AgentComposer({
                       const state = useAgentStore.getState();
                       void state
                         .command<{ text: string; images: AgentImage[] }>(
-                          "session.queue.take",
+                          HOST_OPS.sessionQueueTake,
                           { id: item.id, index: idx },
                           session.id,
                         )

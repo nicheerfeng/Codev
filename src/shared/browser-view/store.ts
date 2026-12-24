@@ -1,4 +1,3 @@
-import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import type {
   BrowserControl,
@@ -9,8 +8,7 @@ import {
   browserControl as ipcBrowserControl,
   browserExcerpt,
   browserTabReady,
-  browserTasks,
-} from "@/shared/ipc";
+  browserTasks, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 
 export const browserControl = (id: string, command: BrowserControl) =>
   ipcBrowserControl(id, command);
@@ -85,8 +83,8 @@ export function projectBrowserTasks(tasks: BrowserTask[]) {
 export function subscribeBrowserTasks() {
   let disposed = false;
   let received = false;
-  const listener = listen<BrowserTask[]>(
-    "codev:browser-tasks",
+  const listener = listenTauriEvent<BrowserTask[]>(
+    TAURI_EVENTS.browserTasks,
     ({ payload }) => {
       received = true;
       if (!disposed) projectBrowserTasks(payload);
@@ -107,7 +105,7 @@ export function subscribeBrowserTasks() {
 export const listenBrowserOpen = (
   open: (request: BrowserOpen) => number | null | undefined,
 ) =>
-  listen<BrowserOpen>("codev:browser-open", ({ payload }) => {
+  listenTauriEvent<BrowserOpen>(TAURI_EVENTS.browserOpen, ({ payload }) => {
     const result = open(payload);
     if (result === undefined || !payload.request) return;
     const tabId = result ?? -1;

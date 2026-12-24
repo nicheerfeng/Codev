@@ -8,7 +8,7 @@ import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
 import ContrastIcon from "@hugeicons/core-free-icons/ContrastIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMemo } from "react";
-import { SettingRow } from "../components/SettingRow";
+import { SettingRow } from "@/shared/ui-primitives";
 
 const THEME_ICONS: Record<string, typeof BlurIcon> = {
   "frosted-glass": BlurIcon,
@@ -26,7 +26,7 @@ export function ThemesSection() {
   );
 
   return (
-    <SettingRow
+    <SettingRow variant="surface"
       title={t("Theme")}
       description={t("Choose the app and editor color palette.")}
     >

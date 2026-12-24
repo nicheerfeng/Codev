@@ -6,7 +6,7 @@ import {
 import type { KeyBinding, ShortcutId } from "@/shared/shortcuts";
 import { setI18nLocale } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n/types";
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@/shared/ipc";
 
 export type ThemePref = "system" | "light" | "dark";
 

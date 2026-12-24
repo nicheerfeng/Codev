@@ -25,7 +25,7 @@ import {
   setMarkdownDefaultView,
 } from "@/modules/settings";
 import { useEffect, useState } from "react";
-import { SettingRow } from "../components/SettingRow";
+import { SettingRow } from "@/shared/ui-primitives";
 
 const AUTO_SAVE_STEP = 100;
 
@@ -46,7 +46,7 @@ export function EditorSection() {
       <h2 className="text-[12px] font-semibold tracking-tight">
         {t("Editor")}
       </h2>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Font size")}
         description={t("Code editor text size.")}
       >
@@ -70,7 +70,7 @@ export function EditorSection() {
           </SelectContent>
         </Select>
       </SettingRow>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Word wrap")}
         description={t("Wrap long lines instead of scrolling horizontally.")}
       >
@@ -85,7 +85,7 @@ export function EditorSection() {
           onChange={(value) => void setEditorWordWrapColumn(value)}
         />
       )}
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Markdown default view")}
         description={t("Default view for newly opened Markdown files.")}
       >
@@ -108,7 +108,7 @@ export function EditorSection() {
           </SelectContent>
         </Select>
       </SettingRow>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Auto save")}
         description={t(
           "Automatically save files after a delay when changes are detected.",
@@ -154,7 +154,7 @@ function AutoSaveDelayInput({
   };
 
   return (
-    <SettingRow
+    <SettingRow variant="surface"
       title={t("Auto save delay")}
       description={t("Delay before unsaved changes are saved automatically.")}
     >
@@ -203,7 +203,7 @@ function WordWrapColumnInput({
   };
 
   return (
-    <SettingRow title={t("Wrap column")}>
+    <SettingRow variant="surface" title={t("Wrap column")}>
       <div className="flex items-center gap-1.5">
         <Input
           type="number"

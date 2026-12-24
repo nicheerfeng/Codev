@@ -27,14 +27,20 @@ vi.mock("@/modules/agent", () => ({
   flushPendingDraftSave: mocks.flushPendingDraftSave,
 }));
 
-vi.mock("@/shared/ipc", () => ({
-  isTauri: mocks.isTauri,
-  updaterGetState: mocks.updaterGetState,
-  updaterCheck: mocks.updaterCheck,
-  updaterDownload: mocks.updaterDownload,
-  updaterCancelDownload: mocks.updaterCancelDownload,
-  updaterInstallAndRestart: mocks.updaterInstallAndRestart,
-}));
+vi.mock("@/shared/ipc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/ipc")>();
+  return {
+    ...actual,
+    isTauri: mocks.isTauri,
+    updaterGetState: mocks.updaterGetState,
+    updaterCheck: mocks.updaterCheck,
+    updaterDownload: mocks.updaterDownload,
+    updaterCancelDownload: mocks.updaterCancelDownload,
+    updaterInstallAndRestart: mocks.updaterInstallAndRestart,
+    listenTauriEvent: mocks.listen,
+    emitTauriEventTo: mocks.emitTo,
+  };
+});
 
 vi.mock("@/lib/uiState", () => ({
   flushUiState: mocks.flushUiState,

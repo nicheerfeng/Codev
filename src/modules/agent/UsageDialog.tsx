@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/tooltip";
 import { HarnessIcon } from "./HarnessIcon";
 import { useAgentStore } from "./store";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 type Totals = {
   requests: number;
@@ -145,7 +146,7 @@ export function UsageDialog({
     try {
       const result = await useAgentStore
         .getState()
-        .command<Data>("usage.query", {
+        .command<Data>(HOST_OPS.usageQuery, {
           start,
           end,
           source,
@@ -169,7 +170,7 @@ export function UsageDialog({
       try {
         const result = await useAgentStore
           .getState()
-          .command<Sync>("usage.sync");
+          .command<Sync>(HOST_OPS.usageSync);
         setLastSync(result.syncedAt);
         setNow(Date.now());
         setError(

@@ -22,7 +22,7 @@ import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
 import Sun03Icon from "@hugeicons/core-free-icons/Sun03Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { SettingRow } from "../components/SettingRow";
+import { SettingRow } from "@/shared/ui-primitives";
 import { ThemesSection } from "./ThemesSection";
 
 const APPEARANCE: {
@@ -52,7 +52,7 @@ export function GeneralSection() {
       <h2 className="text-[12px] font-semibold tracking-tight">
         {t("General")}
       </h2>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Appearance")}
         description={t("Follow system or choose light and dark mode.")}
       >
@@ -77,7 +77,7 @@ export function GeneralSection() {
         </div>
       </SettingRow>
       <ThemesSection />
-      <SettingRow title={t("Language")} description={t("Interface language")}>
+      <SettingRow variant="surface" title={t("Language")} description={t("Interface language")}>
         <Select
           value={locale}
           onValueChange={(value) => void setLocale(value as Locale)}
@@ -95,7 +95,7 @@ export function GeneralSection() {
           </SelectContent>
         </Select>
       </SettingRow>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("UI zoom level")}
         description={t("Adjust global interface text and layout scale.")}
       >
@@ -112,7 +112,7 @@ export function GeneralSection() {
           </span>
         </div>
       </SettingRow>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Show hidden files")}
         description={t(
           "Include dot-prefixed files and folders (.env, .gitignore, .config) in the file explorer and search.",

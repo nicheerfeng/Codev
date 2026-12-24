@@ -19,6 +19,7 @@ import {
 import { cn } from "@/lib/utils";
 import { SettingNote, SettingSectionHeader } from "@/shared/ui-primitives";
 import { useAgentStore } from "./store";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 type Fields = { name: string; baseUrl: string; model: string; models: string[]; hasKey: boolean };
 type Provider = Fields & { id: string };
@@ -119,7 +120,7 @@ export function HarnessModelsPanel({
 
   useEffect(() => {
     let current = true;
-    command<Inventory>("harness.providers.list", { harnessId })
+    command<Inventory>(HOST_OPS.harnessProvidersList, { harnessId })
       .then((result) => { if (current) setData(result); })
       .catch((error) => { if (current) setLoadError(String(error)); });
     return () => { current = false; };
@@ -128,23 +129,26 @@ export function HarnessModelsPanel({
   const notice = (id: string, text: string, error = false) =>
     setNotices((previous) => ({ ...previous, [id]: { text, error } }));
 
+  const PROVIDER_OPS = {
+    save: HOST_OPS.harnessProvidersSave,
+    "native.save": HOST_OPS.harnessProvidersNativeSave,
+    import: HOST_OPS.harnessProvidersImport,
+    duplicate: HOST_OPS.harnessProvidersDuplicate,
+    discover: HOST_OPS.harnessProvidersDiscover,
+    remove: HOST_OPS.harnessProvidersRemove,
+    activate: HOST_OPS.harnessProvidersActivate,
+    reconnect: HOST_OPS.harnessProvidersReconnect,
+  } as const;
+
   const run = async <T,>(
     id: string,
-    op:
-      | "save"
-      | "native.save"
-      | "import"
-      | "duplicate"
-      | "discover"
-      | "remove"
-      | "activate"
-      | "reconnect",
+    op: keyof typeof PROVIDER_OPS,
     payload: Record<string, unknown> = {},
   ) => {
     setBusy(true);
     notice(id, "");
     try {
-      return await command<T>(`harness.providers.${op}`, { harnessId, ...payload });
+      return await command<T>(PROVIDER_OPS[op], { harnessId, ...payload });
     } catch (error) {
       notice(id, error instanceof Error ? error.message : String(error), true);
       return null;

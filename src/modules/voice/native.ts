@@ -3,9 +3,7 @@ import {
   voiceConfigList,
   voiceConfigReadSecret,
   voiceConfigSave,
-  voiceTtsStart,
-} from "@/shared/ipc";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  voiceTtsStart, listenTauriEvent, type UnlistenFn, TAURI_EVENTS } from "@/shared/ipc";
 import type {
   VoiceConfigInput,
   VoiceConfigView,
@@ -13,7 +11,7 @@ import type {
   VoiceStreamEvent,
 } from "./types";
 
-const VOICE_EVENT = "codev://voice";
+const VOICE_EVENT = TAURI_EVENTS.voice;
 
 export function listVoiceConfig(): Promise<VoiceConfigView> {
   return voiceConfigList<VoiceConfigView>();
@@ -47,7 +45,7 @@ export function startVoiceTts(
 export function onVoiceStream(
   handler: (event: VoiceStreamEvent) => void,
 ): Promise<UnlistenFn> {
-  return listen<VoiceStreamEvent>(VOICE_EVENT, (event) =>
+  return listenTauriEvent<VoiceStreamEvent>(VOICE_EVENT, (event) =>
     handler(event.payload),
   );
 }

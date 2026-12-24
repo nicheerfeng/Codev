@@ -12,8 +12,7 @@ import {
   type ForgeTarget,
   type ForgeUploadedImage,
   normalizeVcsPath,
-  onHostEvent,
-} from "@/shared/host-rpc";
+  onHostEvent, HOST_OPS } from "@/shared/host-rpc";
 
 const FORGE_ACTIVE_REPO_KEY = "codev.forge.activeRepo";
 const FORGE_REPOS_CACHE_KEY = "codev.forge.repos";
@@ -249,7 +248,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     const res = await agentClient.request<{
       repos: ForgeRepoOption[];
       auth: ForgeAuthStatus;
-    }>("forge.repos", { roots });
+    }>(HOST_OPS.forgeRepos, { roots });
     const repos = res.repos ?? [];
     const auth = res.auth ?? null;
     set({ forgeRepos: repos, forgeAuth: auth });
@@ -261,7 +260,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
 
   fetchInbox: async (target, state = "open") => {
-    const inbox = await agentClient.request<ForgeInboxSnapshot>("forge.inbox", {
+    const inbox = await agentClient.request<ForgeInboxSnapshot>(HOST_OPS.forgeInbox, {
       ...toForgeTargetPayload(target),
       state,
     });
@@ -271,7 +270,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
 
   syncForge: async (target, state = "open") => {
-    const inbox = await agentClient.request<ForgeInboxSnapshot>("forge.sync", {
+    const inbox = await agentClient.request<ForgeInboxSnapshot>(HOST_OPS.forgeSync, {
       ...toForgeTargetPayload(target),
       state,
     });
@@ -282,7 +281,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   fetchComments: async (target, number) => {
     const res = await agentClient.request<{ comments: ForgeComment[] }>(
-      "forge.comments",
+      HOST_OPS.forgeComments,
       { ...toForgeTargetPayload(target), number },
     );
     const cacheKey = forgeCommentsCacheKey(target, number);
@@ -298,7 +297,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
     const existing = inflightForgeImages.get(url);
     if (existing) return existing;
     const promise = agentClient
-      .request<{ dataUrl: string }>("forge.image", { url })
+      .request<{ dataUrl: string }>(HOST_OPS.forgeImage, { url })
       .then((res) => {
         resolvedForgeImages.set(url, res.dataUrl);
         return res.dataUrl;
@@ -312,7 +311,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   fetchPrChecks: async (target, sha) => {
     const res = await agentClient.request<{ checks: ForgeCheckRun[] }>(
-      "forge.pr.checks",
+      HOST_OPS.forgePrChecks,
       { ...toForgeTargetPayload(target), sha },
     );
     return res.checks;
@@ -320,7 +319,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   fetchPrFiles: async (target, number) => {
     const res = await agentClient.request<{ files: ForgePrFile[] }>(
-      "forge.pr.files",
+      HOST_OPS.forgePrFiles,
       { ...toForgeTargetPayload(target), number },
     );
     return res.files;
@@ -328,7 +327,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   createComment: async (target, number, body) => {
     const res = await agentClient.request<{ comment: ForgeComment }>(
-      "forge.comment.create",
+      HOST_OPS.forgeCommentCreate,
       { ...toForgeTargetPayload(target), number, body },
     );
     return res.comment;
@@ -336,7 +335,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   createIssue: async (target, title, body) => {
     const res = await agentClient.request<{ issue: ForgeIssue }>(
-      "forge.issue.create",
+      HOST_OPS.forgeIssueCreate,
       { ...toForgeTargetPayload(target), title, body },
     );
     return res.issue;
@@ -344,7 +343,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   fetchIssue: async (target, number) => {
     const res = await agentClient.request<{ issue: ForgeIssue }>(
-      "forge.issue.get",
+      HOST_OPS.forgeIssueGet,
       { ...toForgeTargetPayload(target), number },
     );
     const issue = res.issue;
@@ -378,12 +377,12 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
 
   updateComment: async (target, commentId, body) => {
-    const result = await agentClient.request<{ comment: ForgeComment }>("forge.comment.update", { ...toForgeTargetPayload(target), commentId, body });
+    const result = await agentClient.request<{ comment: ForgeComment }>(HOST_OPS.forgeCommentUpdate, { ...toForgeTargetPayload(target), commentId, body });
     return result.comment;
   },
   updateIssue: async (target, number, title, body) => {
     const res = await agentClient.request<{ issue: ForgeIssue }>(
-      "forge.issue.update",
+      HOST_OPS.forgeIssueUpdate,
       { ...toForgeTargetPayload(target), number, title, body },
     );
     const issue = res.issue;
@@ -421,14 +420,14 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
 
   uploadForgeImage: (target, data, mimeType) =>
-    agentClient.request<ForgeUploadedImage>("forge.image.upload", {
+    agentClient.request<ForgeUploadedImage>(HOST_OPS.forgeImageUpload, {
       ...toForgeTargetPayload(target),
       data,
       mimeType,
     }),
 
   setIssueState: async (target, number, state) => {
-    await agentClient.request("forge.issue.state", {
+    await agentClient.request(HOST_OPS.forgeIssueState, {
       ...toForgeTargetPayload(target),
       number,
       state,
@@ -436,7 +435,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
 
   mergePr: async (target, number, method = "squash") => {
-    await agentClient.request("forge.pr.merge", {
+    await agentClient.request(HOST_OPS.forgePrMerge, {
       ...toForgeTargetPayload(target),
       number,
       method,
@@ -444,7 +443,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
   },
 
   markNotificationRead: async (target, id) => {
-    await agentClient.request("forge.notification.read", {
+    await agentClient.request(HOST_OPS.forgeNotificationRead, {
       ...toForgeTargetPayload(target),
       id,
     });
@@ -452,7 +451,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   setForgePat: async (token) => {
     const auth = await agentClient.request<ForgeInboxSnapshot["auth"]>(
-      "forge.pat.set",
+      HOST_OPS.forgePatSet,
       { token },
     );
     set({ forgeAuth: auth });
@@ -461,7 +460,7 @@ export const useForgeStore = create<ForgeStoreState>((set, get) => ({
 
   setForgeImageRepo: async (repoFullName) => {
     const auth = await agentClient.request<ForgeInboxSnapshot["auth"]>(
-      "forge.image_repo.set",
+      HOST_OPS.forgeImageRepoSet,
       { repoFullName },
     );
     set((state) => {

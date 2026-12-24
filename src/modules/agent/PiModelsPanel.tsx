@@ -29,6 +29,7 @@ import {
 } from "./modelDashboard";
 import { useAgentStore } from "./store";
 import { SettingNote, SettingSectionHeader } from "@/shared/ui-primitives";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 type ModelFile = { path: string; content: string | null };
 
@@ -79,7 +80,7 @@ export function PiModelsPanel({
     setBusy(true);
     void useAgentStore
       .getState()
-      .command<ModelFile>("pi.models.read")
+      .command<ModelFile>(HOST_OPS.piModelsRead)
       .then((file) => {
         if (!active) return;
         const dashboard = splitModelConfig(file.content ?? '{"providers":{}}');
@@ -162,7 +163,7 @@ export function PiModelsPanel({
     const content = joinModelConfig(next);
     const result = await useAgentStore
       .getState()
-      .command<{ catalogError?: string | null }>("pi.models.save", {
+      .command<{ catalogError?: string | null }>(HOST_OPS.piModelsSave, {
         content,
         expected: expected.current,
       });
@@ -284,7 +285,7 @@ export function PiModelsPanel({
           setTestResults((value) => ({ ...value, [job.model.key]: "测试中…" }));
           const result = await useAgentStore
             .getState()
-            .command<{ elapsedMs: number }>("pi.models.test", {
+            .command<{ elapsedMs: number }>(HOST_OPS.piModelsTest, {
               provider: job.provider,
               modelId,
             });

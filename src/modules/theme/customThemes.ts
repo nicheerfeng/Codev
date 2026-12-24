@@ -3,8 +3,8 @@ import {
   createTauriLazyStore,
   subscribeStoreChange,
 } from "@/lib/tauriStore";
-import type { UnlistenFn } from "@tauri-apps/api/event";
 import type { Theme } from "./types";
+import type { UnlistenFn } from "@/shared/ipc";
 
 const STORE_PATH = "codev-custom-themes.json";
 const KEY = "themes";

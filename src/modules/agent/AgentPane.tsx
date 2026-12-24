@@ -43,6 +43,7 @@ import {
 import { useNativeAgentDrop } from "./drop";
 import { isBusy, isChatWorkspace, type SessionView } from "./types";
 import "./agent.css";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 function Conversation({
   id,
@@ -636,7 +637,7 @@ export function AgentPane({
                                 setRenamingSlot(null);
                                 if (title && title !== summary.title)
                                   void state
-                                    .command("session.rename", { title }, id)
+                                    .command(HOST_OPS.sessionRename, { title }, id)
                                     .catch(report);
                               }}
                               onKeyDown={(e) => {
@@ -742,7 +743,7 @@ export function AgentPane({
                         onFork={(entryId) => {
                           void state
                             .command<SessionView>(
-                              "session.fork",
+                              HOST_OPS.sessionFork,
                               { entryId },
                               id,
                             )

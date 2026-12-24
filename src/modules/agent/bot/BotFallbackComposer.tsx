@@ -6,6 +6,7 @@ import { useAgentStore } from "../store";
 import { BotAvatar } from "./BotAvatar";
 import { parseBotMentions, useBotPrototypeStore } from "./store";
 import type { BotBinding } from "./types";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 /** Fallback composer used when no bound session view is loaded yet or host is offline. */
 export function BotFallbackComposer({
@@ -90,7 +91,7 @@ export function BotFallbackComposer({
       } else if (activeBot) {
         await useAgentStore
           .getState()
-          .command("session.prompt", { text }, activeBot.sessionId);
+          .command(HOST_OPS.sessionPrompt, { text }, activeBot.sessionId);
       } else {
         toast.warning("请先在 Agent 侧栏右键线程绑定为总管家或项目 Bot");
       }

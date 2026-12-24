@@ -90,6 +90,7 @@ import {
   statusLabel,
   type SessionSummary,
 } from "./types";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 const WS_ORDER_KEY = STORAGE_KEYS.agentWorkspaceOrder;
 const SESSION_ANCHORS_KEY = STORAGE_KEYS.agentSessionManualOrder;
@@ -343,7 +344,7 @@ export function AgentSidebar({
     setRefreshing(true);
     void useAgentStore
       .getState()
-      .command("workspace.sessions.refresh")
+      .command(HOST_OPS.workspaceSessionsRefresh)
       .catch(report)
       .finally(() => setRefreshing(false));
   };
@@ -360,7 +361,7 @@ export function AgentSidebar({
     setRemoveTarget(null);
     void useAgentStore
       .getState()
-      .command("workspace.remove", { workspaceId: id })
+      .command(HOST_OPS.workspaceRemove, { workspaceId: id })
       .catch(report);
   };
 
@@ -452,7 +453,7 @@ export function AgentSidebar({
     const boundBot = botsBySessionId.get(session.id);
     if (title && title !== (boundBot?.displayName ?? session.title)) {
       if (boundBot) void renameBot(boundBot.id, title).catch(report);
-      else command("session.rename", { title }, session.id);
+      else command(HOST_OPS.sessionRename, { title }, session.id);
     }
   };
 
@@ -1691,9 +1692,9 @@ export function AgentSidebar({
           selected={selected}
           onChoose={choose}
           onRestore={(sessionId) =>
-            command("session.archive", { value: false }, sessionId)
+            command(HOST_OPS.sessionArchive, { value: false }, sessionId)
           }
-          onDelete={(sessionId) => command("session.delete", {}, sessionId)}
+          onDelete={(sessionId) => command(HOST_OPS.sessionDelete, {}, sessionId)}
         />
       </div>
       <Dialog

@@ -9,7 +9,7 @@ import {
   setPluginEnabled,
   usePluginStore,
 } from "@/modules/plugins";
-import { SettingRow } from "../components/SettingRow";
+import { SettingRow } from "@/shared/ui-primitives";
 
 export function PluginsSection() {
   const t = useT();
@@ -23,7 +23,7 @@ export function PluginsSection() {
       <h2 className="text-[12px] font-semibold tracking-tight">
         {t("Plugins")}
       </h2>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Agent Workspace")}
         description={t(
           "Unified Rust agent host with native Pi sessions, standalone runtimes, and mobile remote control.",
@@ -36,7 +36,7 @@ export function PluginsSection() {
           }
         />
       </SettingRow>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("JSON/JSONL Formatter")}
         description={t(
           "Paste JSON or JSONL into an independent formatter page, then search and compare it.",
@@ -49,7 +49,7 @@ export function PluginsSection() {
           }
         />
       </SettingRow>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Text Diff")}
         description={t(
           "Compare two texts in aligned editors with automatic difference highlighting.",
@@ -62,7 +62,7 @@ export function PluginsSection() {
           }
         />
       </SettingRow>
-      <SettingRow
+      <SettingRow variant="surface"
         title={t("Notepad")}
         description={t(
           "Floating project todo notepad.",

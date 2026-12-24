@@ -1,0 +1,75 @@
+/* Scrollbar suppression & reader opt-in scrollbar styles. */
+.no-scrollbar {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+.no-scrollbar::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+
+.no-scrollbar-deep,
+.no-scrollbar-deep * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+.no-scrollbar-deep::-webkit-scrollbar,
+.no-scrollbar-deep *::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+
+/* Kill native scrollbars everywhere by default — Linux/Windows ship chunky
+ * Chromium bars that break the chrome, and macOS WKWebView flashes its overlay
+ * scrollbar briefly during layout transitions (AI panel open, pane split,
+ * window resize) which looks like a glitch. Visible scroll affordances are
+ * provided per-region via shadcn <ScrollArea>. */
+html,
+html *,
+html *::before,
+html *::after {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+
+@supports not selector(::-webkit-scrollbar) {
+  .reader-scrollbar,
+  .reader-scrollbar .cm-scroller {
+    scrollbar-width: thin !important;
+    -ms-overflow-style: auto !important;
+    scrollbar-color: var(--muted-foreground) transparent !important;
+  }
+}
+.reader-scrollbar::-webkit-scrollbar,
+.reader-scrollbar .cm-scroller::-webkit-scrollbar {
+  width: 9px !important;
+  height: 9px !important;
+  display: block !important;
+  background: var(--background) !important;
+}
+.reader-scrollbar::-webkit-scrollbar-button,
+.reader-scrollbar .cm-scroller::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.reader-scrollbar::-webkit-scrollbar-thumb,
+.reader-scrollbar .cm-scroller::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 58%, transparent) !important;
+  background-clip: padding-box !important;
+}
+.reader-scrollbar::-webkit-scrollbar-track,
+.reader-scrollbar .cm-scroller::-webkit-scrollbar-track {
+  background: var(--background) !important;
+}
+

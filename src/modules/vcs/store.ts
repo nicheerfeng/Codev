@@ -14,8 +14,7 @@ import {
   type VcsSnapshot,
   type VcsStashEntry,
   type VcsWorktree,
-  type Workspace,
-} from "@/shared/host-rpc";
+  type Workspace, HOST_OPS } from "@/shared/host-rpc";
 
 export type VcsBadgeTone =
   | "modified"
@@ -257,7 +256,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
     const existing = inflightSnapshots.get(key);
     if (existing) return existing;
     const promise = agentClient
-      .request<{ snapshot: VcsSnapshot | null }>("vcs.snapshot", { root })
+      .request<{ snapshot: VcsSnapshot | null }>(HOST_OPS.vcsSnapshot, { root })
       .then((res) => {
         if (res.snapshot) {
           get().applyVcsSnapshot(res.snapshot);
@@ -275,7 +274,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
 
   loadBranches: async (root) => {
     const res = await agentClient.request<{ branches: VcsBranch[] }>(
-      "vcs.branches",
+      HOST_OPS.vcsBranches,
       { root },
     );
     const key = normalizeVcsPath(root);
@@ -284,7 +283,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   loadLog: async (root, opts) => {
-    const res = await agentClient.request<{ commits: VcsCommit[] }>("vcs.log", {
+    const res = await agentClient.request<{ commits: VcsCommit[] }>(HOST_OPS.vcsLog, {
       root,
       all: opts?.all ?? false,
       limit: opts?.limit ?? 100,
@@ -296,10 +295,10 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   loadCommitDetail: (root, hash) =>
-    agentClient.request<VcsCommitDetail>("vcs.commit.detail", { root, hash }),
+    agentClient.request<VcsCommitDetail>(HOST_OPS.vcsCommitDetail, { root, hash }),
 
   loadCommitFileDiff: (root, hash, path) =>
-    agentClient.request<VcsDiffPayload>("vcs.commit.diff", {
+    agentClient.request<VcsDiffPayload>(HOST_OPS.vcsCommitDiff, {
       root,
       hash,
       path,
@@ -307,7 +306,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
 
   loadStashes: async (root) => {
     const res = await agentClient.request<{ stashes: VcsStashEntry[] }>(
-      "vcs.stash.list",
+      HOST_OPS.vcsStashList,
       { root },
     );
     const key = normalizeVcsPath(root);
@@ -317,7 +316,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
 
   loadWorktrees: async (root) => {
     const res = await agentClient.request<{ worktrees: VcsWorktree[] }>(
-      "vcs.worktree.list",
+      HOST_OPS.vcsWorktreeList,
       { root },
     );
     const key = normalizeVcsPath(root);
@@ -326,17 +325,17 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   loadDiff: (root, path, staged = false) =>
-    agentClient.request<VcsDiffPayload>("vcs.diff", { root, path, staged }),
+    agentClient.request<VcsDiffPayload>(HOST_OPS.vcsDiff, { root, path, staged }),
 
   loadConflictVersions: (root, path) =>
-    agentClient.request<VcsConflictVersions>("vcs.conflict.versions", {
+    agentClient.request<VcsConflictVersions>(HOST_OPS.vcsConflictVersions, {
       root,
       path,
     }),
 
   initRepo: async (root, defaultBranch) => {
     const res = await agentClient.request<{ snapshot: VcsSnapshot }>(
-      "vcs.init",
+      HOST_OPS.vcsInit,
       { root, defaultBranch },
     );
     get().applyVcsSnapshot(res.snapshot);
@@ -344,23 +343,23 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   stage: async (root, paths, staged) => {
-    await agentClient.request("vcs.stage", { root, paths, staged });
+    await agentClient.request(HOST_OPS.vcsStage, { root, paths, staged });
   },
 
   stageAll: async (root, staged) => {
-    await agentClient.request("vcs.stage_all", { root, staged });
+    await agentClient.request(HOST_OPS.vcsStageAll, { root, staged });
   },
 
   applyHunk: async (root, patch, cached, reverse) => {
-    await agentClient.request("vcs.hunk", { root, patch, cached, reverse });
+    await agentClient.request(HOST_OPS.vcsHunk, { root, patch, cached, reverse });
   },
 
   discard: async (root, paths) => {
-    await agentClient.request("vcs.discard", { root, paths });
+    await agentClient.request(HOST_OPS.vcsDiscard, { root, paths });
   },
 
   commit: async (root, message, opts) => {
-    await agentClient.request("vcs.commit", {
+    await agentClient.request(HOST_OPS.vcsCommit, {
       root,
       message,
       amend: opts?.amend ?? false,
@@ -371,7 +370,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
 
   aiCommit: async (root) => {
     const res = await agentClient.request<{ message: string }>(
-      "vcs.ai_commit",
+      HOST_OPS.vcsAiCommit,
       { root },
     );
     return res.message;
@@ -379,19 +378,19 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
 
   ruleCommit: async (root) => {
     const res = await agentClient.request<{ message: string }>(
-      "vcs.rule_commit",
+      HOST_OPS.vcsRuleCommit,
       { root },
     );
     return res.message;
   },
 
   checkout: async (root, target) => {
-    await agentClient.request("vcs.checkout", { root, target });
+    await agentClient.request(HOST_OPS.vcsCheckout, { root, target });
     void get().loadBranches(root);
   },
 
   createBranch: async (root, name, startPoint, checkout = true) => {
-    await agentClient.request("vcs.branch.create", {
+    await agentClient.request(HOST_OPS.vcsBranchCreate, {
       root,
       name,
       startPoint,
@@ -401,7 +400,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   deleteBranch: async (root, name, force = false, deleteRemote = false) => {
-    await agentClient.request("vcs.branch.delete", {
+    await agentClient.request(HOST_OPS.vcsBranchDelete, {
       root,
       name,
       force,
@@ -411,33 +410,33 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   merge: async (root, source) => {
-    await agentClient.request("vcs.merge", { root, source });
+    await agentClient.request(HOST_OPS.vcsMerge, { root, source });
     void get().loadBranches(root);
   },
 
   rebase: async (root, upstream) => {
-    await agentClient.request("vcs.rebase", { root, upstream });
+    await agentClient.request(HOST_OPS.vcsRebase, { root, upstream });
     void get().loadBranches(root);
   },
 
   cherryPick: async (root, hash) => {
-    await agentClient.request("vcs.cherry_pick", { root, hash });
+    await agentClient.request(HOST_OPS.vcsCherryPick, { root, hash });
   },
 
   revertCommit: async (root, hash) => {
-    await agentClient.request("vcs.revert", { root, hash });
+    await agentClient.request(HOST_OPS.vcsRevert, { root, hash });
   },
 
   continueOp: async (root) => {
-    await agentClient.request("vcs.op.continue", { root });
+    await agentClient.request(HOST_OPS.vcsOpContinue, { root });
   },
 
   abortOp: async (root) => {
-    await agentClient.request("vcs.op.abort", { root });
+    await agentClient.request(HOST_OPS.vcsOpAbort, { root });
   },
 
   resolveConflict: async (root, path, strategy, content) => {
-    await agentClient.request("vcs.conflict.resolve", {
+    await agentClient.request(HOST_OPS.vcsConflictResolve, {
       root,
       path,
       strategy,
@@ -446,7 +445,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   stashPush: async (root, message, includeUntracked = true) => {
-    await agentClient.request("vcs.stash.push", {
+    await agentClient.request(HOST_OPS.vcsStashPush, {
       root,
       message,
       includeUntracked,
@@ -455,12 +454,12 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   stashApply: async (root, index, pop = false) => {
-    await agentClient.request("vcs.stash.apply", { root, index, pop });
+    await agentClient.request(HOST_OPS.vcsStashApply, { root, index, pop });
     void get().loadStashes(root);
   },
 
   stashDrop: async (root, index) => {
-    await agentClient.request("vcs.stash.drop", { root, index });
+    await agentClient.request(HOST_OPS.vcsStashDrop, { root, index });
     void get().loadStashes(root);
   },
 
@@ -468,7 +467,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
     const res = await agentClient.request<{
       worktree: VcsWorktree;
       workspace: Workspace;
-    }>("vcs.worktree.add", {
+    }>(HOST_OPS.vcsWorktreeAdd, {
       root,
       branch,
       createBranch: opts?.createBranch ?? true,
@@ -480,7 +479,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   worktreeRemove: async (root, path, force = false) => {
-    await agentClient.request("vcs.worktree.remove", { root, path, force });
+    await agentClient.request(HOST_OPS.vcsWorktreeRemove, { root, path, force });
     void get().loadWorktrees(root);
   },
 
@@ -489,26 +488,26 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
       worktree: VcsWorktree;
       workspace: Workspace;
       session: SessionView;
-    }>("vcs.worktree.session", opts ? { root, ...opts } : { root });
+    }>(HOST_OPS.vcsWorktreeSession, opts ? { root, ...opts } : { root });
     void get().loadWorktrees(root);
     return res;
   },
 
   fetch: async (root, prune = true) => {
-    await agentClient.request("vcs.fetch", { root, prune });
+    await agentClient.request(HOST_OPS.vcsFetch, { root, prune });
   },
 
   pull: async (root, rebase) => {
-    await agentClient.request("vcs.pull", { root, rebase });
+    await agentClient.request(HOST_OPS.vcsPull, { root, rebase });
   },
 
   push: async (root, setUpstream = false) => {
-    await agentClient.request("vcs.push", { root, setUpstream });
+    await agentClient.request(HOST_OPS.vcsPush, { root, setUpstream });
   },
 
   checkDoctor: async (root) => {
     const report = await agentClient.request<VcsDoctorReport>(
-      "vcs.doctor.check",
+      HOST_OPS.vcsDoctorCheck,
       { root },
     );
     set({ doctor: report });
@@ -516,7 +515,7 @@ export const useVcsStore = create<VcsStoreState>((set, get) => ({
   },
 
   fixDoctor: async (opts) => {
-    await agentClient.request("vcs.doctor.fix", opts);
+    await agentClient.request(HOST_OPS.vcsDoctorFix, opts);
   },
 }));
 

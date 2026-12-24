@@ -7,6 +7,16 @@ export {
   openExternalUrl,
 } from "./core";
 export {
+  emitTauriEvent,
+  emitTauriEventTo,
+  type EventCallback,
+  listenTauriEvent,
+  type Options as TauriEventOptions,
+  TAURI_EVENTS,
+  type TauriEventName,
+  type UnlistenFn,
+} from "./events";
+export {
   browserControl,
   browserExcerpt,
   browserTabReady,

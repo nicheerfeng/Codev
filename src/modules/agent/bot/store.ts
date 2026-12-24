@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { STORAGE_KEYS } from "@/lib/clientStorage";
+import { normalizeBotOrbUiConfig } from "@/shared/bot-orb";
 import { agentClient, HOST_OPS, onHostEvent } from "@/shared/host-rpc";
 import { botAppearancesList, isTauri, type BotAppearancePack } from "@/shared/ipc";
 import type { Workspace } from "../types";
@@ -62,9 +64,9 @@ export {
   sortSessionsWithBotsPinned,
 };
 
-export const BOT_UI_STORAGE_KEY = "codev.bot.ui.v1";
-export const BOT_QUEUE_STORAGE_KEY = "codev.bot.pending.v1";
-export const BOT_FANOUT_STORAGE_KEY = "codev.bot.fanouts.v1";
+export const BOT_UI_STORAGE_KEY = STORAGE_KEYS.botUi;
+export const BOT_QUEUE_STORAGE_KEY = STORAGE_KEYS.botQueue;
+export const BOT_FANOUT_STORAGE_KEY = STORAGE_KEYS.botFanouts;
 const MAX_PERSISTED_FANOUTS = 30;
 
 function canUseLocalStorage(): boolean {
@@ -104,27 +106,7 @@ function readUiState(): PersistedUi {
     const parsed = JSON.parse(raw) as Partial<PersistedUi>;
     const fp = parsed.floatPos;
     return {
-      ui: {
-        orbVisible:
-          typeof parsed.ui?.orbVisible === "boolean"
-            ? parsed.ui.orbVisible
-            : fallback.ui.orbVisible,
-        alwaysOnTop:
-          typeof parsed.ui?.alwaysOnTop === "boolean"
-            ? parsed.ui.alwaysOnTop
-            : fallback.ui.alwaysOnTop,
-        appearanceId:
-          typeof parsed.ui?.appearanceId === "string" && parsed.ui.appearanceId.trim()
-            ? parsed.ui.appearanceId.trim()
-            : fallback.ui.appearanceId,
-        orbSize: clampOrbSize(parsed.ui?.orbSize ?? fallback.ui.orbSize),
-        petSize: clampPetSize(parsed.ui?.petSize ?? fallback.ui.petSize),
-        idleOpacity: clampIdleOpacity(parsed.ui?.idleOpacity ?? fallback.ui.idleOpacity),
-        includeCodexPets:
-          typeof parsed.ui?.includeCodexPets === "boolean"
-            ? parsed.ui.includeCodexPets
-            : fallback.ui.includeCodexPets,
-      },
+      ui: normalizeBotOrbUiConfig(parsed.ui, fallback.ui),
       floatPos:
         fp &&
         typeof fp.x === "number" &&

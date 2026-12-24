@@ -50,7 +50,7 @@ import { ThemeProvider, useThemeFileEditing } from "@/modules/theme";
 import { useUpdaterScheduler } from "@/modules/updater";
 import { VcsModal } from "@/modules/vcs";
 import { useWorkspaceEnvStore } from "@/modules/workspace";
-import { agentClient, isBusy } from "@/shared/host-rpc";
+import { agentClient, isBusy, HOST_OPS } from "@/shared/host-rpc";
 import { codevInstallStamp } from "@/shared/ipc";
 import { useOverlayLock } from "@/shared/overlay-lock";
 import { onAction } from "@tauri-apps/plugin-notification";
@@ -125,7 +125,7 @@ export default function App() {
   useEffect(() => {
     if (!prefsHydrated || !agentConnected) return;
     void agentClient
-      .request("host.policy.set", { gitUiEnabled })
+      .request(HOST_OPS.hostPolicySet, { gitUiEnabled })
       .catch(() => undefined);
   }, [prefsHydrated, agentConnected, gitUiEnabled]);
 

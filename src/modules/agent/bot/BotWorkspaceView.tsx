@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BubbleChatIcon from "@hugeicons/core-free-icons/BubbleChatIcon";
 import ClipboardListIcon from "@hugeicons/core-free-icons/ClipboardListIcon";
 import EyeOffIcon from "@hugeicons/core-free-icons/EyeOffIcon";
@@ -17,6 +17,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { usePointerResize } from "@/shared/ui-primitives";
 import { BotAvatar } from "./BotAvatar";
 import { BotBlackboardPanel } from "./BotBlackboardPanel";
 import { BotChatPanel } from "./BotChatPanel";
@@ -111,14 +112,8 @@ export function BotWorkspaceView({
   const ensureBotFiles = useBotPrototypeStore((s) => s.ensureBotFiles);
 
   const [sidebar, setSidebar] = useState<SidebarLayout>(readSidebarLayout);
-  const [resizing, setResizing] = useState(false);
   const [renameTrigger, setRenameTrigger] = useState<{ botId: string; nonce: number } | null>(null);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startWidth: number;
-    prevExpandedWidth: number;
-  } | null>(null);
+  const prevExpandedWidthRef = useRef(sidebar.width);
   const latestSidebarRef = useRef(sidebar);
   latestSidebarRef.current = sidebar;
 
@@ -160,46 +155,30 @@ export function BotWorkspaceView({
     }
   }, [mode, needsYou, setActiveTab]);
 
-  const handleResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
+  const getStartWidth = useCallback(() => {
     const cur = latestSidebarRef.current;
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: cur.collapsed ? SIDEBAR_COLLAPSED_WIDTH : cur.width,
-      prevExpandedWidth: cur.width,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setResizing(true);
-    document.body.style.userSelect = "none";
-    document.body.style.cursor = "col-resize";
-  };
+    prevExpandedWidthRef.current = cur.width;
+    return cur.collapsed ? SIDEBAR_COLLAPSED_WIDTH : cur.width;
+  }, []);
 
-  const handleResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    const next = resolveSidebarDrag(
-      drag.startWidth + (event.clientX - drag.startX),
-      drag.prevExpandedWidth,
-    );
+  const handleResizeMove = useCallback((deltaPx: number, startWidth: number) => {
+    const next = resolveSidebarDrag(startWidth + deltaPx, prevExpandedWidthRef.current);
     latestSidebarRef.current = next;
     setSidebar(next);
-  };
+  }, []);
 
-  const endResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    setResizing(false);
-    document.body.style.userSelect = "";
-    document.body.style.cursor = "";
+  const handleResizeEnd = useCallback(() => {
     writeSidebarLayout(latestSidebarRef.current);
-  };
+  }, []);
+
+  const sidebarResize = usePointerResize({
+    axis: "x",
+    cursor: "col-resize",
+    getStartSize: getStartWidth,
+    onMove: handleResizeMove,
+    onEnd: handleResizeEnd,
+  });
+  const resizing = sidebarResize.resizing;
 
   const navItems = [
     { id: "chat" as const, icon: BubbleChatIcon, label: "对话", fullLabel: "对话与多 @", badge: 0 },
@@ -595,10 +574,10 @@ export function BotWorkspaceView({
             }
             title="拖动调整宽度，左拖收起为图标栏，双击复位"
             className="bot-ws-resizer"
-            onPointerDown={handleResizeDown}
-            onPointerMove={handleResizeMove}
-            onPointerUp={endResize}
-            onPointerCancel={endResize}
+            onPointerDown={sidebarResize.onPointerDown}
+            onPointerMove={sidebarResize.onPointerMove}
+            onPointerUp={sidebarResize.onPointerUp}
+            onPointerCancel={sidebarResize.onPointerCancel}
             onDoubleClick={() =>
               commitSidebar({ collapsed: false, width: SIDEBAR_DEFAULT_WIDTH })
             }

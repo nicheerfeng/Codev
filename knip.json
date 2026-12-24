@@ -3,5 +3,5 @@
   "entry": ["src/main.tsx", "src/settings/main.tsx", "src/mobile.tsx", "src/bot/main.tsx"],
   "project": ["src/**/*.{ts,tsx,css}"],
   "ignore": ["src/components/ui/**", "docs/**"],
-  "ignoreDependencies": ["@fontsource-variable/inter"]
+  "ignoreDependencies": ["@fontsource-variable/inter", "shadcn"]
 }

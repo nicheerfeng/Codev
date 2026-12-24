@@ -2,9 +2,8 @@
  * 统一封装 Tauri LazyStore 实例管理、运行时判定与跨窗口事件同步，
  * 避免各模块重复手写 `__TAURI_INTERNALS__` 检测与 `emit/listen` 样板代码。
  */
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { LazyStore } from "@tauri-apps/plugin-store";
-import { isTrustedTauriWebview } from "@/shared/ipc";
+import { isTrustedTauriWebview, listenTauriEvent, emitTauriEvent, type UnlistenFn } from "@/shared/ipc";
 
 const storeRegistry = new Map<string, LazyStore>();
 
@@ -37,7 +36,7 @@ export async function broadcastStoreEvent<T = unknown>(
   event: string,
   payload?: T,
 ): Promise<void> {
-  await emit(event, payload);
+  await emitTauriEvent(event, payload);
 }
 
 export async function subscribeStoreChange<T = unknown>(
@@ -53,7 +52,7 @@ export async function subscribeStoreChange<T = unknown>(
         handlers.onLocal?.(key, value),
       )
     : null;
-  const unsubEvent = await listen<T>(event, (e) => handlers.onRemote(e.payload));
+  const unsubEvent = await listenTauriEvent<T>(event, (e) => handlers.onRemote(e.payload));
   return () => {
     unsubLocal?.();
     unsubEvent();

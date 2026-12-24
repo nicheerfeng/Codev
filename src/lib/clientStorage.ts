@@ -32,6 +32,9 @@ export const STORAGE_KEYS = {
   settingsFastBgImageId: "codev-ui-bg-image-shadow",
   webRecentUrls: "codev.web.recentUrls.v1",
   updaterDismissedVersion: "codev.updater.dismissedVersion",
+  botUi: "codev.bot.ui.v1",
+  botQueue: "codev.bot.pending.v1",
+  botFanouts: "codev.bot.fanouts.v1",
 } as const;
 
 export function readString(key: string, fallback = ""): string {

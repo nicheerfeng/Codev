@@ -6,6 +6,7 @@ import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import FileValidationIcon from "@hugeicons/core-free-icons/FileValidationIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { HOST_OPS } from "@/shared/host-rpc";
 import { useAgentStore } from "./store";
 import {
   formatCompactPathParts,
@@ -385,7 +386,9 @@ export function StructuredRequestCard({
     void useAgentStore
       .getState()
       .command(
-        request.kind === "permission" ? "permission.respond" : "extension.respond",
+        request.kind === "permission"
+          ? HOST_OPS.permissionRespond
+          : HOST_OPS.extensionRespond,
         { id: request.id, ...(payload as object) },
         session.id,
       )

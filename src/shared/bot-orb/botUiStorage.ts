@@ -1,0 +1,87 @@
+import { STORAGE_KEYS } from "@/lib/clientStorage";
+import { DEFAULT_APPEARANCE_ID } from "./appearance";
+import type { BotOrbUiConfig } from "./types";
+
+export const BOT_UI_STORAGE_KEY = STORAGE_KEYS.botUi;
+
+export const DEFAULT_BOT_ORB_UI_CONFIG: BotOrbUiConfig = {
+  orbVisible: true,
+  alwaysOnTop: true,
+  appearanceId: DEFAULT_APPEARANCE_ID,
+  orbSize: 30,
+  petSize: 44,
+  idleOpacity: 0.88,
+  includeCodexPets: true,
+};
+
+function clampNumber(n: unknown, min: number, max: number, fallback: number): number {
+  return typeof n === "number" && Number.isFinite(n)
+    ? Math.max(min, Math.min(max, n))
+    : fallback;
+}
+
+export function clampOrbSize(value: unknown, fallback = DEFAULT_BOT_ORB_UI_CONFIG.orbSize): number {
+  return Math.round(clampNumber(value, 26, 44, fallback));
+}
+
+export function clampPetSize(value: unknown, fallback = DEFAULT_BOT_ORB_UI_CONFIG.petSize): number {
+  return Math.round(clampNumber(value, 36, 64, fallback));
+}
+
+export function clampIdleOpacity(
+  value: unknown,
+  fallback = DEFAULT_BOT_ORB_UI_CONFIG.idleOpacity,
+): number {
+  return Math.round(clampNumber(value, 0.35, 1, fallback) * 100) / 100;
+}
+
+export function normalizeBotOrbUiConfig(
+  ui: Partial<BotOrbUiConfig> | undefined,
+  fallback: BotOrbUiConfig = DEFAULT_BOT_ORB_UI_CONFIG,
+): BotOrbUiConfig {
+  return {
+    orbVisible: typeof ui?.orbVisible === "boolean" ? ui.orbVisible : fallback.orbVisible,
+    alwaysOnTop: typeof ui?.alwaysOnTop === "boolean" ? ui.alwaysOnTop : fallback.alwaysOnTop,
+    appearanceId:
+      typeof ui?.appearanceId === "string" && ui.appearanceId.trim()
+        ? ui.appearanceId.trim()
+        : fallback.appearanceId,
+    orbSize: clampOrbSize(ui?.orbSize, fallback.orbSize),
+    petSize: clampPetSize(ui?.petSize, fallback.petSize),
+    idleOpacity: clampIdleOpacity(ui?.idleOpacity, fallback.idleOpacity),
+    includeCodexPets:
+      typeof ui?.includeCodexPets === "boolean"
+        ? ui.includeCodexPets
+        : fallback.includeCodexPets,
+  };
+}
+
+export function readBotOrbUiConfig(
+  fallback: BotOrbUiConfig = DEFAULT_BOT_ORB_UI_CONFIG,
+): BotOrbUiConfig {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return fallback;
+    }
+    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as { ui?: Partial<BotOrbUiConfig> };
+    return normalizeBotOrbUiConfig(parsed.ui, fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeBotOrbUiPatch(patch: Partial<BotOrbUiConfig>): void {
+  try {
+    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+      return;
+    }
+    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { ui?: Record<string, unknown> }) : {};
+    const next = { ...parsed, ui: { ...(parsed.ui ?? {}), ...patch } };
+    window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore quota / restricted storage errors */
+  }
+}

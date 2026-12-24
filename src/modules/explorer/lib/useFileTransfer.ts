@@ -1,9 +1,7 @@
 import {
   fsTransferCancel,
   fsTransferExecute,
-  fsTransferUndo,
-} from "@/shared/ipc";
-import { listen } from "@tauri-apps/api/event";
+  fsTransferUndo, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { currentWorkspaceEnv } from "@/modules/workspace";
@@ -76,8 +74,8 @@ export function useFileTransfer() {
 
   useEffect(() => {
     let alive = true;
-    const unlistenPromise = listen<TransferProgress>(
-      "fs:transfer-progress",
+    const unlistenPromise = listenTauriEvent<TransferProgress>(
+      TAURI_EVENTS.fsTransferProgress,
       ({ payload }) => {
         if (
           !alive ||

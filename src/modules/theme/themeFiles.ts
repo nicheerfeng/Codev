@@ -3,15 +3,13 @@ import {
   fsCreateDir,
   fsDelete,
   fsStat,
-  fsWriteFile,
-} from "@/shared/ipc";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+  fsWriteFile, listenTauriEvent, emitTauriEvent, type UnlistenFn, TAURI_EVENTS } from "@/shared/ipc";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import type { Theme } from "./types";
 import { validateTheme, type ValidationResult } from "./validateTheme";
 
 const THEME_FILE_EXT = ".codev-theme";
-const THEME_EDIT_EVENT = "codev://theme-edit";
+const THEME_EDIT_EVENT = TAURI_EVENTS.themeEdit;
 
 export type ThemeEditRequest =
   | { action: "create" }
@@ -117,11 +115,11 @@ export function starterTheme(): Theme {
 }
 
 export function emitThemeEdit(req: ThemeEditRequest): Promise<void> {
-  return emit(THEME_EDIT_EVENT, req);
+  return emitTauriEvent(THEME_EDIT_EVENT, req);
 }
 
 export function onThemeEdit(
   cb: (req: ThemeEditRequest) => void,
 ): Promise<UnlistenFn> {
-  return listen<ThemeEditRequest>(THEME_EDIT_EVENT, (e) => cb(e.payload));
+  return listenTauriEvent<ThemeEditRequest>(THEME_EDIT_EVENT, (e) => cb(e.payload));
 }

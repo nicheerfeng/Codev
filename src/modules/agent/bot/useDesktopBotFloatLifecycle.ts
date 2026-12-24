@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
 import {
   closeBotFloatWindow,
   isTauri,
   openBotFloatWindow,
   setBotFloatAlwaysOnTop,
   setBotFloatOrbSize,
-  syncBotOrbStatus,
-} from "@/shared/ipc";
+  syncBotOrbStatus, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 import { useAgentStore } from "../store";
 import { effectiveEntrySize } from "./appearance";
 import {
@@ -128,8 +126,8 @@ export function useDesktopBotFloatLifecycle({
       }
     };
 
-    const unlistenMoved = listen<{ x: number; y: number }>(
-      "codev:bot-float-moved",
+    const unlistenMoved = listenTauriEvent<{ x: number; y: number }>(
+      TAURI_EVENTS.botFloatMoved,
       (event) => {
         const { x, y } = event.payload ?? {};
         if (typeof x !== "number" || typeof y !== "number") return;
@@ -141,7 +139,7 @@ export function useDesktopBotFloatLifecycle({
       },
     );
 
-    const unlistenAction = listen<string>("codev:bot-float-action", (event) => {
+    const unlistenAction = listenTauriEvent<string>(TAURI_EVENTS.botFloatAction, (event) => {
       if (event.payload === "reset_pos") {
         clearMoveTimer();
         useBotPrototypeStore.getState().setFloatPos(null);
@@ -154,7 +152,7 @@ export function useDesktopBotFloatLifecycle({
       }
     });
 
-    const unlistenTrayToggle = listen("codev:bot-tray-toggle", () => {
+    const unlistenTrayToggle = listenTauriEvent(TAURI_EVENTS.botTrayToggle, () => {
       const store = useBotPrototypeStore.getState();
       if (!store.botConfig.enabled) {
         store.updateBotConfig({ enabled: true, orbVisible: true });
@@ -163,18 +161,18 @@ export function useDesktopBotFloatLifecycle({
       }
     });
 
-    const unlistenOpenSettings = listen("codev:open-bot-settings", () => {
+    const unlistenOpenSettings = listenTauriEvent(TAURI_EVENTS.openBotSettings, () => {
       onFocusAgentDockRef.current();
       useBotPrototypeStore.getState().requestOpenSettings();
     });
 
-    const unlistenOpenFile = listen<string>("codev:bot-open-file", (event) => {
+    const unlistenOpenFile = listenTauriEvent<string>(TAURI_EVENTS.botOpenFile, (event) => {
       if (typeof event.payload === "string" && event.payload.trim()) {
         onOpenFileRef.current(event.payload);
       }
     });
 
-    const unlistenJumpSession = listen<string>("codev:bot-jump-session", (event) => {
+    const unlistenJumpSession = listenTauriEvent<string>(TAURI_EVENTS.botJumpSession, (event) => {
       if (typeof event.payload === "string" && event.payload.trim()) {
         onFocusAgentDockRef.current();
         void useAgentStore.getState().select(event.payload).catch(() => {});

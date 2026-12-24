@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   fsPropertiesInspect,
   fsPropertiesScanCancel,
-  fsPropertiesScanStart,
-} from "@/shared/ipc";
-import { listen } from "@tauri-apps/api/event";
+  fsPropertiesScanStart, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import {
@@ -118,8 +116,8 @@ export function ExplorerPropertiesDialog({
 
     void (async () => {
       try {
-        unlisten = await listen<ProgressPayload>(
-          "fs:properties-progress",
+        unlisten = await listenTauriEvent<ProgressPayload>(
+          TAURI_EVENTS.fsPropertiesProgress,
           (event) => {
             if (disposed || event.payload.requestId !== requestId) return;
             setProgress(event.payload);

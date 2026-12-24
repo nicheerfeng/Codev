@@ -13,15 +13,13 @@ import {
   updaterDownload,
   updaterGetState,
   updaterInstallAndRestart,
-  type UpdaterSnapshot,
-} from "@/shared/ipc";
-import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
+  type UpdaterSnapshot, listenTauriEvent, emitTauriEventTo, type UnlistenFn, TAURI_EVENTS } from "@/shared/ipc";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
 
-const UPDATER_EVENT = "codev://updater-state";
-const INSTALL_REQUEST = "codev://request-update-install";
+const UPDATER_EVENT = TAURI_EVENTS.updaterState;
+const INSTALL_REQUEST = TAURI_EVENTS.updaterInstallRequest;
 
 type ConfirmInstall = (version: string) => Promise<boolean>;
 
@@ -161,7 +159,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     initPromise = (async () => {
       try {
         unlistenState?.();
-        unlistenState = await listen<UpdaterSnapshot>(
+        unlistenState = await listenTauriEvent<UpdaterSnapshot>(
           UPDATER_EVENT,
           (event) => {
             get().applySnapshot(event.payload);
@@ -250,7 +248,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     const run = (async () => {
       try {
         // Only the main window owns the editor buffers and live terminal state.
-        if (!confirmInstall) return await emitTo("main", INSTALL_REQUEST, version);
+        if (!confirmInstall) return await emitTauriEventTo("main", INSTALL_REQUEST, version);
         if (!(await confirmInstall(version))) return;
         flushPendingDraftSave();
         await flushUiState();
@@ -293,7 +291,7 @@ export function useUpdaterScheduler(options: {
   useEffect(() => {
     if (!isTauri()) return;
     useUpdaterStore.setState({ confirmInstall });
-    const stop = listen<string>(
+    const stop = listenTauriEvent<string>(
       INSTALL_REQUEST,
       ({ payload }) => {
         const store = useUpdaterStore.getState();

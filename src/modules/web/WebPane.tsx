@@ -11,9 +11,8 @@ import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
 import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import RefreshIcon from "@hugeicons/core-free-icons/RefreshIcon";
-import { webProbeUrl } from "@/shared/ipc";
+import { webProbeUrl, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { listen } from "@tauri-apps/api/event";
 import {
   useCallback,
   useEffect,
@@ -230,7 +229,7 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
     window.addEventListener("focus", onRestoreSync);
     document.addEventListener("visibilitychange", onRestoreSync);
 
-    void listen("codev:main-window-restored", () => {
+    void listenTauriEvent(TAURI_EVENTS.mainWindowRestored, () => {
       if (!cancelled) scheduleSync(true);
     })
       .then((unlisten) => {
@@ -281,8 +280,8 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
     const unlisteners: Array<() => void> = [];
 
     const setupListeners = async () => {
-      const unlistenNav = await listen<WebChildNavigatedEvent>(
-        "codev:web-child-navigated",
+      const unlistenNav = await listenTauriEvent<WebChildNavigatedEvent>(
+        TAURI_EVENTS.webChildNavigated,
         (event) => {
           if (cancelled || event.payload?.tabId !== tabId) return;
           const nextUrl = event.payload.url;
@@ -298,8 +297,8 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
       }
       unlisteners.push(unlistenNav);
 
-      const unlistenLoad = await listen<WebChildLoadEvent>(
-        "codev:web-child-load",
+      const unlistenLoad = await listenTauriEvent<WebChildLoadEvent>(
+        TAURI_EVENTS.webChildLoad,
         (event) => {
           if (cancelled || event.payload?.tabId !== tabId) return;
           const nextUrl = event.payload.url;
@@ -385,8 +384,8 @@ export function WebPane({ tabId, url, active = true, onNavigate }: Props) {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
 
-    void listen<WebFrameNavFailedEvent>(
-      "codev:web-frame-nav-failed",
+    void listenTauriEvent<WebFrameNavFailedEvent>(
+      TAURI_EVENTS.webFrameNavFailed,
       (event) => {
         const failedUrl = event.payload?.url;
         if (!failedUrl || cancelled) return;

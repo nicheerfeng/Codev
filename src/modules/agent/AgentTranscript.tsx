@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Streamdown } from "streamdown";
+import { AgentMarkdown } from "./AgentMarkdown";
 import { writeClipboardText } from "@/shared/ui-primitives";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
@@ -43,8 +43,6 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { MarkdownLink } from "@/modules/markdown";
-import { MarkdownTable } from "@/modules/markdown";
 import { ZoomableImage } from "@/modules/reader";
 import {
   base64ImageSrc,
@@ -77,7 +75,7 @@ import {
   type TurnProcessBlock,
   type TurnStep,
 } from "./turnTimeline";
-import { onHostEvent } from "@/shared/host-rpc";
+import { onHostEvent, HOST_OPS } from "@/shared/host-rpc";
 import { useAgentStore } from "./store";
 import { SessionReferences } from "./SessionReferenceChips";
 import { SubagentInvocationCard } from "./SubagentInvocationCard";
@@ -97,16 +95,6 @@ import {
   type AgentMessage,
   type SessionView,
 } from "./types";
-
-const markdownComponents = {
-  a: MarkdownLink,
-  img: ZoomableImage,
-  table: MarkdownTable,
-};
-const STREAMDOWN_CONTROLS = {
-  code: { copy: true, download: false },
-  table: false,
-} as const;
 
 type ScrollMemoryEntry = {
   id: string;
@@ -165,7 +153,7 @@ async function fetchSessionImagePayload(
     const res = await useAgentStore
       .getState()
       .command<{ data?: string; mimeType?: string }>(
-        "session.image.read",
+        HOST_OPS.sessionImageRead,
         { uri },
         sessionId,
       );
@@ -594,13 +582,9 @@ const Message = memo(function Message({
         <details className="agent-thinking">
           <summary>{message.streaming ? "正在思考…" : "思考过程"}</summary>
           <div>
-            <Streamdown
-              isAnimating={message.streaming}
-              controls={STREAMDOWN_CONTROLS}
-              components={markdownComponents}
-            >
+            <AgentMarkdown isAnimating={message.streaming} withImages>
               {resolved.thinking}
-            </Streamdown>
+            </AgentMarkdown>
           </div>
         </details>
       )}
@@ -616,13 +600,9 @@ const Message = memo(function Message({
           {user ? (
             resolved.text
           ) : (
-            <Streamdown
-              isAnimating={message.streaming}
-              controls={STREAMDOWN_CONTROLS}
-              components={markdownComponents}
-            >
+            <AgentMarkdown isAnimating={message.streaming} withImages>
               {resolved.text}
-            </Streamdown>
+            </AgentMarkdown>
           )}
         </div>
       )}
@@ -792,13 +772,9 @@ function renderTurnStep(
           <span className="agent-step-target">{short || "等待思考内容"}</span>
         </summary>
         <div className="agent-step-body agent-markdown">
-          <Streamdown
-            isAnimating={step.streaming}
-            controls={STREAMDOWN_CONTROLS}
-            components={markdownComponents}
-          >
+          <AgentMarkdown isAnimating={step.streaming} withImages>
             {step.text}
-          </Streamdown>
+          </AgentMarkdown>
         </div>
       </details>
     );
@@ -810,13 +786,9 @@ function renderTurnStep(
         data-agent-message-id={step.message.id}
         className="agent-step-narrative agent-markdown"
       >
-        <Streamdown
-          isAnimating={step.message.streaming}
-          controls={STREAMDOWN_CONTROLS}
-          components={markdownComponents}
-        >
+        <AgentMarkdown isAnimating={step.message.streaming} withImages>
           {step.text}
-        </Streamdown>
+        </AgentMarkdown>
       </div>
     );
   }
@@ -1265,7 +1237,7 @@ export function AgentTranscript({
     void useAgentStore
       .getState()
       .command<{ content: string }>(
-        "session.file.read",
+        HOST_OPS.sessionFileRead,
         { path, limit: 2000 },
         session.id,
       )
@@ -1882,7 +1854,7 @@ export function AgentTranscript({
                     void useAgentStore
                       .getState()
                       .command(
-                        "session.history",
+                        HOST_OPS.sessionHistory,
                         { before: session.historyOffset },
                         session.id,
                       )

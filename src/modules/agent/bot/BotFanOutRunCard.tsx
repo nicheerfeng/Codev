@@ -1,15 +1,11 @@
 import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Streamdown } from "streamdown";
 import { Button } from "@/components/ui/button";
-import { MarkdownLink, MarkdownTable } from "@/modules/markdown";
+import { AgentMarkdown } from "../AgentMarkdown";
 import { useAgentStore } from "../store";
 import { isBusy, type AgentMessage } from "../types";
 import { BotAvatar } from "./BotAvatar";
 import type { BotFanOutRun } from "./types";
-
-const fanoutMarkdownComponents = { a: MarkdownLink, table: MarkdownTable };
-const FANOUT_STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false } as const;
 
 interface TargetOutcome {
   reply: { text: string; streaming: boolean } | null;
@@ -143,13 +139,9 @@ export function FanOutRunCard({
                   target.error ?? "派发失败"
                 ) : reply?.text ? (
                   <div className="agent-markdown bot-markdown">
-                    <Streamdown
-                      isAnimating={reply.streaming}
-                      controls={FANOUT_STREAMDOWN_CONTROLS}
-                      components={fanoutMarkdownComponents}
-                    >
+                    <AgentMarkdown isAnimating={reply.streaming}>
                       {reply.text}
-                    </Streamdown>
+                    </AgentMarkdown>
                   </div>
                 ) : busy ? (
                   "正在等待真实会话回复…"

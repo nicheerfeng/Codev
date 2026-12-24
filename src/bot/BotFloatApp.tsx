@@ -8,7 +8,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { STORAGE_KEYS } from "@/lib/clientStorage";
+import {
+  BOT_UI_STORAGE_KEY,
+  effectiveEntrySize,
+  readBotOrbUiConfig,
+  writeBotOrbUiPatch,
+  type BotOrbUiConfig,
+} from "@/shared/bot-orb";
 import {
   botAppearancesList,
   closeBotFloatWindow,
@@ -18,75 +25,10 @@ import {
   setBotFloatExpanded,
   setBotFloatOrbSize,
   type BotAppearancePack,
-  type BotOrbStatusPayload,
-} from "@/shared/ipc";
+  type BotOrbStatusPayload, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 import { FloatOrb } from "./FloatOrb";
 
-const BOT_UI_STORAGE_KEY = "codev.bot.ui.v1";
-const THEME_STORAGE_KEY = "codev-ui-theme-shadow";
-
-interface FloatUiConfig {
-  orbVisible: boolean;
-  alwaysOnTop: boolean;
-  appearanceId: string;
-  orbSize: number;
-  petSize: number;
-  idleOpacity: number;
-  includeCodexPets: boolean;
-}
-
-const DEFAULT_UI: FloatUiConfig = {
-  orbVisible: true,
-  alwaysOnTop: true,
-  appearanceId: "builtin:stellar-core",
-  orbSize: 30,
-  petSize: 44,
-  idleOpacity: 0.88,
-  includeCodexPets: true,
-};
-
-function clamp(n: unknown, min: number, max: number, fallback: number): number {
-  return typeof n === "number" && Number.isFinite(n)
-    ? Math.max(min, Math.min(max, n))
-    : fallback;
-}
-
-function readFloatUiConfig(): FloatUiConfig {
-  try {
-    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
-    if (!raw) return DEFAULT_UI;
-    const parsed = JSON.parse(raw) as { ui?: Partial<FloatUiConfig> };
-    const ui = parsed.ui ?? {};
-    return {
-      orbVisible: typeof ui.orbVisible === "boolean" ? ui.orbVisible : DEFAULT_UI.orbVisible,
-      alwaysOnTop: typeof ui.alwaysOnTop === "boolean" ? ui.alwaysOnTop : DEFAULT_UI.alwaysOnTop,
-      appearanceId:
-        typeof ui.appearanceId === "string" && ui.appearanceId.trim()
-          ? ui.appearanceId.trim()
-          : DEFAULT_UI.appearanceId,
-      orbSize: Math.round(clamp(ui.orbSize, 26, 44, DEFAULT_UI.orbSize)),
-      petSize: Math.round(clamp(ui.petSize, 36, 64, DEFAULT_UI.petSize)),
-      idleOpacity: Math.round(clamp(ui.idleOpacity, 0.35, 1, DEFAULT_UI.idleOpacity) * 100) / 100,
-      includeCodexPets:
-        typeof ui.includeCodexPets === "boolean"
-          ? ui.includeCodexPets
-          : DEFAULT_UI.includeCodexPets,
-    };
-  } catch {
-    return DEFAULT_UI;
-  }
-}
-
-function writeFloatUiPatch(patch: Partial<FloatUiConfig>) {
-  try {
-    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as { ui?: Record<string, unknown> }) : {};
-    const next = { ...parsed, ui: { ...(parsed.ui ?? {}), ...patch } };
-    window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* ignore */
-  }
-}
+const THEME_STORAGE_KEY = STORAGE_KEYS.themeFastMode;
 
 function syncThemeClass() {
   try {
@@ -165,20 +107,20 @@ class BotFloatErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryS
 
 export function BotFloatApp() {
   const [expanded, setExpanded] = useState(false);
-  const [ui, setUi] = useState<FloatUiConfig>(readFloatUiConfig);
+  const [ui, setUi] = useState<BotOrbUiConfig>(() => readBotOrbUiConfig());
   const [status, setStatus] = useState<BotOrbStatusPayload>({ mood: "idle", needsYouCount: 0 });
   const [packs, setPacks] = useState<BotAppearancePack[]>([]);
 
-  const updateUi = useCallback((patch: Partial<FloatUiConfig>) => {
+  const updateUi = useCallback((patch: Partial<BotOrbUiConfig>) => {
     setUi((cur) => ({ ...cur, ...patch }));
-    writeFloatUiPatch(patch);
+    writeBotOrbUiPatch(patch);
   }, []);
 
   useEffect(() => {
     syncThemeClass();
     const onStorage = (event: StorageEvent) => {
       if (event.key === BOT_UI_STORAGE_KEY) {
-        setUi(readFloatUiConfig());
+        setUi(readBotOrbUiConfig());
       } else if (event.key === THEME_STORAGE_KEY) {
         syncThemeClass();
       }
@@ -211,7 +153,7 @@ export function BotFloatApp() {
         if (alive && initial) setStatus(initial);
       })
       .catch(() => {});
-    const unlisten = listen<BotOrbStatusPayload>("codev:bot-orb-status", (event) => {
+    const unlisten = listenTauriEvent<BotOrbStatusPayload>(TAURI_EVENTS.botOrbStatus, (event) => {
       if (event.payload) setStatus(event.payload);
     });
     return () => {
@@ -228,10 +170,10 @@ export function BotFloatApp() {
     [ui.appearanceId, packs],
   );
 
-  const entrySize = useMemo(() => {
-    if (!activePack) return ui.orbSize;
-    return activePack.kind === "image" ? Math.max(32, ui.orbSize) : ui.petSize;
-  }, [activePack, ui.orbSize, ui.petSize]);
+  const entrySize = useMemo(
+    () => effectiveEntrySize(ui.appearanceId, ui.orbSize, ui.petSize, packs),
+    [ui.appearanceId, ui.orbSize, ui.petSize, packs],
+  );
 
   useEffect(() => {
     if (!isTauri() || expanded) return;
@@ -276,7 +218,7 @@ export function BotFloatApp() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    const unlisten = listen<string>("codev:bot-float-action", (event) => {
+    const unlisten = listenTauriEvent<string>(TAURI_EVENTS.botFloatAction, (event) => {
       switch (event.payload) {
         case "expand":
           toggleExpanded(true);

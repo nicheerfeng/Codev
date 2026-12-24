@@ -15,6 +15,7 @@ import {
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
 import { useAgentStore } from "./store";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 type Asset = { name: string; path: string; source: string };
 
@@ -29,7 +30,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     try {
       const result = await useAgentStore
         .getState()
-        .command<{ items: Asset[] }>("pi.assets.list", { kind, workspaceId });
+        .command<{ items: Asset[] }>(HOST_OPS.piAssetsList, { kind, workspaceId });
       setItems(result.items);
       setError("");
     } catch (value) {
@@ -55,7 +56,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     try {
       await useAgentStore
         .getState()
-        .command("pi.plugins.install", { package: name });
+        .command(HOST_OPS.piPluginsInstall, { package: name });
       await refresh();
     } catch (value) {
       setError(String(value));

@@ -7,11 +7,9 @@ import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Streamdown } from "streamdown";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MarkdownLink, MarkdownTable } from "@/modules/markdown";
 import {
   agentClient,
   type CronSettings,
@@ -20,6 +18,7 @@ import {
   type ScheduleRow,
 } from "@/shared/host-rpc";
 import { AgentComposer, type ComposerBotOption } from "../AgentComposer";
+import { AgentMarkdown } from "../AgentMarkdown";
 import { SessionReferences } from "../SessionReferenceChips";
 import { useAgentStore } from "../store";
 import { resolveContextPercent } from "../ContextViz";
@@ -37,9 +36,6 @@ import {
   useBotPrototypeStore,
 } from "./store";
 import type { BotActorConfig, BotBinding } from "./types";
-
-const botMarkdownComponents = { a: MarkdownLink, table: MarkdownTable };
-const BOT_STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false } as const;
 
 type CronSnapshot = {
   settings: CronSettings;
@@ -201,7 +197,7 @@ export function BotChatPanel({
     if (!useAgentStore.getState().views[activeBot.sessionId]) {
       void useAgentStore
         .getState()
-        .command("session.open", {}, activeBot.sessionId)
+        .command(HOST_OPS.sessionOpen, {}, activeBot.sessionId)
         .catch(() => {});
     }
   }, [activeBot?.sessionId, connection]);
@@ -238,7 +234,7 @@ export function BotChatPanel({
         openedTargetsRef.current.add(sid);
         void useAgentStore
           .getState()
-          .command("session.open", {}, sid)
+          .command(HOST_OPS.sessionOpen, {}, sid)
           .catch(() => {
             openedTargetsRef.current.delete(sid);
           });
@@ -279,7 +275,7 @@ export function BotChatPanel({
       if (bot?.sessionId) {
         void useAgentStore
           .getState()
-          .command("session.open", {}, bot.sessionId)
+          .command(HOST_OPS.sessionOpen, {}, bot.sessionId)
           .catch(() => {});
       }
     }
@@ -517,13 +513,9 @@ export function BotChatPanel({
                       {msg.streaming && <span>生成中…</span>}
                     </div>
                     <div className="agent-markdown bot-markdown">
-                      <Streamdown
-                        isAnimating={msg.streaming}
-                        controls={BOT_STREAMDOWN_CONTROLS}
-                        components={botMarkdownComponents}
-                      >
+                      <AgentMarkdown isAnimating={msg.streaming}>
                         {msg.text}
-                      </Streamdown>
+                      </AgentMarkdown>
                     </div>
                   </div>
                 </div>

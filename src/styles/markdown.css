@@ -1,0 +1,198 @@
+/* Rendered Markdown & Forge Markdown typography and Streamdown container rules. */
+/* Reader panes opt back into a narrow, theme-colored scrollbar. */
+.markdown-rendered {
+  font-size: 14.5px;
+  line-height: 1.72;
+  color: var(--foreground);
+}
+.markdown-rendered h1 {
+  font-size: 1.55em;
+  font-weight: 700;
+  line-height: 1.32;
+  margin: 1.4em 0 0.6em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.markdown-rendered h2 {
+  font-size: 1.3em;
+  font-weight: 650;
+  line-height: 1.36;
+  margin: 1.3em 0 0.5em;
+  padding-bottom: 0.24em;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+}
+.markdown-rendered h3 {
+  font-size: 1.12em;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 1.15em 0 0.45em;
+}
+.markdown-rendered h4 {
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 0.95em 0 0.35em;
+}
+.markdown-rendered p {
+  margin: 0.65em 0;
+  line-height: 1.72;
+}
+.markdown-rendered ul,
+.markdown-rendered ol {
+  list-style-position: outside;
+  padding-left: 1.6em;
+  margin: 0.55em 0;
+}
+.markdown-rendered li > ul,
+.markdown-rendered li > ol {
+  padding-left: 1.45em;
+  margin: 0.25em 0 0.35em;
+}
+.markdown-rendered ul {
+  list-style-type: disc;
+}
+.markdown-rendered ul ul {
+  list-style-type: circle;
+}
+.markdown-rendered ul ul ul {
+  list-style-type: square;
+}
+.markdown-rendered ol {
+  list-style-type: decimal;
+}
+.markdown-rendered ol ol {
+  list-style-type: lower-alpha;
+}
+.markdown-rendered ol ol ol {
+  list-style-type: lower-roman;
+}
+.markdown-rendered li {
+  padding: 0.16em 0;
+  line-height: 1.7;
+}
+.markdown-rendered li::marker {
+  color: var(--muted-foreground);
+}
+.markdown-rendered li > p {
+  margin: 0;
+}
+.markdown-rendered li > p + p {
+  display: block;
+  margin-top: 0.45em;
+}
+.markdown-rendered ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.3em;
+}
+.markdown-rendered li > ul.contains-task-list {
+  padding-left: 1.45em;
+}
+.markdown-rendered li.task-list-item > input[type="checkbox"] {
+  margin-right: 0.5em;
+  vertical-align: -0.14em;
+  accent-color: var(--primary);
+}
+.markdown-rendered blockquote {
+  margin: 0.85em 0;
+  padding: 0.35em 0 0.35em 1em;
+  border-left: 3px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  color: var(--muted-foreground);
+  background: color-mix(in srgb, var(--muted) 28%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+.markdown-rendered [data-streamdown="inline-code"] {
+  padding: 0.1em 0.35em;
+  font-size: 0.875em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 75%, transparent);
+  overflow-wrap: break-word;
+}
+
+
+/* Keep rendered Markdown tables inside the reader and usable with long URLs. */
+.markdown-rendered [data-streamdown="code-block"],
+.markdown-rendered [data-streamdown="table-wrapper"],
+.markdown-rendered [data-streamdown="mermaid-block"] {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+}
+.markdown-rendered [data-streamdown="code-block-header"],
+.markdown-rendered [data-streamdown="mermaid-block"] > div:first-child:not(:has([data-streamdown="mermaid"])) {
+  display: none;
+}
+.markdown-rendered [data-streamdown="code-block"] > div:has(> [data-streamdown="code-block-actions"]),
+.markdown-rendered [data-streamdown="mermaid-block"] > div:has(> [data-streamdown="mermaid-block-actions"]) {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  height: auto;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.markdown-rendered [data-streamdown="code-block"]:hover > div:has(> [data-streamdown="code-block-actions"]),
+.markdown-rendered [data-streamdown="code-block"]:focus-within > div:has(> [data-streamdown="code-block-actions"]),
+.markdown-rendered [data-streamdown="mermaid-block"]:hover > div:has(> [data-streamdown="mermaid-block-actions"]),
+.markdown-rendered [data-streamdown="mermaid-block"]:focus-within > div:has(> [data-streamdown="mermaid-block-actions"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.markdown-rendered [data-streamdown="code-block-actions"],
+.markdown-rendered [data-streamdown="mermaid-block-actions"] {
+  pointer-events: auto;
+}
+.markdown-rendered [data-streamdown="table-wrapper"] > div:last-child {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin !important;
+  -ms-overflow-style: auto !important;
+}
+.markdown-rendered
+  [data-streamdown="table-wrapper"]
+  > div:last-child::-webkit-scrollbar {
+  width: 9px !important;
+  height: 9px !important;
+  display: block !important;
+  background: var(--background) !important;
+}
+.markdown-rendered
+  [data-streamdown="table-wrapper"]
+  > div:last-child::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 58%, transparent) !important;
+  background-clip: padding-box !important;
+}
+.markdown-rendered
+  [data-streamdown="table-wrapper"]
+  > div:last-child::-webkit-scrollbar-track {
+  background: var(--background) !important;
+}
+.markdown-rendered [data-streamdown="table-wrapper"] td {
+  overflow-wrap: anywhere;
+}
+.markdown-rendered .markdown-toc-target {
+  border-radius: 4px;
+  outline: 2px solid color-mix(in srgb, var(--ring) 70%, transparent);
+  outline-offset: 4px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+
+.forge-inbox .forge-markdown { font-size: 14px; line-height: 22px; font-weight: 400; }
+.forge-inbox .forge-markdown :is(p, li) { font-size: inherit; line-height: 22px; }
+.forge-markdown h1 { font-size: calc(1.25em - 1px); margin: 0.9em 0 0.45em; }
+.forge-markdown h2 { font-size: calc(1.14em - 1px); margin: 0.85em 0 0.4em; }
+.forge-markdown h3 { font-size: calc(1.05em - 1px); margin: 0.75em 0 0.35em; }
+.forge-markdown p { margin: 0.45em 0; line-height: 1.65; }
+.forge-markdown ul,
+.forge-markdown ol { margin: 0.4em 0; padding-left: 1.45em; }
+.forge-markdown pre { margin: 0.5em 0; }
+.forge-markdown [data-streamdown="code-block"] { margin: 0.5em 0; }
+

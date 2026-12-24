@@ -24,6 +24,7 @@ import {
   type SessionView,
 } from "./types";
 import { CHIEF_BOT_ID, useBotPrototypeStore } from "./bot/store";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 function exportSessionMarkdown(
   view: SessionView | undefined,
@@ -110,7 +111,7 @@ export function SessionContextMenuContent({
   const meta = session.subagent;
   const canForkAsSubthread = (meta?.depth ?? 0) + 1 < maxDepth;
   const loadSession = (id: string) =>
-    useAgentStore.getState().command<SessionView>("session.open", {}, id);
+    useAgentStore.getState().command<SessionView>(HOST_OPS.sessionOpen, {}, id);
   const caps =
     views[session.id]?.capabilities ??
     harnesses.find((h) => h.id === session.harnessId)?.capabilities;
@@ -131,7 +132,7 @@ export function SessionContextMenuContent({
         useAgentStore
           .getState()
           .command<SessionView>(
-            "session.fork",
+            HOST_OPS.sessionFork,
             asSubagent ? { asSubagent: true } : {},
             session.id,
           ),
@@ -225,7 +226,7 @@ export function SessionContextMenuContent({
               if (!outputPath) return;
               await useAgentStore
                 .getState()
-                .command("session.export_html", { outputPath }, session.id);
+                .command(HOST_OPS.sessionExportHtml, { outputPath }, session.id);
               notifyAgent("已导出完整 Pi 会话");
             })().catch(report)
           }
@@ -301,7 +302,7 @@ export function SessionContextMenuContent({
         <ContextMenuItem
           className={COMPACT_ITEM}
           onSelect={() => {
-            void command("session.cancel", {}, session.id).catch(report);
+            void command(HOST_OPS.sessionCancel, {}, session.id).catch(report);
           }}
         >
           {t("Stop current turn")}
@@ -313,7 +314,7 @@ export function SessionContextMenuContent({
         title={boundBot ? "Bot 绑定线程始终置顶，请先解绑 Bot" : undefined}
         onSelect={() =>
           void command(
-            "session.pin",
+            HOST_OPS.sessionPin,
             { value: !session.pinned },
             session.id,
           ).catch(report)
@@ -326,7 +327,7 @@ export function SessionContextMenuContent({
         disabled={busy}
         onSelect={() =>
           void command(
-            "session.archive",
+            HOST_OPS.sessionArchive,
             { value: !session.archived },
             session.id,
           ).catch(report)
@@ -344,7 +345,7 @@ export function SessionContextMenuContent({
         onSelect={() => {
           const run = () =>
             void command(
-              "session.close",
+              HOST_OPS.sessionClose,
               busy ? { force: true } : {},
               session.id,
             ).catch(report);
@@ -379,7 +380,7 @@ export function SessionContextMenuContent({
             },
           ).then((confirmed) => {
             if (confirmed)
-              void command("session.delete", {}, session.id).catch(report);
+              void command(HOST_OPS.sessionDelete, {}, session.id).catch(report);
           });
         }}
       >
