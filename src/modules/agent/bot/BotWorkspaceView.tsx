@@ -272,13 +272,12 @@ export function BotWorkspaceView({
         >
           <HugeiconsIcon icon={SidebarLeft01Icon} size={15} />
         </Button>
-        <BotAvatar avatar={activeBot?.avatar ?? "orbit"} size={17} />
         <div
-          className="min-w-0 flex-1 truncate text-[12.5px] font-medium"
-          title="Bot 管家"
+          className="min-w-0 flex-1 truncate pl-0.5 text-[12.5px] font-medium"
+          title="Bot Home"
           {...(mode === "float-window" ? { "data-tauri-drag-region": "" } : {})}
         >
-          Bot
+          Bot Home
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {onToggleAlwaysOnTop && (
@@ -420,7 +419,9 @@ export function BotWorkspaceView({
           </div>
 
           <nav className={`space-y-0.5 border-t border-border ${collapsed ? "p-1.5" : "p-2"}`}>
-            {navItems.map(({ id, icon, label, fullLabel, badge }) => (
+            {navItems
+              .filter((item) => item.id !== "chat")
+              .map(({ id, icon, label, fullLabel, badge }) => (
               <button
                 key={id}
                 type="button"

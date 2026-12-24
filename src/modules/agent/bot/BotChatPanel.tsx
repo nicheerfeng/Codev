@@ -11,8 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MarkdownLink, MarkdownTable } from "@/modules/markdown";
 import { AgentComposer, type ComposerBotOption } from "../AgentComposer";
+import { SessionReferences } from "../SessionReferenceChips";
 import { useAgentStore } from "../store";
-import { stripBotInjectedTags } from "../sessionReferences";
+import { splitReferences } from "../sessionReferences";
 import { isBusy } from "../types";
 import { BotAvatar } from "./BotAvatar";
 import { BotFallbackComposer } from "./BotFallbackComposer";
@@ -301,13 +302,17 @@ export function BotChatPanel({
                 );
               }
               if (msg.role === "user") {
-                const body = stripBotInjectedTags(msg.text);
-                if (!body) return null;
+                const parsed = splitReferences(msg.text);
+                const body = parsed.text.trim();
+                if (!body && !parsed.refs.length) return null;
                 return (
-                  <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[82%] break-words rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground [overflow-wrap:anywhere]">
-                      <div className="whitespace-pre-wrap">{body}</div>
-                    </div>
+                  <div key={msg.id} className="flex flex-col items-end gap-1">
+                    {parsed.refs.length > 0 && <SessionReferences items={parsed.refs} />}
+                    {body && (
+                      <div className="max-w-[82%] break-words rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground [overflow-wrap:anywhere]">
+                        <div className="whitespace-pre-wrap">{body}</div>
+                      </div>
+                    )}
                   </div>
                 );
               }
