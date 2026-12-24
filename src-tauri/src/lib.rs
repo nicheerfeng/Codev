@@ -794,6 +794,7 @@ pub fn run() {
         .manage(history::HistoryState::default())
         .manage(app_db::AppDbState::default())
         .manage(agent_host::AgentHostState::default())
+        .manage(modules::bot_window::BotFloatState::default())
         .manage(updater::UpdaterState::default())
         .manage(voice::VoiceState::default())
         .manage(modules::browser::BrowserWindows::default())
@@ -873,8 +874,14 @@ pub fn run() {
             modules::bot_window::open_bot_settings_in_main,
             modules::bot_window::popup_bot_orb_menu,
             modules::bot_window::set_bot_float_expanded,
+            modules::bot_window::set_bot_float_orb_size,
             modules::bot_window::close_bot_float_window,
             modules::bot_window::focus_main_window_from_bot,
+            modules::bot_skins::bot_appearances_dir,
+            modules::bot_skins::bot_appearances_list,
+            modules::bot_skins::bot_appearance_import_image,
+            modules::bot_skins::bot_appearance_import_pet_dir,
+            modules::bot_skins::bot_appearance_delete,
             set_window_material,
             history::history_suggest,
             history::history_commands,

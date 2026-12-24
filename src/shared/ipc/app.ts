@@ -89,12 +89,26 @@ export function openSettingsWindow(): Promise<void> {
   return invokeIpc<void>("open_settings_window");
 }
 
+export interface BotAppearancePack {
+  id: string;
+  displayName: string;
+  description?: string;
+  kind: "image" | "sprite";
+  source: "managed" | "codex";
+  assetPath: string;
+  spriteVersion?: number;
+  cols?: number;
+  rows?: number;
+  fps?: number;
+  pixelated?: boolean;
+}
+
 export function isBotFloatOpen(): Promise<boolean> {
   return invokeIpc<boolean>("is_bot_float_open");
 }
 
-export function openBotFloatWindow(): Promise<void> {
-  return invokeIpc<void>("open_bot_float_window");
+export function openBotFloatWindow(orbPx?: number): Promise<void> {
+  return invokeIpc<void>("open_bot_float_window", { orbPx });
 }
 
 export function openBotSettingsInMain(): Promise<void> {
@@ -105,8 +119,32 @@ export function popupBotOrbMenu(expanded: boolean): Promise<void> {
   return invokeIpc<void>("popup_bot_orb_menu", { expanded });
 }
 
-export function setBotFloatExpanded(expanded: boolean): Promise<void> {
-  return invokeIpc<void>("set_bot_float_expanded", { expanded });
+export function setBotFloatExpanded(expanded: boolean, orbPx?: number): Promise<void> {
+  return invokeIpc<void>("set_bot_float_expanded", { expanded, orbPx });
+}
+
+export function setBotFloatOrbSize(orbPx: number): Promise<void> {
+  return invokeIpc<void>("set_bot_float_orb_size", { orbPx });
+}
+
+export function botAppearancesDir(): Promise<string> {
+  return invokeIpc<string>("bot_appearances_dir");
+}
+
+export function botAppearancesList(includeCodexPets = true): Promise<BotAppearancePack[]> {
+  return invokeIpc<BotAppearancePack[]>("bot_appearances_list", { includeCodexPets });
+}
+
+export function botAppearanceImportImage(sourcePath: string): Promise<BotAppearancePack> {
+  return invokeIpc<BotAppearancePack>("bot_appearance_import_image", { sourcePath });
+}
+
+export function botAppearanceImportPetDir(sourceDir: string): Promise<BotAppearancePack> {
+  return invokeIpc<BotAppearancePack>("bot_appearance_import_pet_dir", { sourceDir });
+}
+
+export function botAppearanceDelete(packId: string): Promise<void> {
+  return invokeIpc<void>("bot_appearance_delete", { packId });
 }
 
 export function closeBotFloatWindow(): Promise<void> {

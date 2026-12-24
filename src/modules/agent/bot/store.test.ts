@@ -3,11 +3,12 @@ import {
   CHIEF_BOT_ID,
   computeBotMood,
   defaultBotHomeDir,
+  migrateLegacySeedInbox,
   parseBotMentions,
   sortSessionsWithBotsPinned,
   useBotPrototypeStore,
 } from "./store";
-import { sanitizeCustomSvg } from "./skins";
+import { resolveSpriteCol, resolveSpriteRow } from "./appearance";
 import type { SessionSummary, Workspace } from "../types";
 
 const wsAlpha: Workspace = {
@@ -213,23 +214,41 @@ describe("bot prototype store", () => {
     expect(computeBotMood([], {}, {}, useBotPrototypeStore.getState().inbox)).toBe("idle");
   });
 
-  it("clamps orb config updates and sanitizes custom SVG snippets", () => {
+  it("clamps orb/pet sizes, migrates legacy seed alert, and maps Codex Pets sprite rows", () => {
     const store = useBotPrototypeStore.getState();
-    store.updateBotConfig({ orbSize: 99, idleOpacity: 0.1, skinId: "obsidian-ring" });
+    store.updateBotConfig({
+      orbSize: 99,
+      petSize: 120,
+      idleOpacity: 0.1,
+      appearanceId: "builtin:minimal-dot",
+    });
     expect(useBotPrototypeStore.getState().botConfig.orbSize).toBe(36);
+    expect(useBotPrototypeStore.getState().botConfig.petSize).toBe(72);
     expect(useBotPrototypeStore.getState().botConfig.idleOpacity).toBe(0.35);
-    expect(useBotPrototypeStore.getState().botConfig.skinId).toBe("obsidian-ring");
-
-    store.updateCustomSkin({ accentColor: "#a0c4ff" });
-    expect(useBotPrototypeStore.getState().botConfig.skinId).toBe("custom");
-    expect(useBotPrototypeStore.getState().botConfig.customSkin.accentColor).toBe("#a0c4ff");
-
-    const cleaned = sanitizeCustomSvg(
-      `<circle cx="12" cy="12" r="4" onclick="alert(1)" /><script>evil()</script><a href="javascript:bad()"></a>`,
+    expect(useBotPrototypeStore.getState().botConfig.appearanceId).toBe(
+      "builtin:minimal-dot",
     );
-    expect(cleaned).not.toContain("<script");
-    expect(cleaned).not.toContain("onclick");
-    expect(cleaned).not.toContain("javascript:");
-    expect(cleaned).toContain("<circle");
+
+    const migrated = migrateLegacySeedInbox([
+      {
+        id: "inbox-seed-1",
+        botId: CHIEF_BOT_ID,
+        botName: "总管家",
+        severity: "needs_you",
+        kind: "decision",
+        title: "确认 Stage 0 悬浮球与独立视口交互手感",
+        summary: "legacy",
+        status: "open",
+        createdAt: 0,
+      },
+    ]);
+    expect(migrated[0].severity).toBe("fyi");
+
+    expect(resolveSpriteRow("idle", false, 2, false)).toBe(0);
+    expect(resolveSpriteRow("idle", true, 2, false)).toBe(3);
+    expect(resolveSpriteRow("idle", true, 2, true)).toBe(9);
+    expect(resolveSpriteRow("working", false, 2, false)).toBe(7);
+    expect(resolveSpriteRow("alert", false, 2, false)).toBe(6);
+    expect(resolveSpriteCol(0, 8, 180, true)).toBe(4);
   });
 });

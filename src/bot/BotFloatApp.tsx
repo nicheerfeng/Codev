@@ -15,13 +15,26 @@ import {
   isTauri,
   openBotSettingsInMain,
   setBotFloatExpanded,
+  setBotFloatOrbSize,
 } from "@/shared/ipc";
+
+function resolveEntrySize(
+  appearanceId: string,
+  orbSize: number,
+  petSize: number,
+  packs: Array<{ id: string }>,
+): number {
+  if (appearanceId.startsWith("builtin:")) return orbSize;
+  return packs.some((p) => p.id === appearanceId) ? petSize : orbSize;
+}
 
 export function BotFloatApp() {
   const [expanded, setExpanded] = useState(false);
   const botMap = useBotPrototypeStore((s) => s.bots);
   const inbox = useBotPrototypeStore((s) => s.inbox);
   const botConfig = useBotPrototypeStore((s) => s.botConfig);
+  const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
+  const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
   const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
   const sessions = useAgentStore((s) => s.sessions);
   const views = useAgentStore((s) => s.views);
@@ -32,6 +45,27 @@ export function BotFloatApp() {
     if (!isTauri()) return;
     void initDesktop().catch(() => {});
   }, [initDesktop]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void refreshAppearancePacks();
+  }, [botConfig.includeCodexPets, botConfig.appearanceId, refreshAppearancePacks]);
+
+  const entrySize = useMemo(
+    () =>
+      resolveEntrySize(
+        botConfig.appearanceId,
+        botConfig.orbSize,
+        botConfig.petSize,
+        appearancePacks,
+      ),
+    [botConfig.appearanceId, botConfig.orbSize, botConfig.petSize, appearancePacks],
+  );
+
+  useEffect(() => {
+    if (!isTauri() || expanded) return;
+    void setBotFloatOrbSize(entrySize).catch(() => {});
+  }, [entrySize, expanded]);
 
   useEffect(() => {
     if ((!botConfig.enabled || !botConfig.orbVisible) && isTauri()) {
@@ -45,12 +79,15 @@ export function BotFloatApp() {
     [botMap, sessions, views, inbox],
   );
 
-  const toggleExpanded = useCallback((next: boolean) => {
-    setExpanded(next);
-    if (isTauri()) {
-      void setBotFloatExpanded(next).catch(() => {});
-    }
-  }, []);
+  const toggleExpanded = useCallback(
+    (next: boolean) => {
+      setExpanded(next);
+      if (isTauri()) {
+        void setBotFloatExpanded(next, entrySize).catch(() => {});
+      }
+    },
+    [entrySize],
+  );
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -86,10 +123,11 @@ export function BotFloatApp() {
         mode="float-window"
         mood={mood}
         needsYouCount={needsYou}
-        size={botConfig.orbSize}
+        orbSize={botConfig.orbSize}
+        petSize={botConfig.petSize}
         idleOpacity={botConfig.idleOpacity}
-        skinId={botConfig.skinId}
-        customSkin={botConfig.customSkin}
+        appearanceId={botConfig.appearanceId}
+        appearancePacks={appearancePacks}
         onOpen={() => toggleExpanded(true)}
       />
     );

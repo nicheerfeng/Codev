@@ -18,6 +18,7 @@ import {
   isTauri,
   openBotFloatWindow,
 } from "@/shared/ipc";
+import { effectiveEntrySize } from "./bot/appearance";
 import { BotOrb } from "./bot/BotOrb";
 import { BotWorkspaceView } from "./bot/BotWorkspaceView";
 import {
@@ -186,11 +187,23 @@ export function AgentPane({
   const botMap = useBotPrototypeStore((s) => s.bots);
   const botInbox = useBotPrototypeStore((s) => s.inbox);
   const botConfig = useBotPrototypeStore((s) => s.botConfig);
+  const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
+  const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
   const orbPosition = useBotPrototypeStore((s) => s.orbPosition);
   const setOrbPosition = useBotPrototypeStore((s) => s.setOrbPosition);
   const resetOrbPosition = useBotPrototypeStore((s) => s.resetOrbPosition);
   const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
   const syncWorkspaceTitles = useBotPrototypeStore((s) => s.syncWorkspaceTitles);
+  const activeBotEntrySize = useMemo(
+    () =>
+      effectiveEntrySize(
+        botConfig.appearanceId,
+        botConfig.orbSize,
+        botConfig.petSize,
+        appearancePacks,
+      ),
+    [botConfig.appearanceId, botConfig.orbSize, botConfig.petSize, appearancePacks],
+  );
   const botNeedsYou = useMemo(() => countNeedsYou(botInbox), [botInbox]);
   const botMood = useMemo(
     () =>
@@ -206,6 +219,10 @@ export function AgentPane({
     if (mobile) return;
     return subscribeBotStorageSync();
   }, [mobile]);
+  useEffect(() => {
+    if (mobile || !isTauri()) return;
+    void refreshAppearancePacks();
+  }, [mobile, botConfig.includeCodexPets, refreshAppearancePacks]);
   useEffect(() => {
     if (mobile || !isTauri()) return;
     let alive = true;
@@ -616,7 +633,7 @@ export function AgentPane({
               mode="in-app"
               onClose={() => setBotMode(false)}
               onPopOutFloat={() => {
-                void openBotFloatWindow()
+                void openBotFloatWindow(activeBotEntrySize)
                   .then(() => {
                     setBotFloatOpen(true);
                     setBotMode(false);
@@ -977,15 +994,16 @@ export function AgentPane({
                 mode="in-app"
                 mood={botMood}
                 needsYouCount={botNeedsYou}
-                size={botConfig.orbSize}
+                orbSize={botConfig.orbSize}
+                petSize={botConfig.petSize}
                 idleOpacity={botConfig.idleOpacity}
-                skinId={botConfig.skinId}
-                customSkin={botConfig.customSkin}
+                appearanceId={botConfig.appearanceId}
+                appearancePacks={appearancePacks}
                 position={orbPosition}
                 onPositionChange={setOrbPosition}
                 onResetPosition={resetOrbPosition}
                 onPopOutFloat={() => {
-                  void openBotFloatWindow()
+                  void openBotFloatWindow(activeBotEntrySize)
                     .then(() => setBotFloatOpen(true))
                     .catch(report);
                 }}
@@ -994,7 +1012,9 @@ export function AgentPane({
                   setSettingsEvolutionTab("bot");
                   setSettings("evolution");
                 }}
-                onSelectSkin={(skinId) => updateBotConfig({ skinId })}
+                onSelectAppearance={(appearanceId) =>
+                  updateBotConfig({ appearanceId })
+                }
                 onOpen={() => setBotMode(true)}
               />
             )}

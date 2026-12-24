@@ -21,6 +21,12 @@ export {
   appDbNotepadSave,
   appDbUiLoadAll,
   appDbUiSet,
+  botAppearanceDelete,
+  botAppearanceImportImage,
+  botAppearanceImportPetDir,
+  type BotAppearancePack,
+  botAppearancesDir,
+  botAppearancesList,
   closeBotFloatWindow,
   codevInstallStamp,
   type DbColumnInfo,
@@ -36,6 +42,7 @@ export {
   openSettingsWindow,
   popupBotOrbMenu,
   setBotFloatExpanded,
+  setBotFloatOrbSize,
   setWindowMaterial,
 } from "./app";
 export {

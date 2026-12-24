@@ -1,7 +1,8 @@
 import { create } from "zustand";
+import { botAppearancesList, isTauri, type BotAppearancePack } from "@/shared/ipc";
 import { sortSessionsNaturally, type SessionManualAnchors } from "../sidebarOrder";
 import { isBusy, type SessionSummary, type SessionView, type Workspace } from "../types";
-import { DEFAULT_CUSTOM_SKIN, type BotOrbSkinId, type CustomOrbSkinConfig } from "./skins";
+import { DEFAULT_APPEARANCE_ID } from "./appearance";
 import type {
   BlackboardEntry,
   BlackboardEntryKind,
@@ -43,10 +44,11 @@ export const DEFAULT_RUNTIME_PROTOCOL_NOTE = `<codev-bot protocol="v1">
 export const DEFAULT_BOT_CONFIG: BotConfig = {
   enabled: true,
   orbVisible: true,
+  appearanceId: DEFAULT_APPEARANCE_ID,
   orbSize: 30,
+  petSize: 48,
   idleOpacity: 0.78,
-  skinId: "stellar-core",
-  customSkin: { ...DEFAULT_CUSTOM_SKIN },
+  includeCodexPets: true,
   chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
   projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
   runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
@@ -73,6 +75,8 @@ interface PersistedBotState {
 }
 
 export interface BotPrototypeState extends Omit<PersistedBotState, "version"> {
+  appearancePacks: BotAppearancePack[];
+  refreshAppearancePacks: () => Promise<BotAppearancePack[]>;
   bindChief: (input: {
     workspaceId: string;
     sessionId: string;
@@ -119,8 +123,7 @@ export interface BotPrototypeState extends Omit<PersistedBotState, "version"> {
   setActiveTab: (tab: BotWorkspaceTab) => void;
   setOrbPosition: (pos: BotOrbPosition) => void;
   resetOrbPosition: () => void;
-  updateBotConfig: (patch: Partial<Omit<BotConfig, "customSkin">>) => void;
-  updateCustomSkin: (patch: Partial<CustomOrbSkinConfig>) => void;
+  updateBotConfig: (patch: Partial<BotConfig>) => void;
   resetBotPrompts: () => void;
   hydrateFromStorage: () => void;
   resetPrototype: () => void;
@@ -129,6 +132,11 @@ export interface BotPrototypeState extends Omit<PersistedBotState, "version"> {
 export function clampOrbSize(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.orbSize;
   return Math.max(26, Math.min(36, Math.round(size)));
+}
+
+export function clampPetSize(size: number): number {
+  if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.petSize;
+  return Math.max(32, Math.min(72, Math.round(size)));
 }
 
 export function clampIdleOpacity(opacity: number): number {
@@ -222,6 +230,20 @@ export function sortSessionsWithBotsPinned<
   );
 }
 
+/** One-time migration: downgrade the old v1 demo alert so stale localStorage boots serene. */
+export function migrateLegacySeedInbox(inbox: InboxItem[]): InboxItem[] {
+  return inbox.map((item) => {
+    if (
+      item.id === "inbox-seed-1" &&
+      item.title === "确认 Stage 0 悬浮球与独立视口交互手感" &&
+      item.severity === "needs_you"
+    ) {
+      return { ...item, severity: "fyi" };
+    }
+    return item;
+  });
+}
+
 function makeSeedState(): Omit<PersistedBotState, "version"> {
   const now = Date.now();
   const min = 60_000;
@@ -244,13 +266,12 @@ function makeSeedState(): Omit<PersistedBotState, "version"> {
         authorBotId: "bot:demo-project",
         authorName: "示例项目-bot",
         kind: "milestone",
-        content: "已完成单球互斥、星核微质感悬浮球与「无限进化 → Bot 管家」配置页。",
+        content: "已升级三层 Bot 外观（内置极简 / 上传图片动图 / 兼容 Codex Pets 桌宠包）。",
         status: "active",
         createdAt: now - 14 * min,
         updatedAt: now - 14 * min,
       },
     ],
-    // Seed strictly FYI so initial startup stays serene with zero red alert badge.
     inbox: [
       {
         id: "inbox-seed-1",
@@ -278,57 +299,34 @@ function makeSeedState(): Omit<PersistedBotState, "version"> {
     activeBotId: CHIEF_BOT_ID,
     activeTab: "chat",
     orbPosition: { ...DEFAULT_ORB_POSITION },
-    botConfig: {
-      ...DEFAULT_BOT_CONFIG,
-      customSkin: { ...DEFAULT_CUSTOM_SKIN },
-    },
+    botConfig: { ...DEFAULT_BOT_CONFIG },
   };
 }
 
 function normalizeBotConfig(raw: unknown): BotConfig {
-  const input = (raw && typeof raw === "object" ? raw : {}) as Partial<BotConfig>;
-  const validSkins: BotOrbSkinId[] = [
-    "stellar-core",
-    "obsidian-ring",
-    "glass-prism",
-    "minimal-dot",
-    "custom",
-  ];
-  const skinId = validSkins.includes(input.skinId as BotOrbSkinId)
-    ? (input.skinId as BotOrbSkinId)
-    : DEFAULT_BOT_CONFIG.skinId;
-  const customInput = (
-    input.customSkin && typeof input.customSkin === "object"
-      ? input.customSkin
-      : {}
-  ) as Partial<CustomOrbSkinConfig>;
+  const input = (raw && typeof raw === "object" ? raw : {}) as Partial<BotConfig> & {
+    skinId?: string;
+  };
+  let appearanceId = DEFAULT_APPEARANCE_ID as string;
+  if (typeof input.appearanceId === "string" && input.appearanceId.trim()) {
+    appearanceId = input.appearanceId.trim();
+  } else if (input.skinId === "minimal-dot") {
+    appearanceId = "builtin:minimal-dot";
+  }
   return {
     enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_BOT_CONFIG.enabled,
     orbVisible:
       typeof input.orbVisible === "boolean" ? input.orbVisible : DEFAULT_BOT_CONFIG.orbVisible,
+    appearanceId,
     orbSize: clampOrbSize(typeof input.orbSize === "number" ? input.orbSize : DEFAULT_BOT_CONFIG.orbSize),
+    petSize: clampPetSize(typeof input.petSize === "number" ? input.petSize : DEFAULT_BOT_CONFIG.petSize),
     idleOpacity: clampIdleOpacity(
       typeof input.idleOpacity === "number" ? input.idleOpacity : DEFAULT_BOT_CONFIG.idleOpacity,
     ),
-    skinId,
-    customSkin: {
-      accentColor:
-        typeof customInput.accentColor === "string" && customInput.accentColor.trim()
-          ? customInput.accentColor.trim()
-          : DEFAULT_CUSTOM_SKIN.accentColor,
-      ringColor:
-        typeof customInput.ringColor === "string" && customInput.ringColor.trim()
-          ? customInput.ringColor.trim()
-          : DEFAULT_CUSTOM_SKIN.ringColor,
-      surfaceColor:
-        typeof customInput.surfaceColor === "string" && customInput.surfaceColor.trim()
-          ? customInput.surfaceColor.trim()
-          : DEFAULT_CUSTOM_SKIN.surfaceColor,
-      customSvg:
-        typeof customInput.customSvg === "string"
-          ? customInput.customSvg
-          : DEFAULT_CUSTOM_SKIN.customSvg,
-    },
+    includeCodexPets:
+      typeof input.includeCodexPets === "boolean"
+        ? input.includeCodexPets
+        : DEFAULT_BOT_CONFIG.includeCodexPets,
     chiefSoulTemplate:
       typeof input.chiefSoulTemplate === "string"
         ? input.chiefSoulTemplate
@@ -360,10 +358,13 @@ function readPersistedState(): Omit<PersistedBotState, "version"> {
     const parsed = JSON.parse(raw) as Partial<PersistedBotState> | null;
     if (!parsed || parsed.version !== 1) return makeSeedState();
     const seed = makeSeedState();
+    const inbox = Array.isArray(parsed.inbox)
+      ? migrateLegacySeedInbox(parsed.inbox)
+      : seed.inbox;
     return {
       bots: parsed.bots && typeof parsed.bots === "object" ? parsed.bots : seed.bots,
       blackboard: Array.isArray(parsed.blackboard) ? parsed.blackboard : seed.blackboard,
-      inbox: Array.isArray(parsed.inbox) ? parsed.inbox : seed.inbox,
+      inbox,
       messages: Array.isArray(parsed.messages) ? parsed.messages : seed.messages,
       activeBotId:
         typeof parsed.activeBotId === "string" || parsed.activeBotId === null
@@ -438,6 +439,18 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
 
   return {
     ...readPersistedState(),
+    appearancePacks: [],
+
+    refreshAppearancePacks: async () => {
+      if (!isTauri()) return [];
+      try {
+        const packs = await botAppearancesList(get().botConfig.includeCodexPets);
+        set({ appearancePacks: packs });
+        return packs;
+      } catch {
+        return get().appearancePacks;
+      }
+    },
 
     bindChief: ({ workspaceId, sessionId, displayName }) => {
       const now = Date.now();
@@ -744,7 +757,7 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
         severity: "needs_you",
         kind: "decision",
         title: "模拟审批：是否允许子代理同步更新文档索引？",
-        summary: "用于预览悬浮球克制的琥珀色 Needs you 呼吸环与角标提示效果。",
+        summary: "用于预览悬浮入口克制的琥珀色 Needs you 提示效果。",
         options: ["批准执行", "暂缓"],
         status: "open",
         createdAt: Date.now(),
@@ -835,18 +848,12 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
           ...patch,
           orbSize:
             patch.orbSize !== undefined ? clampOrbSize(patch.orbSize) : s.botConfig.orbSize,
+          petSize:
+            patch.petSize !== undefined ? clampPetSize(patch.petSize) : s.botConfig.petSize,
           idleOpacity:
             patch.idleOpacity !== undefined
               ? clampIdleOpacity(patch.idleOpacity)
               : s.botConfig.idleOpacity,
-        },
-      })),
-    updateCustomSkin: (patch) =>
-      commit((s) => ({
-        botConfig: {
-          ...s.botConfig,
-          skinId: "custom",
-          customSkin: { ...s.botConfig.customSkin, ...patch },
         },
       })),
     resetBotPrompts: () =>

@@ -1,7 +1,3 @@
-import type { BotOrbSkinId, CustomOrbSkinConfig } from "./skins";
-
-export type { BotOrbSkinId, CustomOrbSkinConfig };
-
 export type BotRole = "chief" | "project";
 
 export type BotAvatarKey =
@@ -30,10 +26,11 @@ export interface BotBinding {
 export interface BotConfig {
   enabled: boolean;
   orbVisible: boolean;
+  appearanceId: string;
   orbSize: number;
+  petSize: number;
   idleOpacity: number;
-  skinId: BotOrbSkinId;
-  customSkin: CustomOrbSkinConfig;
+  includeCodexPets: boolean;
   chiefSoulTemplate: string;
   projectSoulTemplate: string;
   runtimeProtocolNote: string;

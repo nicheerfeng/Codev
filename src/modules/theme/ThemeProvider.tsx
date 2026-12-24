@@ -136,10 +136,16 @@ export function ThemeProvider({
   useEffect(() => {
     if (effectiveId === DEFAULT_THEME_ID) {
       clearTheme();
+      if (!manageWindowMaterial) {
+        delete document.documentElement.dataset.themeMaterial;
+      }
       return;
     }
     applyTheme(activeTheme, resolvedMode);
-  }, [effectiveId, activeTheme, resolvedMode]);
+    if (!manageWindowMaterial) {
+      delete document.documentElement.dataset.themeMaterial;
+    }
+  }, [effectiveId, activeTheme, resolvedMode, manageWindowMaterial]);
 
   useEffect(() => {
     const root = document.documentElement;

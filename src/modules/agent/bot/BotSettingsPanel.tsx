@@ -1,25 +1,35 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  botAppearanceDelete,
+  botAppearanceImportImage,
+  botAppearanceImportPetDir,
+  botAppearancesDir,
   closeBotFloatWindow,
   isTauri,
   openBotFloatWindow,
+  setBotFloatOrbSize,
 } from "@/shared/ipc";
 import {
   SettingCard,
   SettingRow,
-  SettingSectionHeader,
   writeClipboardText,
 } from "@/shared/ui-primitives";
-import { BotOrb } from "./BotOrb";
 import {
-  BOT_ORB_SKINS,
-  DEFAULT_CUSTOM_SKIN,
-} from "./skins";
+  BUILTIN_APPEARANCES,
+  effectiveEntrySize,
+  isBuiltinAppearance,
+} from "./appearance";
+import { BotOrb } from "./BotOrb";
 import { useBotPrototypeStore } from "./store";
 import type { BotOrbMood } from "./types";
 
@@ -29,20 +39,109 @@ const PREVIEW_MOODS: ReadonlyArray<readonly [BotOrbMood, string]> = [
   ["alert", "待拍板"],
 ];
 
+type PromptKey = "protocol" | "chief" | "project";
+
 export function BotSettingsPanel({
   botFloatOpen = false,
 }: {
   botFloatOpen?: boolean;
 }) {
   const botConfig = useBotPrototypeStore((s) => s.botConfig);
+  const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
+  const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
   const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
-  const updateCustomSkin = useBotPrototypeStore((s) => s.updateCustomSkin);
   const resetBotPrompts = useBotPrototypeStore((s) => s.resetBotPrompts);
   const resetOrbPosition = useBotPrototypeStore((s) => s.resetOrbPosition);
+
+  const [tuningOpen, setTuningOpen] = useState(false);
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  const [openPromptKey, setOpenPromptKey] = useState<PromptKey | null>(null);
   const [previewMood, setPreviewMood] = useState<BotOrbMood>("idle");
-  const [studioOpen, setStudioOpen] = useState(
-    botConfig.skinId === "custom",
-  );
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void refreshAppearancePacks();
+  }, [botConfig.includeCodexPets, refreshAppearancePacks]);
+
+  const selectAppearance = (id: string) => {
+    updateBotConfig({ appearanceId: id });
+    if (isTauri()) {
+      const size = effectiveEntrySize(
+        id,
+        botConfig.orbSize,
+        botConfig.petSize,
+        appearancePacks,
+      );
+      void setBotFloatOrbSize(size).catch(() => {});
+    }
+  };
+
+  const handleUploadImage = async () => {
+    if (!isTauri()) return;
+    const selected = await openDialog({
+      title: "选择 Bot 外观图片（PNG / WebP / GIF / SVG）",
+      multiple: false,
+      directory: false,
+      filters: [
+        {
+          name: "图片 / 动图",
+          extensions: ["png", "webp", "gif", "jpg", "jpeg", "svg"],
+        },
+      ],
+    });
+    if (typeof selected !== "string" || !selected) return;
+    try {
+      const pack = await botAppearanceImportImage(selected);
+      await refreshAppearancePacks();
+      updateBotConfig({ appearanceId: pack.id });
+      void setBotFloatOrbSize(botConfig.petSize).catch(() => {});
+      toast.success(`已导入 Bot 外观：${pack.displayName}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleImportPetDir = async () => {
+    if (!isTauri()) return;
+    const selected = await openDialog({
+      title: "选择桌宠包目录（包含 pet.json 与精灵图）",
+      multiple: false,
+      directory: true,
+    });
+    if (typeof selected !== "string" || !selected) return;
+    try {
+      const pack = await botAppearanceImportPetDir(selected);
+      await refreshAppearancePacks();
+      updateBotConfig({ appearanceId: pack.id });
+      void setBotFloatOrbSize(botConfig.petSize).catch(() => {});
+      toast.success(`已导入桌宠包：${pack.displayName}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeletePack = async (packId: string, name: string) => {
+    try {
+      await botAppearanceDelete(packId);
+      if (botConfig.appearanceId === packId) {
+        updateBotConfig({ appearanceId: "builtin:stellar-core" });
+      }
+      await refreshAppearancePacks();
+      toast.success(`已移除外观：${name}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleOpenAppearanceDir = async () => {
+    if (!isTauri()) return;
+    try {
+      const dir = await botAppearancesDir();
+      await revealItemInDir(dir);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const copyText = (text: string, label: string) => {
     void writeClipboardText(text)
@@ -50,36 +149,180 @@ export function BotSettingsPanel({
       .catch(() => toast.error("复制失败"));
   };
 
+  const isCustomMedia = !isBuiltinAppearance(botConfig.appearanceId) &&
+    appearancePacks.some((p) => p.id === botConfig.appearanceId);
+  const activeEntrySize = effectiveEntrySize(
+    botConfig.appearanceId,
+    botConfig.orbSize,
+    botConfig.petSize,
+    appearancePacks,
+  );
+
+  const promptItems: Array<{
+    key: PromptKey;
+    title: string;
+    hint: string;
+    value: string;
+    onChange: (val: string) => void;
+  }> = [
+    {
+      key: "protocol",
+      title: "运行时 <codev-bot> 协议声明",
+      hint: "零唤醒白板、多 @ 单跳扇出、免回协议与注意力分级",
+      value: botConfig.runtimeProtocolNote,
+      onChange: (runtimeProtocolNote) => updateBotConfig({ runtimeProtocolNote }),
+    },
+    {
+      key: "chief",
+      title: "总管家 SOUL.md 模板",
+      hint: "<appData>/bots/chief/SOUL.md",
+      value: botConfig.chiefSoulTemplate,
+      onChange: (chiefSoulTemplate) => updateBotConfig({ chiefSoulTemplate }),
+    },
+    {
+      key: "project",
+      title: "项目 Bot SOUL.md 模板",
+      hint: "<workspace>/.agents/.codev/bot/SOUL.md",
+      value: botConfig.projectSoulTemplate,
+      onChange: (projectSoulTemplate) => updateBotConfig({ projectSoulTemplate }),
+    },
+  ];
+
   return (
-    <section className="space-y-5">
-      <div className="space-y-2.5">
-        <SettingSectionHeader
-          title="机制总控与单球互斥"
-          description="全系统任意时刻只存在 1 个悬浮球：弹出桌面悬浮球时主窗口内球自动隐藏。"
+    <section className="space-y-3">
+      {/* Primary card: strictly 3 concise rows visible by default */}
+      <SettingCard>
+        <SettingRow
+          htmlFor="bot-enabled-switch"
+          title="启用 Bot 管家"
+          description="关闭后隐藏入口与绑定菜单，关闭桌面悬浮窗，不注入提示词。"
+          control={
+            <Switch
+              id="bot-enabled-switch"
+              checked={botConfig.enabled}
+              onCheckedChange={(enabled) => {
+                updateBotConfig({ enabled });
+                if (!enabled && isTauri()) {
+                  void closeBotFloatWindow().catch(() => {});
+                }
+              }}
+            />
+          }
         />
-        <SettingCard>
-          <SettingRow
-            htmlFor="bot-enabled-switch"
-            title="启用 Bot 管家机制"
-            description="关闭后隐藏悬浮球、关闭桌面悬浮窗，并停止相关提示词与绑定入口注入。"
-            control={
-              <Switch
-                id="bot-enabled-switch"
-                checked={botConfig.enabled}
-                onCheckedChange={(enabled) => {
-                  updateBotConfig({ enabled });
-                  if (!enabled && isTauri()) {
-                    void closeBotFloatWindow().catch(() => {});
-                  }
-                }}
-              />
-            }
-          />
-          <SettingRow
-            htmlFor="bot-orb-visible-switch"
-            title="显示悬浮球"
-            description="隐藏后仍可通过设置重新唤出，已绑定的 Bot 会话不会丢失。"
-            control={
+
+        <SettingRow
+          title="Bot 外观"
+          description="支持极简图标、透明图片/GIF，或导入 Codex Pets 桌宠包（pet.json + 精灵图）。"
+          control={
+            isTauri() ? (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void handleUploadImage()}
+                >
+                  上传图片…
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void handleImportPetDir()}
+                >
+                  导入桌宠包…
+                </Button>
+              </div>
+            ) : undefined
+          }
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {BUILTIN_APPEARANCES.map((preset) => {
+              const active = botConfig.appearanceId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  title={preset.description}
+                  onClick={() => selectAppearance(preset.id)}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
+                    active
+                      ? "border-primary/60 bg-accent text-foreground font-medium"
+                      : "border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+            {appearancePacks.map((pack) => {
+              const active = botConfig.appearanceId === pack.id;
+              return (
+                <span
+                  key={pack.id}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                    active
+                      ? "border-primary/60 bg-accent text-foreground font-medium"
+                      : "border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => selectAppearance(pack.id)}
+                    title={pack.description ?? pack.assetPath}
+                    className="max-w-32 truncate"
+                  >
+                    {pack.displayName}
+                  </button>
+                  <span className="rounded bg-muted px-1 text-[9px] leading-3.5 text-muted-foreground">
+                    {pack.source === "codex"
+                      ? "Codex"
+                      : pack.kind === "sprite"
+                        ? "桌宠"
+                        : "图片"}
+                  </span>
+                  {pack.source === "managed" && (
+                    <button
+                      type="button"
+                      aria-label={`删除 ${pack.displayName}`}
+                      onClick={() => void handleDeletePack(pack.id, pack.displayName)}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} size={11} />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          htmlFor="bot-orb-visible-switch"
+          title="悬浮入口"
+          description={
+            botFloatOpen
+              ? "当前在独立桌面悬浮（主窗口入口已自动互斥隐藏）。"
+              : "任意时刻只显示 1 个悬浮入口。"
+          }
+          control={
+            <div className="flex items-center gap-2">
+              {isTauri() && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={!botConfig.enabled || !botConfig.orbVisible}
+                  onClick={() => {
+                    const action = botFloatOpen
+                      ? closeBotFloatWindow()
+                      : openBotFloatWindow(activeEntrySize);
+                    void action.catch((err) => toast.error(String(err)));
+                  }}
+                >
+                  {botFloatOpen ? "收回主窗口" : "弹出桌面悬浮"}
+                </Button>
+              )}
               <Switch
                 id="bot-orb-visible-switch"
                 disabled={!botConfig.enabled}
@@ -91,69 +334,54 @@ export function BotSettingsPanel({
                   }
                 }}
               />
-            }
-          />
-          <SettingRow
-            title="悬浮位置与桌面模式"
-            description={
-              botFloatOpen
-                ? "当前处于独立桌面悬浮球模式（主窗口内球已自动互斥隐藏）。"
-                : "当前处于主窗口应用内单球模式。"
-            }
-            control={
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => {
-                    resetOrbPosition();
-                    toast.success("已重置悬浮球默认位置");
-                  }}
-                >
-                  重置位置
-                </Button>
-                {isTauri() && (
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    disabled={!botConfig.enabled || !botConfig.orbVisible}
-                    onClick={() => {
-                      const action = botFloatOpen
-                        ? closeBotFloatWindow()
-                        : openBotFloatWindow();
-                      void action.catch((err) => toast.error(String(err)));
-                    }}
-                  >
-                    {botFloatOpen ? "收回主窗口" : "弹出桌面悬浮球"}
-                  </Button>
-                )}
-              </div>
-            }
-          />
-        </SettingCard>
-      </div>
-
-      <div className="space-y-2.5">
-        <SettingSectionHeader
-          title="球球外观与自定义开发"
-          description="采用注意力精简原则：默认 30px 低饱和星核细线，空闲静默不打扰。"
+            </div>
+          }
         />
-        <SettingCard>
-          <SettingRow
-            title="实时交互预览"
-            description="移动鼠标体验微视差高光与轨道加速；点击右侧切换三态视觉。"
-            control={
+      </SettingCard>
+
+      {/* Collapsible section 1: appearance fine-tuning (collapsed by default) */}
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
+        <button
+          type="button"
+          aria-expanded={tuningOpen}
+          onClick={() => setTuningOpen((v) => !v)}
+          className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:bg-accent/35"
+        >
+          <HugeiconsIcon
+            icon={tuningOpen ? ArrowDown01Icon : ArrowRight01Icon}
+            size={13}
+            className="text-muted-foreground"
+          />
+          <span className="font-medium text-foreground">外观微调</span>
+          <span className="ml-auto text-[11px] text-muted-foreground">
+            {activeEntrySize}px · 空闲 {Math.round(botConfig.idleOpacity * 100)}%
+          </span>
+        </button>
+        {tuningOpen && (
+          <div className="space-y-3 border-t border-border/60 p-3">
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-background/60 px-4 py-3">
+              <div className="flex min-w-16 items-center justify-center">
+                <BotOrb
+                  mode="preview"
+                  mood={previewMood}
+                  needsYouCount={previewMood === "alert" ? 1 : 0}
+                  orbSize={botConfig.orbSize}
+                  petSize={botConfig.petSize}
+                  idleOpacity={botConfig.idleOpacity}
+                  appearanceId={botConfig.appearanceId}
+                  appearancePacks={appearancePacks}
+                  onOpen={() => {}}
+                />
+              </div>
               <div className="flex items-center gap-1">
                 {PREVIEW_MOODS.map(([mood, label]) => (
                   <button
                     key={mood}
                     type="button"
                     onClick={() => setPreviewMood(mood)}
-                    className={`rounded-md px-2 py-1 text-[11px] transition-colors ${
+                    className={`rounded-md px-2 py-1 text-[11px] ${
                       previewMood === mood
-                        ? "bg-accent text-accent-foreground font-medium"
+                        ? "bg-accent font-medium text-foreground"
                         : "text-muted-foreground hover:bg-muted"
                     }`}
                   >
@@ -161,323 +389,192 @@ export function BotSettingsPanel({
                   </button>
                 ))}
               </div>
-            }
-          >
-            <div className="flex h-20 items-center justify-center gap-8 rounded-lg border border-border/60 bg-background/70">
-              <BotOrb
-                mode="preview"
-                mood={previewMood}
-                needsYouCount={previewMood === "alert" ? 1 : 0}
-                size={botConfig.orbSize}
-                idleOpacity={botConfig.idleOpacity}
-                skinId={botConfig.skinId}
-                customSkin={botConfig.customSkin}
-                onOpen={() => {}}
+            </div>
+
+            <SettingCard>
+              <SettingRow
+                htmlFor="bot-size-range"
+                title={isCustomMedia ? "桌宠 / 图片尺寸" : "极简图标尺寸"}
+                control={
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="bot-size-range"
+                      type="range"
+                      min={isCustomMedia ? 32 : 26}
+                      max={isCustomMedia ? 72 : 36}
+                      step={1}
+                      value={isCustomMedia ? botConfig.petSize : botConfig.orbSize}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        updateBotConfig(
+                          isCustomMedia ? { petSize: val } : { orbSize: val },
+                        );
+                        if (isTauri()) {
+                          void setBotFloatOrbSize(val).catch(() => {});
+                        }
+                      }}
+                      className="w-28 accent-primary"
+                    />
+                    <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
+                      {isCustomMedia ? botConfig.petSize : botConfig.orbSize}px
+                    </span>
+                  </div>
+                }
               />
-              <div className="text-[11px] leading-relaxed text-muted-foreground">
-                <div>
-                  当前样式：
-                  <span className="text-foreground">
-                    {BOT_ORB_SKINS.find((s) => s.id === botConfig.skinId)?.label}
-                  </span>
-                </div>
-                <div>
-                  尺寸 <span className="font-mono">{botConfig.orbSize}px</span> ·
-                  空闲不透明度{" "}
-                  <span className="font-mono">
-                    {Math.round(botConfig.idleOpacity * 100)}%
-                  </span>
-                </div>
-              </div>
-            </div>
-          </SettingRow>
-
-          <SettingRow
-            title="预设样式"
-            description="选择内置极简几何风格，或切换到「自定义开发」编写专属 SVG。"
-          >
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-              {BOT_ORB_SKINS.map((preset) => {
-                const active = botConfig.skinId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    title={preset.description}
-                    onClick={() => {
-                      updateBotConfig({ skinId: preset.id });
-                      if (preset.id === "custom") setStudioOpen(true);
-                    }}
-                    className={`rounded-md border px-2 py-1.5 text-center text-[11px] transition-colors ${
-                      active
-                        ? "border-primary/60 bg-accent text-foreground font-medium"
-                        : "border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-          </SettingRow>
-
-          <SettingRow
-            htmlFor="bot-orb-size-range"
-            title="悬浮球尺寸"
-            description="默认 30px（精致不挡正文与按钮），范围 26–36px。"
-            control={
-              <div className="flex items-center gap-2">
-                <input
-                  id="bot-orb-size-range"
-                  type="range"
-                  min={26}
-                  max={36}
-                  step={1}
-                  value={botConfig.orbSize}
-                  onChange={(e) =>
-                    updateBotConfig({ orbSize: Number(e.target.value) })
-                  }
-                  className="w-28 accent-primary"
-                />
-                <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
-                  {botConfig.orbSize}px
-                </span>
-              </div>
-            }
-          />
-
-          <SettingRow
-            htmlFor="bot-orb-opacity-range"
-            title="空闲不透明度"
-            description="无任务且无待拍板时降低视觉存在感，悬停自动恢复 100%。"
-            control={
-              <div className="flex items-center gap-2">
-                <input
-                  id="bot-orb-opacity-range"
-                  type="range"
-                  min={35}
-                  max={100}
-                  step={1}
-                  value={Math.round(botConfig.idleOpacity * 100)}
-                  onChange={(e) =>
-                    updateBotConfig({
-                      idleOpacity: Number(e.target.value) / 100,
-                    })
-                  }
-                  className="w-28 accent-primary"
-                />
-                <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
-                  {Math.round(botConfig.idleOpacity * 100)}%
-                </span>
-              </div>
-            }
-          />
-
-          <SettingRow
-            title="自定义皮肤开发参数"
-            description="可自由调整中心色、轨道色、表面底色，以及 viewBox 24×24 内嵌 SVG 片段。"
-            control={
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setStudioOpen((v) => !v)}
-                >
-                  {studioOpen ? "收起" : "展开"}
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    updateCustomSkin({ ...DEFAULT_CUSTOM_SKIN });
-                    toast.success("已重置自定义皮肤参数");
-                  }}
-                >
-                  恢复默认
-                </Button>
-              </div>
-            }
-          >
-            {studioOpen && (
-              <div className="space-y-2.5 rounded-lg border border-border/60 bg-background/50 p-3">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <label className="space-y-1 text-[11px] text-muted-foreground">
-                    <span>图标强调色</span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={botConfig.customSkin.accentColor}
-                        onChange={(e) =>
-                          updateCustomSkin({ accentColor: e.target.value })
-                        }
-                        className="h-7 w-7 cursor-pointer rounded border border-border bg-transparent p-0.5"
-                      />
-                      <Input
-                        value={botConfig.customSkin.accentColor}
-                        onChange={(e) =>
-                          updateCustomSkin({ accentColor: e.target.value })
-                        }
-                        className="h-7 font-mono text-[11px]!"
-                      />
-                    </div>
-                  </label>
-                  <label className="space-y-1 text-[11px] text-muted-foreground">
-                    <span>轨道环颜色</span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={botConfig.customSkin.ringColor}
-                        onChange={(e) =>
-                          updateCustomSkin({ ringColor: e.target.value })
-                        }
-                        className="h-7 w-7 cursor-pointer rounded border border-border bg-transparent p-0.5"
-                      />
-                      <Input
-                        value={botConfig.customSkin.ringColor}
-                        onChange={(e) =>
-                          updateCustomSkin({ ringColor: e.target.value })
-                        }
-                        className="h-7 font-mono text-[11px]!"
-                      />
-                    </div>
-                  </label>
-                  <label className="space-y-1 text-[11px] text-muted-foreground">
-                    <span>球体底色</span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={botConfig.customSkin.surfaceColor}
-                        onChange={(e) =>
-                          updateCustomSkin({ surfaceColor: e.target.value })
-                        }
-                        className="h-7 w-7 cursor-pointer rounded border border-border bg-transparent p-0.5"
-                      />
-                      <Input
-                        value={botConfig.customSkin.surfaceColor}
-                        onChange={(e) =>
-                          updateCustomSkin({ surfaceColor: e.target.value })
-                        }
-                        className="h-7 font-mono text-[11px]!"
-                      />
-                    </div>
-                  </label>
-                </div>
-                <label className="block space-y-1 text-[11px] text-muted-foreground">
-                  <span>内嵌 SVG 片段（自动清洗 script / 事件属性，支持 currentColor）</span>
-                  <Textarea
-                    rows={4}
-                    value={botConfig.customSkin.customSvg}
-                    onChange={(e) =>
-                      updateCustomSkin({ customSvg: e.target.value })
+              <SettingRow
+                htmlFor="bot-idle-opacity"
+                title="空闲不透明度"
+                control={
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="bot-idle-opacity"
+                      type="range"
+                      min={35}
+                      max={100}
+                      step={1}
+                      value={Math.round(botConfig.idleOpacity * 100)}
+                      onChange={(e) =>
+                        updateBotConfig({
+                          idleOpacity: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="w-28 accent-primary"
+                    />
+                    <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
+                      {Math.round(botConfig.idleOpacity * 100)}%
+                    </span>
+                  </div>
+                }
+              />
+              <SettingRow
+                htmlFor="bot-codex-pets-switch"
+                title="自动识别本机 ~/.codex/pets"
+                control={
+                  <Switch
+                    id="bot-codex-pets-switch"
+                    checked={botConfig.includeCodexPets}
+                    onCheckedChange={(includeCodexPets) =>
+                      updateBotConfig({ includeCodexPets })
                     }
-                    className="font-mono text-[11px]!"
                   />
-                </label>
-              </div>
-            )}
-          </SettingRow>
-        </SettingCard>
+                }
+              />
+              <SettingRow
+                title="快捷操作"
+                control={
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        resetOrbPosition();
+                        toast.success("已重置悬浮位置");
+                      }}
+                    >
+                      重置位置
+                    </Button>
+                    {isTauri() && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => void handleOpenAppearanceDir()}
+                      >
+                        打开外观目录
+                      </Button>
+                    )}
+                  </div>
+                }
+              />
+            </SettingCard>
+          </div>
+        )}
       </div>
 
-      <div className="space-y-2.5">
-        <SettingSectionHeader
-          title="提示词与防死循环协议声明"
-          description="Stage 1 将把下列模板自动初始化到各 Bot Home 的 SOUL.md，并由 Host 动态注入运行时协议。"
-        />
-        <SettingCard>
-          <SettingRow
-            title="运行时 <codev-bot> 协议声明"
-            description="约束零唤醒白板、多 @ 单跳扇出、免回协议与注意力分级。"
-            control={
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={() =>
-                    copyText(botConfig.runtimeProtocolNote, "运行时协议声明")
-                  }
-                >
-                  复制
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    resetBotPrompts();
-                    toast.success("已恢复默认提示词与协议声明");
-                  }}
-                >
-                  恢复全部默认
-                </Button>
-              </div>
-            }
-          >
-            <Textarea
-              rows={5}
-              value={botConfig.runtimeProtocolNote}
-              onChange={(e) =>
-                updateBotConfig({ runtimeProtocolNote: e.target.value })
-              }
-              className="font-mono text-[11px]!"
-            />
-          </SettingRow>
-
-          <SettingRow
-            title="总管家 SOUL.md 模板"
-            description="默认路径：<appData>/bots/chief/SOUL.md"
-            control={
+      {/* Collapsible section 2: prompts & protocol declarations (collapsed by default) */}
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
+        <button
+          type="button"
+          aria-expanded={promptsOpen}
+          onClick={() => setPromptsOpen((v) => !v)}
+          className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:bg-accent/35"
+        >
+          <HugeiconsIcon
+            icon={promptsOpen ? ArrowDown01Icon : ArrowRight01Icon}
+            size={13}
+            className="text-muted-foreground"
+          />
+          <span className="font-medium text-foreground">提示词与协议声明</span>
+          <span className="ml-auto text-[11px] text-muted-foreground">
+            3 项（SOUL.md / &lt;codev-bot&gt;）
+          </span>
+        </button>
+        {promptsOpen && (
+          <div className="space-y-2 border-t border-border/60 p-3">
+            <div className="flex justify-end">
               <Button
                 type="button"
                 size="xs"
                 variant="ghost"
-                onClick={() =>
-                  copyText(botConfig.chiefSoulTemplate, "总管家模板")
-                }
+                onClick={() => {
+                  resetBotPrompts();
+                  toast.success("已恢复默认提示词与协议");
+                }}
               >
-                复制
+                恢复全部默认
               </Button>
-            }
-          >
-            <Textarea
-              rows={5}
-              value={botConfig.chiefSoulTemplate}
-              onChange={(e) =>
-                updateBotConfig({ chiefSoulTemplate: e.target.value })
-              }
-              className="font-mono text-[11px]!"
-            />
-          </SettingRow>
-
-          <SettingRow
-            title="项目 Bot SOUL.md 模板"
-            description="默认路径：<workspace>/.agents/.codev/bot/SOUL.md"
-            control={
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() =>
-                  copyText(botConfig.projectSoulTemplate, "项目 Bot 模板")
-                }
-              >
-                复制
-              </Button>
-            }
-          >
-            <Textarea
-              rows={5}
-              value={botConfig.projectSoulTemplate}
-              onChange={(e) =>
-                updateBotConfig({ projectSoulTemplate: e.target.value })
-              }
-              className="font-mono text-[11px]!"
-            />
-          </SettingRow>
-        </SettingCard>
+            </div>
+            {promptItems.map((item) => {
+              const expanded = openPromptKey === item.key;
+              return (
+                <div
+                  key={item.key}
+                  className="overflow-hidden rounded-lg border border-border/60 bg-background/50"
+                >
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() =>
+                      setOpenPromptKey(expanded ? null : item.key)
+                    }
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11.5px] hover:bg-accent/35"
+                  >
+                    <HugeiconsIcon
+                      icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
+                      size={12}
+                      className="text-muted-foreground"
+                    />
+                    <span className="font-medium text-foreground">{item.title}</span>
+                    <span className="ml-auto truncate text-[10px] text-muted-foreground">
+                      {item.hint}
+                    </span>
+                  </button>
+                  {expanded && (
+                    <div className="space-y-1.5 border-t border-border/50 p-2.5">
+                      <Textarea
+                        rows={5}
+                        value={item.value}
+                        onChange={(e) => item.onChange(e.target.value)}
+                        className="font-mono text-[11px]!"
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => copyText(item.value, item.title)}
+                        >
+                          复制内容
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );
