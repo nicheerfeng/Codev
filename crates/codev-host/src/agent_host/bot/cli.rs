@@ -1,5 +1,5 @@
 //! CLI entrypoint for `<codev> bot <op>` routed over loopback `/v1/bot`.
-use super::{GUIDE, HANDOFF_GUIDE, ROUTE};
+use super::{CHIEF_REFLECT_GUIDE, DISTILL_GUIDE, GUIDE, HANDOFF_GUIDE, ROUTE};
 use serde::{Deserialize, Serialize};
 use std::{io::Read, time::Duration};
 
@@ -29,6 +29,18 @@ pub fn run_bot_cli() {
         )
     {
         println!("{HANDOFF_GUIDE}");
+        std::process::exit(0);
+    }
+    if rest.first().map(String::as_str) == Some("harvest")
+        && matches!(rest.get(1).map(String::as_str), Some("help" | "--help" | "-h"))
+    {
+        println!("{DISTILL_GUIDE}");
+        std::process::exit(0);
+    }
+    if rest.first().map(String::as_str) == Some("packets")
+        && matches!(rest.get(1).map(String::as_str), Some("help" | "--help" | "-h"))
+    {
+        println!("{CHIEF_REFLECT_GUIDE}");
         std::process::exit(0);
     }
     let stdin_content = if rest.iter().any(|arg| arg == "--stdin-json") {

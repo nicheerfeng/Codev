@@ -87,6 +87,14 @@ export type BlackboardRow = { id: string, authorActorId: string, authorName: str
 
 export type FreedomInboxRow = { id: string, actorId: string, actorName: string, sessionId: string | null, requestId: string | null, severity: string, kind: string, title: string, summary: string, optionsJson: string | null, status: string, answer: string | null, createdAt: number, resolvedAt: number | null, };
 
+export type BotDocSnapshotRow = { id: string, actorId: string, workspaceId: string, docKind: string, filePath: string, content: string, contentHash: string, triggerReason: string, createdAt: number, };
+
+export type BotDocSearchHit = { snapshotId: string, actorId: string, workspaceId: string, docKind: string, filePath: string, snippet: string, createdAt: number, };
+
+export type BotHarvestPacketRow = { id: string, actorId: string, workspaceId: string, projectName: string, windowStart: string, windowEnd: string, payloadJson: string, status: string, createdAt: number, digestedAt: number | null, };
+
+export type SnapshotCaptureResult = { actorId: string, triggerReason: string, savedKinds: Array<string>, skippedKinds: Array<string>, };
+
 export type VcsCounts = { staged: number, modified: number, untracked: number, conflicted: number, };
 
 export type VcsEntry = { path: string, indexStatus: string, worktreeStatus: string, staged: boolean, unstaged: boolean, untracked: boolean, conflicted: boolean, renameFrom?: string, };
@@ -356,6 +364,11 @@ export const HOST_OPS = {
   botInboxAnswer: "bot.inbox.answer",
   botInboxDismiss: "bot.inbox.dismiss",
   botDigest: "bot.digest",
+  botDocSnapshotList: "bot.doc_snapshot.list",
+  botDocSnapshotCapture: "bot.doc_snapshot.capture",
+  botDocSnapshotRestore: "bot.doc_snapshot.restore",
+  botMemorySearch: "bot.memory.search",
+  botPacketList: "bot.packet.list",
   cronSnapshot: "cron.snapshot",
   cronSettingsSet: "cron.settings.set",
   cronPause: "cron.pause",

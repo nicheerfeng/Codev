@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
@@ -9,14 +9,18 @@ import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleI
 import PauseIcon from "@hugeicons/core-free-icons/PauseIcon";
 import PlayIcon from "@hugeicons/core-free-icons/PlayIcon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { confirmDialog } from "@/lib/confirmDialog";
 import {
   agentClient,
+  type BotDocSnapshotRow,
   HOST_OPS,
   type HostOperation,
   type ScheduleRow,
+  type SnapshotCaptureResult,
 } from "@/shared/host-rpc";
 import type { BotHealthStatus } from "./botHealth";
 import type { BotActorConfig, BotBinding, BotConfig } from "./types";
@@ -99,6 +103,7 @@ export function BotInspectorDrawer({
   onUpdateBotActorConfig,
   onHandoff,
   onOpenDoc,
+  onStartDistill,
   onRefreshCron,
 }: {
   open: boolean;
@@ -112,10 +117,83 @@ export function BotInspectorDrawer({
   botCronJobs: ScheduleRow[];
   onUpdateBotActorConfig: (patch: Partial<BotActorConfig>) => void;
   onHandoff: () => void;
-  onOpenDoc?: (which: "soul" | "memory") => void;
+  onOpenDoc?: (which: "soul" | "memory" | "project_map") => void;
+  onStartDistill?: () => void;
   onRefreshCron: () => void;
 }) {
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [snapshots, setSnapshots] = useState<BotDocSnapshotRow[]>([]);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+
+  const loadSnapshots = useCallback(async () => {
+    if (!activeBot) {
+      setSnapshots([]);
+      return;
+    }
+    try {
+      const res = await agentClient.request<{ snapshots: BotDocSnapshotRow[] }>(
+        HOST_OPS.botDocSnapshotList,
+        { actorId: activeBot.id },
+      );
+      setSnapshots(res.snapshots ?? []);
+    } catch {
+      setSnapshots([]);
+    }
+  }, [activeBot]);
+
+  useEffect(() => {
+    if (!open) return;
+    void loadSnapshots();
+  }, [open, loadSnapshots]);
+
+  const handleCaptureSnapshot = async () => {
+    if (!activeBot) return;
+    setSnapshotBusy(true);
+    try {
+      const res = await agentClient.request<SnapshotCaptureResult>(
+        HOST_OPS.botDocSnapshotCapture,
+        { actorId: activeBot.id, reason: "manual" },
+      );
+      await loadSnapshots();
+      if (res.savedKinds.length > 0) {
+        toast.success(`已备份：${res.savedKinds.join(" / ")}`);
+      } else {
+        toast.info("当前文档与最新快照一致，无需重复备份");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
+  const handleRestoreSnapshot = async (snap: BotDocSnapshotRow) => {
+    if (!activeBot) return;
+    const label =
+      snap.docKind === "soul"
+        ? "SOUL.md"
+        : snap.docKind === "memory"
+          ? "MEMORY.md"
+          : "PROJECT-MAP.md";
+    const ok = await confirmDialog(
+      `确定将 ${label} 恢复为 ${formatNextRun(snap.createdAt)} 的备份吗？（恢复前会自动备份当前版本）`,
+      { title: "恢复文档快照", kind: "warning" },
+    );
+    if (!ok) return;
+    setSnapshotBusy(true);
+    try {
+      await agentClient.request(HOST_OPS.botDocSnapshotRestore, {
+        actorId: activeBot.id,
+        snapshotId: snap.id,
+      });
+      await loadSnapshots();
+      toast.success(`已恢复 ${label}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -251,31 +329,109 @@ export function BotInspectorDrawer({
             )}
           </section>
 
-          {activeBot && onOpenDoc && (
+          {activeBot && (onOpenDoc || onStartDistill) && (
             <section className="space-y-2 border-t border-border/60 pt-3">
-              <div className="text-[10.5px] font-medium text-muted-foreground">
-                人设与记忆
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-medium text-muted-foreground">
+                  人设、记忆与项目地图
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={snapshotBusy}
+                  className="h-5 px-1.5 text-[10px] text-muted-foreground"
+                  onClick={() => void handleCaptureSnapshot()}
+                >
+                  立即备份
+                </Button>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              {onOpenDoc && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className="justify-start gap-1 px-2"
+                    onClick={() => onOpenDoc("soul")}
+                  >
+                    <HugeiconsIcon icon={File01Icon} size={11} />
+                    <span className="truncate">SOUL</span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className="justify-start gap-1 px-2"
+                    onClick={() => onOpenDoc("memory")}
+                  >
+                    <HugeiconsIcon icon={File01Icon} size={11} />
+                    <span className="truncate">MEMORY</span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className="justify-start gap-1 px-2"
+                    onClick={() => onOpenDoc("project_map")}
+                  >
+                    <HugeiconsIcon icon={File01Icon} size={11} />
+                    <span className="truncate">MAP</span>
+                  </Button>
+                </div>
+              )}
+              {onStartDistill && (
                 <Button
                   variant="outline"
                   size="xs"
-                  className="justify-start gap-1.5"
-                  onClick={() => onOpenDoc("soul")}
+                  className="w-full gap-1.5"
+                  onClick={onStartDistill}
                 >
-                  <HugeiconsIcon icon={File01Icon} size={12} />
-                  <span>SOUL.md</span>
+                  <HugeiconsIcon icon={SparklesIcon} size={12} />
+                  <span>
+                    {activeBot.role === "chief"
+                      ? "总管家收菜与跨项目复盘"
+                      : "采集历史并蒸馏项目认知"}
+                  </span>
                 </Button>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  className="justify-start gap-1.5"
-                  onClick={() => onOpenDoc("memory")}
-                >
-                  <HugeiconsIcon icon={File01Icon} size={12} />
-                  <span>MEMORY.md</span>
-                </Button>
-              </div>
+              )}
+              {snapshots.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <div className="text-[10px] text-muted-foreground">
+                    最近自动备份（每文档最多保留 3 份）
+                  </div>
+                  <div className="space-y-1">
+                    {snapshots.slice(0, 6).map((snap) => {
+                      const docLabel =
+                        snap.docKind === "soul"
+                          ? "SOUL"
+                          : snap.docKind === "memory"
+                            ? "MEMORY"
+                            : "MAP";
+                      return (
+                        <div
+                          key={snap.id}
+                          className="flex items-center justify-between gap-1.5 rounded-md border border-border/60 bg-card/40 px-2 py-1 text-[10px]"
+                        >
+                          <div className="min-w-0 truncate">
+                            <span className="font-medium text-foreground">{docLabel}</span>
+                            <span className="ml-1.5 text-muted-foreground">
+                              {formatNextRun(snap.createdAt)}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={snapshotBusy}
+                            className="h-5 shrink-0 px-1.5 text-[10px]"
+                            onClick={() => void handleRestoreSnapshot(snap)}
+                          >
+                            恢复
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </section>
           )}
 

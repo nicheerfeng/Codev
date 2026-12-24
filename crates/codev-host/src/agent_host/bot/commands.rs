@@ -8,7 +8,10 @@ use crate::agent_host::{
     coordinator::Host,
     protocol::{new_id, now_ms, text, Command, Principal},
 };
-use codev_db::bot::{self, BotActorRow, FreedomInboxRow};
+use codev_db::{
+    bot::{self, BotActorRow, FreedomInboxRow},
+    bot_knowledge,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -309,10 +312,21 @@ impl Host {
                     .find(|a| a.id == actor_id)
                     .ok_or("Bot 不存在")?;
                 let (soul, memory) = self.ensure_bot_home_files(&actor).await?;
+                let project_map = std::path::PathBuf::from(&actor.home_dir).join("PROJECT-MAP.md");
+                if !tokio::fs::try_exists(&project_map).await.unwrap_or(false)
+                    && text(payload, "ensureProjectMap") == "true"
+                {
+                    let init_map = format!(
+                        "# PROJECT-MAP.md — {}\n\n> 只记录核心子系统边界、高频热点、绝对禁区/不变量与改动波及面（控制在 150 行内，不列全仓文件清单）。\n",
+                        actor.display_name
+                    );
+                    let _ = tokio::fs::write(&project_map, init_map).await;
+                }
                 Ok(json!({
                     "homeDir": actor.home_dir,
                     "soulPath": crate::agent_host::metadata::display_path(&soul),
                     "memoryPath": crate::agent_host::metadata::display_path(&memory),
+                    "projectMapPath": crate::agent_host::metadata::display_path(&project_map),
                 }))
             }
             "bot.fanout" => {
@@ -657,6 +671,80 @@ impl Host {
                 self.emit_bot_changed();
                 Ok(inbox_row_to_json(resolved))
             }
+            "bot.doc_snapshot.list" => {
+                let actor_id = text(payload, "actorId");
+                if actor_id.is_empty() {
+                    return Err("缺少 actorId".into());
+                }
+                let doc_kind = payload
+                    .get("docKind")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let rows =
+                    super::snapshots::list_actor_doc_snapshots(self, &actor_id, doc_kind).await?;
+                Ok(json!({ "snapshots": rows }))
+            }
+            "bot.doc_snapshot.capture" => {
+                self.require_device_write(principal)?;
+                let actor_id = text(payload, "actorId");
+                let actor = self
+                    .list_bot_actors()?
+                    .into_iter()
+                    .find(|a| a.id == actor_id)
+                    .ok_or("Bot 不存在")?;
+                let reason = payload
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("manual");
+                let res = super::snapshots::snapshot_actor_docs(self, &actor, reason).await?;
+                Ok(json!(res))
+            }
+            "bot.doc_snapshot.restore" => {
+                self.require_device_write(principal)?;
+                let actor_id = text(payload, "actorId");
+                let snapshot_id = text(payload, "snapshotId");
+                if actor_id.is_empty() || snapshot_id.is_empty() {
+                    return Err("缺少 actorId 或 snapshotId".into());
+                }
+                let actor = self
+                    .list_bot_actors()?
+                    .into_iter()
+                    .find(|a| a.id == actor_id)
+                    .ok_or("Bot 不存在")?;
+                let restored =
+                    super::snapshots::restore_actor_doc_snapshot(self, &actor, &snapshot_id)
+                        .await?;
+                Ok(json!({ "restored": restored }))
+            }
+            "bot.memory.search" => {
+                let query = text(payload, "query");
+                let actor_id = payload
+                    .get("actorId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_string);
+                let limit = payload
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(20) as usize;
+                let hits =
+                    super::snapshots::search_bot_docs(self, &query, actor_id, limit).await?;
+                Ok(json!({ "hits": hits }))
+            }
+            "bot.packet.list" => {
+                let status = payload
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let limit = payload
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(30) as usize;
+                let rows = self.app_db.with_conn(|conn| {
+                    bot_knowledge::list_harvest_packets(conn, status.as_deref(), limit)
+                })?;
+                Ok(json!({ "packets": rows }))
+            }
             "bot.digest" => {
                 self.require_device_write(principal)?;
                 let actors = self.list_bot_actors().unwrap_or_default();
@@ -667,6 +755,11 @@ impl Host {
                     .unwrap_or_default();
                 let active_count = entries.iter().filter(|e| e.status == "active").count();
                 let flagged_count = entries.iter().filter(|e| e.status == "flagged").count();
+                let pending_packets = self
+                    .app_db
+                    .with_conn(|conn| bot_knowledge::list_harvest_packets(conn, Some("pending"), 50))
+                    .unwrap_or_default();
+                let pending_packet_count = pending_packets.len();
                 let chief_name = actors
                     .iter()
                     .find(|a| a.role == "chief")
@@ -683,9 +776,11 @@ impl Host {
                     request_id: None,
                     severity: if flagged_count > 0 { "needs_you" } else { "fyi" }.into(),
                     kind: "digest".into(),
-                    title: format!("总管家收菜摘要：{project_count} 个项目 Bot · {flagged_count} 条待治理"),
+                    title: format!(
+                        "总管家收菜摘要：{project_count} 个项目 Bot · {pending_packet_count} 份待消化上供 · {flagged_count} 条待治理"
+                    ),
                     summary: format!(
-                        "当前共享白板有效条目 {active_count} 条，待治理标记 {flagged_count} 条。常规汇报已静默聚合，不唤醒任何子代理。"
+                        "当前共享白板有效条目 {active_count} 条，待治理标记 {flagged_count} 条，待消化跨项目特征包 {pending_packet_count} 份。常规汇报已静默聚合，不唤醒任何子代理。"
                     ),
                     options_json: if flagged_count > 0 {
                         Some(json!(["立即治理白板", "稍后处理"]).to_string())

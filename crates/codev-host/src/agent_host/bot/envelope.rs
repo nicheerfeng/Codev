@@ -126,6 +126,14 @@ impl Host {
             ));
         }
 
+        let project_map_path = Path::new(&actor.home_dir).join("PROJECT-MAP.md");
+        if tokio::fs::try_exists(&project_map_path).await.unwrap_or(false) {
+            let map_display = metadata::display_path(&project_map_path);
+            block.push_str(&format!(
+                "- PROJECT-MAP.md（结构边界与波及面，按需读取）：{map_display}\n"
+            ));
+        }
+
         if actor.role == "chief" && flagged_board > 0 {
             block.push_str(&format!(
                 "- 共享白板：{active_board} 条有效，{flagged_board} 条待治理（需要时运行 \"{exe}\" bot board read）\n"

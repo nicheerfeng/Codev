@@ -92,6 +92,8 @@ fn table_category(name: &str) -> &'static str {
         | "host_preferences"
         | "agent_actors"
         | "bot_blackboard"
+        | "bot_doc_snapshots"
+        | "bot_harvest_packets"
         | "freedom_inbox"
         | "schedules" => "agent",
         "agent_usage_records" | "agent_usage_cursors" => "usage",

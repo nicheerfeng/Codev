@@ -142,9 +142,13 @@ export function mapInboxRow(row: Record<string, unknown>): InboxItem {
     sessionId: typeof row.sessionId === "string" ? row.sessionId : undefined,
     requestId: typeof row.requestId === "string" ? row.requestId : undefined,
     severity: row.severity === "needs_you" ? "needs_you" : "fyi",
-    kind: (["approval", "decision", "handoff", "digest"].includes(String(row.kind))
-      ? String(row.kind)
-      : "digest") as InboxItem["kind"],
+    kind: (
+      ["approval", "decision", "handoff", "digest", "transfer", "mirror", "growth"].includes(
+        String(row.kind),
+      )
+        ? String(row.kind)
+        : "digest"
+    ) as InboxItem["kind"],
     title: String(row.title ?? ""),
     summary: String(row.summary ?? ""),
     options: Array.isArray(row.options)

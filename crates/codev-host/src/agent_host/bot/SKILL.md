@@ -19,5 +19,10 @@
 - `"<codev>" bot board resolve <entryId>` — （仅总管家）标记白板条目已解决。
 - `"<codev>" bot board purge <entryId>` — （仅总管家）清理归档白板条目。
 - `"<codev>" bot report --title "..." --summary "..."` — 单向上供摘要至 Freedom 信息箱（FYI，免回）。
-- `"<codev>" bot inbox post --severity needs_you|fyi --kind decision|digest|handoff --title "..." --summary "..."` — 投递卡片至 Freedom 信息箱。
+- `"<codev>" bot report --packet-json [--stdin-json]` — 单向上供结构化 `HarvestPacket` 至总管家收菜队列（零唤醒，免回）。
+- `"<codev>" bot harvest [--days 90] [--max-commits 200] [--no-chats]` — 自动备份三件套（最多 3 份）并采样 Git 热点、返工提交与会话纠偏证据。
+- `"<codev>" bot snapshot list|capture|restore <id>` — 查看、手动触发或一键恢复 `SOUL`/`MEMORY`/`PROJECT-MAP` 的最近 3 份快照。
+- `"<codev>" bot memory search "<关键词>" [--all]` — 对最新快照执行简单 SQL 搜索（`--all` 仅总管家可跨项目搜索）。
+- `"<codev>" bot packets list [--status pending] | digest <id...>` — （仅总管家）拉取待消化上供包并标记已消化。
+- `"<codev>" bot inbox post --severity needs_you|fyi --kind decision|digest|handoff|transfer|mirror|growth --title "..." --summary "..."` — 投递卡片至 Freedom 信息箱。
 - `"<codev>" bot handoff save --content "..."` — （交接回合可用，支持 `--stdin-json`）保存结构化交接摘要供下一段新对话继承。

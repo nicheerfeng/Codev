@@ -5,6 +5,8 @@ mod dispatch;
 mod envelope;
 pub(super) mod handoff;
 mod handoff_summary;
+mod harvest;
+pub(super) mod snapshots;
 
 pub use cli::run_bot_cli;
 pub(super) use dispatch::routes;
@@ -31,6 +33,8 @@ use tokio::sync::Notify;
 pub(super) const ROUTE: &str = "/v1/bot";
 pub(super) const GUIDE: &str = include_str!("SKILL.md");
 pub(super) const HANDOFF_GUIDE: &str = include_str!("HANDOFF_SKILL.md");
+pub(super) const DISTILL_GUIDE: &str = include_str!("skills/DISTILL_SKILL.md");
+pub(super) const CHIEF_REFLECT_GUIDE: &str = include_str!("skills/CHIEF_REFLECT_SKILL.md");
 pub(super) const PREFERENCE_KEY: &str = "botSteward";
 const PENDING_HANDOFFS_PREF_KEY: &str = "botPendingHandoffs";
 pub const CHIEF_ACTOR_ID: &str = "bot:chief";
@@ -278,6 +282,10 @@ impl Host {
         tokio::fs::create_dir_all(home.join("memory"))
             .await
             .map_err(|e| e.to_string())?;
+        if actor.role == "chief" {
+            let _ = tokio::fs::create_dir_all(home.join("playbooks")).await;
+            let _ = tokio::fs::create_dir_all(home.join("growth")).await;
+        }
         let soul_path = home.join("SOUL.md");
         let memory_path = home.join("MEMORY.md");
         if !tokio::fs::try_exists(&soul_path).await.unwrap_or(false) {

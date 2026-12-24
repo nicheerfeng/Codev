@@ -12,7 +12,22 @@ export function BotInboxPanel() {
   const needsYou = inbox.filter((i) => i.severity === "needs_you");
   const fyi = inbox.filter((i) => i.severity === "fyi");
 
-  const renderCard = (item: (typeof inbox)[number]) => (
+  const kindBadge = (kind: (typeof inbox)[number]["kind"]) => {
+    switch (kind) {
+      case "transfer":
+        return { label: "经验迁移", cls: "bg-sky-500/15 text-sky-600 dark:text-sky-300" };
+      case "mirror":
+        return { label: "盲区镜子", cls: "bg-purple-500/15 text-purple-600 dark:text-purple-300" };
+      case "growth":
+        return { label: "成长复盘", cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" };
+      default:
+        return null;
+    }
+  };
+
+  const renderCard = (item: (typeof inbox)[number]) => {
+    const reflectBadge = kindBadge(item.kind);
+    return (
     <article
       key={item.id}
       className={`rounded-lg border p-3 ${
@@ -31,6 +46,11 @@ export function BotInboxPanel() {
         >
           {item.severity === "needs_you" ? "等你拍板" : "FYI 静默"}
         </span>
+        {reflectBadge && (
+          <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${reflectBadge.cls}`}>
+            {reflectBadge.label}
+          </span>
+        )}
         <span className="text-[10px] text-muted-foreground">{item.botName}</span>
         <span className="ml-auto text-[10px] text-muted-foreground">
           {formatShortTime(item.createdAt)}
@@ -78,6 +98,7 @@ export function BotInboxPanel() {
       )}
     </article>
   );
+  };
 
   return (
     <div className="reader-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-3">

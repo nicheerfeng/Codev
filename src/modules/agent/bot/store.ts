@@ -230,7 +230,13 @@ export interface BotStoreState {
   rotateBot: (botId: string, harnessId?: string) => Promise<BotBinding>;
   ensureBotFiles: (
     botId: string,
-  ) => Promise<{ homeDir: string; soulPath: string; memoryPath: string }>;
+    opts?: { ensureProjectMap?: boolean },
+  ) => Promise<{
+    homeDir: string;
+    soulPath: string;
+    memoryPath: string;
+    projectMapPath: string;
+  }>;
 
   postBlackboard: (input: {
     authorBotId: string;
@@ -522,12 +528,16 @@ export const useBotStore = create<BotStoreState>((set, get) => {
       return get().handoffBot(botId, harnessId ? { harnessId } : undefined);
     },
 
-    ensureBotFiles: async (botId) => {
+    ensureBotFiles: async (botId, opts) => {
       return agentClient.request<{
         homeDir: string;
         soulPath: string;
         memoryPath: string;
-      }>(HOST_OPS.botFilesEnsure, { actorId: botId });
+        projectMapPath: string;
+      }>(HOST_OPS.botFilesEnsure, {
+        actorId: botId,
+        ...(opts?.ensureProjectMap ? { ensureProjectMap: "true" } : {}),
+      });
     },
 
     postBlackboard: async ({ authorBotId, kind, content, workspaceId }) => {

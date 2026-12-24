@@ -1,7 +1,12 @@
 //! Loopback HTTP dispatcher for `POST /v1/bot` with hard role enforcement.
 use super::{
-    cli::BotCliEnvelope, inbox_row_to_json, make_blackboard_row, CHIEF_ACTOR_ID, HANDOFF_GUIDE,
-    ROUTE,
+    cli::BotCliEnvelope,
+    harvest::{collect_workspace_harvest, HarvestOptions},
+    inbox_row_to_json, make_blackboard_row,
+    snapshots::{
+        list_actor_doc_snapshots, restore_actor_doc_snapshot, search_bot_docs, snapshot_actor_docs,
+    },
+    CHIEF_ACTOR_ID, CHIEF_REFLECT_GUIDE, DISTILL_GUIDE, HANDOFF_GUIDE, ROUTE,
 };
 use crate::agent_host::{
     cli_bridge::{authorize_loopback_caller, bad, flag_value, forbidden, with_db_async},
@@ -14,7 +19,10 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use codev_db::bot::{self, BotActorRow, FreedomInboxRow};
+use codev_db::{
+    bot::{self, BotActorRow, FreedomInboxRow},
+    bot_knowledge::{self, BotHarvestPacketRow},
+};
 use serde_json::{json, Value};
 use std::{net::SocketAddr, sync::Arc};
 
@@ -147,9 +155,56 @@ async fn dispatch(
             }
         }
         "report" => {
+            if args.iter().any(|a| a == "--packet-json") {
+                let raw_json = flag_value(args, "--packet-json")
+                    .filter(|s| !s.starts_with("--") && !s.trim().is_empty())
+                    .or_else(|| body.stdin_content.clone())
+                    .ok_or_else(|| {
+                        bad("report --packet-json 必须提供 JSON 内容或结合 --stdin-json")
+                    })?;
+                let parsed: Value = serde_json::from_str(&raw_json)
+                    .map_err(|e| bad(format!("HarvestPacket JSON 格式无效：{e}")))?;
+                let project_name = parsed
+                    .get("projectName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&actor.display_name)
+                    .to_string();
+                let window_start = parsed
+                    .get("window")
+                    .and_then(|w| w.get("from"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let window_end = parsed
+                    .get("window")
+                    .and_then(|w| w.get("to"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let packet = BotHarvestPacketRow {
+                    id: format!("pkt-{}", new_id()),
+                    actor_id: actor.id,
+                    workspace_id: actor.workspace_id,
+                    project_name,
+                    window_start,
+                    window_end,
+                    payload_json: raw_json,
+                    status: "pending".into(),
+                    created_at: now_ms() as i64,
+                    digested_at: None,
+                };
+                let packet_out = packet.clone();
+                with_db_async(&host.app_db, move |conn| {
+                    bot_knowledge::insert_harvest_packet(conn, &packet)
+                })
+                .await
+                .map_err(bad)?;
+                host.emit_bot_changed();
+                return Ok(Json(json!({ "packet": packet_out, "wake": false, "noAck": true })));
+            }
             let title = flag_value(args, "--title")
                 .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| bad("report 必须提供 --title"))?;
+                .ok_or_else(|| bad("report 必须提供 --title 或 --packet-json"))?;
             let summary = flag_value(args, "--summary").unwrap_or_default();
             let row = FreedomInboxRow {
                 id: format!("inbox-{}", new_id()),
@@ -173,6 +228,131 @@ async fn dispatch(
             host.emit_bot_changed();
             Ok(Json(json!({ "item": inbox_row_to_json(saved), "noAck": true })))
         }
+        "harvest" => {
+            let rest = if args.len() > 1 { &args[1..] } else { &[] };
+            if matches!(rest.first().map(String::as_str), Some("help" | "--help" | "-h")) {
+                return Ok(Json(json!({ "guide": DISTILL_GUIDE })));
+            }
+            let days = flag_value(rest, "--days")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(90);
+            let max_commits = flag_value(rest, "--max-commits")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(200);
+            let include_chats = !rest.iter().any(|a| a == "--no-chats");
+            let evidence = collect_workspace_harvest(
+                &host,
+                &actor,
+                HarvestOptions {
+                    days,
+                    max_commits,
+                    include_chats,
+                },
+            )
+            .await
+            .map_err(bad)?;
+            Ok(Json(json!(evidence)))
+        }
+        "snapshot" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("list");
+            let rest = if args.len() > 2 { &args[2..] } else { &[] };
+            match sub {
+                "capture" => {
+                    let result = snapshot_actor_docs(&host, &actor, "cli_capture")
+                        .await
+                        .map_err(bad)?;
+                    Ok(Json(json!(result)))
+                }
+                "list" => {
+                    let kind = flag_value(rest, "--kind");
+                    let rows = list_actor_doc_snapshots(&host, &actor.id, kind)
+                        .await
+                        .map_err(bad)?;
+                    Ok(Json(json!({ "snapshots": rows })))
+                }
+                "restore" => {
+                    let snap_id = rest
+                        .first()
+                        .filter(|s| !s.starts_with("--"))
+                        .ok_or_else(|| bad("snapshot restore 必须指定快照 ID"))?;
+                    let restored = restore_actor_doc_snapshot(&host, &actor, snap_id)
+                        .await
+                        .map_err(bad)?;
+                    Ok(Json(json!({ "restored": restored })))
+                }
+                other => Err(bad(format!("未知 snapshot 子命令：{other}（支持 list|capture|restore）"))),
+            }
+        }
+        "memory" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("search");
+            let rest = if args.len() > 2 { &args[2..] } else { &[] };
+            if sub != "search" {
+                return Err(bad("memory 仅支持 search 子命令"));
+            }
+            let search_all = rest.iter().any(|a| a == "--all");
+            if search_all && actor.role != "chief" && actor.id != CHIEF_ACTOR_ID {
+                return Err(forbidden("仅总管家支持 --all 跨项目记忆检索"));
+            }
+            let limit = flag_value(rest, "--limit")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(15);
+            let query = rest
+                .iter()
+                .filter(|a| !a.starts_with("--"))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if query.trim().is_empty() {
+                return Err(bad("memory search 必须提供关键词"));
+            }
+            let scope_actor = if search_all { None } else { Some(actor.id.clone()) };
+            let hits = search_bot_docs(&host, &query, scope_actor, limit)
+                .await
+                .map_err(bad)?;
+            Ok(Json(json!({ "query": query, "hits": hits })))
+        }
+        "packets" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("list");
+            let rest = if args.len() > 2 { &args[2..] } else { &[] };
+            if matches!(sub, "help" | "--help" | "-h") {
+                return Ok(Json(json!({ "guide": CHIEF_REFLECT_GUIDE })));
+            }
+            if actor.role != "chief" && actor.id != CHIEF_ACTOR_ID {
+                return Err(forbidden("仅总管家可读取或消化跨项目上供包"));
+            }
+            match sub {
+                "list" => {
+                    let status = flag_value(rest, "--status");
+                    let limit = flag_value(rest, "--limit")
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .unwrap_or(30);
+                    let rows = with_db_async(&host.app_db, move |conn| {
+                        bot_knowledge::list_harvest_packets(conn, status.as_deref(), limit)
+                    })
+                    .await
+                    .map_err(bad)?;
+                    Ok(Json(json!({ "packets": rows })))
+                }
+                "digest" => {
+                    let ids: Vec<String> = rest
+                        .iter()
+                        .filter(|a| !a.starts_with("--"))
+                        .cloned()
+                        .collect();
+                    if ids.is_empty() {
+                        return Err(bad("packets digest 必须提供至少一个 packet ID"));
+                    }
+                    let count = with_db_async(&host.app_db, move |conn| {
+                        bot_knowledge::mark_harvest_packets_status(conn, &ids, "digested")
+                    })
+                    .await
+                    .map_err(bad)?;
+                    host.emit_bot_changed();
+                    Ok(Json(json!({ "digested": count, "noAck": true })))
+                }
+                other => Err(bad(format!("未知 packets 子命令：{other}（支持 list|digest|help）"))),
+            }
+        }
         "inbox" => {
             let sub = args.get(1).map(String::as_str).unwrap_or("post");
             if sub != "post" {
@@ -187,7 +367,10 @@ async fn dispatch(
                 "fyi"
             };
             let kind = flag_value(args, "--kind").unwrap_or_else(|| "decision".into());
-            let safe_kind = if matches!(kind.as_str(), "approval" | "decision" | "handoff" | "digest") {
+            let safe_kind = if matches!(
+                kind.as_str(),
+                "approval" | "decision" | "handoff" | "digest" | "transfer" | "mirror" | "growth"
+            ) {
                 kind
             } else {
                 "decision".into()
@@ -230,6 +413,8 @@ async fn dispatch(
                 other => Err(bad(format!("未知 handoff 子命令：{other}（支持 help|save）"))),
             }
         }
-        other => Err(bad(format!("未知 bot 子命令：{other}（支持 status|board|report|inbox|handoff）"))),
+        other => Err(bad(format!(
+            "未知 bot 子命令：{other}（支持 status|board|report|harvest|snapshot|memory|packets|inbox|handoff）"
+        ))),
     }
 }

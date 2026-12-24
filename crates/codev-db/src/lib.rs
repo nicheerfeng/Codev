@@ -5,6 +5,7 @@
 //! migrations, ensuring read queries never run DDL or seed writes.
 
 pub mod bot;
+pub mod bot_knowledge;
 pub mod inbox;
 pub mod inspect;
 pub mod mailbox;
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 /// Retain `agent_usage_records` for at most 60 days (matching Unix-second timestamps).
 pub const USAGE_RETENTION_SECS: i64 = 60 * 24 * 60 * 60;
 
@@ -221,6 +222,10 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
         tx.execute_batch(schedules::CREATE_SCHEDULES_SQL)
             .map_err(|e| e.to_string())?;
         ensure_column(&tx, "agent_actors", "config_json", "TEXT NOT NULL DEFAULT '{}'")?;
+    }
+    if current_version < 10 {
+        tx.execute_batch(bot_knowledge::CREATE_BOT_KNOWLEDGE_SQL)
+            .map_err(|e| e.to_string())?;
     }
     prune_expired_usage_records(&tx, current_unix_secs())?;
 

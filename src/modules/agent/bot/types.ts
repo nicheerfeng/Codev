@@ -67,7 +67,14 @@ export interface BlackboardEntry {
 }
 
 export type InboxSeverity = "needs_you" | "fyi";
-export type InboxKind = "approval" | "decision" | "handoff" | "digest";
+export type InboxKind =
+  | "approval"
+  | "decision"
+  | "handoff"
+  | "digest"
+  | "transfer"
+  | "mirror"
+  | "growth";
 export type InboxStatus = "open" | "answered" | "dismissed";
 
 export interface InboxItem {

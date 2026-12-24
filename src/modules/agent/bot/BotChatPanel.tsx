@@ -220,11 +220,35 @@ export function BotChatPanel({
     }
   }, [connection, threadFanouts]);
 
-  const handleOpenBotDoc = async (which: "soul" | "memory") => {
+  const handleOpenBotDoc = async (which: "soul" | "memory" | "project_map") => {
     if (!activeBot || !onOpenFile) return;
     try {
-      const files = await ensureBotFiles(activeBot.id);
-      onOpenFile(which === "soul" ? files.soulPath : files.memoryPath);
+      const files = await ensureBotFiles(activeBot.id, {
+        ensureProjectMap: which === "project_map",
+      });
+      const target =
+        which === "soul"
+          ? files.soulPath
+          : which === "memory"
+            ? files.memoryPath
+            : files.projectMapPath;
+      onOpenFile(target);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleStartDistill = async () => {
+    if (!activeBot) return;
+    const prompt =
+      activeBot.role === "chief"
+        ? "请按总管家跨项目收菜技能（codev bot packets help）执行一次收菜复盘：先备份自身文档，拉取待消化上供包并横向比对，只在有跨项目实证时更新总管家记忆并向 Freedom 信息箱输出精炼反哺卡，最后标记已消化。"
+        : "请按 Bot 认知蒸馏技能（codev bot harvest help）运行一次真源采样（codev bot harvest）：对比 Git 热点、返工记录、历史纠偏与现有文档声明；如有关键边界取舍或文档漂移请先用 3–5 个简短问题与我确认，再极度克制地更新 SOUL.md / MEMORY.md / PROJECT-MAP.md（只记长期高价值变更，忽略细节）。";
+    try {
+      await useAgentStore
+        .getState()
+        .command(HOST_OPS.sessionPrompt, { text: prompt }, activeBot.sessionId);
+      setInspectorOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -417,6 +441,7 @@ export function BotChatPanel({
             );
         }}
         onOpenDoc={onOpenFile ? (which) => void handleOpenBotDoc(which) : undefined}
+        onStartDistill={() => void handleStartDistill()}
         onRefreshCron={loadCronSnapshot}
       />
 

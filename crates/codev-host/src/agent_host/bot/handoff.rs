@@ -163,6 +163,10 @@ impl Host {
             .into_iter()
             .find(|a| a.id == actor_id)
             .ok_or("Bot 不存在")?;
+        // Auto-archive up to 3 rolling snapshots before handoff distillation begins.
+        if let Err(err) = super::snapshots::snapshot_actor_docs(self, &actor, "pre_handoff").await {
+            log::warn!("[agent_host] pre_handoff snapshot skipped ({actor_id}): {err}");
+        }
         let old_session_id = actor.active_session_id.clone();
         lock(&self.bot.auto_handoff_attempted).insert(old_session_id.clone());
 
