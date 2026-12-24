@@ -30,14 +30,14 @@ html[data-bot-float="true"] #bot-root {
 @keyframes bot-orb-alert-halo {
   0%, 100% {
     box-shadow:
-      0 3px 10px rgba(0, 0, 0, 0.34),
+      0 2px 5px rgba(0, 0, 0, 0.28),
       0 0 0 0 rgba(217, 149, 66, 0.36),
       inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
   50% {
     box-shadow:
-      0 4px 12px rgba(0, 0, 0, 0.4),
-      0 0 0 4px rgba(217, 149, 66, 0),
+      0 2px 6px rgba(0, 0, 0, 0.32),
+      0 0 0 3px rgba(217, 149, 66, 0),
       inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
 }
@@ -69,6 +69,7 @@ html[data-bot-float="true"] #bot-root {
   height: var(--bot-orb-size);
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
+  outline: none;
   padding: 0;
   cursor: pointer;
   touch-action: none;
@@ -85,13 +86,21 @@ html[data-bot-float="true"] #bot-root {
       #12151a 100%
     );
   box-shadow:
-    0 3px 10px rgba(0, 0, 0, 0.34),
+    0 2px 5px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.11);
   transition:
     opacity 180ms ease,
     border-color 180ms ease,
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 180ms ease;
+}
+
+.bot-orb-btn:focus-visible {
+  outline: none;
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.28),
+    0 0 0 2px color-mix(in srgb, var(--bot-orb-accent) 55%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 html:not(.dark) .bot-orb-btn {
@@ -105,7 +114,7 @@ html:not(.dark) .bot-orb-btn {
       #e2e8f0 100%
     );
   box-shadow:
-    0 3px 10px rgba(15, 23, 42, 0.14),
+    0 2px 5px rgba(15, 23, 42, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
@@ -116,9 +125,9 @@ html:not(.dark) .bot-orb-btn {
 .bot-orb-btn.is-idle:hover {
   opacity: 1;
   border-color: color-mix(in srgb, var(--bot-orb-accent) 48%, rgba(255, 255, 255, 0.18));
-  transform: translateY(-1px) scale(1.06);
+  transform: scale(1.05);
   box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.38),
+    0 2px 6px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
@@ -169,8 +178,8 @@ html:not(.dark) .bot-orb-btn {
 .bot-orb-btn.is-image-avatar {
   background: #141820;
   box-shadow:
-    0 3px 12px rgba(0, 0, 0, 0.42),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    0 2px 5px rgba(0, 0, 0, 0.32),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 
 .bot-orb-image-clip {
@@ -199,7 +208,7 @@ html:not(.dark) .bot-orb-btn {
   width: calc(100% + 6px);
   height: calc(100% + 6px);
   color: var(--bot-orb-ring);
-  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 45%, transparent));
+  filter: drop-shadow(0 0 2px color-mix(in srgb, currentColor 38%, transparent));
   pointer-events: none;
   transform-origin: center;
   animation: bot-orb-orbit-sweep 16s linear infinite;
@@ -228,6 +237,7 @@ html:not(.dark) .bot-orb-btn {
   width: var(--bot-orb-size);
   height: var(--bot-orb-size);
   border: 0;
+  outline: none;
   padding: 0;
   background: transparent;
   cursor: pointer;
@@ -236,8 +246,12 @@ html:not(.dark) .bot-orb-btn {
   align-items: center;
   justify-content: center;
   user-select: none;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.32));
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.28));
   transition: opacity 180ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bot-pet-btn:focus-visible {
+  outline: none;
 }
 
 .bot-pet-btn.is-idle {
@@ -246,7 +260,7 @@ html:not(.dark) .bot-orb-btn {
 
 .bot-pet-btn:hover {
   opacity: 1;
-  transform: translateY(-1px) scale(1.04);
+  transform: scale(1.04);
 }
 
 .bot-sprite-frame {

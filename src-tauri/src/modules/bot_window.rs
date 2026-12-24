@@ -12,7 +12,7 @@ const BOT_OPEN_FILE_EVENT: &str = "codev:bot-open-file";
 const BOT_JUMP_SESSION_EVENT: &str = "codev:bot-jump-session";
 const OPEN_BOT_SETTINGS_EVENT: &str = "codev:open-bot-settings";
 
-const DEFAULT_ORB_BOX_LOGICAL: f64 = 44.0;
+const DEFAULT_ORB_BOX_LOGICAL: f64 = 54.0;
 const EXPANDED_LOGICAL_W: f64 = 760.0;
 const EXPANDED_LOGICAL_H: f64 = 620.0;
 const EDGE_MARGIN_LOGICAL: f64 = 24.0;
@@ -38,7 +38,7 @@ fn clamp_orb_box(orb_px: f64) -> f64 {
     if !orb_px.is_finite() {
         return DEFAULT_ORB_BOX_LOGICAL;
     }
-    (orb_px + 14.0).clamp(44.0, 96.0)
+    (orb_px + 24.0).clamp(54.0, 108.0)
 }
 
 fn current_orb_box(app: &tauri::AppHandle) -> f64 {
@@ -577,7 +577,15 @@ pub async fn focus_session_in_main_from_bot(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_saved_position_in_monitors;
+    use super::{clamp_orb_box, resolve_saved_position_in_monitors};
+
+    #[test]
+    fn gives_orb_box_safe_shadow_margin() {
+        assert_eq!(clamp_orb_box(30.0), 54.0);
+        assert_eq!(clamp_orb_box(64.0), 88.0);
+        assert_eq!(clamp_orb_box(120.0), 108.0);
+        assert_eq!(clamp_orb_box(f64::NAN), 54.0);
+    }
 
     #[test]
     fn keeps_valid_saved_position_on_secondary_monitor() {

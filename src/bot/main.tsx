@@ -2,7 +2,6 @@ import "../styles/globals.css";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/modules/theme";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import ReactDOM from "react-dom/client";
 import { BotFloatApp } from "./BotFloatApp";
 
@@ -22,11 +21,3 @@ ReactDOM.createRoot(document.getElementById("bot-root") as HTMLElement).render(
     </TooltipProvider>
   </ThemeProvider>,
 );
-
-const showWindow = () => {
-  getCurrentWindow()
-    .show()
-    .catch((e) => console.error("bot-float show failed:", e));
-};
-setTimeout(showWindow, 50);
-setTimeout(showWindow, 400);
