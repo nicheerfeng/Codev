@@ -79,6 +79,9 @@ jobs:
         shell: bash
         run: mkdir -p dist
 
+      - name: Verify TypeScript contracts are up to date
+        run: cargo test -p codev-host --lib contracts_ts_is_up_to_date --locked
+
       - name: cargo check (codev-host standalone)
         run: cargo check -p codev-host --all-targets --locked
 

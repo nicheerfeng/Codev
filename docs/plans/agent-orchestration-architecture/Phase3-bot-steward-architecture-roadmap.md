@@ -237,10 +237,10 @@ sequenceDiagram
 
 | 阶段 | 名称 | 核心交付 | 验收标准（Gate） |
 | --- | --- | --- | --- |
-| **Stage 0** | **交互样式、记事本归位与独立悬浮原型（UI-First）** | ① 将原自由悬浮记事本固定到顶部栏左侧文件树开关图标右侧（全平台常驻 `NotepadHeaderButton`）并清理旧悬浮拖拽代码；② 纯 SVG/CSS 3D 拟物微动效 Bot 球（默认停靠 Agent 视口右下角可拖拽）+ Bot 专属视图壳（总管家 + 项目 Bot 侧栏 + 主对话 + 多 `@` 芯片 + 白板/Freedom 信息箱抽屉 Mock 态）；③ 项目线程右键「绑定为项目 Bot」交互流；④ `bot.html` 独立桌面悬浮窗（`bot-float`：`always_on_top` + `skip_taskbar` + `76×76`↔`760×620` 单窗变形，主窗隐藏时独立存活）原型验证。 | 在 Tauri 隔离开发窗口完成视觉、记事本布局与主窗隐藏后独立悬浮对话手感验收，确认后再动数据库与 Host。 |
-| **Stage 1** | **Bot 绑定、总管家与 SOUL/MEMORY 底座** | ① `codev-db` 迁移 `agent_actors`；② 绑定约束（1:1 上限、自动改名 `<项目名>-bot` 且随项目改名同步 + 支持 `custom_name` 二改、头像、始终置顶、禁止删除）；③ 全局唯一总管家绑定 `chat` 工作区；④ `<workspace>/.agents/.codev/bot/` 与 `<appData>/bots/chief/` 的 `SOUL.md` / `MEMORY.md` 初始化、双阅读器一键打开、冷启动注入与 `--fresh` 换班轮换。 | 绑定/替换/解绑闭环稳定；重启后置顶与防删生效；项目改名同步与二改保护正确；换班保留入口且不丢记忆。 |
-| **Stage 2** | **多 `@` 扇出、共享白板与防乒乓治理** | ① `bot_blackboard` 表与差异化 CLI 技能（项目 Bot `post/read/flag`、总管家 `resolve/purge/compact`）；② 主对话多 `@` 单跳并发扇出 + 并列回复卡；③ 单向免回协议（`report`/`governance`/`terminal: true`）与 `hop_count` 熔断。 | 实测多 `@` 并发与白板纠错零死循环、零多余唤醒；项目 Bot 无法删除他人白板条目。 |
-| **Stage 3** | **Freedom 信息箱 + 手机端联动 + IM 推送** | ① `freedom_inbox` 表、审批/决策卡与合并通知；② `mobile.html` Bot 与 Freedom 信息箱视图 + 弱网队列；③ 可选飞书 / Telegram 本机直连推送与深链回跳；④ 后期按需接入 `memory/*.md` 的 SQLite FTS5 检索。 | 手机端可一键完成审批与收菜；桌面/手机 `/v1/ws` 实时同步一致。 |
+| **Stage 0** | **交互样式、记事本归位与独立悬浮原型（已落地）** | ① 记事本固定到顶部栏；② 独立透明悬浮窗 `bot-float`（`bot.html` + `src/bot/` + `bot_window.rs`）替代早期 DOM 停靠球方案；③ 项目线程右键「绑定为项目 Bot」；④ 三层 Bot 外观（`bot_skins.rs`）。 | 已在 `Twork-bot` 落地。 |
+| **Stage 1** | **Bot 绑定、总管家、SOUL/MEMORY 与自动换班（已落地）** | ① `codev-db` SQLite v7–v9 `agent_actors`（含 `config_json` 每 Bot 交接阈值与心跳间隔）；② 绑定约束、总管家 `chat` 工作区；③ `SOUL.md` / `MEMORY.md` 初始化、冷启动注入与 `bot/handoff.rs` 自动交接换班。 | 已在 `Twork-bot` 落地。 |
+| **Stage 2** | **多 `@` 扇出、共享白板与防乒乓治理（已落地）** | ① `bot_blackboard` 表与差异化 `codev bot` CLI；② 主对话多 `@` 单跳并发扇出 + 并列回复卡；③ 单向免回协议与 `hop_count` 熔断。 | 已在 `Twork-bot` 落地。 |
+| **Stage 3** | **Freedom 信息箱 + 手机端联动（主体已落地）** | ① `freedom_inbox` 表、审批/决策卡与合并通知；② `mobile.html` Bot 与信息箱视图 + 离线队列；③ **后续待办**：SQLite FTS5 记忆索引、飞书/Telegram 本机直连推送、PWA Web Push。 | 桌面/手机核心闭环已落地。 |
 
 ---
 

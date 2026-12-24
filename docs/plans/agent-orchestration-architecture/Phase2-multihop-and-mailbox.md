@@ -76,6 +76,6 @@ queued ──▶ delivering ──▶ accepted (运行器已收，不等同业�
 
 ## 六、Phase 2 验收标准
 
-- [ ] `max_workers = 1` 下父 → 子 → 孙三层嵌套 `wait` 无死锁，取消顶层 `trace_id` 可干净中止整条协作链。
-- [ ] 通过四项邮箱自动化测试：`delivering` 崩溃恢复 `unknown`、`ask/reply` 竞态 CAS、三节点 `ask` 成环报 `WAIT_CYCLE_DETECTED`、同幂等键不同载荷报 `IDEMPOTENCY_CONFLICT`。
-- [ ] 人类必审权限请求无法被父代理回复绕过；跨 Workspace 通信默认关闭且需显式授权。
+- [x] `max_workers = 1` 下父 → 子 → 孙三层嵌套 `wait` 无死锁，取消顶层 `trace_id` 可干净中止整条协作链（`yielding` 槽位让出与级联取消已落地）。
+- [x] 通过四项邮箱自动化测试：`delivering` 崩溃恢复 `unknown`、`ask/reply` 竞态 CAS、三节点 `ask` 成环报 `WAIT_CYCLE_DETECTED`、同幂等键不同载荷报 `IDEMPOTENCY_CONFLICT`。
+- [ ] **剩余待办**：FIFO 公平唤醒队列与取消优先、能力集合交集权限模型、人类必审权限请求防绕过验证。

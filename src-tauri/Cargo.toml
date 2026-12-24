@@ -41,39 +41,37 @@ tauri = { version = "2", features = [
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.10"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
 ring = "0.17"
-base64 = "0.22"
-portable-pty = "0.9"
-dirs = "6"
-log = "0.4"
-ignore = "0.4"
-grep-regex = "0.1"
-grep-searcher = "0.1"
-grep-matcher = "0.1"
-globset = "0.4"
+base64 = { workspace = true }
+portable-pty = { workspace = true }
+dirs = { workspace = true }
+log = { workspace = true }
+ignore = { workspace = true }
+grep-regex = { workspace = true }
+grep-searcher = { workspace = true }
+globset = { workspace = true }
 tauri-plugin-log = "2"
 tauri-plugin-os = "2"
 tauri-plugin-store = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-notification = "2"
-tempfile = "3"
-notify = "8.2.0"
-trash = "5"
-ureq = { version = "2", default-features = false, features = ["tls", "json"] }
-url = "2"
+tempfile = { workspace = true }
+notify = { workspace = true }
+trash = { workspace = true }
+ureq = { workspace = true }
+url = { workspace = true }
 parquet = { version = "60.2", default-features = false, features = ["snap", "flate2", "flate2-zlib-rs", "zstd", "lz4"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "process", "fs", "signal"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+tokio = { workspace = true }
+rusqlite = { workspace = true }
 
 [dev-dependencies]
-proptest = "1"
-tempfile = "3"
+proptest = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -85,23 +83,4 @@ objc2-foundation = { version = "0.3", features = [
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.38"
 windows = { version = "0.61", features = ["Win32_Foundation"] }
-windows-sys = { version = "0.61", features = [
-  "Win32_Foundation",
-  "Win32_Networking_WinHttp",
-  "Win32_Graphics_Dwm",
-  "Win32_Graphics_Gdi",
-  "Win32_UI_HiDpi",
-  "Win32_UI_Input_KeyboardAndMouse",
-  "Win32_System_LibraryLoader",
-  "Win32_Security",
-  "Win32_Security_Credentials",
-  "Win32_Security_Cryptography",
-  "Win32_System_Threading",
-  "Win32_System_Diagnostics_ToolHelp",
-  "Win32_System_Com",
-  "Win32_System_DataExchange",
-  "Win32_System_Memory",
-  "Win32_System_Ole",
-  "Win32_UI_Shell",
-  "Win32_UI_WindowsAndMessaging",
-] }
+windows-sys = { workspace = true }

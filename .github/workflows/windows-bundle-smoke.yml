@@ -30,6 +30,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Windows installers
+        env:
+          CODEV_CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: pnpm tauri build --bundles nsis,msi
 
       - name: Verify installer output
