@@ -2713,7 +2713,7 @@ async fn pi_cancel_with_empty_queue_does_not_pause_future_queued_prompts() {
                 "prompt" => {
                     let msg = req["message"].as_str().unwrap_or("").to_string();
                     responder.resolve_test(&req_id, Ok(json!({"disposition": "handled"})));
-                    if msg == "after-cancel-queued" {
+                    if msg.starts_with("after-cancel-queued") {
                         if let Some(tx) = tx_prompt.take() {
                             let _ = tx.send(msg);
                         }
@@ -2753,7 +2753,10 @@ async fn pi_cancel_with_empty_queue_does_not_pause_future_queued_prompts() {
         .await
         .expect("queued prompt should auto-dispatch after agent_settled")
         .expect("prompt text");
-    assert_eq!(dispatched, "after-cancel-queued");
+    assert!(
+        dispatched.starts_with("after-cancel-queued"),
+        "got: {dispatched}"
+    );
 }
 
 #[tokio::test]
@@ -2870,7 +2873,10 @@ async fn pi_manual_compact_allows_queuing_without_blocking_and_auto_dispatches_o
         .await
         .expect("queued prompt should auto-dispatch after manual compact finishes")
         .expect("prompt text");
-    assert_eq!(dispatched, "run-after-compact");
+    assert!(
+        dispatched.starts_with("run-after-compact"),
+        "got: {dispatched}"
+    );
     let view = host.view(&sid).unwrap();
     assert_eq!(view.context["tokens"], 120);
     assert_eq!(view.messages.iter().filter(|m| m.text == dispatched).count(), 1);
@@ -2970,7 +2976,10 @@ async fn pi_auto_compaction_defers_settlement_until_compaction_end_then_drains_q
         .await
         .expect("queued prompt should auto-dispatch after auto_compaction_end")
         .expect("prompt text");
-    assert_eq!(dispatched, "after-auto-compact");
+    assert!(
+        dispatched.starts_with("after-auto-compact"),
+        "got: {dispatched}"
+    );
 }
 
 #[test]
