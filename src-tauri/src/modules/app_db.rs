@@ -137,7 +137,6 @@ impl AppDb {
 }
 
 #[derive(Default)]
-#[derive(Default)]
 pub struct AppDbState {
     inner: OnceLock<AppDb>,
 }

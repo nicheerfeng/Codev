@@ -142,4 +142,26 @@ mod tests {
         assert!(has_flag(&args, "--all"));
         assert!(!has_flag(&args, "--force"));
     }
+
+    #[test]
+    fn authorize_loopback_caller_rejects_non_loopback_and_missing_bearer() {
+        let dir = tempfile::TempDir::new().expect("tmp");
+        let host = Host::open(dir.path().join("host"), dir.path().join("web")).expect("open host");
+        let headers = HeaderMap::new();
+        let remote_peer: SocketAddr = "192.168.1.42:12345".parse().unwrap();
+        let err = authorize_loopback_caller(&host, remote_peer, &headers)
+            .err()
+            .expect("must reject non-loopback");
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+
+        let local_peer: SocketAddr = "127.0.0.1:12345".parse().unwrap();
+        let err2 = authorize_loopback_caller(&host, local_peer, &headers)
+            .err()
+            .expect("must reject missing bearer");
+        assert_eq!(err2.0, StatusCode::FORBIDDEN);
+
+        let (st, msg) = bad("invalid");
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert_eq!(msg, "invalid");
+    }
 }

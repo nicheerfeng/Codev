@@ -421,7 +421,7 @@ mod tests {
         assert!(errors.is_empty());
         let pi_rust_found: Vec<_> = found
             .into_iter()
-            .filter(|(_, binding)| super::driver::driver_for(&binding.harness_id).is_managed_pi())
+            .filter(|(_, binding)| crate::agent_host::driver::driver_for(&binding.harness_id).is_managed_pi())
             .collect();
         assert_eq!(pi_rust_found.len(), 1);
         let (found_cwd, binding) = &pi_rust_found[0];
