@@ -66,11 +66,18 @@ type Skill = {
   source?: string;
   description?: string;
 };
+export type ComposerBotOption = {
+  id: string;
+  label: string;
+  description?: string;
+  roleLabel: string;
+};
+
 type Invocation = {
   token: string;
   label: string;
   description?: string;
-  group: "命令" | "技能" | "线程";
+  group: "命令" | "技能" | "线程" | "Bot";
   source: string;
   local?: "compact" | "fork";
 };
@@ -108,7 +115,19 @@ const EMPTY: Draft = {
   localCommand: null,
 };
 
-export function AgentComposer({ session }: { session: SessionView }) {
+export function AgentComposer({
+  session,
+  compact = false,
+  botMentions,
+  onInterceptSend,
+  placeholderOverride,
+}: {
+  session: SessionView;
+  compact?: boolean;
+  botMentions?: ComposerBotOption[];
+  onInterceptSend?: (text: string) => Promise<boolean>;
+  placeholderOverride?: string;
+}) {
   const draft = useAgentStore((s) => s.drafts[session.id] ?? EMPTY);
   const connected = useAgentStore((s) => s.connection === "connected");
   const mobile = useAgentStore((s) => s.mobile);
@@ -418,8 +437,27 @@ export function AgentComposer({ session }: { session: SessionView }) {
       local: "fork",
     });
   }
+  const botMatches: Invocation[] =
+    pickingThread && botMentions?.length
+      ? botMentions
+          .filter((bot) =>
+            `${bot.label} ${bot.description ?? ""} ${bot.roleLabel}`
+              .toLowerCase()
+              .includes(trigger.query.toLowerCase()),
+          )
+          .map((bot) => ({
+            token: `@${bot.label}`,
+            label: bot.label,
+            description: bot.description,
+            group: "Bot" as const,
+            source: bot.roleLabel,
+          }))
+      : [];
   const matches: Invocation[] = pickingThread && sessions && workspaces
-    ? referenceChoices(session, sessions, workspaces, draft.sessionRefs ?? [], trigger.query, allWorkspaces)
+    ? [
+        ...botMatches,
+        ...referenceChoices(session, sessions, workspaces, draft.sessionRefs ?? [], trigger.query, allWorkspaces),
+      ]
     : trigger
     ? entries
         .filter((entry) => trigger.prefix === "/" || entry.group === "技能")
@@ -434,7 +472,16 @@ export function AgentComposer({ session }: { session: SessionView }) {
     if (!trigger || (entry.local && busy)) return;
     let before = draft.text.slice(0, trigger.start);
     const after = draft.text.slice(trigger.end);
-    if (entry.group === "线程") {
+    if (entry.group === "Bot") {
+      const inserted = `@${entry.label} `;
+      const text = `${before}${inserted}${after.replace(/^\s+/u, "")}`;
+      update({ text });
+      const caret = before.length + inserted.length;
+      requestAnimationFrame(() => {
+        input.current?.focus();
+        input.current?.setSelectionRange(caret, caret);
+      });
+    } else if (entry.group === "线程") {
       if ((draft.sessionRefs?.length ?? 0) >= 8) {
         setSendError("每条消息最多引用 8 个线程");
         return;
@@ -623,6 +670,30 @@ export function AgentComposer({ session }: { session: SessionView }) {
       return;
     }
     const finalText = withAttachmentPrompt(original.text, original.files);
+    if (
+      onInterceptSend &&
+      !original.images.length &&
+      !original.files.length &&
+      !draft.sessionRefs?.length
+    ) {
+      setSending(true);
+      try {
+        if (await onInterceptSend(finalText)) {
+          recordPrompt(original.text);
+          setTrigger(null);
+          setPasteNotice(null);
+          if (useAgentStore.getState().drafts[session.id] === draft)
+            update({ ...EMPTY, localCommand: null });
+          input.current?.focus();
+          return;
+        }
+      } catch (error) {
+        setSendError(error instanceof Error ? error.message : String(error));
+        return;
+      } finally {
+        setSending(false);
+      }
+    }
     setSending(true);
     const steerNow =
       busy && !starting && (steer || liveSteerAwaitingBackground);
@@ -665,7 +736,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
       ? "加入发送队列"
       : "发送";
   return (
-    <footer className="agent-composer-wrap">
+    <footer className={compact ? "agent-composer-wrap agent-composer-compact" : "agent-composer-wrap"}>
       {notice && (
         <div
           data-testid="agent-composer-notice"
@@ -978,13 +1049,14 @@ export function AgentComposer({ session }: { session: SessionView }) {
           skills={[]}
           aria-label="给当前代理发送任务"
           placeholder={
-            session.readOnly
+            placeholderOverride ??
+            (session.readOnly
               ? "这份原生历史当前只读"
               : session.instanceId
                 ? "输入任务，@ 引用线程，/ 查看命令与技能…"
-                : "输入任务，@ 引用线程，发送时连接代理…"
+                : "输入任务，@ 引用线程，发送时连接代理…")
           }
-          className="agent-prompt reader-scrollbar min-h-24 rounded-none border-0! bg-transparent! px-3 py-3 text-[13px]! shadow-none! outline-none! ring-0! focus-visible:border-0! focus-visible:ring-0! [field-sizing:fixed]"
+          className="agent-prompt reader-scrollbar rounded-none border-0! bg-transparent! px-3 py-3 text-[13px]! shadow-none! outline-none! ring-0! focus-visible:border-0! focus-visible:ring-0! [field-sizing:fixed]"
           value={draft.text}
           disabled={session.readOnly || !connected}
           onChange={(e) => {
@@ -1131,16 +1203,20 @@ export function AgentComposer({ session }: { session: SessionView }) {
                     onMouseEnter={() => setMenuIndex(index)}
                     onClick={() => chooseInvocation(entry)}
                   >
-                    <span className="agent-invocation-name max-w-[55%] truncate" title={entry.label}>{entry.label}</span>
+                    <span className="agent-invocation-name max-w-[55%] truncate" title={entry.label}>
+                      {entry.group === "Bot" ? `@${entry.label}` : entry.label}
+                    </span>
                     <span className="agent-invocation-description">
                       {entry.description}
                     </span>
                     <span className="agent-invocation-source">
                       {entry.local
                         ? "Codev"
-                        : entry.group === "技能"
-                          ? `${entry.source} · 技能`
-                          : entry.source}
+                        : entry.group === "Bot"
+                          ? `Bot · ${entry.source}`
+                          : entry.group === "技能"
+                            ? `${entry.source} · 技能`
+                            : entry.source}
                     </span>
                   </button>
                 ))
@@ -1422,7 +1498,7 @@ export function AgentComposer({ session }: { session: SessionView }) {
           )}
         </div>
       </div>
-      {!chatMode && (
+      {!chatMode && !compact && (
         <BranchDropdown
           cwd={cwd}
           harnessId={session.harnessId}

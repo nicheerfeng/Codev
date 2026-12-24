@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { AgentComposer, type ComposerBotOption } from "../AgentComposer";
 import { useAgentStore } from "../store";
 import { stripBotInjectedTags } from "../sessionReferences";
 import { isBusy } from "../types";
 import { BotAvatar } from "./BotAvatar";
+import { BotFallbackComposer } from "./BotFallbackComposer";
 import { FanOutRunCard } from "./BotFanOutRunCard";
 import { CHIEF_BOT_ID, parseBotMentions, useBotPrototypeStore } from "./store";
 import type { BotBinding } from "./types";
@@ -33,7 +34,6 @@ export function BotChatPanel({
   const sendFanOut = useBotPrototypeStore((s) => s.sendFanOut);
   const fanoutRuns = useBotPrototypeStore((s) => s.fanoutRuns);
   const pendingCount = useBotPrototypeStore((s) => s.pendingActions.length);
-  const enqueuePendingAction = useBotPrototypeStore((s) => s.enqueuePendingAction);
 
   const connection = useAgentStore((s) => s.connection);
   const activeView = useAgentStore((s) =>
@@ -43,13 +43,8 @@ export function BotChatPanel({
     activeBot ? s.sessions[activeBot.sessionId] : undefined,
   );
 
-  const [draft, setDraft] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState("");
-  const [sending, setSending] = useState(false);
-  const [mentionOpen, setMentionOpen] = useState(false);
-  const [mentionIndex, setMentionIndex] = useState(0);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const threadKey = activeBot?.id ?? CHIEF_BOT_ID;
@@ -64,25 +59,6 @@ export function BotChatPanel({
         .catch(() => {});
     }
   }, [activeBot?.sessionId, connection]);
-
-  const mentionMatch = useMemo(() => {
-    const idx = draft.lastIndexOf("@");
-    if (idx < 0) return null;
-    const token = draft.slice(idx + 1);
-    if (/\s/.test(token)) return null;
-    return { start: idx, query: token.toLowerCase() };
-  }, [draft]);
-
-  const mentionCandidates = useMemo(() => {
-    if (!mentionMatch || !mentionOpen) return [];
-    return allBots.filter((bot) =>
-      bot.displayName.toLowerCase().includes(mentionMatch.query),
-    );
-  }, [allBots, mentionMatch, mentionOpen]);
-
-  useEffect(() => {
-    setMentionIndex(0);
-  }, [mentionMatch?.query, mentionCandidates.length]);
 
   const visibleMessages = useMemo(() => {
     const raw = activeView?.messages ?? [];
@@ -124,17 +100,6 @@ export function BotChatPanel({
     if (el) el.scrollTop = el.scrollHeight;
   }, [visibleMessages.length, threadFanouts.length, activeView?.messages]);
 
-  const insertMention = (bot: BotBinding) => {
-    if (mentionMatch) {
-      const before = draft.slice(0, mentionMatch.start);
-      setDraft(`${before}@${bot.displayName} `);
-    } else {
-      setDraft((cur) => `${cur}${cur && !cur.endsWith(" ") ? " " : ""}@${bot.displayName} `);
-    }
-    setMentionOpen(false);
-    requestAnimationFrame(() => textareaRef.current?.focus());
-  };
-
   const handleOpenBotDoc = async (which: "soul" | "memory") => {
     if (!activeBot || !onOpenFile) return;
     try {
@@ -145,56 +110,42 @@ export function BotChatPanel({
     }
   };
 
-  const handleSend = async () => {
-    const text = draft.trim();
-    if (!text || sending) return;
-    if (text === "@") {
-      setMentionOpen(true);
-      return;
-    }
-    const mentionedIds = parseBotMentions(text, allBots);
-    setDraft("");
-    setMentionOpen(false);
+  const botMentionOptions = useMemo<ComposerBotOption[]>(
+    () =>
+      allBots.map((bot) => ({
+        id: bot.id,
+        label: bot.displayName,
+        description: formatDisplayHome(bot.homeDir),
+        roleLabel: bot.role === "chief" ? "总管家" : "项目 Bot",
+      })),
+    [allBots],
+  );
 
-    if (connection !== "connected") {
-      if (activeBot) {
-        enqueuePendingAction({
-          kind: "prompt",
-          payload: { sessionId: activeBot.sessionId, text },
-        });
-        toast.info("当前离线，消息已加入待发队列，重连后自动投递");
-      } else {
-        toast.error("未连接到宿主服务");
-      }
-      return;
-    }
-
-    setSending(true);
-    try {
-      if (mentionedIds.length > 1 || (mentionedIds.length === 1 && mentionedIds[0] !== activeBot?.id)) {
-        const targets = mentionedIds;
-        await sendFanOut({ threadKey, targets, text });
-        for (const tid of targets) {
-          const bot = allBots.find((b) => b.id === tid);
-          if (bot?.sessionId) {
-            void useAgentStore
-              .getState()
-              .command("session.open", {}, bot.sessionId)
-              .catch(() => {});
-          }
-        }
-      } else if (activeBot) {
-        await useAgentStore
+  const dispatchFanOut = async (targets: string[], text: string) => {
+    await sendFanOut({ threadKey, targets, text });
+    for (const tid of targets) {
+      const bot = allBots.find((b) => b.id === tid);
+      if (bot?.sessionId) {
+        void useAgentStore
           .getState()
-          .command("session.prompt", { text }, activeBot.sessionId);
-      } else {
-        toast.warning("请先在 Agent 侧栏右键线程绑定为总管家或项目 Bot");
+          .command("session.open", {}, bot.sessionId)
+          .catch(() => {});
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSending(false);
     }
+  };
+
+  const handleInterceptSend = async (rawText: string): Promise<boolean> => {
+    const text = rawText.trim();
+    if (!text) return false;
+    const mentionedIds = parseBotMentions(text, allBots);
+    if (
+      mentionedIds.length > 1 ||
+      (mentionedIds.length === 1 && mentionedIds[0] !== activeBot?.id)
+    ) {
+      await dispatchFanOut(mentionedIds, text);
+      return true;
+    }
+    return false;
   };
 
   return (
@@ -309,7 +260,7 @@ export function BotChatPanel({
 
       <div
         ref={scrollRef}
-        className="reader-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3"
+        className="reader-scrollbar min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-3 py-3"
       >
         {!activeBot ? (
           <div className="flex h-full items-center justify-center p-6 text-center text-xs leading-relaxed text-muted-foreground">
@@ -326,7 +277,7 @@ export function BotChatPanel({
                 return (
                   <div
                     key={msg.id}
-                    className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[11px] text-destructive"
+                    className="break-words rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[11px] text-destructive [overflow-wrap:anywhere]"
                   >
                     {msg.text}
                   </div>
@@ -337,16 +288,16 @@ export function BotChatPanel({
                 if (!body) return null;
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[82%] rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground">
+                    <div className="max-w-[82%] break-words rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground [overflow-wrap:anywhere]">
                       <div className="whitespace-pre-wrap">{body}</div>
                     </div>
                   </div>
                 );
               }
               return (
-                <div key={msg.id} className="flex items-start gap-2">
+                <div key={msg.id} className="flex min-w-0 items-start gap-2">
                   <BotAvatar avatar={activeBot.avatar} size={18} className="mt-0.5" />
-                  <div className="max-w-[85%] rounded-lg border border-border bg-card px-3 py-2 text-[12px] leading-relaxed">
+                  <div className="min-w-0 max-w-[85%] break-words rounded-lg border border-border bg-card px-3 py-2 text-[12px] leading-relaxed [overflow-wrap:anywhere]">
                     <div className="mb-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                       <span className="font-medium text-foreground/80">
                         {activeBot.displayName}
@@ -374,98 +325,22 @@ export function BotChatPanel({
         )}
       </div>
 
-      <div className="relative border-t border-border bg-card/50 p-2.5">
-        {mentionCandidates.length > 0 && (
-          <div
-            role="listbox"
-            aria-label="选择要 @ 的 Bot"
-            className="absolute right-2.5 bottom-full left-2.5 z-20 mb-1.5 max-h-48 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg"
-          >
-            {mentionCandidates.map((bot, idx) => (
-              <button
-                key={bot.id}
-                type="button"
-                role="option"
-                aria-selected={idx === mentionIndex}
-                onMouseEnter={() => setMentionIndex(idx)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  insertMention(bot);
-                }}
-                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors ${
-                  idx === mentionIndex
-                    ? "bg-accent text-accent-foreground"
-                    : "text-foreground hover:bg-accent/60"
-                }`}
-              >
-                <BotAvatar avatar={bot.avatar} size={15} />
-                <span className="min-w-0 flex-1 truncate">{bot.displayName}</span>
-                <span className="text-[10px] text-muted-foreground">
-                  {bot.role === "chief" ? "总管家" : "项目 Bot"}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-end gap-2">
-          <Textarea
-            ref={textareaRef}
-            rows={2}
-            value={draft}
-            onChange={(e) => {
-              const next = e.target.value;
-              setDraft(next);
-              const at = next.lastIndexOf("@");
-              setMentionOpen(at >= 0 && !/\s/.test(next.slice(at + 1)));
-            }}
-            placeholder={
-              activeBot
-                ? `给 ${activeBot.displayName} 发消息，或输入 @ 选择多个 Bot 并发派发…`
-                : "输入 @ 选择已绑定的 Bot…"
-            }
-            className="min-h-14 flex-1 resize-none text-xs!"
-            onKeyDown={(e) => {
-              if (mentionCandidates.length > 0) {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setMentionIndex((i) => (i + 1) % mentionCandidates.length);
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setMentionIndex(
-                    (i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length,
-                  );
-                  return;
-                }
-                if (e.key === "Enter" || e.key === "Tab") {
-                  e.preventDefault();
-                  const chosen = mentionCandidates[mentionIndex] ?? mentionCandidates[0];
-                  if (chosen) insertMention(chosen);
-                  return;
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setMentionOpen(false);
-                  return;
-                }
-              }
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-          />
-          <Button
-            size="sm"
-            onClick={() => void handleSend()}
-            disabled={!draft.trim() || sending}
-          >
-            发送
-          </Button>
-        </div>
-      </div>
+      {activeBot && activeView && connection === "connected" ? (
+        <AgentComposer
+          session={activeView}
+          compact
+          botMentions={botMentionOptions}
+          onInterceptSend={handleInterceptSend}
+          placeholderOverride={`给 ${activeBot.displayName} 发消息，@ Bot 单跳派发或引用线程，/ 查看命令…`}
+        />
+      ) : (
+        <BotFallbackComposer
+          activeBot={activeBot}
+          allBots={allBots}
+          connection={connection}
+          onDispatchFanOut={dispatchFanOut}
+        />
+      )}
     </div>
   );
 }

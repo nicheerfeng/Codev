@@ -1,13 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyComposerHeight,
   clampComposerHeight,
+  composerDefaultMaxHeight,
   composerHeight,
+  composerMinHeight,
   COMPOSER_DEFAULT_MAX,
   COMPOSER_MIN_HEIGHT,
   rememberComposer,
   resetComposerHeight,
 } from "./composerCaret";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("composer height", () => {
   it("does not shrink below the empty composer", () => {
@@ -44,5 +50,19 @@ describe("composer height", () => {
 
   it("keeps a dragged height between the bounds", () => {
     expect(clampComposerHeight(240, 480)).toBe(240);
+  });
+
+  it("scales min and default max heights with viewport height and compact mode", () => {
+    vi.stubGlobal("window", { innerHeight: 600 });
+    expect(composerMinHeight(false)).toBe(56);
+    expect(composerMinHeight(true)).toBe(45);
+    expect(composerDefaultMaxHeight(false)).toBe(168);
+    expect(composerDefaultMaxHeight(true)).toBe(144);
+
+    vi.stubGlobal("window", { innerHeight: 1200 });
+    expect(composerMinHeight(false)).toBe(96);
+    expect(composerMinHeight(true)).toBe(72);
+    expect(composerDefaultMaxHeight(false)).toBe(320);
+    expect(composerDefaultMaxHeight(true)).toBe(220);
   });
 });

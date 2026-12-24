@@ -474,11 +474,13 @@ html *::-webkit-scrollbar {
   overflow-wrap: break-word;
 }
 
-.reader-scrollbar,
-.reader-scrollbar .cm-scroller {
-  scrollbar-width: thin !important;
-  -ms-overflow-style: auto !important;
-  scrollbar-color: var(--muted-foreground) transparent !important;
+@supports not selector(::-webkit-scrollbar) {
+  .reader-scrollbar,
+  .reader-scrollbar .cm-scroller {
+    scrollbar-width: thin !important;
+    -ms-overflow-style: auto !important;
+    scrollbar-color: var(--muted-foreground) transparent !important;
+  }
 }
 .reader-scrollbar::-webkit-scrollbar,
 .reader-scrollbar .cm-scroller::-webkit-scrollbar {

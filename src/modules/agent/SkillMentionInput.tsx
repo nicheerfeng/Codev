@@ -13,6 +13,7 @@ import {
   applyComposerHeight,
   composerHeight,
   composerMaxHeight,
+  composerMinHeight,
   resetComposerHeight,
   rememberComposer,
   restoreComposer,
@@ -139,12 +140,13 @@ export function SkillMentionInput({
     if (!textarea) return;
     sizing.current = true;
     const previous = previousDraft.current;
+    const isCompact = Boolean(textarea.closest(".agent-composer-compact"));
     if (previous.composerKey === composerKey && previous.value && !value)
-      resetComposerHeight(composerKey);
+      resetComposerHeight(composerKey, isCompact);
     previousDraft.current = { composerKey, value };
     const singleLine = !!textarea.closest(".agent-mobile");
     textarea.rows = singleLine ? 1 : 2;
-    applyComposerHeight(textarea, composerHeight(composerKey));
+    applyComposerHeight(textarea, composerHeight(composerKey, isCompact), isCompact);
     sizing.current = false;
     const overlay = overlayRef.current;
     if (overlay) syncOverlay(textarea, overlay);
@@ -152,7 +154,7 @@ export function SkillMentionInput({
     const observer = new ResizeObserver(() => {
       if (singleLine && lastWidth !== textarea.clientWidth) {
         lastWidth = textarea.clientWidth;
-        if (lastWidth) applyComposerHeight(textarea, composerHeight(composerKey));
+        if (lastWidth) applyComposerHeight(textarea, composerHeight(composerKey, isCompact), isCompact);
       }
       const next = overlayRef.current;
       if (next) syncOverlay(textarea, next);
@@ -160,7 +162,7 @@ export function SkillMentionInput({
     observer.observe(textarea);
     const onResize = () => {
       sizing.current = true;
-      applyComposerHeight(textarea, composerHeight(composerKey));
+      applyComposerHeight(textarea, composerHeight(composerKey, isCompact), isCompact);
       sizing.current = false;
     };
     window.addEventListener("resize", onResize);
@@ -191,11 +193,16 @@ export function SkillMentionInput({
     const textarea = localRef.current;
     const start = drag.current;
     if (!textarea || !start) return;
+    const isCompact = Boolean(textarea.closest(".agent-composer-compact"));
     const next = start.height + (start.y - event.clientY);
     sizing.current = true;
-    applyComposerHeight(textarea, Math.min(next, composerMaxHeight()));
+    applyComposerHeight(textarea, Math.min(next, composerMaxHeight(isCompact)), isCompact);
     sizing.current = false;
-    rememberComposer(composerKey, textarea, textarea.clientHeight);
+    rememberComposer(
+      composerKey,
+      textarea,
+      Math.max(composerMinHeight(isCompact), textarea.clientHeight),
+    );
   };
   const stopResize = () => {
     drag.current = null;
@@ -241,7 +248,7 @@ export function SkillMentionInput({
         value={value}
         placeholder={placeholder}
         className={cn(
-          "relative z-10 min-h-24 bg-transparent! caret-sky-600",
+          "relative z-10 bg-transparent! caret-sky-600",
           TYPEFACE,
           className,
         )}
