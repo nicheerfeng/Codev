@@ -4,7 +4,6 @@ use codev_db::notepad::{self, NotepadSnapshot};
 use codev_db::SharedDb;
 use std::path::Path;
 
-use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 pub struct HostAppDb {
@@ -39,15 +38,9 @@ impl HostAppDb {
     }
 
     pub fn get_ui_value(&self, key: &str) -> Result<Option<Value>, String> {
-        let raw: Option<String> = self.db.with_conn(|conn| {
-            conn.query_row(
-                "SELECT value FROM ui_state_kv WHERE key = ?1",
-                params![key],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())
-        })?;
+        let raw = self
+            .db
+            .with_conn(|conn| codev_db::ui_state::get_ui_raw(conn, key))?;
         match raw {
             Some(text) => serde_json::from_str(&text)
                 .map(Some)
@@ -57,24 +50,9 @@ impl HostAppDb {
     }
 
     pub fn set_ui_value(&self, key: &str, value: &Value) -> Result<(), String> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
         let text = serde_json::to_string(value).map_err(|e| e.to_string())?;
-        self.db.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO ui_state_kv(key, value, category, value_len, updated_at)
-                 VALUES(?1, ?2, 'host', ?3, ?4)
-                 ON CONFLICT(key) DO UPDATE SET
-                    value = excluded.value,
-                    value_len = excluded.value_len,
-                    updated_at = excluded.updated_at",
-                params![key, text, text.len() as i64, now],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        })
+        self.db
+            .with_conn(|conn| codev_db::ui_state::set_ui_raw(conn, key, &text, "host"))
     }
 
     pub fn load_workspace_org(&self) -> Result<Value, String> {

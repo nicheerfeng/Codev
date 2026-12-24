@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub use codev_host::workspace::WorkspaceRegistry;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 // `None` means "use bootstrapped default". `Some` is canonicalized to defeat
 // symlink/`..` traversal and must sit under an authorized root.
@@ -253,140 +253,18 @@ fn compute_appimage_env_overrides(
     out
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum WorkspaceEnv {
-    #[default]
-    Local,
-    Wsl {
-        distro: String,
-    },
-}
-
-impl WorkspaceEnv {
-    pub fn from_option(workspace: Option<Self>) -> Self {
-        workspace.unwrap_or_default()
-    }
-
-    pub fn is_wsl(&self) -> bool {
-        matches!(self, Self::Wsl { .. })
-    }
-}
+pub use codev_host::workspace::{resolve_path, WorkspaceEnv};
+#[cfg(windows)]
+pub use codev_host::workspace::{
+    is_safe_distro_name, validate_wsl_distro_name, wsl_drvfs_to_windows, wsl_path_to_host,
+    wsl_path_to_unc,
+};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct WslDistro {
     pub name: String,
     pub default: bool,
     pub running: bool,
-}
-
-#[cfg(windows)]
-pub fn resolve_path(path: &str, workspace: &WorkspaceEnv) -> PathBuf {
-    match workspace {
-        WorkspaceEnv::Local => {
-            // A bare drive letter ("C:") is a drive-relative path on Windows;
-            // normalize to the drive root so fs commands always see an
-            // absolute path (read_dir("C:") is not the drive root).
-            if is_drive_letter_path(path) {
-                return PathBuf::from(format!("{path}/"));
-            }
-            PathBuf::from(path)
-        }
-        WorkspaceEnv::Wsl { distro } => wsl_path_to_host(distro, path),
-    }
-}
-
-/// True for Windows drive-letter paths: exactly one alphabetic char + `:`.
-#[cfg(windows)]
-fn is_drive_letter_path(path: &str) -> bool {
-    let mut chars = path.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic())
-        && chars.next() == Some(':')
-        && chars.next().is_none()
-}
-
-#[cfg(not(windows))]
-pub fn resolve_path(path: &str, _workspace: &WorkspaceEnv) -> PathBuf {
-    PathBuf::from(path)
-}
-
-/// True for WSL distro names safe to splice into a UNC path. Real WSL distros
-/// are alphanumeric with `.`, `_`, `-` separators (e.g. `Ubuntu-22.04`). Reject
-/// anything that could traverse out of the `\\wsl.localhost\<distro>\` prefix
-/// (`..`, `\`, `/`, `:`, `?`, `*`, control bytes) or empty names.
-#[cfg(windows)]
-fn is_safe_distro_name(name: &str) -> bool {
-    if name.is_empty() || name.len() > 255 {
-        return false;
-    }
-    if name == "." || name == ".." || name.starts_with('.') {
-        return false;
-    }
-    name.chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' '))
-        && !name.contains("..")
-}
-
-#[cfg(windows)]
-pub(crate) fn validate_wsl_distro_name(distro: &str) -> Result<(), String> {
-    if is_safe_distro_name(distro) {
-        Ok(())
-    } else {
-        Err(format!("unsafe WSL distro name: {distro}"))
-    }
-}
-
-#[cfg(windows)]
-fn wsl_drvfs_to_windows(path: &str) -> Option<PathBuf> {
-    let normalized = path.replace('\\', "/");
-    let rest = normalized.strip_prefix("/mnt/")?;
-    let mut parts = rest.splitn(2, '/');
-    let drive = parts.next()?;
-    if drive.len() != 1 {
-        return None;
-    }
-    let drive = drive.chars().next()?;
-    if !drive.is_ascii_alphabetic() {
-        return None;
-    }
-    let suffix = parts.next().unwrap_or("").replace('/', "\\");
-    let mut host = format!("{}:\\", drive.to_ascii_uppercase());
-    if !suffix.is_empty() {
-        host.push_str(&suffix);
-    }
-    Some(PathBuf::from(host))
-}
-
-#[cfg(windows)]
-pub fn wsl_path_to_unc(distro: &str, path: &str) -> PathBuf {
-    // Defense-in-depth: refuse to construct a UNC path with a distro name that
-    // could escape the WSL share root via `..`, `\`, or other path metachars.
-    // Returns a clearly-invalid path that downstream `is_dir()`/`metadata()`
-    // checks will reject. The webview's distro list comes from `wsl.exe --list`
-    // and is normally trustworthy, but a locally-registered malicious distro
-    // can name itself with traversal characters; this filter blocks that.
-    if !is_safe_distro_name(distro) {
-        return PathBuf::from(r"\\wsl.localhost\__codev_invalid_distro__");
-    }
-    let normalized = path.replace('\\', "/");
-    let trimmed = normalized.trim_start_matches('/');
-    let primary = PathBuf::from(format!(
-        r"\\wsl.localhost\{}\{}",
-        distro,
-        trimmed.replace('/', r"\")
-    ));
-    if primary.exists() {
-        return primary;
-    }
-    PathBuf::from(format!(r"\\wsl$\{}\{}", distro, trimmed.replace('/', r"\")))
-}
-
-#[cfg(windows)]
-pub fn wsl_path_to_host(distro: &str, path: &str) -> PathBuf {
-    // `/mnt/<drive>` is drvfs-backed Windows storage. Accessing it through the
-    // WSL UNC share can return "Access is denied" on Windows even though the
-    // same path is readable inside WSL. Use the native drive path instead.
-    wsl_drvfs_to_windows(path).unwrap_or_else(|| wsl_path_to_unc(distro, path))
 }
 
 #[cfg(windows)]

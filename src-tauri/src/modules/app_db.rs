@@ -101,21 +101,8 @@ impl AppDb {
 
     pub fn set_ui(&self, key: &str, value: &str) -> Result<(), String> {
         let category = infer_ui_category(key);
-        let value_len = value.len() as i64;
-        self.db.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO ui_state_kv(key, value, category, value_len, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(key) DO UPDATE SET
-                     value=excluded.value,
-                     category=excluded.category,
-                     value_len=excluded.value_len,
-                     updated_at=excluded.updated_at",
-                params![key, value, category, value_len, now_ms()],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        })
+        self.db
+            .with_conn(|conn| codev_db::ui_state::set_ui_raw(conn, key, value, &category))
     }
 
     fn maybe_migrate_legacy_ui_state(&mut self) -> Result<(), String> {

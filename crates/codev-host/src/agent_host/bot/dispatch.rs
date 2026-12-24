@@ -4,9 +4,7 @@ use super::{
     ROUTE,
 };
 use crate::agent_host::{
-    auth,
-    bridge::lock,
-    builtin_skill,
+    cli_bridge::{authorize_loopback_caller, bad, flag_value, forbidden, with_db_async},
     coordinator::Host,
     protocol::{new_id, now_ms},
 };
@@ -18,7 +16,7 @@ use axum::{
 };
 use codev_db::bot::{self, BotActorRow, FreedomInboxRow};
 use serde_json::{json, Value};
-use std::{net::SocketAddr, sync::atomic::Ordering, sync::Arc};
+use std::{net::SocketAddr, sync::Arc};
 
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
@@ -28,49 +26,19 @@ pub(in crate::agent_host) fn routes() -> Router<Arc<Host>> {
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 }
 
-fn bad(msg: impl Into<String>) -> (StatusCode, String) {
-    (StatusCode::BAD_REQUEST, msg.into())
-}
-
-fn forbidden(msg: impl Into<String>) -> (StatusCode, String) {
-    (StatusCode::FORBIDDEN, msg.into())
-}
-
 fn authorize_bot(
     host: &Host,
     peer: SocketAddr,
     headers: &HeaderMap,
 ) -> Result<(String, BotActorRow), (StatusCode, String)> {
-    if !peer.ip().is_loopback() {
-        return Err(forbidden("仅允许本机回环请求"));
-    }
-    let key =
-        builtin_skill::extract_bearer_key(headers).ok_or_else(|| forbidden("缺少访问凭据"))?;
-    let session_id = lock(&host.runtimes)
-        .iter()
-        .find_map(|(id, r)| {
-            (auth::equal(key, &r.references.key) && !r.closing.load(Ordering::Acquire))
-                .then(|| id.clone())
-        })
-        .ok_or_else(|| forbidden("无效或已过期的代理凭据"))?;
+    let caller = authorize_loopback_caller(host, peer, headers)?;
     if !host.bot_config().enabled {
         return Err(forbidden("Bot 管家机制未启用"));
     }
     let actor = host
-        .find_bot_actor_by_session(&session_id)
+        .find_bot_actor_by_session(&caller.session_id)
         .ok_or_else(|| forbidden("当前会话未绑定任何 Bot 身份"))?;
-    Ok((session_id, actor))
-}
-
-fn flag_value(args: &[String], name: &str) -> Option<String> {
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == name {
-            return args.get(i + 1).cloned();
-        }
-        i += 1;
-    }
-    None
+    Ok((caller.session_id, actor))
 }
 
 async fn dispatch(
@@ -85,9 +53,8 @@ async fn dispatch(
 
     match cmd {
         "status" => {
-            let entries = host
-                .app_db
-                .with_conn(|conn| bot::list_blackboard(conn, 100))
+            let entries = with_db_async(&host.app_db, |conn| bot::list_blackboard(conn, 100))
+                .await
                 .map_err(bad)?;
             let active = entries.iter().filter(|e| e.status == "active").count();
             let flagged = entries.iter().filter(|e| e.status == "flagged").count();
@@ -106,9 +73,8 @@ async fn dispatch(
                         .and_then(|v| v.parse::<usize>().ok())
                         .unwrap_or(30)
                         .clamp(1, 200);
-                    let mut items = host
-                        .app_db
-                        .with_conn(|conn| bot::list_blackboard(conn, limit))
+                    let mut items = with_db_async(&host.app_db, move |conn| bot::list_blackboard(conn, limit))
+                        .await
                         .map_err(bad)?;
                     if let Some(st) = status_filter {
                         items.retain(|e| e.status == st);
@@ -133,8 +99,9 @@ async fn dispatch(
                         safe_kind,
                         content.trim().into(),
                     );
-                    host.app_db
-                        .with_conn(|conn| bot::insert_blackboard(conn, &row))
+                    let row_clone = row.clone();
+                    with_db_async(&host.app_db, move |conn| bot::insert_blackboard(conn, &row_clone))
+                        .await
                         .map_err(bad)?;
                     host.emit_bot_changed();
                     Ok(Json(json!({ "entry": row, "wake": false })))
@@ -147,9 +114,13 @@ async fn dispatch(
                     let reason = flag_value(rest, "--reason")
                         .unwrap_or_else(|| "请求总管家治理核对".into());
                     let is_chief = actor.role == "chief" || actor.id == CHIEF_ACTOR_ID;
-                    host.app_db
-                        .with_conn(|conn| bot::flag_blackboard(conn, entry_id, &actor.id, is_chief, &reason))
-                        .map_err(forbidden)?;
+                    let entry_id_owned = entry_id.to_owned();
+                    let actor_id_owned = actor.id.clone();
+                    with_db_async(&host.app_db, move |conn| {
+                        bot::flag_blackboard(conn, &entry_id_owned, &actor_id_owned, is_chief, &reason)
+                    })
+                    .await
+                    .map_err(forbidden)?;
                     host.emit_bot_changed();
                     Ok(Json(json!({ "ok": true, "wake": false })))
                 }
@@ -161,9 +132,14 @@ async fn dispatch(
                         .first()
                         .filter(|s| !s.starts_with("--"))
                         .ok_or_else(|| bad("必须指定条目 ID"))?;
-                    host.app_db
-                        .with_conn(|conn| bot::govern_blackboard(conn, entry_id, sub, &actor.display_name))
-                        .map_err(bad)?;
+                    let entry_id_owned = entry_id.to_owned();
+                    let sub_owned = sub.to_owned();
+                    let name_owned = actor.display_name.clone();
+                    with_db_async(&host.app_db, move |conn| {
+                        bot::govern_blackboard(conn, &entry_id_owned, &sub_owned, &name_owned)
+                    })
+                    .await
+                    .map_err(bad)?;
                     host.emit_bot_changed();
                     Ok(Json(json!({ "ok": true, "status": sub, "noAck": true })))
                 }
@@ -191,9 +167,8 @@ async fn dispatch(
                 created_at: now_ms() as i64,
                 resolved_at: None,
             };
-            let saved = host
-                .app_db
-                .with_conn(|conn| bot::insert_or_coalesce_inbox(conn, &row))
+            let saved = with_db_async(&host.app_db, move |conn| bot::insert_or_coalesce_inbox(conn, &row))
+                .await
                 .map_err(bad)?;
             host.emit_bot_changed();
             Ok(Json(json!({ "item": inbox_row_to_json(saved), "noAck": true })))
@@ -233,9 +208,8 @@ async fn dispatch(
                 created_at: now_ms() as i64,
                 resolved_at: None,
             };
-            let saved = host
-                .app_db
-                .with_conn(|conn| bot::insert_or_coalesce_inbox(conn, &row))
+            let saved = with_db_async(&host.app_db, move |conn| bot::insert_or_coalesce_inbox(conn, &row))
+                .await
                 .map_err(bad)?;
             host.emit_bot_changed();
             Ok(Json(inbox_row_to_json(saved)))

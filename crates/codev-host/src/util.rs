@@ -14,7 +14,7 @@ pub fn to_canon(p: impl AsRef<Path>) -> String {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn strip_verbatim(s: &str) -> String {
+pub fn strip_verbatim(s: &str) -> String {
     let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")
     } else if let Some(rest) = s.strip_prefix(r"\\?\") {

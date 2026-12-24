@@ -166,7 +166,7 @@ fn is_drive_letter_path(path: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn is_safe_distro_name(name: &str) -> bool {
+pub fn is_safe_distro_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 255 {
         return false;
     }
@@ -179,7 +179,16 @@ fn is_safe_distro_name(name: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn wsl_drvfs_to_windows(path: &str) -> Option<PathBuf> {
+pub fn validate_wsl_distro_name(distro: &str) -> Result<(), String> {
+    if is_safe_distro_name(distro) {
+        Ok(())
+    } else {
+        Err(format!("unsafe WSL distro name: {distro}"))
+    }
+}
+
+#[cfg(windows)]
+pub fn wsl_drvfs_to_windows(path: &str) -> Option<PathBuf> {
     let normalized = path.replace('\\', "/");
     let rest = normalized.strip_prefix("/mnt/")?;
     let mut parts = rest.splitn(2, '/');

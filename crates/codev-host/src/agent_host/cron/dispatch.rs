@@ -1,7 +1,9 @@
 //! Loopback HTTP dispatcher for `POST /v1/cron` with caller-scope guardrails.
 use super::{cli::CronCliEnvelope, ROUTE};
 use crate::agent_host::{
-    auth, bridge::lock, builtin_skill, coordinator::Host,
+    bridge::lock,
+    cli_bridge::{authorize_loopback_caller, bad, flag_value, forbidden, has_flag, with_db_async},
+    coordinator::Host,
 };
 use axum::{
     extract::{ConnectInfo, DefaultBodyLimit, State},
@@ -11,7 +13,7 @@ use axum::{
 };
 use codev_db::schedules::{self, SchedulePolicy};
 use serde_json::{json, Value};
-use std::{net::SocketAddr, sync::atomic::Ordering, sync::Arc};
+use std::{net::SocketAddr, sync::Arc};
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
 
@@ -21,54 +23,20 @@ pub(in crate::agent_host) fn routes() -> Router<Arc<Host>> {
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 }
 
-fn bad(msg: impl Into<String>) -> (StatusCode, String) {
-    (StatusCode::BAD_REQUEST, msg.into())
-}
-
-fn forbidden(msg: impl Into<String>) -> (StatusCode, String) {
-    (StatusCode::FORBIDDEN, msg.into())
-}
-
 fn authorize_caller(
     host: &Host,
     peer: SocketAddr,
     headers: &HeaderMap,
 ) -> Result<(String, Option<String>), (StatusCode, String)> {
-    if !peer.ip().is_loopback() {
-        return Err(forbidden("仅允许本机回环请求"));
-    }
-    let key =
-        builtin_skill::extract_bearer_key(headers).ok_or_else(|| forbidden("缺少访问凭据"))?;
-    let session_id = lock(&host.runtimes)
-        .iter()
-        .find_map(|(id, r)| {
-            (auth::equal(key, &r.references.key) && !r.closing.load(Ordering::Acquire))
-                .then(|| id.clone())
-        })
-        .ok_or_else(|| forbidden("无效或已过期的代理凭据"))?;
+    let caller = authorize_loopback_caller(host, peer, headers)?;
     if !host.cron_settings().enabled {
         return Err(forbidden("定时任务（Cron）已在设置中关闭"));
     }
     let ws = lock(&host.state)
         .sessions
-        .get(&session_id)
+        .get(&caller.session_id)
         .map(|v| v.binding.workspace_id.clone());
-    Ok((session_id, ws))
-}
-
-fn flag_value(args: &[String], name: &str) -> Option<String> {
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == name {
-            return args.get(i + 1).cloned();
-        }
-        i += 1;
-    }
-    None
-}
-
-fn has_flag(args: &[String], name: &str) -> bool {
-    args.iter().any(|a| a == name)
+    Ok((caller.session_id, ws))
 }
 
 async fn dispatch(
@@ -88,12 +56,11 @@ async fn dispatch(
         "list" => {
             let show_all = has_flag(rest, "--all");
             let ws_filter = flag_value(rest, "--workspace");
-            let mut items = host
-                .app_db
-                .with_conn(|conn| {
-                    schedules::list_schedules(conn, Some("cron"), ws_filter.as_deref(), 200)
-                })
-                .map_err(bad)?;
+            let mut items = with_db_async(&host.app_db, move |conn| {
+                schedules::list_schedules(conn, Some("cron"), ws_filter.as_deref(), 200)
+            })
+            .await
+            .map_err(bad)?;
             if !show_all {
                 items.retain(|r| r.enabled && r.status == "active");
             }

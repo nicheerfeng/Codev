@@ -1,5 +1,4 @@
 use super::*;
-use crate::agent_host::auth;
 use axum::{extract::{ConnectInfo, DefaultBodyLimit, State}, http::{HeaderMap, StatusCode}, routing::post, Json, Router};
 use serde_json::json;
 use std::{net::SocketAddr, time::Duration};
@@ -13,12 +12,9 @@ async fn lookup(
     headers: HeaderMap, Json(args): Json<Vec<String>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let denied = || (StatusCode::FORBIDDEN, "当前回合没有浏览器授权".to_string());
-    if !peer.ip().is_loopback() { return Err(denied()); }
-    let key = headers.get("authorization").and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer ")).ok_or_else(denied)?;
-    let (id, runtime) = lock(&host.runtimes).iter().find_map(|(id, r)|
-        auth::equal(key, &r.references.key).then(|| (id.clone(), r.clone()))
-    ).ok_or_else(denied)?;
+    let caller = crate::agent_host::cli_bridge::authorize_loopback_caller(&host, peer, &headers)
+        .map_err(|_| denied())?;
+    let (id, runtime) = (caller.session_id, caller.runtime);
     let allow_subagent_browser = host.orchestration_settings().allow_subagent_browser;
     let active = || {
         !runtime.closing.load(Ordering::Acquire) && !runtime.cancelled.load(Ordering::Acquire)

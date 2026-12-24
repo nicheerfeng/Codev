@@ -1,3 +1,4 @@
+use crate::window_activation::show_main_window;
 use std::sync::Mutex;
 use tauri::{
     menu::MenuBuilder, window::Color, Emitter, LogicalSize, Manager, PhysicalPosition,
@@ -43,22 +44,27 @@ fn normalize_orb_mood(mood: &str) -> String {
     }
 }
 
-pub struct BotFloatState {
-    pub orb_box_logical: Mutex<f64>,
-    pub expanded: Mutex<bool>,
-    pub always_on_top: Mutex<bool>,
-    pub orb_status: Mutex<BotOrbStatusPayload>,
+struct BotFloatInner {
+    orb_box_logical: f64,
+    expanded: bool,
+    always_on_top: bool,
+    orb_status: BotOrbStatusPayload,
 }
 
-impl Default for BotFloatState {
+impl Default for BotFloatInner {
     fn default() -> Self {
         Self {
-            orb_box_logical: Mutex::new(DEFAULT_ORB_BOX_LOGICAL),
-            expanded: Mutex::new(false),
-            always_on_top: Mutex::new(true),
-            orb_status: Mutex::new(BotOrbStatusPayload::default()),
+            orb_box_logical: DEFAULT_ORB_BOX_LOGICAL,
+            expanded: false,
+            always_on_top: true,
+            orb_status: BotOrbStatusPayload::default(),
         }
     }
+}
+
+#[derive(Default)]
+pub struct BotFloatState {
+    inner: Mutex<BotFloatInner>,
 }
 
 fn clamp_orb_box(orb_px: f64) -> f64 {
@@ -70,34 +76,42 @@ fn clamp_orb_box(orb_px: f64) -> f64 {
 
 fn current_orb_box(app: &tauri::AppHandle) -> f64 {
     app.try_state::<BotFloatState>()
-        .and_then(|s| s.orb_box_logical.lock().ok().map(|v| *v))
+        .and_then(|s| s.inner.lock().ok().map(|v| v.orb_box_logical))
         .unwrap_or(DEFAULT_ORB_BOX_LOGICAL)
+}
+
+fn set_orb_box(app: &tauri::AppHandle, value: f64) {
+    if let Some(state) = app.try_state::<BotFloatState>() {
+        if let Ok(mut guard) = state.inner.lock() {
+            guard.orb_box_logical = value;
+        }
+    }
 }
 
 fn is_expanded(app: &tauri::AppHandle) -> bool {
     app.try_state::<BotFloatState>()
-        .and_then(|s| s.expanded.lock().ok().map(|v| *v))
+        .and_then(|s| s.inner.lock().ok().map(|v| v.expanded))
         .unwrap_or(false)
 }
 
 fn set_expanded_flag(app: &tauri::AppHandle, expanded: bool) {
     if let Some(state) = app.try_state::<BotFloatState>() {
-        if let Ok(mut guard) = state.expanded.lock() {
-            *guard = expanded;
+        if let Ok(mut guard) = state.inner.lock() {
+            guard.expanded = expanded;
         }
     }
 }
 
 fn current_always_on_top(app: &tauri::AppHandle) -> bool {
     app.try_state::<BotFloatState>()
-        .and_then(|s| s.always_on_top.lock().ok().map(|v| *v))
+        .and_then(|s| s.inner.lock().ok().map(|v| v.always_on_top))
         .unwrap_or(true)
 }
 
 fn set_always_on_top_flag(app: &tauri::AppHandle, value: bool) {
     if let Some(state) = app.try_state::<BotFloatState>() {
-        if let Ok(mut guard) = state.always_on_top.lock() {
-            *guard = value;
+        if let Ok(mut guard) = state.inner.lock() {
+            guard.always_on_top = value;
         }
     }
 }
@@ -291,16 +305,8 @@ fn emit_visibility(app: &tauri::AppHandle, open: bool) {
     let _ = app.emit(BOT_VISIBILITY_EVENT, open);
 }
 
-fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.unminimize();
-        let _ = main.set_focus();
-    }
-}
-
 fn show_main_and_emit_settings(app: &tauri::AppHandle) {
-    show_main_window(app);
+    crate::window_activation::show_main_window(app);
     let _ = app.emit_to("main", OPEN_BOT_SETTINGS_EVENT, ());
 }
 
@@ -330,11 +336,7 @@ pub async fn open_bot_float_window(
     let box_size = match orb_px {
         Some(px) => {
             let clamped = clamp_orb_box(px);
-            if let Some(state) = app.try_state::<BotFloatState>() {
-                if let Ok(mut guard) = state.orb_box_logical.lock() {
-                    *guard = clamped;
-                }
-            }
+            set_orb_box(&app, clamped);
             clamped
         }
         None => current_orb_box(&app),
@@ -416,7 +418,7 @@ pub async fn open_bot_float_window(
                 let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "collapse");
             }
             "bot-orb:focus_main" => {
-                show_main_window(&handle_for_menu);
+                crate::window_activation::show_main_window(&handle_for_menu);
             }
             "bot-orb:toggle_top" => {
                 let next = !current_always_on_top(&handle_for_menu);
@@ -453,11 +455,7 @@ pub async fn open_bot_float_window(
 #[tauri::command]
 pub async fn set_bot_float_orb_size(app: tauri::AppHandle, orb_px: f64) -> Result<(), String> {
     let clamped = clamp_orb_box(orb_px);
-    if let Some(state) = app.try_state::<BotFloatState>() {
-        if let Ok(mut guard) = state.orb_box_logical.lock() {
-            *guard = clamped;
-        }
-    }
+    set_orb_box(&app, clamped);
     if !is_expanded(&app) {
         if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
             let is_top = current_always_on_top(&app);
@@ -494,8 +492,8 @@ pub async fn sync_bot_orb_status(
         needs_you_count,
     };
     if let Some(state) = app.try_state::<BotFloatState>() {
-        if let Ok(mut guard) = state.orb_status.lock() {
-            *guard = payload.clone();
+        if let Ok(mut guard) = state.inner.lock() {
+            guard.orb_status = payload.clone();
         }
     }
     if app.get_webview_window(BOT_WINDOW_LABEL).is_some() {
@@ -508,7 +506,7 @@ pub async fn sync_bot_orb_status(
 #[tauri::command]
 pub fn get_bot_orb_status(app: tauri::AppHandle) -> BotOrbStatusPayload {
     app.try_state::<BotFloatState>()
-        .and_then(|s| s.orb_status.lock().ok().map(|v| v.clone()))
+        .and_then(|s| s.inner.lock().ok().map(|v| v.orb_status.clone()))
         .unwrap_or_default()
 }
 
@@ -559,12 +557,7 @@ pub async fn set_bot_float_expanded(
     orb_px: Option<f64>,
 ) -> Result<(), String> {
     if let Some(px) = orb_px {
-        let clamped = clamp_orb_box(px);
-        if let Some(state) = app.try_state::<BotFloatState>() {
-            if let Ok(mut guard) = state.orb_box_logical.lock() {
-                *guard = clamped;
-            }
-        }
+        set_orb_box(&app, clamp_orb_box(px));
     }
     set_expanded_flag(&app, expanded);
     let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) else {

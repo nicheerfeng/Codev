@@ -9,35 +9,9 @@ pub mod transfer;
 pub mod tree;
 pub mod watch;
 
-use std::path::Path;
-
-/// The single canonical-to-display conversion: forward slashes, Windows
-/// verbatim `\\?\` prefix stripped. Route every such conversion through here.
-pub fn to_canon(p: impl AsRef<Path>) -> String {
-    let s = p.as_ref().to_string_lossy();
-    #[cfg(windows)]
-    {
-        strip_verbatim(&s)
-    }
-    #[cfg(not(windows))]
-    {
-        // Backslashes are legal in Unix filenames; never rewrite them.
-        s.into_owned()
-    }
-}
-
-// Pure so it stays unit-testable on any host. `\\?\C:\x` -> `C:/x`.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn strip_verbatim(s: &str) -> String {
-    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{rest}")
-    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
-        rest.to_string()
-    } else {
-        s.to_string()
-    };
-    stripped.replace('\\', "/")
-}
+pub use codev_host::util::to_canon;
+#[cfg(test)]
+use codev_host::util::strip_verbatim;
 
 #[cfg(test)]
 mod tests {

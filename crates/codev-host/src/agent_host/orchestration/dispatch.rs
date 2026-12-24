@@ -4,9 +4,7 @@ use super::{
     receipts, spawn, ROUTE,
 };
 use crate::agent_host::{
-    auth,
     bridge::lock,
-    builtin_skill,
     coordinator::{Host, Runtime},
     driver::driver_for,
     protocol::{now, RunOutcome, SessionView},
@@ -33,13 +31,7 @@ pub(in crate::agent_host) fn routes() -> Router<Arc<Host>> {
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 }
 
-fn bad(msg: impl Into<String>) -> (StatusCode, String) {
-    (StatusCode::BAD_REQUEST, msg.into())
-}
-
-fn forbidden(msg: impl Into<String>) -> (StatusCode, String) {
-    (StatusCode::FORBIDDEN, msg.into())
-}
+use crate::agent_host::cli_bridge::{authorize_loopback_caller, bad, forbidden};
 
 type AuthorizedCaller = (String, Arc<Runtime>, String, PathBuf);
 
@@ -48,18 +40,8 @@ fn authorize_caller(
     peer: SocketAddr,
     headers: &HeaderMap,
 ) -> Result<AuthorizedCaller, (StatusCode, String)> {
-    if !peer.ip().is_loopback() {
-        return Err(forbidden("仅允许本机回环请求"));
-    }
-    let key =
-        builtin_skill::extract_bearer_key(headers).ok_or_else(|| forbidden("缺少访问凭据"))?;
-    let (id, runtime) = lock(&host.runtimes)
-        .iter()
-        .find_map(|(id, r)| {
-            (auth::equal(key, &r.references.key) && !r.closing.load(Ordering::Acquire))
-                .then(|| (id.clone(), r.clone()))
-        })
-        .ok_or_else(|| forbidden("无效或已过期的代理凭据"))?;
+    let caller = authorize_loopback_caller(host, peer, headers)?;
+    let (id, runtime) = (caller.session_id, caller.runtime);
     if !host.orchestration_settings().enabled {
         return Err(forbidden("子代理编排未在 Codev 设置中启用"));
     }

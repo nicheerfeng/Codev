@@ -17,10 +17,7 @@ pub fn run_web_cli() {
         println!("{GUIDE}");
         std::process::exit(0);
     }
-    let result = std::env::var("CODEV_SESSION_PORT").ok()
-        .and_then(|s| s.parse::<u16>().ok()).filter(|p| *p != 0)
-        .zip(std::env::var(super::super::session_refs::ACCESS_ENV).ok())
-        .ok_or_else(|| "仅可在 Codev 桌面授权的 Agent 回合中使用".to_string())
+    let result = super::super::cli_bridge::read_loopback_env("仅可在 Codev 桌面授权的 Agent 回合中使用")
         .and_then(|(port, key)| request(port, &key, &args));
     match result {
         Ok(output) => { println!("{output}"); std::process::exit(0); }
@@ -29,14 +26,14 @@ pub fn run_web_cli() {
 }
 
 pub(super) fn request(port: u16, key: &str, args: &[String]) -> Result<Value, String> {
-    let client = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(70)).build();
-    let response = client.post(&format!("http://127.0.0.1:{port}{ROUTE}"))
-        .set("Authorization", &format!("Bearer {key}")).send_json(serde_json::json!(args));
-    let mut value: Value = match response {
-        Ok(res) => res.into_json().map_err(|e| e.to_string())?,
-        Err(ureq::Error::Status(_, res)) => return Err(res.into_string().unwrap_or_default()),
-        Err(ureq::Error::Transport(e)) => return Err(e.to_string()),
-    };
+    let response = super::super::cli_bridge::post_loopback_json(
+        port,
+        key,
+        ROUTE,
+        Duration::from_secs(70),
+        &serde_json::json!(args),
+    )?;
+    let mut value: Value = response.into_json().map_err(|e| e.to_string())?;
     if let Some(data) = value.get_mut("jpeg") {
         let bytes = STANDARD.decode(data.as_str().ok_or("无效截图")?).map_err(|e| e.to_string())?;
         let mut file = tempfile::Builder::new().prefix("codev-web-").suffix(".jpg")

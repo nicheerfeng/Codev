@@ -86,7 +86,14 @@ fn quote_ident(name: &str) -> String {
 
 fn table_category(name: &str) -> &'static str {
     match name {
-        "host_workspaces" | "host_sessions" | "agent_messages" | "host_preferences" => "agent",
+        "host_workspaces"
+        | "host_sessions"
+        | "agent_messages"
+        | "host_preferences"
+        | "agent_actors"
+        | "bot_blackboard"
+        | "freedom_inbox"
+        | "schedules" => "agent",
         "agent_usage_records" | "agent_usage_cursors" => "usage",
         "notepad_projects" | "notepad_items" | "ui_state_kv" => "workbench",
         "host_devices" | "app_cache_meta" => "system",

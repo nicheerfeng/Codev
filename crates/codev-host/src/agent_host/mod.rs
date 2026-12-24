@@ -12,6 +12,8 @@ pub use cron::run_cron_cli;
 mod bridge;
 pub mod browser;
 mod builtin_skill;
+pub mod cli_bridge;
+pub use cli_bridge::maybe_run_cli;
 mod codex_discovery;
 mod commands;
 pub mod contracts;

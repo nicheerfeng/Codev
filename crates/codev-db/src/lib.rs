@@ -5,10 +5,12 @@
 //! migrations, ensuring read queries never run DDL or seed writes.
 
 pub mod bot;
+pub mod inbox;
 pub mod inspect;
 pub mod mailbox;
 pub mod notepad;
 pub mod schedules;
+pub mod ui_state;
 
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
@@ -197,20 +199,29 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
 
-    tx.execute_batch(mailbox::CREATE_MAILBOX_SQL)
+    if current_version < 8 {
+        tx.execute_batch(mailbox::CREATE_MAILBOX_SQL)
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(bot::CREATE_BOT_SQL)
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(inbox::CREATE_INBOX_SQL)
+            .map_err(|e| e.to_string())?;
+        ensure_notepad_columns(&tx)?;
+        tx.execute_batch(
+            "DROP TABLE IF EXISTS agent_usage_prices;
+             DROP TABLE IF EXISTS shell_history_entries;",
+        )
         .map_err(|e| e.to_string())?;
-    tx.execute_batch(bot::CREATE_BOT_SQL)
-        .map_err(|e| e.to_string())?;
-    tx.execute_batch(schedules::CREATE_SCHEDULES_SQL)
-        .map_err(|e| e.to_string())?;
-    ensure_notepad_columns(&tx)?;
-    ensure_column(&tx, "agent_actors", "config_json", "TEXT NOT NULL DEFAULT '{}'")?;
-
-    tx.execute_batch(
-        "DROP TABLE IF EXISTS agent_usage_prices;
-         DROP TABLE IF EXISTS shell_history_entries;",
-    )
-    .map_err(|e| e.to_string())?;
+    }
+    if current_version < 9 {
+        tx.execute_batch(bot::CREATE_BOT_SQL)
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(inbox::CREATE_INBOX_SQL)
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(schedules::CREATE_SCHEDULES_SQL)
+            .map_err(|e| e.to_string())?;
+        ensure_column(&tx, "agent_actors", "config_json", "TEXT NOT NULL DEFAULT '{}'")?;
+    }
     prune_expired_usage_records(&tx, current_unix_secs())?;
 
     tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))

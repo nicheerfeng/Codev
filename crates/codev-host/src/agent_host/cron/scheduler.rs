@@ -38,9 +38,10 @@ impl Host {
                     if let Err(err) = host.process_due_cron_jobs(now).await {
                         log::warn!("Cron 调度执行异常：{err}");
                     }
-                    match host
-                        .app_db
-                        .with_conn(|conn| schedules::next_due_at(conn, "cron"))
+                    match crate::agent_host::cli_bridge::with_db_async(&host.app_db, |conn| {
+                        schedules::next_due_at(conn, "cron")
+                    })
+                    .await
                     {
                         Ok(Some(due)) => {
                             let diff_ms = due.saturating_sub(now_ms() as i64);
@@ -66,9 +67,10 @@ impl Host {
     }
 
     pub(super) async fn process_due_cron_jobs(self: &Arc<Self>, now: i64) -> Result<(), String> {
-        let due_jobs = self
-            .app_db
-            .with_conn(|conn| schedules::list_due_schedules(conn, "cron", now, 20))?;
+        let due_jobs = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+            schedules::list_due_schedules(conn, "cron", now, 20)
+        })
+        .await?;
         for job in due_jobs {
             self.execute_due_job(&job, now).await;
         }
@@ -90,10 +92,11 @@ impl Host {
             } else {
                 (None, None)
             };
-            let _ = self.app_db.with_conn(|conn| {
+            let job_id = job.id.clone();
+            let _ = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
                 schedules::record_schedule_run(
                     conn,
-                    &job.id,
+                    &job_id,
                     ScheduleRunEntry {
                         at: now,
                         status: "skipped".into(),
@@ -107,7 +110,8 @@ impl Host {
                     next_st,
                     now,
                 )
-            });
+            })
+            .await;
             self.emit_cron_changed();
             return;
         }
@@ -120,36 +124,46 @@ impl Host {
         } else {
             (next_run, None, None)
         };
-        let _ = self.app_db.with_conn(|conn| {
+        let job_id = job.id.clone();
+        let job_enabled = final_enabled.unwrap_or(job.enabled);
+        let job_status = final_status.unwrap_or(&job.status).to_owned();
+        let _ = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
             schedules::update_schedule_state(
                 conn,
-                &job.id,
-                final_enabled.unwrap_or(job.enabled),
-                final_status.unwrap_or(&job.status),
+                &job_id,
+                job_enabled,
+                &job_status,
                 final_next,
                 now,
             )
-        });
+        })
+        .await;
 
         let (status, summary, error) = self.deliver_cron_job(job, &policy.overlap).await;
-        let _ = self.app_db.with_conn(|conn| {
+        let job_id = job.id.clone();
+        let st_clone = status.clone();
+        let sum_clone = summary.clone();
+        let err_clone = error.clone();
+        let increment = status != "skipped";
+        let _ = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
             schedules::record_schedule_run(
                 conn,
-                &job.id,
+                &job_id,
                 ScheduleRunEntry {
                     at: now,
-                    status: status.clone(),
+                    status: st_clone,
                     trigger: "schedule".into(),
-                    summary: summary.clone(),
-                    error: error.clone(),
+                    summary: sum_clone,
+                    error: err_clone,
                 },
-                status != "skipped",
+                increment,
                 final_next,
                 final_enabled,
                 final_status,
                 now_ms() as i64,
             )
-        });
+        })
+        .await;
         self.emit_event(
             "cron.triggered",
             json!({
@@ -165,31 +179,40 @@ impl Host {
     }
 
     pub(super) async fn trigger_cron_now(self: &Arc<Self>, id: &str) -> Result<(), String> {
-        let job = self
-            .app_db
-            .with_conn(|conn| schedules::get_schedule(conn, id))?
-            .ok_or_else(|| "定时任务不存在".to_string())?;
+        let id_owned = id.to_owned();
+        let job = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+            schedules::get_schedule(conn, &id_owned)
+        })
+        .await?
+        .ok_or_else(|| "定时任务不存在".to_string())?;
         let now = now_ms() as i64;
         let policy = job.policy();
         let (status, summary, error) = self.deliver_cron_job(&job, &policy.overlap).await;
-        self.app_db.with_conn(|conn| {
+        let job_id = job.id.clone();
+        let st_clone = status.clone();
+        let sum_clone = summary.clone();
+        let err_clone = error.clone();
+        let next_run = job.next_run_at;
+        let increment = status != "skipped";
+        crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
             schedules::record_schedule_run(
                 conn,
-                &job.id,
+                &job_id,
                 ScheduleRunEntry {
                     at: now,
-                    status: status.clone(),
+                    status: st_clone,
                     trigger: "manual".into(),
-                    summary: summary.clone(),
-                    error: error.clone(),
+                    summary: sum_clone,
+                    error: err_clone,
                 },
-                status != "skipped",
-                job.next_run_at,
+                increment,
+                next_run,
                 None,
                 None,
                 now_ms() as i64,
             )
-        })?;
+        })
+        .await?;
         self.emit_cron_changed();
         if let Some(err) = error {
             return Err(err);
@@ -220,7 +243,11 @@ impl Host {
                     created_at: now_ms() as i64,
                     resolved_at: None,
                 };
-                match self.app_db.with_conn(|conn| bot::insert_or_coalesce_inbox(conn, &row)) {
+                match crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    codev_db::inbox::insert_or_coalesce_inbox(conn, &row)
+                })
+                .await
+                {
                     Ok(_) => {
                         self.emit_bot_changed();
                         ("ok".into(), Some("已投递到 Freedom 信息箱".into()), None)
@@ -230,11 +257,13 @@ impl Host {
             }
             "session" => self.deliver_to_session(job, &job.target_id, overlap).await,
             "bot" => {
-                let actor = self
-                    .app_db
-                    .with_conn(|conn| bot::list_actors(conn))
-                    .ok()
-                    .and_then(|list| list.into_iter().find(|a| a.id == job.target_id));
+                let target_id = job.target_id.clone();
+                let actor = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    bot::list_actors(conn)
+                })
+                .await
+                .ok()
+                .and_then(|list| list.into_iter().find(|a| a.id == target_id));
                 let Some(actor) = actor else {
                     return (
                         "error".into(),

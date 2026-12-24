@@ -21,25 +21,19 @@ pub fn run_cron_cli() {
         std::process::exit(0);
     }
     let result = (|| -> Result<String, String> {
-        let (port, key) = super::super::builtin_skill::read_loopback_env(
+        let (port, key) = super::super::cli_bridge::read_loopback_env(
             "缺少运行态回环凭据（CODEV_SESSION_PORT / CODEV_SESSION_ACCESS）：请在 Codev 会话中调用 codev cron",
         )?;
         let body = CronCliEnvelope {
             args: rest.to_vec(),
         };
-        let client = ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout(Duration::from_secs(30))
-            .build();
-        let response = client
-            .post(&format!("http://127.0.0.1:{port}{ROUTE}"))
-            .set("Authorization", &format!("Bearer {key}"))
-            .send_json(&body);
-        match response {
-            Ok(res) => res.into_string().map_err(|e| e.to_string()),
-            Err(ureq::Error::Status(_, res)) => Err(res.into_string().unwrap_or_default()),
-            Err(ureq::Error::Transport(e)) => Err(e.to_string()),
-        }
+        super::super::cli_bridge::post_loopback_text(
+            port,
+            &key,
+            ROUTE,
+            Duration::from_secs(30),
+            &body,
+        )
     })();
     match result {
         Ok(text) => {
