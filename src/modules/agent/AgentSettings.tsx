@@ -96,13 +96,11 @@ export function AgentSettings({
   onClose,
   initialPanel = "pi",
   initialEvolutionTab = "remote",
-  botFloatOpen = false,
 }: {
   open: boolean;
   onClose: () => void;
   initialPanel?: "pi" | "pi-rust" | "evolution";
   initialEvolutionTab?: EvolutionTab;
-  botFloatOpen?: boolean;
 }) {
   const harnesses = useAgentStore((s) => s.harnesses);
   const quickHarnesses = useAgentStore((s) => s.quickHarnesses);
@@ -710,7 +708,7 @@ export function AgentSettings({
                   <BuiltinSkillsPanel onJumpTab={setEvolutionTab} />
                 )}
                 {panel === "evolution" && evolutionTab === "bot" && (
-                  <BotSettingsPanel botFloatOpen={botFloatOpen} />
+                  <BotSettingsPanel />
                 )}
                 {inRemoteTab && (
                   <RemoteSettingsPanel

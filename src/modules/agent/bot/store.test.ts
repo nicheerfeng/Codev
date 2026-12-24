@@ -201,17 +201,30 @@ describe("bot steward store & helpers", () => {
   });
 
   it("clamps orb/pet sizes and maps Codex Pets v2 sprite rows", () => {
+    expect(useBotPrototypeStore.getState().botConfig.alwaysOnTop).toBe(true);
     useBotPrototypeStore.getState().updateBotConfig({
       orbSize: 99,
       petSize: 120,
       idleOpacity: 0.1,
+      alwaysOnTop: false,
       appearanceId: "builtin:minimal-dot",
     });
     const cfg = useBotPrototypeStore.getState().botConfig;
     expect(cfg.orbSize).toBe(44);
     expect(cfg.petSize).toBe(64);
     expect(cfg.idleOpacity).toBe(0.35);
+    expect(cfg.alwaysOnTop).toBe(false);
     expect(cfg.appearanceId).toBe("builtin:minimal-dot");
+
+    useBotPrototypeStore.getState().setFloatPos({ x: 320, y: 480 });
+    expect(useBotPrototypeStore.getState().floatPos).toEqual({ x: 320, y: 480 });
+    useBotPrototypeStore.getState().resetFloatPos();
+    expect(useBotPrototypeStore.getState().floatPos).toBeNull();
+
+    useBotPrototypeStore.getState().requestOpenSettings();
+    expect(useBotPrototypeStore.getState().pendingOpenSettings).toBe(true);
+    useBotPrototypeStore.getState().consumeOpenSettings();
+    expect(useBotPrototypeStore.getState().pendingOpenSettings).toBe(false);
 
     const samplePacks = [
       {

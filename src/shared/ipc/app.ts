@@ -107,16 +107,31 @@ export function isBotFloatOpen(): Promise<boolean> {
   return invokeIpc<boolean>("is_bot_float_open");
 }
 
-export function openBotFloatWindow(orbPx?: number): Promise<void> {
-  return invokeIpc<void>("open_bot_float_window", { orbPx });
+export function openBotFloatWindow(options?: {
+  orbPx?: number;
+  alwaysOnTop?: boolean;
+  x?: number;
+  y?: number;
+  focus?: boolean;
+}): Promise<void> {
+  return invokeIpc<void>("open_bot_float_window", {
+    orbPx: options?.orbPx,
+    alwaysOnTop: options?.alwaysOnTop,
+    x: options?.x,
+    y: options?.y,
+    focus: options?.focus,
+  });
 }
 
 export function openBotSettingsInMain(): Promise<void> {
   return invokeIpc<void>("open_bot_settings_in_main");
 }
 
-export function popupBotOrbMenu(expanded: boolean): Promise<void> {
-  return invokeIpc<void>("popup_bot_orb_menu", { expanded });
+export function popupBotOrbMenu(
+  expanded: boolean,
+  alwaysOnTop?: boolean,
+): Promise<void> {
+  return invokeIpc<void>("popup_bot_orb_menu", { expanded, alwaysOnTop });
 }
 
 export function setBotFloatExpanded(expanded: boolean, orbPx?: number): Promise<void> {
@@ -125,6 +140,22 @@ export function setBotFloatExpanded(expanded: boolean, orbPx?: number): Promise<
 
 export function setBotFloatOrbSize(orbPx: number): Promise<void> {
   return invokeIpc<void>("set_bot_float_orb_size", { orbPx });
+}
+
+export function setBotFloatAlwaysOnTop(alwaysOnTop: boolean): Promise<void> {
+  return invokeIpc<void>("set_bot_float_always_on_top", { alwaysOnTop });
+}
+
+export function resetBotFloatPosition(): Promise<void> {
+  return invokeIpc<void>("reset_bot_float_position");
+}
+
+export function openFileInMainFromBot(path: string): Promise<void> {
+  return invokeIpc<void>("open_file_in_main_from_bot", { path });
+}
+
+export function focusSessionInMainFromBot(sessionId: string): Promise<void> {
+  return invokeIpc<void>("focus_session_in_main_from_bot", { sessionId });
 }
 
 export function botAppearancesDir(): Promise<string> {

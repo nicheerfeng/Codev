@@ -11,22 +11,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
-import {
-  closeBotFloatWindow,
-  isBotFloatOpen,
-  isTauri,
-  openBotFloatWindow,
-} from "@/shared/ipc";
-import { effectiveEntrySize } from "./bot/appearance";
-import { BotOrb } from "./bot/BotOrb";
-import { BotWorkspaceView } from "./bot/BotWorkspaceView";
-import {
-  computeBotMood,
-  countNeedsYou,
-  subscribeBotStorageSync,
-  useBotPrototypeStore,
-} from "./bot/store";
+import { isTauri } from "@/shared/ipc";
+import { subscribeBotStorageSync, useBotPrototypeStore } from "./bot/store";
 import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
@@ -182,76 +168,19 @@ export function AgentPane({
   const [settingsEvolutionTab, setSettingsEvolutionTab] = useState<"remote" | "bot">("remote");
   const [usage, setUsage] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [botMode, setBotMode] = useState(false);
-  const [botFloatOpen, setBotFloatOpen] = useState(false);
-  const botMap = useBotPrototypeStore((s) => s.bots);
-  const botInbox = useBotPrototypeStore((s) => s.inbox);
-  const botConfig = useBotPrototypeStore((s) => s.botConfig);
-  const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
-  const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
-  const orbPosition = useBotPrototypeStore((s) => s.orbPosition);
-  const setOrbPosition = useBotPrototypeStore((s) => s.setOrbPosition);
-  const resetOrbPosition = useBotPrototypeStore((s) => s.resetOrbPosition);
-  const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
+  const pendingOpenBotSettings = useBotPrototypeStore((s) => s.pendingOpenSettings);
+  const consumeOpenBotSettings = useBotPrototypeStore((s) => s.consumeOpenSettings);
   const syncWorkspaceTitles = useBotPrototypeStore((s) => s.syncWorkspaceTitles);
-  const activeBotEntrySize = useMemo(
-    () =>
-      effectiveEntrySize(
-        botConfig.appearanceId,
-        botConfig.orbSize,
-        botConfig.petSize,
-        appearancePacks,
-      ),
-    [botConfig.appearanceId, botConfig.orbSize, botConfig.petSize, appearancePacks],
-  );
-  const botNeedsYou = useMemo(() => countNeedsYou(botInbox), [botInbox]);
-  const botMood = useMemo(
-    () =>
-      computeBotMood(
-        Object.values(botMap),
-        state.sessions,
-        state.views,
-        botInbox,
-      ),
-    [botMap, state.sessions, state.views, botInbox],
-  );
   useEffect(() => {
-    if (mobile) return;
+    if (mobile || isTauri()) return;
     return subscribeBotStorageSync();
   }, [mobile]);
   useEffect(() => {
-    if (mobile || !isTauri()) return;
-    void refreshAppearancePacks();
-  }, [mobile, botConfig.includeCodexPets, refreshAppearancePacks]);
-  useEffect(() => {
-    if (mobile || !isTauri()) return;
-    let alive = true;
-    void isBotFloatOpen()
-      .then((open) => {
-        if (alive) setBotFloatOpen(Boolean(open));
-      })
-      .catch(() => {});
-    const unlistenVis = listen<boolean>("codev:bot-float-visibility", (event) => {
-      setBotFloatOpen(Boolean(event.payload));
-    });
-    const unlistenSettings = listen("codev:open-bot-settings", () => {
-      setSettingsEvolutionTab("bot");
-      setSettings("evolution");
-    });
-    return () => {
-      alive = false;
-      void unlistenVis.then((fn) => fn());
-      void unlistenSettings.then((fn) => fn());
-    };
-  }, [mobile]);
-  useEffect(() => {
-    if (!botConfig.enabled) {
-      setBotMode(false);
-      if (isTauri() && botFloatOpen) {
-        void closeBotFloatWindow().catch(() => {});
-      }
-    }
-  }, [botConfig.enabled, botFloatOpen]);
+    if (mobile || !pendingOpenBotSettings) return;
+    setSettingsEvolutionTab("bot");
+    setSettings("evolution");
+    consumeOpenBotSettings();
+  }, [mobile, pendingOpenBotSettings, consumeOpenBotSettings]);
   useEffect(() => {
     if (state.workspaces.length === 0) return;
     syncWorkspaceTitles(state.workspaces);
@@ -628,29 +557,7 @@ export function AgentPane({
         className={`agent-body ${dockSide === "left" ? "is-dock-left" : ""}`}
       >
         <main className="agent-main relative">
-          {!mobile && botMode && botConfig.enabled ? (
-            <BotWorkspaceView
-              mode="in-app"
-              onClose={() => setBotMode(false)}
-              onPopOutFloat={() => {
-                void openBotFloatWindow(activeBotEntrySize)
-                  .then(() => {
-                    setBotFloatOpen(true);
-                    setBotMode(false);
-                  })
-                  .catch(report);
-              }}
-              onOpenSettings={() => {
-                setSettingsEvolutionTab("bot");
-                setSettings("evolution");
-              }}
-              onOpenFile={onOpenFile}
-              onJumpToSession={(sessionId) => {
-                setBotMode(false);
-                void useAgentStore.getState().select(sessionId).catch(report);
-              }}
-            />
-          ) : !state.selected &&
+          {!state.selected &&
           !state.slots.some(Boolean) &&
           state.slots.length === 1 ? (
             <div className="agent-empty">
@@ -986,39 +893,6 @@ export function AgentPane({
               })}
             </ResizableViewportGrid>
           )}
-          {!mobile &&
-            !botMode &&
-            botConfig.enabled &&
-            botConfig.orbVisible &&
-            !botFloatOpen && (
-              <BotOrb
-                mode="in-app"
-                mood={botMood}
-                needsYouCount={botNeedsYou}
-                orbSize={botConfig.orbSize}
-                petSize={botConfig.petSize}
-                idleOpacity={botConfig.idleOpacity}
-                appearanceId={botConfig.appearanceId}
-                appearancePacks={appearancePacks}
-                position={orbPosition}
-                onPositionChange={setOrbPosition}
-                onResetPosition={resetOrbPosition}
-                onPopOutFloat={() => {
-                  void openBotFloatWindow(activeBotEntrySize)
-                    .then(() => setBotFloatOpen(true))
-                    .catch(report);
-                }}
-                onHideOrb={() => updateBotConfig({ orbVisible: false })}
-                onOpenSettings={() => {
-                  setSettingsEvolutionTab("bot");
-                  setSettings("evolution");
-                }}
-                onSelectAppearance={(appearanceId) =>
-                  updateBotConfig({ appearanceId })
-                }
-                onOpen={() => setBotMode(true)}
-              />
-            )}
         </main>
         {sidebar && (
           <>
@@ -1080,7 +954,6 @@ export function AgentPane({
           open
           initialPanel={settings}
           initialEvolutionTab={settingsEvolutionTab}
-          botFloatOpen={botFloatOpen}
           onClose={() => {
             setSettings(null);
             setSettingsEvolutionTab("remote");

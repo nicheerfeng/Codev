@@ -32,6 +32,7 @@ export interface BotHostConfig {
 
 export interface BotUiConfig {
   orbVisible: boolean;
+  alwaysOnTop: boolean;
   appearanceId: string;
   orbSize: number;
   petSize: number;
@@ -106,9 +107,9 @@ export interface PendingBotAction {
 
 export type BotOrbMood = "idle" | "working" | "alert";
 
-export interface BotOrbPosition {
-  right: number;
-  bottom: number;
+export interface BotFloatPosition {
+  x: number;
+  y: number;
 }
 
 export type BotWorkspaceTab = "chat" | "inbox" | "board";

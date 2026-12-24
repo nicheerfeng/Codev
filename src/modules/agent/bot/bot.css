@@ -42,12 +42,6 @@ html[data-bot-float="true"] #bot-root {
   }
 }
 
-.bot-orb-anchor {
-  position: absolute;
-  z-index: 30;
-  pointer-events: none;
-}
-
 .bot-orb-float-stage {
   display: flex;
   align-items: center;

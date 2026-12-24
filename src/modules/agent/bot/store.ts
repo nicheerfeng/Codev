@@ -1,9 +1,26 @@
 import { create } from "zustand";
 import { agentClient, HOST_OPS, onHostEvent } from "@/shared/host-rpc";
 import { botAppearancesList, isTauri, type BotAppearancePack } from "@/shared/ipc";
-import { sortSessionsNaturally, type SessionManualAnchors } from "../sidebarOrder";
-import { isBusy, type SessionSummary, type SessionView, type Workspace } from "../types";
-import { DEFAULT_APPEARANCE_ID } from "./appearance";
+import type { Workspace } from "../types";
+import {
+  CHIEF_BOT_ID,
+  DEFAULT_BOT_CONFIG,
+  DEFAULT_CHIEF_SOUL_TEMPLATE,
+  DEFAULT_PROJECT_SOUL_TEMPLATE,
+  DEFAULT_RUNTIME_PROTOCOL_NOTE,
+  clampIdleOpacity,
+  clampOrbSize,
+  clampPetSize,
+  computeBotMood,
+  countNeedsYou,
+  defaultBotHomeDir,
+  defaultBotName,
+  mapActorRow,
+  mapBlackboardRow,
+  mapInboxRow,
+  parseBotMentions,
+  sortSessionsWithBotsPinned,
+} from "./helpers";
 import type {
   BlackboardEntry,
   BlackboardEntryKind,
@@ -11,231 +28,33 @@ import type {
   BotBinding,
   BotConfig,
   BotFanOutRun,
+  BotFloatPosition,
   BotHostConfig,
-  BotOrbMood,
-  BotOrbPosition,
-  BotRole,
   BotUiConfig,
   BotWorkspaceTab,
   InboxItem,
   PendingBotAction,
 } from "./types";
 
-export const BOT_UI_STORAGE_KEY = "codev.bot.ui.v1";
-export const BOT_QUEUE_STORAGE_KEY = "codev.bot.pending.v1";
-export const CHIEF_BOT_ID = "bot:chief";
-export const DEFAULT_ORB_POSITION: BotOrbPosition = { right: 18, bottom: 108 };
-
-export const DEFAULT_CHIEF_SOUL_TEMPLATE = `# SOUL.md — 总管家（Chief Steward）
-- 角色：全局唯一跨项目管家（绑定于 chat 工作区，Home: <appData>/bots/chief/）。
-- 职责：收菜汇总、白板治理（resolve / purge / compact）、向人类 Freedom 信息箱输出高信噪比决策卡。
-- 边界：默认不直接修改业务项目代码；跨项目执行一律派发给对应项目 Bot。
-- 防死循环：处理治理工单后仅更新白板状态，绝不回发确认消息唤醒提交者。`;
-
-export const DEFAULT_PROJECT_SOUL_TEMPLATE = `# SOUL.md — 项目 Bot（<项目名称>-bot）
-- 角色：本工作区常驻管家（Home: <workspace>/.agents/.codev/bot/）。
-- 职责：维护本项目 MEMORY.md 与专题记忆，编排 worker 子代理（agent spawn / send / stop）。
-- 白板权限：仅允许 read / post / flag（限本人误写条目）；清理归档交给总管家。
-- 上供协议：常规进展静默写入白板或使用 report 单向上供（no-ack），高风险审批直投 Freedom 信息箱。`;
-
-export const DEFAULT_RUNTIME_PROTOCOL_NOTE = `<codev-bot protocol="v1">
-- Zero-Wake Blackboard：白板写入与纠错标记永不自动唤醒任何 Bot。
-- Single-Hop Fan-Out：多 @ 并发询问锁定 peer_cascade=false，回执标记 terminal=true。
-- No-Ack Protocol：report 与 governance 为单向终态语义，禁止“收到/谢谢”乒乓回复。
-- Attention Budget：常规进展静默落盘（FYI），仅审批/决策/交接异常进入 Needs you。
-</codev-bot>`;
-
-export const DEFAULT_BOT_CONFIG: BotConfig = {
-  enabled: true,
-  orbVisible: true,
-  appearanceId: DEFAULT_APPEARANCE_ID,
-  orbSize: 30,
-  petSize: 44,
-  idleOpacity: 0.88,
-  includeCodexPets: true,
-  chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
-  projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
-  runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
+export {
+  CHIEF_BOT_ID,
+  DEFAULT_BOT_CONFIG,
+  DEFAULT_CHIEF_SOUL_TEMPLATE,
+  DEFAULT_PROJECT_SOUL_TEMPLATE,
+  DEFAULT_RUNTIME_PROTOCOL_NOTE,
+  clampIdleOpacity,
+  clampOrbSize,
+  clampPetSize,
+  computeBotMood,
+  countNeedsYou,
+  defaultBotHomeDir,
+  defaultBotName,
+  parseBotMentions,
+  sortSessionsWithBotsPinned,
 };
 
-const VALID_AVATARS: BotAvatarKey[] = [
-  "orbit",
-  "beacon",
-  "sprout",
-  "compass",
-  "crystal",
-  "shield",
-];
-
-function asAvatar(raw: unknown): BotAvatarKey {
-  return VALID_AVATARS.includes(raw as BotAvatarKey)
-    ? (raw as BotAvatarKey)
-    : "orbit";
-}
-
-function mapActorRow(row: Record<string, unknown>): BotBinding {
-  return {
-    id: String(row.id ?? ""),
-    role: row.role === "chief" ? "chief" : "project",
-    workspaceId: String(row.workspaceId ?? ""),
-    sessionId: String(row.activeSessionId ?? row.sessionId ?? ""),
-    displayName: String(row.displayName ?? ""),
-    customName: Boolean(row.customName),
-    avatar: asAvatar(row.avatar),
-    homeDir: String(row.homeDir ?? ""),
-    rotationEpoch: Number(row.rotationEpoch ?? 1),
-    boundAt: Number(row.createdAt ?? row.boundAt ?? 0),
-    updatedAt: Number(row.updatedAt ?? 0),
-  };
-}
-
-function mapBlackboardRow(row: Record<string, unknown>): BlackboardEntry {
-  return {
-    id: String(row.id ?? ""),
-    authorBotId: String(row.authorActorId ?? row.authorBotId ?? ""),
-    authorName: String(row.authorName ?? ""),
-    workspaceId: typeof row.workspaceId === "string" ? row.workspaceId : undefined,
-    kind: (["milestone", "blocker", "decision", "note"].includes(String(row.kind))
-      ? String(row.kind)
-      : "note") as BlackboardEntryKind,
-    content: String(row.content ?? ""),
-    status: (["active", "flagged", "resolved", "purged"].includes(String(row.status))
-      ? String(row.status)
-      : "active") as BlackboardEntry["status"],
-    flagReason: typeof row.flagReason === "string" ? row.flagReason : undefined,
-    resolvedBy: typeof row.resolvedBy === "string" ? row.resolvedBy : undefined,
-    createdAt: Number(row.createdAt ?? 0),
-    updatedAt: Number(row.updatedAt ?? 0),
-  };
-}
-
-function mapInboxRow(row: Record<string, unknown>): InboxItem {
-  return {
-    id: String(row.id ?? ""),
-    botId: String(row.botId ?? row.actorId ?? CHIEF_BOT_ID),
-    botName: String(row.botName ?? row.actorName ?? "总管家"),
-    sessionId: typeof row.sessionId === "string" ? row.sessionId : undefined,
-    requestId: typeof row.requestId === "string" ? row.requestId : undefined,
-    severity: row.severity === "needs_you" ? "needs_you" : "fyi",
-    kind: (["approval", "decision", "handoff", "digest"].includes(String(row.kind))
-      ? String(row.kind)
-      : "digest") as InboxItem["kind"],
-    title: String(row.title ?? ""),
-    summary: String(row.summary ?? ""),
-    options: Array.isArray(row.options)
-      ? row.options.filter((v): v is string => typeof v === "string")
-      : undefined,
-    status: (["open", "answered", "dismissed"].includes(String(row.status))
-      ? String(row.status)
-      : "open") as InboxItem["status"],
-    answer: typeof row.answer === "string" ? row.answer : undefined,
-    createdAt: Number(row.createdAt ?? 0),
-    resolvedAt: typeof row.resolvedAt === "number" ? row.resolvedAt : undefined,
-  };
-}
-
-export function clampOrbSize(size: number): number {
-  if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.orbSize;
-  return Math.max(26, Math.min(44, Math.round(size)));
-}
-
-export function clampPetSize(size: number): number {
-  if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.petSize;
-  return Math.max(36, Math.min(64, Math.round(size)));
-}
-
-export function clampIdleOpacity(opacity: number): number {
-  if (!Number.isFinite(opacity)) return DEFAULT_BOT_CONFIG.idleOpacity;
-  return Math.max(0.35, Math.min(1, Math.round(opacity * 100) / 100));
-}
-
-export function defaultBotName(role: BotRole, workspaceTitle?: string): string {
-  if (role === "chief") return "总管家";
-  const base = (workspaceTitle ?? "").trim() || "项目";
-  return `${base}-bot`;
-}
-
-export function defaultBotHomeDir(role: BotRole, workspaceCwd?: string): string {
-  if (role === "chief") return "<appData>/bots/chief";
-  const normalized = (workspaceCwd ?? "").trim().replace(/[\\/]+$/, "");
-  if (!normalized) return "<workspace>/.agents/.codev/bot";
-  const sep = normalized.includes("\\") && !normalized.includes("/") ? "\\" : "/";
-  return `${normalized}${sep}.agents${sep}.codev${sep}bot`;
-}
-
-export function parseBotMentions(text: string, bots: BotBinding[]): string[] {
-  if (!text.includes("@") || bots.length === 0) return [];
-  const sorted = [...bots].sort(
-    (a, b) => b.displayName.length - a.displayName.length,
-  );
-  const found: string[] = [];
-  let cursor = 0;
-  while (cursor < text.length) {
-    const at = text.indexOf("@", cursor);
-    if (at < 0) break;
-    const after = text.slice(at + 1);
-    const match = sorted.find((bot) => {
-      if (!after.startsWith(bot.displayName)) return false;
-      const boundary = after[bot.displayName.length];
-      return !boundary || /[\s,，。；;：:!?！？()（）[\]]/.test(boundary);
-    });
-    if (match) {
-      if (!found.includes(match.id)) found.push(match.id);
-      cursor = at + 1 + match.displayName.length;
-    } else {
-      cursor = at + 1;
-    }
-  }
-  return found;
-}
-
-export function countNeedsYou(inbox: InboxItem[]): number {
-  let count = 0;
-  for (const item of inbox) {
-    if (item.status === "open" && item.severity === "needs_you") {
-      count += 1;
-    }
-  }
-  return count;
-}
-
-export function computeBotMood(
-  bots: BotBinding[],
-  sessions: Record<string, SessionSummary>,
-  views: Record<string, SessionView>,
-  inbox: InboxItem[],
-): BotOrbMood {
-  if (countNeedsYou(inbox) > 0) return "alert";
-  for (const bot of bots) {
-    if (views[bot.sessionId]?.pendingRequests?.length) return "alert";
-  }
-  for (const bot of bots) {
-    const live = views[bot.sessionId] ?? sessions[bot.sessionId];
-    if (live && isBusy(live)) return "working";
-  }
-  return "idle";
-}
-
-export function sortSessionsWithBotsPinned<
-  T extends { id: string; pinned: boolean; updatedAt: number },
->(
-  list: T[],
-  anchors: SessionManualAnchors,
-  botsBySessionId: Map<string, BotBinding>,
-): T[] {
-  const rank = (item: T) => {
-    const bot = botsBySessionId.get(item.id);
-    if (!bot) return 2;
-    return bot.role === "chief" ? 0 : 1;
-  };
-  const natural = sortSessionsNaturally(list, anchors);
-  const naturalIndex = new Map(natural.map((item, idx) => [item.id, idx]));
-  return [...natural].sort(
-    (a, b) =>
-      rank(a) - rank(b) ||
-      (naturalIndex.get(a.id) ?? 0) - (naturalIndex.get(b.id) ?? 0),
-  );
-}
+export const BOT_UI_STORAGE_KEY = "codev.bot.ui.v1";
+export const BOT_QUEUE_STORAGE_KEY = "codev.bot.pending.v1";
 
 function canUseLocalStorage(): boolean {
   try {
@@ -247,7 +66,7 @@ function canUseLocalStorage(): boolean {
 
 interface PersistedUi {
   ui: BotUiConfig;
-  orbPosition: BotOrbPosition;
+  floatPos: BotFloatPosition | null;
   activeBotId: string | null;
   activeTab: BotWorkspaceTab;
 }
@@ -256,13 +75,14 @@ function readUiState(): PersistedUi {
   const fallback: PersistedUi = {
     ui: {
       orbVisible: DEFAULT_BOT_CONFIG.orbVisible,
+      alwaysOnTop: DEFAULT_BOT_CONFIG.alwaysOnTop,
       appearanceId: DEFAULT_BOT_CONFIG.appearanceId,
       orbSize: DEFAULT_BOT_CONFIG.orbSize,
       petSize: DEFAULT_BOT_CONFIG.petSize,
       idleOpacity: DEFAULT_BOT_CONFIG.idleOpacity,
       includeCodexPets: DEFAULT_BOT_CONFIG.includeCodexPets,
     },
-    orbPosition: { ...DEFAULT_ORB_POSITION },
+    floatPos: null,
     activeBotId: CHIEF_BOT_ID,
     activeTab: "chat",
   };
@@ -271,12 +91,17 @@ function readUiState(): PersistedUi {
     const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedUi>;
+    const fp = parsed.floatPos;
     return {
       ui: {
         orbVisible:
           typeof parsed.ui?.orbVisible === "boolean"
             ? parsed.ui.orbVisible
             : fallback.ui.orbVisible,
+        alwaysOnTop:
+          typeof parsed.ui?.alwaysOnTop === "boolean"
+            ? parsed.ui.alwaysOnTop
+            : fallback.ui.alwaysOnTop,
         appearanceId:
           typeof parsed.ui?.appearanceId === "string" && parsed.ui.appearanceId.trim()
             ? parsed.ui.appearanceId.trim()
@@ -289,12 +114,14 @@ function readUiState(): PersistedUi {
             ? parsed.ui.includeCodexPets
             : fallback.ui.includeCodexPets,
       },
-      orbPosition:
-        parsed.orbPosition &&
-        typeof parsed.orbPosition.right === "number" &&
-        typeof parsed.orbPosition.bottom === "number"
-          ? parsed.orbPosition
-          : fallback.orbPosition,
+      floatPos:
+        fp &&
+        typeof fp.x === "number" &&
+        Number.isFinite(fp.x) &&
+        typeof fp.y === "number" &&
+        Number.isFinite(fp.y)
+          ? { x: Math.round(fp.x), y: Math.round(fp.y) }
+          : null,
       activeBotId:
         typeof parsed.activeBotId === "string" || parsed.activeBotId === null
           ? parsed.activeBotId
@@ -317,13 +144,14 @@ function writeUiState(state: BotPrototypeState) {
     const payload: PersistedUi = {
       ui: {
         orbVisible: state.botConfig.orbVisible,
+        alwaysOnTop: state.botConfig.alwaysOnTop,
         appearanceId: state.botConfig.appearanceId,
         orbSize: state.botConfig.orbSize,
         petSize: state.botConfig.petSize,
         idleOpacity: state.botConfig.idleOpacity,
         includeCodexPets: state.botConfig.includeCodexPets,
       },
-      orbPosition: state.orbPosition,
+      floatPos: state.floatPos,
       activeBotId: state.activeBotId,
       activeTab: state.activeTab,
     };
@@ -363,7 +191,8 @@ export interface BotPrototypeState {
   pendingActions: PendingBotAction[];
   activeBotId: string | null;
   activeTab: BotWorkspaceTab;
-  orbPosition: BotOrbPosition;
+  floatPos: BotFloatPosition | null;
+  pendingOpenSettings: boolean;
   botConfig: BotConfig;
   appearancePacks: BotAppearancePack[];
 
@@ -424,8 +253,10 @@ export interface BotPrototypeState {
 
   setActiveBotId: (botId: string | null) => void;
   setActiveTab: (tab: BotWorkspaceTab) => void;
-  setOrbPosition: (pos: BotOrbPosition) => void;
-  resetOrbPosition: () => void;
+  setFloatPos: (pos: BotFloatPosition | null) => void;
+  resetFloatPos: () => void;
+  requestOpenSettings: () => void;
+  consumeOpenSettings: () => void;
   updateBotConfig: (patch: Partial<BotConfig>) => void;
   resetBotPrompts: () => void;
   hydrateUiFromStorage: () => void;
@@ -452,7 +283,8 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
     pendingActions: readPendingQueue(),
     activeBotId: initialUi.activeBotId,
     activeTab: initialUi.activeTab,
-    orbPosition: initialUi.orbPosition,
+    floatPos: initialUi.floatPos,
+    pendingOpenSettings: false,
     botConfig: {
       ...DEFAULT_BOT_CONFIG,
       ...initialUi.ui,
@@ -755,8 +587,10 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
 
     setActiveBotId: (activeBotId) => commitUi(() => ({ activeBotId })),
     setActiveTab: (activeTab) => commitUi(() => ({ activeTab })),
-    setOrbPosition: (orbPosition) => commitUi(() => ({ orbPosition })),
-    resetOrbPosition: () => commitUi(() => ({ orbPosition: { ...DEFAULT_ORB_POSITION } })),
+    setFloatPos: (floatPos) => commitUi(() => ({ floatPos })),
+    resetFloatPos: () => commitUi(() => ({ floatPos: null })),
+    requestOpenSettings: () => set({ pendingOpenSettings: true }),
+    consumeOpenSettings: () => set({ pendingOpenSettings: false }),
 
     updateBotConfig: (patch) => {
       commitUi((s) => ({
@@ -800,7 +634,7 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
     hydrateUiFromStorage: () => {
       const ui = readUiState();
       set((s) => ({
-        orbPosition: ui.orbPosition,
+        floatPos: ui.floatPos,
         activeBotId: ui.activeBotId,
         activeTab: ui.activeTab,
         botConfig: { ...s.botConfig, ...ui.ui },

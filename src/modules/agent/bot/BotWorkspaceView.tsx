@@ -1,6 +1,5 @@
 import { useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { isTauri } from "@/shared/ipc";
 import { BotAvatar } from "./BotAvatar";
 import {
   BotBlackboardPanel,
@@ -16,11 +15,11 @@ import {
 import "./bot.css";
 
 interface BotWorkspaceViewProps {
-  mode: "in-app" | "float-window" | "mobile";
+  mode: "float-window" | "mobile";
+  alwaysOnTop?: boolean;
+  onToggleAlwaysOnTop?: (next: boolean) => void;
   onClose?: () => void;
-  onPopOutFloat?: () => void;
-  onDockBackToMain?: () => void;
-  onCloseFloatWindow?: () => void;
+  onHideOrb?: () => void;
   onOpenSettings?: () => void;
   onJumpToSession?: (sessionId: string) => void;
   onOpenFile?: (path: string) => void;
@@ -28,10 +27,10 @@ interface BotWorkspaceViewProps {
 
 export function BotWorkspaceView({
   mode,
+  alwaysOnTop = true,
+  onToggleAlwaysOnTop,
   onClose,
-  onPopOutFloat,
-  onDockBackToMain,
-  onCloseFloatWindow,
+  onHideOrb,
   onOpenSettings,
   onJumpToSession,
   onOpenFile,
@@ -153,48 +152,34 @@ export function BotWorkspaceView({
         >
           Bot 管家
         </div>
-        {mode === "in-app" ? (
-          <div className="flex shrink-0 items-center gap-1">
-            {onOpenSettings && (
-              <Button variant="ghost" size="xs" onClick={onOpenSettings}>
-                设置
-              </Button>
-            )}
-            {isTauri() && onPopOutFloat && (
-              <Button variant="outline" size="xs" onClick={onPopOutFloat}>
-                弹出桌面悬浮
-              </Button>
-            )}
-            {onClose && (
-              <Button variant="ghost" size="xs" onClick={onClose}>
-                返回 Agent
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className="flex shrink-0 items-center gap-1">
-            {onOpenSettings && (
-              <Button variant="ghost" size="xs" onClick={onOpenSettings}>
-                设置
-              </Button>
-            )}
-            {onClose && (
-              <Button variant="ghost" size="xs" onClick={onClose}>
-                收起
-              </Button>
-            )}
-            {onDockBackToMain && (
-              <Button variant="outline" size="xs" onClick={onDockBackToMain}>
-                回主窗口
-              </Button>
-            )}
-            {onCloseFloatWindow && (
-              <Button variant="ghost" size="xs" onClick={onCloseFloatWindow}>
-                关闭
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {onToggleAlwaysOnTop && (
+            <Button
+              variant={alwaysOnTop ? "outline" : "ghost"}
+              size="xs"
+              aria-pressed={alwaysOnTop}
+              title={alwaysOnTop ? "取消始终置顶" : "始终置顶"}
+              onClick={() => onToggleAlwaysOnTop(!alwaysOnTop)}
+            >
+              {alwaysOnTop ? "已置顶" : "置顶"}
+            </Button>
+          )}
+          {onOpenSettings && (
+            <Button variant="ghost" size="xs" onClick={onOpenSettings}>
+              设置
+            </Button>
+          )}
+          {onClose && (
+            <Button variant="ghost" size="xs" onClick={onClose}>
+              收起
+            </Button>
+          )}
+          {onHideOrb && (
+            <Button variant="ghost" size="xs" onClick={onHideOrb}>
+              隐藏
+            </Button>
+          )}
+        </div>
       </header>
 
       <div className="bot-ws-body">

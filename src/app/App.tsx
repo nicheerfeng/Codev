@@ -15,6 +15,7 @@ import {
   subscribeDesktopWindowFocus,
   useAgentReminderPreferences,
   useAgentStore,
+  useDesktopBotFloatLifecycle,
   useTaskbarUnreadBadge,
 } from "@/modules/agent";
 import { CommandPalette } from "@/modules/command-palette";
@@ -424,6 +425,15 @@ export default function App() {
     expandTerminalPanel: dock.expandTerminalPanel,
     terminalRefs: paneHandles.terminalRefs,
     addRoot,
+  });
+
+  useDesktopBotFloatLifecycle({
+    onOpenFile: editorTabs.handleOpenFile,
+    onFocusAgentDock: () => {
+      if (dock.agentPluginEnabled) {
+        dock.selectDockTab("agent");
+      }
+    },
   });
 
   const closeGuards = useTabCloseGuards({

@@ -60,12 +60,13 @@ Codev 现有架构天然支持「主窗口最小化/隐藏至托盘后，Bot 悬
 - **底层可行性**：
   1. 现有 `src-tauri/src/lib.rs` 已通过 `WebviewWindowBuilder` 运行独立窗口 `settings`（`settings.html`），且已启用系统托盘（`core:tray:default`）；
   2. 所有 Agent/Bot 状态均由后端 `Arc<Host>` 权威持有并经 `/v1/ws` 实时投影，**不依赖主窗口 React 内存**。
-- **关键实现方案（单窗变形，零黑框透明 + 严格单球互斥）**：
+- **关键实现方案（全局唯一独立悬浮窗，零黑框透明 + 无焦点启动 + 托盘联动）**：
   - 新增独立入口 `bot.html`（`data-bot-float="true"`）与 Tauri 窗口标签 `bot-float`，在 `capabilities/default.json` 与 `isTrustedTauriWebview()` 中加入白名单；
-  - **严格单球互斥**：`bot-float` 存在时由 Rust 广播 `codev:bot-float-visibility`，主窗口内入口强制隐藏；关闭/收回时恢复，全系统任意时刻只存在 1 个入口；
+  - **统一唯一入口（取消主窗口 DOM 悬浮球）**：桌面端不再在 `AgentPane` 内部渲染受限的 DOM 悬浮球，也不再区分「弹出 / 收回」。由 `useDesktopBotFloatLifecycle` 在 `enabled && orbVisible` 时直接无焦点拉起唯一 OS 级透明窗口 `bot-float`（Windows 使用 `SW_SHOWNOACTIVATE` + `.focused(false)`），可自由拖到侧栏、顶栏、副屏或桌面任意位置；关闭开关或启用状态时立即销毁窗口（0 额外 WebView2 内存），系统托盘提供「显示 / 隐藏 Bot 悬浮」一键显隐；
+  - **位置记忆与置顶开关**：拖动结束防抖持久化物理屏幕坐标 `(x, y)`，冷启动自动校验是否落在可用显示器工作区内（副屏拔除时回退主屏右下角）；右键菜单、展开态顶栏与「外观微调」均提供「始终置顶」开关与「重置位置」；
   - **彻底零方框透明**：`bot.html` 使用 `ThemeProvider manageWindowMaterial={false}` 并清除 `data-theme-material`，同时在 `frosted-glass.css` 排除 `data-bot-float="true"`（杜绝毛玻璃降级蓝紫渐变方块）；Windows 收起态强制 `set_effects(None)` + `shadow(false)` + `DWMWCP_DONOTROUND` + `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` + `Color(0,0,0,0)`；
   - **绝不调用 `.parent(&main_window)`**（区别于 `settings` 窗口），从而在主窗口隐藏/最小化至托盘时保持独立存活；
-  - **动态尺寸单窗变形**：收起态按外观尺寸自适应（极简 `44×44`、图片/桌宠最高 `96×96`），点击后原地平滑展开为 `760×620` 的悬浮 Bot 对话视口，再次收起变回紧凑悬浮态——只占 1 个额外 WebView2 实例，彻底规避 Windows 透明大窗口点击穿透（click-through）与抢焦点问题。
+  - **动态尺寸单窗变形**：收起态按外观尺寸自适应（极简 `44×44`、图片/桌宠最高 `96×96`），点击后原地平滑展开为 `760×620` 的悬浮 Bot 对话视口，再次收起变回紧凑悬浮态——只占 1 个额外 WebView2 实例，彻底规避 Windows 透明大窗口点击穿透（click-through）与抢焦点问题；点击 `SOUL.md` / `MEMORY.md` 或「打开原线程」可经 `open_file_in_main_from_bot` / `focus_session_in_main_from_bot` 直接唤起主窗口对应文件或线程。
 
 #### D. 点击进入「Bot 专属工作台视图」
 - **左侧：Bot 专属侧边栏**

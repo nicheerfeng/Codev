@@ -7,16 +7,21 @@ use tauri::{
 const BOT_WINDOW_LABEL: &str = "bot-float";
 const BOT_VISIBILITY_EVENT: &str = "codev:bot-float-visibility";
 const BOT_ACTION_EVENT: &str = "codev:bot-float-action";
+const BOT_MOVED_EVENT: &str = "codev:bot-float-moved";
+const BOT_OPEN_FILE_EVENT: &str = "codev:bot-open-file";
+const BOT_JUMP_SESSION_EVENT: &str = "codev:bot-jump-session";
 const OPEN_BOT_SETTINGS_EVENT: &str = "codev:open-bot-settings";
 
 const DEFAULT_ORB_BOX_LOGICAL: f64 = 44.0;
 const EXPANDED_LOGICAL_W: f64 = 760.0;
 const EXPANDED_LOGICAL_H: f64 = 620.0;
 const EDGE_MARGIN_LOGICAL: f64 = 24.0;
+const MONITOR_EDGE_PAD_PHYS: i32 = 8;
 
 pub struct BotFloatState {
     pub orb_box_logical: Mutex<f64>,
     pub expanded: Mutex<bool>,
+    pub always_on_top: Mutex<bool>,
 }
 
 impl Default for BotFloatState {
@@ -24,6 +29,7 @@ impl Default for BotFloatState {
         Self {
             orb_box_logical: Mutex::new(DEFAULT_ORB_BOX_LOGICAL),
             expanded: Mutex::new(false),
+            always_on_top: Mutex::new(true),
         }
     }
 }
@@ -53,6 +59,86 @@ fn set_expanded_flag(app: &tauri::AppHandle, expanded: bool) {
             *guard = expanded;
         }
     }
+}
+
+fn current_always_on_top(app: &tauri::AppHandle) -> bool {
+    app.try_state::<BotFloatState>()
+        .and_then(|s| s.always_on_top.lock().ok().map(|v| *v))
+        .unwrap_or(true)
+}
+
+fn set_always_on_top_flag(app: &tauri::AppHandle, value: bool) {
+    if let Some(state) = app.try_state::<BotFloatState>() {
+        if let Ok(mut guard) = state.always_on_top.lock() {
+            *guard = value;
+        }
+    }
+}
+
+fn resolve_saved_position_in_monitors(
+    saved: Option<(i32, i32)>,
+    box_size_logical: f64,
+    monitors: &[(i32, i32, u32, u32, f64)],
+    primary: Option<(i32, i32, u32, u32, f64)>,
+) -> Option<(i32, i32)> {
+    if let Some((sx, sy)) = saved {
+        for &(mx, my, mw, mh, scale) in monitors {
+            let w = (box_size_logical * scale).round() as i32;
+            let h = (box_size_logical * scale).round() as i32;
+            let cx = sx.saturating_add(w / 2);
+            let cy = sy.saturating_add(h / 2);
+            let right = mx.saturating_add(mw as i32);
+            let bottom = my.saturating_add(mh as i32);
+            if cx >= mx && cx < right && cy >= my && cy < bottom {
+                let min_x = mx.saturating_add(MONITOR_EDGE_PAD_PHYS);
+                let min_y = my.saturating_add(MONITOR_EDGE_PAD_PHYS);
+                let max_x = right.saturating_sub(w).saturating_sub(MONITOR_EDGE_PAD_PHYS);
+                let max_y = bottom.saturating_sub(h).saturating_sub(MONITOR_EDGE_PAD_PHYS);
+                let clamped_x = if max_x >= min_x { sx.clamp(min_x, max_x) } else { min_x };
+                let clamped_y = if max_y >= min_y { sy.clamp(min_y, max_y) } else { min_y };
+                return Some((clamped_x, clamped_y));
+            }
+        }
+    }
+    primary.or_else(|| monitors.first().copied()).map(|(mx, my, mw, mh, scale)| {
+        let w = (box_size_logical * scale).round() as i32;
+        let h = (box_size_logical * scale).round() as i32;
+        let margin = (EDGE_MARGIN_LOGICAL * scale).round() as i32;
+        let x = mx.saturating_add(mw as i32).saturating_sub(w).saturating_sub(margin);
+        let y = my.saturating_add(mh as i32).saturating_sub(h).saturating_sub(margin);
+        (x, y)
+    })
+}
+
+fn monitor_tuple(monitor: &tauri::Monitor) -> (i32, i32, u32, u32, f64) {
+    let work = monitor.work_area();
+    (
+        work.position.x,
+        work.position.y,
+        work.size.width,
+        work.size.height,
+        monitor.scale_factor(),
+    )
+}
+
+fn show_window_respecting_focus(window: &tauri::WebviewWindow, focus: bool) {
+    if focus {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        if let Ok(hwnd) = window.hwnd() {
+            // SAFETY: hwnd belongs to this live WebView window.
+            unsafe {
+                ShowWindow(hwnd.0, SW_SHOWNOACTIVATE);
+            }
+            return;
+        }
+    }
+    let _ = window.show();
 }
 
 fn apply_transparent_frameless(window: &tauri::WebviewWindow, expanded: bool) {
@@ -110,10 +196,10 @@ fn clamp_to_monitor_work_area(
         .or_else(|_| window.primary_monitor())
     {
         let work = monitor.work_area();
-        let min_x = work.position.x + 8;
-        let min_y = work.position.y + 8;
-        let max_x = work.position.x + work.size.width as i32 - target_w_phys - 8;
-        let max_y = work.position.y + work.size.height as i32 - target_h_phys - 8;
+        let min_x = work.position.x + MONITOR_EDGE_PAD_PHYS;
+        let min_y = work.position.y + MONITOR_EDGE_PAD_PHYS;
+        let max_x = work.position.x + work.size.width as i32 - target_w_phys - MONITOR_EDGE_PAD_PHYS;
+        let max_y = work.position.y + work.size.height as i32 - target_h_phys - MONITOR_EDGE_PAD_PHYS;
         if max_x >= min_x {
             x = x.clamp(min_x, max_x);
         } else {
@@ -133,6 +219,7 @@ fn resize_anchored_bottom_right(
     target_w_logical: f64,
     target_h_logical: f64,
     expanded: bool,
+    always_on_top: bool,
 ) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let current_pos = window.outer_position().unwrap_or(PhysicalPosition::new(0, 0));
@@ -155,23 +242,48 @@ fn resize_anchored_bottom_right(
     let _ = window.set_size(LogicalSize::new(target_w_logical, target_h_logical));
     let _ = window.set_position(PhysicalPosition::new(next_x, next_y));
     apply_transparent_frameless(window, expanded);
-    let _ = window.set_always_on_top(true);
+    let _ = window.set_always_on_top(always_on_top);
+}
+
+fn snap_to_primary_bottom_right(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) else {
+        return;
+    };
+    let (target_w, target_h) = if is_expanded(app) {
+        (EXPANDED_LOGICAL_W, EXPANDED_LOGICAL_H)
+    } else {
+        let size = current_orb_box(app);
+        (size, size)
+    };
+    let primary = window.primary_monitor().ok().flatten().map(|m| monitor_tuple(&m));
+    if let Some((mx, my, mw, mh, scale)) = primary {
+        let w = (target_w * scale).round() as i32;
+        let h = (target_h * scale).round() as i32;
+        let margin = (EDGE_MARGIN_LOGICAL * scale).round() as i32;
+        let x = mx.saturating_add(mw as i32).saturating_sub(w).saturating_sub(margin);
+        let y = my.saturating_add(mh as i32).saturating_sub(h).saturating_sub(margin);
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
 }
 
 fn emit_visibility(app: &tauri::AppHandle, open: bool) {
     let _ = app.emit(BOT_VISIBILITY_EVENT, open);
 }
 
-fn show_main_and_emit_settings(app: &tauri::AppHandle) {
+fn show_main_window(app: &tauri::AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.show();
         let _ = main.unminimize();
         let _ = main.set_focus();
     }
+}
+
+fn show_main_and_emit_settings(app: &tauri::AppHandle) {
+    show_main_window(app);
     let _ = app.emit_to("main", OPEN_BOT_SETTINGS_EVENT, ());
 }
 
-/// 查询独立桌面悬浮窗当前是否存在，用于主窗口严格单球互斥。
+/// 查询独立桌面悬浮窗当前是否存在。
 #[tauri::command]
 pub fn is_bot_float_open(app: tauri::AppHandle) -> bool {
     app.get_webview_window(BOT_WINDOW_LABEL).is_some()
@@ -184,11 +296,15 @@ pub async fn open_bot_settings_in_main(app: tauri::AppHandle) -> Result<(), Stri
     Ok(())
 }
 
-/// 打开独立桌面置顶 Bot 悬浮窗（不绑定 `.parent(&main)`，主窗口隐藏至托盘后仍独立存活）。
+/// 打开唯一桌面级透明 Bot 悬浮窗（不绑定 `.parent(&main)`，主窗口隐藏至托盘后仍独立存活）。
 #[tauri::command]
 pub async fn open_bot_float_window(
     app: tauri::AppHandle,
     orb_px: Option<f64>,
+    always_on_top: Option<bool>,
+    x: Option<i32>,
+    y: Option<i32>,
+    focus: Option<bool>,
 ) -> Result<(), String> {
     let box_size = match orb_px {
         Some(px) => {
@@ -202,16 +318,20 @@ pub async fn open_bot_float_window(
         }
         None => current_orb_box(&app),
     };
+    if let Some(top) = always_on_top {
+        set_always_on_top_flag(&app, top);
+    }
+    let is_top = current_always_on_top(&app);
+    let should_focus = focus.unwrap_or(false);
 
     if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
         if !is_expanded(&app) {
-            resize_anchored_bottom_right(&window, box_size, box_size, false);
+            resize_anchored_bottom_right(&window, box_size, box_size, false, is_top);
         } else {
             apply_transparent_frameless(&window, true);
+            let _ = window.set_always_on_top(is_top);
         }
-        let _ = window.set_always_on_top(true);
-        let _ = window.show();
-        let _ = window.set_focus();
+        show_window_respecting_focus(&window, should_focus);
         emit_visibility(&app, true);
         return Ok(());
     }
@@ -228,31 +348,42 @@ pub async fn open_bot_float_window(
     .decorations(false)
     .transparent(true)
     .shadow(false)
-    .always_on_top(true)
+    .always_on_top(is_top)
     .skip_taskbar(true)
+    .focused(should_focus)
     .visible(false)
     .build()
     .map_err(|e| e.to_string())?;
 
     apply_transparent_frameless(&window, false);
 
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let scale = monitor.scale_factor();
-        let work = monitor.work_area();
-        let w = (box_size * scale).round() as i32;
-        let h = (box_size * scale).round() as i32;
-        let margin = (EDGE_MARGIN_LOGICAL * scale).round() as i32;
-        let x = work.position.x + work.size.width as i32 - w - margin;
-        let y = work.position.y + work.size.height as i32 - h - margin;
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+    let monitors: Vec<_> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(monitor_tuple)
+        .collect();
+    let primary = window.primary_monitor().ok().flatten().map(|m| monitor_tuple(&m));
+    if let Some((px, py)) = resolve_saved_position_in_monitors(x.zip(y), box_size, &monitors, primary) {
+        let _ = window.set_position(PhysicalPosition::new(px, py));
     }
 
     let handle_for_event = app.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::Destroyed) {
+    window.on_window_event(move |event| match event {
+        tauri::WindowEvent::Destroyed => {
             set_expanded_flag(&handle_for_event, false);
             emit_visibility(&handle_for_event, false);
         }
+        tauri::WindowEvent::Moved(pos) => {
+            if !is_expanded(&handle_for_event) {
+                let _ = handle_for_event.emit_to(
+                    "main",
+                    BOT_MOVED_EVENT,
+                    serde_json::json!({ "x": pos.x, "y": pos.y }),
+                );
+            }
+        }
+        _ => {}
     });
 
     let handle_for_menu = app.clone();
@@ -265,26 +396,38 @@ pub async fn open_bot_float_window(
             "bot-orb:collapse" => {
                 let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "collapse");
             }
-            "bot-orb:dock_main" => {
-                let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "dock_main");
+            "bot-orb:focus_main" => {
+                show_main_window(&handle_for_menu);
+            }
+            "bot-orb:toggle_top" => {
+                let next = !current_always_on_top(&handle_for_menu);
+                set_always_on_top_flag(&handle_for_menu, next);
+                if let Some(w) = handle_for_menu.get_webview_window(BOT_WINDOW_LABEL) {
+                    let _ = w.set_always_on_top(next);
+                }
+                let _ = handle_for_menu.emit_to(
+                    BOT_WINDOW_LABEL,
+                    BOT_ACTION_EVENT,
+                    if next { "top_on" } else { "top_off" },
+                );
+            }
+            "bot-orb:reset_pos" => {
+                snap_to_primary_bottom_right(&handle_for_menu);
+                let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, "reset_pos");
             }
             "bot-orb:open_settings" => {
                 show_main_and_emit_settings(&handle_for_menu);
             }
             "bot-orb:hide_orb" => {
                 let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "hide_orb");
-            }
-            "bot-orb:close_float" => {
-                if let Some(w) = handle_for_menu.get_webview_window(BOT_WINDOW_LABEL) {
-                    let _ = w.close();
-                }
+                let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, "hide_orb");
             }
             _ => {}
         }
     });
 
-    let _ = window.set_always_on_top(true);
-    let _ = window.show();
+    let _ = window.set_always_on_top(is_top);
+    show_window_respecting_focus(&window, should_focus);
     emit_visibility(&app, true);
     Ok(())
 }
@@ -300,9 +443,32 @@ pub async fn set_bot_float_orb_size(app: tauri::AppHandle, orb_px: f64) -> Resul
     }
     if !is_expanded(&app) {
         if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
-            resize_anchored_bottom_right(&window, clamped, clamped, false);
+            let is_top = current_always_on_top(&app);
+            resize_anchored_bottom_right(&window, clamped, clamped, false, is_top);
         }
     }
+    Ok(())
+}
+
+/// 设置桌面悬浮窗是否始终置顶。
+#[tauri::command]
+pub async fn set_bot_float_always_on_top(
+    app: tauri::AppHandle,
+    always_on_top: bool,
+) -> Result<(), String> {
+    set_always_on_top_flag(&app, always_on_top);
+    if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
+        window
+            .set_always_on_top(always_on_top)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 重置桌面悬浮窗位置到主显示器右下角工作区。
+#[tauri::command]
+pub async fn reset_bot_float_position(app: tauri::AppHandle) -> Result<(), String> {
+    snap_to_primary_bottom_right(&app);
     Ok(())
 }
 
@@ -312,7 +478,9 @@ pub async fn popup_bot_orb_menu(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     expanded: bool,
+    always_on_top: Option<bool>,
 ) -> Result<(), String> {
+    let is_top = always_on_top.unwrap_or_else(|| current_always_on_top(&app));
     let mut builder = MenuBuilder::new(&app);
     builder = if expanded {
         builder.text("bot-orb:collapse", "收起为悬浮入口")
@@ -320,12 +488,16 @@ pub async fn popup_bot_orb_menu(
         builder.text("bot-orb:expand", "打开 Bot 工作台")
     };
     let menu = builder
-        .text("bot-orb:dock_main", "收回主窗口")
+        .text("bot-orb:focus_main", "显示 Codev 主窗口")
         .separator()
+        .text(
+            "bot-orb:toggle_top",
+            if is_top { "✓ 始终置顶" } else { "始终置顶" },
+        )
+        .text("bot-orb:reset_pos", "重置位置")
         .text("bot-orb:open_settings", "Bot 管家设置…")
-        .text("bot-orb:hide_orb", "隐藏悬浮入口")
         .separator()
-        .text("bot-orb:close_float", "关闭桌面悬浮窗")
+        .text("bot-orb:hide_orb", "隐藏悬浮入口")
         .build()
         .map_err(|e| e.to_string())?;
     window.popup_menu(&menu).map_err(|e| e.to_string())?;
@@ -357,7 +529,8 @@ pub async fn set_bot_float_expanded(
         let box_size = current_orb_box(&app);
         (box_size, box_size)
     };
-    resize_anchored_bottom_right(&window, target_w_logical, target_h_logical, expanded);
+    let is_top = current_always_on_top(&app);
+    resize_anchored_bottom_right(&window, target_w_logical, target_h_logical, expanded, is_top);
     if expanded {
         let _ = window.set_focus();
     }
@@ -376,10 +549,70 @@ pub async fn close_bot_float_window(app: tauri::AppHandle) -> Result<(), String>
 
 #[tauri::command]
 pub async fn focus_main_window_from_bot(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.unminimize();
-        let _ = main.set_focus();
-    }
+    show_main_window(&app);
     Ok(())
+}
+
+/// 从悬浮窗打开 SOUL.md / MEMORY.md 等文件到主窗口编辑器。
+#[tauri::command]
+pub async fn open_file_in_main_from_bot(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<(), String> {
+    show_main_window(&app);
+    let _ = app.emit_to("main", BOT_OPEN_FILE_EVENT, path);
+    Ok(())
+}
+
+/// 从悬浮窗跳转到主窗口 Agent 中的指定线程。
+#[tauri::command]
+pub async fn focus_session_in_main_from_bot(
+    app: tauri::AppHandle,
+    session_id: String,
+) -> Result<(), String> {
+    show_main_window(&app);
+    let _ = app.emit_to("main", BOT_JUMP_SESSION_EVENT, session_id);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_saved_position_in_monitors;
+
+    #[test]
+    fn keeps_valid_saved_position_on_secondary_monitor() {
+        let primary = (0, 0, 1920, 1040, 1.0);
+        let secondary = (1920, 0, 2560, 1400, 1.25);
+        let pos = resolve_saved_position_in_monitors(
+            Some((2400, 500)),
+            44.0,
+            &[primary, secondary],
+            Some(primary),
+        );
+        assert_eq!(pos, Some((2400, 500)));
+    }
+
+    #[test]
+    fn clamps_saved_position_near_monitor_edge() {
+        let primary = (0, 0, 1920, 1040, 1.0);
+        let pos = resolve_saved_position_in_monitors(
+            Some((1890, 1010)),
+            44.0,
+            &[primary],
+            Some(primary),
+        );
+        assert_eq!(pos, Some((1868, 988)));
+    }
+
+    #[test]
+    fn falls_back_to_primary_bottom_right_when_monitor_unplugged() {
+        let primary = (0, 0, 1920, 1040, 1.0);
+        let pos = resolve_saved_position_in_monitors(
+            Some((3200, 400)),
+            44.0,
+            &[primary],
+            Some(primary),
+        );
+        assert_eq!(pos, Some((1852, 972)));
+    }
 }

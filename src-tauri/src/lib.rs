@@ -603,6 +603,8 @@ fn codev_quit(app: tauri::AppHandle) {
 fn install_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let menu = MenuBuilder::new(app)
         .text("show", "显示主窗口")
+        .text("toggle_bot", "显示 / 隐藏 Bot 悬浮")
+        .separator()
         .text("quit", "退出")
         .build()?;
     let mut builder = TrayIconBuilder::with_id("codev-tray")
@@ -611,6 +613,9 @@ fn install_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>
         .tooltip("Codev")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_main_window(app),
+            "toggle_bot" => {
+                let _ = app.emit_to("main", "codev:bot-tray-toggle", ());
+            }
             "quit" => quit_app(app),
             _ => {}
         })
@@ -875,8 +880,12 @@ pub fn run() {
             modules::bot_window::popup_bot_orb_menu,
             modules::bot_window::set_bot_float_expanded,
             modules::bot_window::set_bot_float_orb_size,
+            modules::bot_window::set_bot_float_always_on_top,
+            modules::bot_window::reset_bot_float_position,
             modules::bot_window::close_bot_float_window,
             modules::bot_window::focus_main_window_from_bot,
+            modules::bot_window::open_file_in_main_from_bot,
+            modules::bot_window::focus_session_in_main_from_bot,
             modules::bot_skins::bot_appearances_dir,
             modules::bot_skins::bot_appearances_list,
             modules::bot_skins::bot_appearance_import_image,

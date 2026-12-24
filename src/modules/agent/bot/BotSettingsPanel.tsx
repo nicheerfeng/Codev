@@ -16,7 +16,8 @@ import {
   botAppearancesDir,
   closeBotFloatWindow,
   isTauri,
-  openBotFloatWindow,
+  resetBotFloatPosition,
+  setBotFloatAlwaysOnTop,
   setBotFloatOrbSize,
 } from "@/shared/ipc";
 import {
@@ -41,17 +42,13 @@ const PREVIEW_MOODS: ReadonlyArray<readonly [BotOrbMood, string]> = [
 
 type PromptKey = "protocol" | "chief" | "project";
 
-export function BotSettingsPanel({
-  botFloatOpen = false,
-}: {
-  botFloatOpen?: boolean;
-}) {
+export function BotSettingsPanel() {
   const botConfig = useBotPrototypeStore((s) => s.botConfig);
   const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
   const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
   const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
   const resetBotPrompts = useBotPrototypeStore((s) => s.resetBotPrompts);
-  const resetOrbPosition = useBotPrototypeStore((s) => s.resetOrbPosition);
+  const resetFloatPos = useBotPrototypeStore((s) => s.resetFloatPos);
 
   const [tuningOpen, setTuningOpen] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
@@ -301,42 +298,20 @@ export function BotSettingsPanel({
 
         <SettingRow
           htmlFor="bot-orb-visible-switch"
-          title="悬浮入口"
-          description={
-            botFloatOpen
-              ? "当前在独立桌面悬浮（主窗口入口已自动互斥隐藏）。"
-              : "任意时刻只显示 1 个悬浮入口。"
-          }
+          title="桌面悬浮入口"
+          description="全局唯一独立透明悬浮窗，可自由拖至桌面任意位置；关闭即销毁窗口，亦可从系统托盘一键显隐。"
           control={
-            <div className="flex items-center gap-2">
-              {isTauri() && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={!botConfig.enabled || !botConfig.orbVisible}
-                  onClick={() => {
-                    const action = botFloatOpen
-                      ? closeBotFloatWindow()
-                      : openBotFloatWindow(activeEntrySize);
-                    void action.catch((err) => toast.error(String(err)));
-                  }}
-                >
-                  {botFloatOpen ? "收回主窗口" : "弹出桌面悬浮"}
-                </Button>
-              )}
-              <Switch
-                id="bot-orb-visible-switch"
-                disabled={!botConfig.enabled}
-                checked={botConfig.orbVisible}
-                onCheckedChange={(orbVisible) => {
-                  updateBotConfig({ orbVisible });
-                  if (!orbVisible && isTauri()) {
-                    void closeBotFloatWindow().catch(() => {});
-                  }
-                }}
-              />
-            </div>
+            <Switch
+              id="bot-orb-visible-switch"
+              disabled={!botConfig.enabled}
+              checked={botConfig.orbVisible}
+              onCheckedChange={(orbVisible) => {
+                updateBotConfig({ orbVisible });
+                if (!orbVisible && isTauri()) {
+                  void closeBotFloatWindow().catch(() => {});
+                }
+              }}
+            />
           }
         />
       </SettingCard>
@@ -455,6 +430,23 @@ export function BotSettingsPanel({
                 }
               />
               <SettingRow
+                htmlFor="bot-always-on-top-switch"
+                title="始终置顶"
+                description="保持桌面悬浮窗位于其他窗口上方，可随时在右键菜单切换。"
+                control={
+                  <Switch
+                    id="bot-always-on-top-switch"
+                    checked={botConfig.alwaysOnTop}
+                    onCheckedChange={(alwaysOnTop) => {
+                      updateBotConfig({ alwaysOnTop });
+                      if (isTauri()) {
+                        void setBotFloatAlwaysOnTop(alwaysOnTop).catch(() => {});
+                      }
+                    }}
+                  />
+                }
+              />
+              <SettingRow
                 htmlFor="bot-codex-pets-switch"
                 title="自动识别本机 ~/.codex/pets"
                 control={
@@ -476,7 +468,10 @@ export function BotSettingsPanel({
                       size="xs"
                       variant="ghost"
                       onClick={() => {
-                        resetOrbPosition();
+                        resetFloatPos();
+                        if (isTauri()) {
+                          void resetBotFloatPosition().catch(() => {});
+                        }
                         toast.success("已重置悬浮位置");
                       }}
                     >

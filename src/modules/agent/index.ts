@@ -13,3 +13,4 @@ export {
   subscribeBotStorageSync,
   useBotPrototypeStore,
 } from "./bot/store";
+export { useDesktopBotFloatLifecycle } from "./bot/useDesktopBotFloatLifecycle";

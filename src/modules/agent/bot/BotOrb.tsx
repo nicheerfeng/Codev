@@ -6,63 +6,28 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
 import { convertFileSrc, isTauri, popupBotOrbMenu } from "@/shared/ipc";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
 import {
-  BUILTIN_APPEARANCES,
   DEFAULT_APPEARANCE_ID,
   isBuiltinAppearance,
   type BotAppearancePack,
 } from "./appearance";
 import { SpritePetRenderer } from "./SpritePetRenderer";
-import type { BotOrbMood, BotOrbPosition } from "./types";
+import type { BotOrbMood } from "./types";
 import "./bot.css";
 
 interface BotOrbProps {
-  mode: "in-app" | "float-window" | "preview";
+  mode: "float-window" | "preview";
   mood: BotOrbMood;
   needsYouCount: number;
+  alwaysOnTop?: boolean;
   orbSize?: number;
   petSize?: number;
   idleOpacity?: number;
   appearanceId?: string;
   appearancePacks?: BotAppearancePack[];
-  position?: BotOrbPosition;
-  onPositionChange?: (pos: BotOrbPosition) => void;
-  onResetPosition?: () => void;
-  onPopOutFloat?: () => void;
-  onHideOrb?: () => void;
-  onOpenSettings?: () => void;
-  onSelectAppearance?: (id: string) => void;
   onOpen: () => void;
   title?: string;
-}
-
-function clampOrbPosition(
-  pos: BotOrbPosition,
-  size: number,
-  container?: HTMLElement | null,
-): BotOrbPosition {
-  const w =
-    container?.clientWidth ??
-    (typeof window !== "undefined" ? window.innerWidth : 900);
-  const h =
-    container?.clientHeight ??
-    (typeof window !== "undefined" ? window.innerHeight : 700);
-  return {
-    right: Math.max(10, Math.min(pos.right, Math.max(10, w - size - 14))),
-    bottom: Math.max(12, Math.min(pos.bottom, Math.max(12, h - size - 14))),
-  };
 }
 
 function BuiltinGlyph({
@@ -116,18 +81,12 @@ export function BotOrb({
   mode,
   mood,
   needsYouCount,
+  alwaysOnTop = true,
   orbSize = 30,
   petSize = 48,
   idleOpacity = 0.78,
   appearanceId = DEFAULT_APPEARANCE_ID,
   appearancePacks = [],
-  position = { right: 18, bottom: 108 },
-  onPositionChange,
-  onResetPosition,
-  onPopOutFloat,
-  onHideOrb,
-  onOpenSettings,
-  onSelectAppearance,
   onOpen,
   title,
 }: BotOrbProps) {
@@ -135,12 +94,9 @@ export function BotOrb({
     pointerId: number;
     startX: number;
     startY: number;
-    originRight: number;
-    originBottom: number;
     moved: boolean;
     nativeDragStarted: boolean;
   } | null>(null);
-  const anchorRef = useRef<HTMLDivElement>(null);
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState(false);
 
@@ -174,8 +130,6 @@ export function BotOrb({
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      originRight: position.right,
-      originBottom: position.bottom,
       moved: false,
       nativeDragStarted: false,
     };
@@ -200,30 +154,13 @@ export function BotOrb({
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
 
-    if (mode === "float-window") {
-      if (!drag.nativeDragStarted && isTauri()) {
-        drag.nativeDragStarted = true;
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-        dragRef.current = null;
-        void getCurrentWindow().startDragging().catch(() => {});
+    if (mode === "float-window" && !drag.nativeDragStarted && isTauri()) {
+      drag.nativeDragStarted = true;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
       }
-      return;
-    }
-
-    if (onPositionChange) {
-      const container = anchorRef.current?.offsetParent as HTMLElement | null;
-      onPositionChange(
-        clampOrbPosition(
-          {
-            right: drag.originRight - dx,
-            bottom: drag.originBottom - dy,
-          },
-          renderSize,
-          container,
-        ),
-      );
+      dragRef.current = null;
+      void getCurrentWindow().startDragging().catch(() => {});
     }
   };
 
@@ -244,7 +181,7 @@ export function BotOrb({
       event.preventDefault();
       event.stopPropagation();
       if (isTauri()) {
-        void popupBotOrbMenu(false).catch(() => {});
+        void popupBotOrbMenu(false, alwaysOnTop).catch(() => {});
       }
     }
   };
@@ -353,73 +290,5 @@ export function BotOrb({
     return <div className="inline-flex items-center justify-center">{entryButton}</div>;
   }
 
-  if (mode === "float-window") {
-    return <div className="bot-orb-float-stage">{entryButton}</div>;
-  }
-
-  return (
-    <div
-      ref={anchorRef}
-      className="bot-orb-anchor"
-      style={{ right: position.right, bottom: position.bottom }}
-    >
-      <ContextMenu>
-        <ContextMenuTrigger asChild>{entryButton}</ContextMenuTrigger>
-        <ContextMenuContent className={COMPACT_CONTENT}>
-          <ContextMenuItem className={COMPACT_ITEM} onSelect={onOpen}>
-            打开 Bot 工作台
-          </ContextMenuItem>
-          {isTauri() && onPopOutFloat && (
-            <ContextMenuItem className={COMPACT_ITEM} onSelect={onPopOutFloat}>
-              弹出桌面悬浮
-            </ContextMenuItem>
-          )}
-          {onSelectAppearance && (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger className={COMPACT_ITEM}>
-                Bot 外观
-              </ContextMenuSubTrigger>
-              <ContextMenuSubContent className={COMPACT_CONTENT}>
-                {BUILTIN_APPEARANCES.map((preset) => (
-                  <ContextMenuItem
-                    key={preset.id}
-                    className={COMPACT_ITEM}
-                    onSelect={() => onSelectAppearance(preset.id)}
-                  >
-                    {appearanceId === preset.id ? `· ${preset.label}` : preset.label}
-                  </ContextMenuItem>
-                ))}
-                {appearancePacks.length > 0 && <ContextMenuSeparator className="my-0.5" />}
-                {appearancePacks.map((pack) => (
-                  <ContextMenuItem
-                    key={pack.id}
-                    className={COMPACT_ITEM}
-                    onSelect={() => onSelectAppearance(pack.id)}
-                  >
-                    {appearanceId === pack.id ? `· ${pack.displayName}` : pack.displayName}
-                  </ContextMenuItem>
-                ))}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          )}
-          <ContextMenuSeparator className="my-0.5" />
-          {onOpenSettings && (
-            <ContextMenuItem className={COMPACT_ITEM} onSelect={onOpenSettings}>
-              Bot 管家设置…
-            </ContextMenuItem>
-          )}
-          {onResetPosition && (
-            <ContextMenuItem className={COMPACT_ITEM} onSelect={onResetPosition}>
-              重置位置
-            </ContextMenuItem>
-          )}
-          {onHideOrb && (
-            <ContextMenuItem className={COMPACT_ITEM} onSelect={onHideOrb}>
-              隐藏悬浮入口
-            </ContextMenuItem>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
-    </div>
-  );
+  return <div className="bot-orb-float-stage">{entryButton}</div>;
 }

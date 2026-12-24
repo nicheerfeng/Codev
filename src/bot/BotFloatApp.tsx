@@ -11,9 +11,11 @@ import {
 } from "@/modules/agent";
 import {
   closeBotFloatWindow,
-  focusMainWindowFromBot,
+  focusSessionInMainFromBot,
   isTauri,
   openBotSettingsInMain,
+  openFileInMainFromBot,
+  setBotFloatAlwaysOnTop,
   setBotFloatExpanded,
   setBotFloatOrbSize,
 } from "@/shared/ipc";
@@ -91,6 +93,23 @@ export function BotFloatApp() {
     [entrySize],
   );
 
+  const handleToggleAlwaysOnTop = useCallback(
+    (next: boolean) => {
+      updateBotConfig({ alwaysOnTop: next });
+      if (isTauri()) {
+        void setBotFloatAlwaysOnTop(next).catch(() => {});
+      }
+    },
+    [updateBotConfig],
+  );
+
+  const handleHideOrb = useCallback(() => {
+    updateBotConfig({ orbVisible: false });
+    if (isTauri()) {
+      void closeBotFloatWindow().catch(() => {});
+    }
+  }, [updateBotConfig]);
+
   useEffect(() => {
     if (!isTauri()) return;
     const unlisten = listen<string>("codev:bot-float-action", (event) => {
@@ -101,14 +120,14 @@ export function BotFloatApp() {
         case "collapse":
           toggleExpanded(false);
           break;
-        case "dock_main":
-          void focusMainWindowFromBot()
-            .then(() => closeBotFloatWindow())
-            .catch(() => {});
+        case "top_on":
+          updateBotConfig({ alwaysOnTop: true });
+          break;
+        case "top_off":
+          updateBotConfig({ alwaysOnTop: false });
           break;
         case "hide_orb":
-          updateBotConfig({ orbVisible: false });
-          void closeBotFloatWindow().catch(() => {});
+          handleHideOrb();
           break;
         default:
           break;
@@ -117,7 +136,7 @@ export function BotFloatApp() {
     return () => {
       void unlisten.then((fn) => fn());
     };
-  }, [toggleExpanded, updateBotConfig]);
+  }, [toggleExpanded, updateBotConfig, handleHideOrb]);
 
   if (!expanded) {
     return (
@@ -125,6 +144,7 @@ export function BotFloatApp() {
         mode="float-window"
         mood={mood}
         needsYouCount={needsYou}
+        alwaysOnTop={botConfig.alwaysOnTop}
         orbSize={botConfig.orbSize}
         petSize={botConfig.petSize}
         idleOpacity={botConfig.idleOpacity}
@@ -139,21 +159,18 @@ export function BotFloatApp() {
     <div className="h-screen w-screen overflow-hidden">
       <BotWorkspaceView
         mode="float-window"
+        alwaysOnTop={botConfig.alwaysOnTop}
+        onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
         onClose={() => toggleExpanded(false)}
+        onHideOrb={handleHideOrb}
         onOpenSettings={() => {
           if (isTauri()) void openBotSettingsInMain().catch(() => {});
         }}
-        onDockBackToMain={() => {
-          void focusMainWindowFromBot()
-            .then(() => closeBotFloatWindow())
-            .catch(() => {});
-        }}
-        onCloseFloatWindow={() => {
-          void closeBotFloatWindow().catch(() => {});
+        onOpenFile={(path) => {
+          if (isTauri()) void openFileInMainFromBot(path).catch(() => {});
         }}
         onJumpToSession={(sessionId) => {
-          void useAgentStore.getState().select(sessionId).catch(() => {});
-          void focusMainWindowFromBot().catch(() => {});
+          if (isTauri()) void focusSessionInMainFromBot(sessionId).catch(() => {});
         }}
       />
     </div>
