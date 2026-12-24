@@ -365,7 +365,7 @@ export function AgentSettings({
         if (!value) void close();
       }}
     >
-      <DialogContent className="agent-settings-dialog sm:max-w-5xl">
+      <DialogContent draggable className="agent-settings-dialog sm:max-w-5xl">
         <DialogTitle className="sr-only">Agent 设置</DialogTitle>
         <DialogDescription className="sr-only">
           配置代理、项目和工作区。
@@ -383,7 +383,7 @@ export function AgentSettings({
           />
 
           <div className="agent-settings-main">
-            <header className="agent-settings-header">
+            <header className="agent-settings-header" data-dialog-drag-handle="">
               {isHarnessPanel && (
                 <AgentSettingsTabs
                   title={`${headerInfo.title} 设置`}

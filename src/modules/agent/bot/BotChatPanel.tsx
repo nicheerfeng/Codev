@@ -453,7 +453,7 @@ export function BotChatPanel({
 
       <div
         ref={scrollRef}
-        className="reader-scrollbar min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-3 py-3"
+        className="reader-scrollbar min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-5 py-3 [scrollbar-gutter:stable]"
       >
         {!activeBot ? (
           <div className="flex h-full items-center justify-center p-6 text-center text-xs leading-relaxed text-muted-foreground">
@@ -499,7 +499,7 @@ export function BotChatPanel({
                     )}
                     {parsed.refs.length > 0 && <SessionReferences items={parsed.refs} />}
                     {body && (
-                      <div className="max-w-[82%] break-words rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground [overflow-wrap:anywhere]">
+                      <div className="max-w-[82%] break-words rounded-2xl bg-muted px-3 py-2 text-[12px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
                         <div className="whitespace-pre-wrap">{body}</div>
                       </div>
                     )}

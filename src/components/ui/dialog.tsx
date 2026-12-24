@@ -6,6 +6,7 @@ import { OverlayLockGuard } from "@/shared/overlay-lock"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon"
+import { useDraggableDialog } from "./useDraggableDialog"
 
 function Dialog({
   ...props
@@ -51,19 +52,58 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  draggable = false,
+  ref,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onDoubleClick,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  draggable?: boolean
 }) {
+  const { contentRef, dragHandlers } = useDraggableDialog(draggable)
+  const mergedRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      contentRef.current = node
+      if (typeof ref === "function") ref(node)
+      else if (ref) ref.current = node
+    },
+    [contentRef, ref],
+  )
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={mergedRef}
         data-slot="dialog-content"
+        data-draggable={draggable ? "true" : undefined}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-4xl bg-popover p-6 text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-100 outline-none sm:max-w-md dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
+        onPointerDown={(event) => {
+          onPointerDown?.(event)
+          if (!event.defaultPrevented) dragHandlers.onPointerDown(event)
+        }}
+        onPointerMove={(event) => {
+          onPointerMove?.(event)
+          if (!event.defaultPrevented) dragHandlers.onPointerMove(event)
+        }}
+        onPointerUp={(event) => {
+          onPointerUp?.(event)
+          dragHandlers.onPointerUp(event)
+        }}
+        onPointerCancel={(event) => {
+          onPointerCancel?.(event)
+          dragHandlers.onPointerCancel(event)
+        }}
+        onDoubleClick={(event) => {
+          onDoubleClick?.(event)
+          if (!event.defaultPrevented) dragHandlers.onDoubleClick(event)
+        }}
         {...props}
       >
         <OverlayLockGuard reason="dialog" />

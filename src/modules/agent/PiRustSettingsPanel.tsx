@@ -350,8 +350,10 @@ export function PiRustSettingsPanel() {
         <SettingNote>安装入口在独立审核窗口开放。</SettingNote>
       )}
       <Dialog open={uninstallConfirm} onOpenChange={setUninstallConfirm}>
-        <DialogContent>
-          <DialogTitle>卸载 Pi Rust</DialogTitle>
+        <DialogContent draggable>
+          <DialogTitle data-dialog-drag-handle="" className="cursor-grab select-none active:cursor-grabbing">
+            卸载 Pi Rust
+          </DialogTitle>
           <DialogDescription>
             程序移入回收站，独立模型同步配置与会话记录保留，不影响原版 Pi。
           </DialogDescription>

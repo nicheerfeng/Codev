@@ -197,8 +197,11 @@ export function RemoteSettingsPanel({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogTitle className="text-sm font-semibold">
+        <DialogContent draggable className="sm:max-w-md">
+          <DialogTitle
+            data-dialog-drag-handle=""
+            className="cursor-grab text-sm font-semibold select-none active:cursor-grabbing"
+          >
             颁发设备令牌
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">

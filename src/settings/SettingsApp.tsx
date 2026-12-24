@@ -5,7 +5,9 @@ import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { usePreferencesStore } from "@/modules/settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useEffect, useState } from "react";
+import { isTauri } from "@/shared/ipc";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DatabaseSection } from "./sections/DatabaseSection";
 import { EditorSection } from "./sections/EditorSection";
 import { GeneralSection } from "./sections/GeneralSection";
@@ -27,18 +29,30 @@ export function SettingsApp() {
 
   const isWide = tab === "database";
 
+  const handleWindowDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || !isTauri()) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest('button, a, input, textarea, select, [role="tab"], [data-no-drag]')
+    ) {
+      return;
+    }
+    void getCurrentWindow().startDragging().catch(() => {});
+  };
+
   return (
     <div className="codev-settings-surface flex h-screen flex-col overflow-hidden bg-background text-foreground select-none">
       <header
         data-tauri-drag-region
-        className={`flex h-10 shrink-0 items-center border-b border-border/60 bg-card/60 ${
+        onPointerDown={handleWindowDrag}
+        className={`flex h-10 shrink-0 cursor-grab items-center border-b border-border/60 bg-card/60 active:cursor-grabbing ${
           IS_MAC ? "pr-3 pl-22" : "px-3"
         }`}
       >
-        <span className="text-[12px] font-semibold tracking-tight">
+        <span data-tauri-drag-region className="text-[12px] font-semibold tracking-tight">
           {t("Settings")}
         </span>
-        <div className="flex-1" data-tauri-drag-region />
+        <div className="h-full flex-1" data-tauri-drag-region />
         {USE_CUSTOM_WINDOW_CONTROLS && <WindowControls closeOnly />}
       </header>
 
@@ -66,6 +80,11 @@ export function SettingsApp() {
             <TabsTrigger value="version" className="flex-none px-3 text-[11px]">
               {t("Version")}
             </TabsTrigger>
+            <div
+              className="h-full flex-1 cursor-grab active:cursor-grabbing"
+              data-tauri-drag-region
+              onPointerDown={handleWindowDrag}
+            />
           </TabsList>
           <TabsContent
             value="general"

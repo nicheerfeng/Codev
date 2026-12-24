@@ -35,6 +35,8 @@
 .agent-settings-nav-label{padding:2px 8px 4px;color:var(--muted-foreground);font-size:10px;font-weight:500;letter-spacing:.03em}
 .agent-settings-main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;background:var(--background)}
 .agent-settings-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;min-height:58px;flex-shrink:0;padding:12px 54px 12px 24px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--card) 60%,var(--background))}
+.agent-settings-dialog [data-dialog-drag-handle]{cursor:grab;user-select:none}
+.agent-settings-dialog[data-dragging=true] [data-dialog-drag-handle]{cursor:grabbing}
 .agent-settings-body{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overflow-wrap:anywhere;scrollbar-gutter:stable;padding:20px 24px 28px;font-size:12px}
 .agent-settings-content{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 .agent-settings-content:has(.agent-model-settings){width:100%;max-width:900px}

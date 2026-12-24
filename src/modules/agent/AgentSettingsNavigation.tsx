@@ -34,7 +34,7 @@ export function AgentSettingsNavigation({ panel, diagnoses, remoteEnabled, onSel
   });
   return (
     <nav className="agent-settings-nav reader-scrollbar" aria-label="Agent 设置导航">
-      <div className="agent-settings-brand">
+      <div className="agent-settings-brand" data-dialog-drag-handle="">
         <h2>Agent 设置</h2>
       </div>
       <div className="agent-settings-nav-section">

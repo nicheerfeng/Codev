@@ -64,9 +64,9 @@ export function FanOutRunCard({
   return (
     <div className="space-y-1.5">
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground">
+        <div className="max-w-[85%] rounded-2xl bg-muted px-3 py-2 text-[12px] leading-relaxed text-foreground">
           <div className="whitespace-pre-wrap">{run.text}</div>
-          <div className="mt-1 text-[10px] opacity-85">{label}</div>
+          <div className="mt-1 text-[10px] text-muted-foreground">{label}</div>
         </div>
       </div>
       <div className="bot-fanout-grid">
