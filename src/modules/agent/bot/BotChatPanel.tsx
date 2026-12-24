@@ -4,14 +4,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentStore } from "../store";
+import { stripBotInjectedTags } from "../sessionReferences";
 import { isBusy } from "../types";
 import { BotAvatar } from "./BotAvatar";
 import { FanOutRunCard } from "./BotFanOutRunCard";
 import { CHIEF_BOT_ID, parseBotMentions, useBotPrototypeStore } from "./store";
 import type { BotBinding } from "./types";
 
-function stripBotTurnTag(text: string): string {
-  return text.replace(/<codev-bot-turn[\s\S]*?<\/codev-bot-turn>/g, "").trim();
+function formatDisplayHome(path: string): string {
+  return path.replace(/\\/g, "/");
 }
 
 export function BotChatPanel({
@@ -95,6 +96,29 @@ export function BotChatPanel({
     [fanoutRuns, threadKey],
   );
 
+  const openedTargetsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (connection !== "connected") {
+      openedTargetsRef.current.clear();
+      return;
+    }
+    const views = useAgentStore.getState().views;
+    for (const run of threadFanouts) {
+      for (const target of run.targets) {
+        const sid = target.sessionId;
+        if (!sid || views[sid] || openedTargetsRef.current.has(sid)) continue;
+        openedTargetsRef.current.add(sid);
+        void useAgentStore
+          .getState()
+          .command("session.open", {}, sid)
+          .catch(() => {
+            openedTargetsRef.current.delete(sid);
+          });
+      }
+    }
+  }, [connection, threadFanouts]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -175,128 +199,110 @@ export function BotChatPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border/70 bg-card/40 px-3 py-2">
-        <BotAvatar avatar={activeBot?.avatar ?? "orbit"} size={22} />
-        <div className="min-w-0 flex-1">
-          {editingName && activeBot ? (
-            <form
-              className="flex items-center gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void renameBot(activeBot.id, nameInput).catch((err) =>
-                  toast.error(String(err)),
-                );
-                setEditingName(false);
-              }}
-            >
-              <Input
-                autoFocus
-                className="h-6 max-w-44 text-xs!"
-                value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setEditingName(false);
+      <div className="space-y-1.5 border-b border-border/70 bg-card/40 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <BotAvatar avatar={activeBot?.avatar ?? "orbit"} size={20} />
+          <div className="min-w-0 flex-1">
+            {editingName && activeBot ? (
+              <form
+                className="flex items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void renameBot(activeBot.id, nameInput).catch((err) =>
+                    toast.error(String(err)),
+                  );
+                  setEditingName(false);
                 }}
-              />
-              <Button type="submit" size="xs">
-                保存
-              </Button>
-            </form>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-[13px] font-medium">
-                {activeBot?.displayName ?? "总管家（未绑定）"}
-              </span>
-              {activeBot && (
-                <>
-                  <span
-                    className={`bot-sidebar-badge ${activeBot.role === "chief" ? "is-chief" : ""}`}
-                  >
-                    {activeBot.role === "chief" ? "总管家" : "项目 Bot"}
-                  </span>
-                  <span className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                    班次 #{activeBot.rotationEpoch}
-                  </span>
-                </>
-              )}
-              {pendingCount > 0 && (
-                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-300">
-                  待发 {pendingCount}
+              >
+                <Input
+                  autoFocus
+                  className="h-6 max-w-44 text-xs!"
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setEditingName(false);
+                  }}
+                />
+                <Button type="submit" size="xs">
+                  保存
+                </Button>
+              </form>
+            ) : (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-[13px] font-medium">
+                  {activeBot?.displayName ?? "总管家（未绑定）"}
                 </span>
-              )}
-            </div>
-          )}
-          {activeBot && (
-            <div className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-              {activeBot.homeDir}
-            </div>
+                {activeBot && (
+                  <>
+                    <span
+                      className={`bot-sidebar-badge shrink-0 whitespace-nowrap ${
+                        activeBot.role === "chief" ? "is-chief" : ""
+                      }`}
+                    >
+                      {activeBot.role === "chief" ? "总管家" : "项目 Bot"}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      班次 #{activeBot.rotationEpoch}
+                    </span>
+                  </>
+                )}
+                {pendingCount > 0 && (
+                  <span className="shrink-0 whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-300">
+                    待发 {pendingCount}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          {activeBot && onJumpToSession && (
+            <Button
+              variant="outline"
+              size="xs"
+              className="shrink-0 whitespace-nowrap"
+              onClick={() => onJumpToSession(activeBot.sessionId)}
+            >
+              原线程
+            </Button>
           )}
         </div>
         {activeBot && (
-          <div className="flex shrink-0 flex-wrap items-center gap-1">
-            {onOpenFile && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => void handleOpenBotDoc("soul")}
-                >
-                  SOUL.md
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => void handleOpenBotDoc("memory")}
-                >
-                  MEMORY.md
-                </Button>
-              </>
-            )}
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() =>
-                void rotateBot(activeBot.id)
-                  .then((next) => toast.success(`已开启新班次 #${next.rotationEpoch}`))
-                  .catch((err) => toast.error(String(err)))
-              }
+          <div className="flex items-center gap-2">
+            <div
+              className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground"
+              title={formatDisplayHome(activeBot.homeDir)}
             >
-              新班次
-            </Button>
-            {!editingName && (
+              {formatDisplayHome(activeBot.homeDir)}
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5">
+              {onOpenFile && (
+                <>
+                  <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void handleOpenBotDoc("soul")}>
+                    SOUL.md
+                  </Button>
+                  <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void handleOpenBotDoc("memory")}>
+                    MEMORY.md
+                  </Button>
+                </>
+              )}
               <Button
                 variant="ghost"
                 size="xs"
-                onClick={() => {
-                  setNameInput(activeBot.displayName);
-                  setEditingName(true);
-                }}
+                className="whitespace-nowrap px-1.5 text-[10.5px]"
+                onClick={() => void rotateBot(activeBot.id).then((next) => toast.success(`已开启新班次 #${next.rotationEpoch}`)).catch((err) => toast.error(String(err)))}
               >
-                改名
+                新班次
               </Button>
-            )}
-            {activeBot.customName && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() =>
-                  void resetBotName(activeBot.id).catch((err) =>
-                    toast.error(String(err)),
-                  )
-                }
-              >
-                恢复默认
-              </Button>
-            )}
-            {onJumpToSession && (
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() => onJumpToSession(activeBot.sessionId)}
-              >
-                原线程
-              </Button>
-            )}
+              {!editingName && (
+                <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => { setNameInput(activeBot.displayName); setEditingName(true); }}>
+                  改名
+                </Button>
+              )}
+              {activeBot.customName && (
+                <Button variant="ghost" size="xs" className="whitespace-nowrap px-1.5 text-[10.5px]" onClick={() => void resetBotName(activeBot.id).catch((err) => toast.error(String(err)))}>
+                  恢复默认
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -327,7 +333,7 @@ export function BotChatPanel({
                 );
               }
               if (msg.role === "user") {
-                const body = stripBotTurnTag(msg.text);
+                const body = stripBotInjectedTags(msg.text);
                 if (!body) return null;
                 return (
                   <div key={msg.id} className="flex justify-end">
@@ -353,7 +359,11 @@ export function BotChatPanel({
               );
             })}
             {threadFanouts.map((run) => (
-              <FanOutRunCard key={run.fanoutId} run={run} />
+              <FanOutRunCard
+                key={run.fanoutId}
+                run={run}
+                onJumpToSession={onJumpToSession}
+              />
             ))}
             {activeBusy && (
               <div className="text-[11px] text-muted-foreground">

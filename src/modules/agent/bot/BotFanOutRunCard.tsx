@@ -1,34 +1,65 @@
+import { Button } from "@/components/ui/button";
 import { useAgentStore } from "../store";
 import { isBusy, type AgentMessage } from "../types";
 import { BotAvatar } from "./BotAvatar";
 import type { BotFanOutRun } from "./types";
 
-function latestAssistantReplyAfter(
-  messages: AgentMessage[] | undefined,
-  baselineCount: number,
-): { text: string; streaming: boolean } | null {
-  if (!messages || messages.length <= baselineCount) return null;
-  for (let i = messages.length - 1; i >= baselineCount; i -= 1) {
-    const m = messages[i];
-    if (m.kind === "message" && m.role === "assistant") {
-      return { text: m.text, streaming: Boolean(m.streaming) };
-    }
-  }
-  return null;
+interface TargetOutcome {
+  reply: { text: string; streaming: boolean } | null;
+  errorText: string | null;
 }
 
-export function FanOutRunCard({ run }: { run: BotFanOutRun }) {
+export function resolveFanOutTargetOutcome(
+  messages: AgentMessage[] | undefined,
+  baselineCount: number,
+  viewError?: string | null,
+): TargetOutcome {
+  let reply: TargetOutcome["reply"] = null;
+  let errorText: string | null = null;
+  const safeStart = Math.max(0, baselineCount);
+  if (messages && messages.length > safeStart) {
+    for (let i = messages.length - 1; i >= safeStart; i -= 1) {
+      const m = messages[i];
+      if (!reply && m.kind === "message" && m.role === "assistant") {
+        reply = { text: m.text, streaming: Boolean(m.streaming) };
+      } else if (
+        !errorText &&
+        m.kind === "notice" &&
+        (m.isError || m.status === "error" || m.status === "failed") &&
+        m.text.trim()
+      ) {
+        errorText = m.text.trim();
+      }
+      if (reply && errorText) break;
+    }
+  }
+  if (!errorText && viewError && viewError.trim()) {
+    errorText = viewError.trim();
+  }
+  return { reply, errorText };
+}
+
+export function FanOutRunCard({
+  run,
+  onJumpToSession,
+}: {
+  run: BotFanOutRun;
+  onJumpToSession?: (sessionId: string) => void;
+}) {
   const views = useAgentStore((s) => s.views);
   const sessions = useAgentStore((s) => s.sessions);
+
+  const label =
+    run.targets.length === 1
+      ? "单跳派发 · 1 个 Bot"
+      : `单跳并发派发 · ${run.targets.length} 个 Bot`;
 
   return (
     <div className="space-y-1.5">
       <div className="flex justify-end">
         <div className="max-w-[85%] rounded-2xl bg-primary px-3 py-2 text-[12px] leading-relaxed text-primary-foreground">
           <div className="whitespace-pre-wrap">{run.text}</div>
-          <div className="mt-1 text-[10px] opacity-85">
-            单跳并发派发 · {run.targets.length} 个 Bot
-          </div>
+          <div className="mt-1 text-[10px] opacity-85">{label}</div>
         </div>
       </div>
       <div className="bot-fanout-grid">
@@ -36,38 +67,80 @@ export function FanOutRunCard({ run }: { run: BotFanOutRun }) {
           const liveView = target.sessionId ? views[target.sessionId] : undefined;
           const liveSummary = target.sessionId ? sessions[target.sessionId] : undefined;
           const busy = liveView ? isBusy(liveView) : liveSummary ? isBusy(liveSummary) : false;
-          const reply = latestAssistantReplyAfter(
+          const { reply, errorText } = resolveFanOutTargetOutcome(
             liveView?.messages,
             target.baselineMsgCount ?? 0,
+            liveView?.error,
           );
+          const isFailed = !target.accepted || (!busy && !reply?.text && Boolean(errorText));
+          const isDone = Boolean(reply?.text) && !busy && !reply?.streaming;
+          const isNoReplyIdle =
+            target.accepted && Boolean(liveView) && !busy && !reply?.text && !errorText;
+
+          const statusText = !target.accepted
+            ? "未送达"
+            : busy || reply?.streaming
+              ? "生成中…"
+              : isDone
+                ? "已完成"
+                : isFailed
+                  ? "执行失败"
+                  : isNoReplyIdle
+                    ? "暂无回复"
+                    : "已派发";
+
+          const statusClass = isFailed
+            ? "text-destructive font-medium"
+            : isDone
+              ? "text-emerald-600 dark:text-emerald-400"
+              : busy || reply?.streaming
+                ? "text-amber-600 dark:text-amber-300"
+                : "text-muted-foreground";
+
           return (
             <article
               key={`${run.fanoutId}-${target.actorId}`}
-              className="rounded-lg border border-border bg-card p-2.5"
+              className={`rounded-lg border p-2.5 ${
+                isFailed
+                  ? "border-destructive/40 bg-destructive/5"
+                  : "border-border bg-card"
+              }`}
             >
               <div className="flex items-center gap-1.5">
                 <BotAvatar avatar={target.avatar ?? "orbit"} size={16} />
-                <span className="truncate text-[11px] font-medium">
+                <span className="min-w-0 truncate text-[11px] font-medium">
                   {target.displayName ?? target.actorId}
                 </span>
-                <span className="ml-auto text-[10px] text-muted-foreground">
-                  {!target.accepted
-                    ? "未送达"
-                    : busy || reply?.streaming
-                      ? "生成中…"
-                      : reply
-                        ? "已完成"
-                        : "已派发"}
+                <span className={`ml-auto shrink-0 whitespace-nowrap text-[10px] ${statusClass}`}>
+                  {statusText}
                 </span>
+                {target.sessionId && onJumpToSession && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-5 shrink-0 px-1.5 text-[10px]"
+                    onClick={() => onJumpToSession(target.sessionId!)}
+                  >
+                    原线程
+                  </Button>
+                )}
               </div>
-              <div className="mt-1.5 whitespace-pre-wrap text-[11.5px] leading-relaxed text-foreground/90">
+              <div
+                className={`mt-1.5 whitespace-pre-wrap break-words text-[11.5px] leading-relaxed ${
+                  isFailed ? "text-destructive" : "text-foreground/90"
+                }`}
+              >
                 {!target.accepted
                   ? target.error ?? "派发失败"
                   : reply?.text
                     ? reply.text
                     : busy
                       ? "正在等待真实会话回复…"
-                      : "已投递至真实会话，正在响应…"}
+                      : errorText
+                        ? errorText
+                        : isNoReplyIdle
+                          ? "会话已结束，未返回回复（可点「原线程」查看详情）。"
+                          : "已投递至真实会话，等待状态同步…"}
               </div>
             </article>
           );

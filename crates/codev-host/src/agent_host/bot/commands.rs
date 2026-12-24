@@ -78,9 +78,11 @@ impl Host {
                     let existing = bot::list_actors(conn)?
                         .into_iter()
                         .find(|a| a.id == actor_id);
-                    let home = default_home_dir(&self.directory, &role, &ws_cwd)
-                        .to_string_lossy()
-                        .into_owned();
+                    let home = crate::agent_host::metadata::display_path(&default_home_dir(
+                        &self.directory,
+                        &role,
+                        &ws_cwd,
+                    ));
                     let next = match existing {
                         Some(mut prev) => {
                             if prev.active_session_id != session_id {

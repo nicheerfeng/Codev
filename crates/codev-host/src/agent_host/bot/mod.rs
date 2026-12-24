@@ -41,12 +41,27 @@ pub const DEFAULT_PROJECT_SOUL: &str = "# SOUL.md — 项目 Bot（<项目名称
 - 白板权限：仅允许 read / post / flag（限本人误写条目）；清理归档交给总管家。
 - 上供协议：常规进展静默写入白板或使用 report 单向上供（no-ack），高风险审批直投 Freedom 信息箱。";
 
-pub const DEFAULT_RUNTIME_PROTOCOL: &str = r#"<codev-bot protocol="v1">
+pub const DEFAULT_RUNTIME_PROTOCOL: &str = r#"<codev-bot-protocol version="1">
 - Zero-Wake Blackboard：白板写入与纠错标记永不自动唤醒任何 Bot。
 - Single-Hop Fan-Out：多 @ 并发询问锁定 peer_cascade=false，回执标记 terminal=true。
 - No-Ack Protocol：report 与 governance 为单向终态语义，禁止“收到/谢谢”乒乓回复。
 - Attention Budget：常规进展静默落盘（FYI），仅审批/决策/交接异常进入 Needs you。
-</codev-bot>"#;
+</codev-bot-protocol>"#;
+
+fn normalize_protocol_note(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("<codev-bot ") {
+        if let Some(gt) = rest.find('>') {
+            if let Some(inner) = rest[gt + 1..].strip_suffix("</codev-bot>") {
+                return format!(
+                    "<codev-bot-protocol version=\"1\">{}</codev-bot-protocol>",
+                    inner
+                );
+            }
+        }
+    }
+    trimmed.to_string()
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -342,6 +357,8 @@ impl Host {
         } else {
             "项目 Bot（project · 白板仅可追加与标记本人误写）"
         };
+        let protocol_note = normalize_protocol_note(&cfg.runtime_protocol_note);
+        let display_home = super::metadata::display_path(Path::new(&actor.home_dir));
         let mut block = format!(
             "\n\n<codev-bot role=\"{}\" actor=\"{}\" epoch=\"{}\">\n身份：{}（{}）\nCLI：\"{exe}\" bot help（技能：{}）\nHome：{}\n{}\n",
             actor.role,
@@ -350,8 +367,8 @@ impl Host {
             actor.display_name,
             role_label,
             super::metadata::display_path(&skill_path),
-            actor.home_dir,
-            cfg.runtime_protocol_note,
+            display_home,
+            protocol_note,
         );
         if !soul.trim().is_empty() {
             block.push_str(&format!("\n### SOUL.md\n{}\n", soul.trim()));
@@ -519,7 +536,10 @@ pub(super) fn make_blackboard_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_pending_answer_payload, extract_inbox_options, read_bounded_utf8};
+    use super::{
+        build_pending_answer_payload, extract_inbox_options, normalize_protocol_note,
+        read_bounded_utf8,
+    };
     use crate::agent_host::protocol::PendingRequest;
     use serde_json::json;
 
@@ -639,5 +659,16 @@ mod tests {
         assert!(!truncated.contains("世界"));
         assert_eq!(read_bounded_utf8(&file, 100).await, "你好世界ABC");
         assert_eq!(read_bounded_utf8(&dir.path().join("missing.md"), 10).await, "");
+    }
+
+    #[test]
+    fn normalizes_legacy_nested_codev_bot_protocol_tag() {
+        let legacy = "<codev-bot protocol=\"v1\">\n- Zero-Wake\n</codev-bot>";
+        assert_eq!(
+            normalize_protocol_note(legacy),
+            "<codev-bot-protocol version=\"1\">\n- Zero-Wake\n</codev-bot-protocol>"
+        );
+        let modern = "<codev-bot-protocol version=\"1\">\n- Zero-Wake\n</codev-bot-protocol>";
+        assert_eq!(normalize_protocol_note(modern), modern);
     }
 }

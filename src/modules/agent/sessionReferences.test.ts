@@ -102,3 +102,17 @@ it("strips leading <codev-run seq=\"N\"/> prefix and preserves runSeq metadata",
     runSeq: 2,
   });
 });
+
+it("strips trailing <codev-bot> (including legacy nested protocol tag) and <codev-bot-turn>", () => {
+  const legacyNested =
+    '@teague-life-dev-bot 你知道自己是谁吗\n\n<codev-bot-turn reply-to="human" peer-cascade="false" terminal="true">请直接回答</codev-bot-turn>\n\n<codev-bot role="project" actor="bot:ws" epoch="2">\n身份：teague-life-dev-bot\n<codev-bot protocol="v1">\n- Zero-Wake\n</codev-bot>\n\n### SOUL.md\n# SOUL\n\n### MEMORY.md\n# MEMORY\n</codev-bot>';
+  expect(splitReferences(legacyNested).text).toBe("@teague-life-dev-bot 你知道自己是谁吗");
+
+  const modern =
+    '@teague-life-dev-bot 汇报进展\n\n<codev-bot-turn reply-to="human" peer-cascade="false" terminal="true">请直接回答</codev-bot-turn>\n\n<codev-bot role="project" actor="bot:ws" epoch="3">\n<codev-bot-protocol version="1">\n- Zero-Wake\n</codev-bot-protocol>\n</codev-bot>';
+  expect(splitReferences(modern).text).toBe("@teague-life-dev-bot 汇报进展");
+
+  expect(splitReferences("说明一下 <codev-bot> 标签的含义").text).toBe(
+    "说明一下 <codev-bot> 标签的含义",
+  );
+});

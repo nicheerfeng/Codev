@@ -55,6 +55,8 @@ export {
 
 export const BOT_UI_STORAGE_KEY = "codev.bot.ui.v1";
 export const BOT_QUEUE_STORAGE_KEY = "codev.bot.pending.v1";
+export const BOT_FANOUT_STORAGE_KEY = "codev.bot.fanouts.v1";
+const MAX_PERSISTED_FANOUTS = 30;
 
 function canUseLocalStorage(): boolean {
   try {
@@ -182,6 +184,30 @@ function writePendingQueue(queue: PendingBotAction[]) {
   }
 }
 
+function readFanOutRuns(): BotFanOutRun[] {
+  if (!canUseLocalStorage()) return [];
+  try {
+    const raw = window.localStorage.getItem(BOT_FANOUT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-MAX_PERSISTED_FANOUTS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeFanOutRuns(runs: BotFanOutRun[]) {
+  if (!canUseLocalStorage()) return;
+  try {
+    window.localStorage.setItem(
+      BOT_FANOUT_STORAGE_KEY,
+      JSON.stringify(runs.slice(-MAX_PERSISTED_FANOUTS)),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
 export interface BotPrototypeState {
   hydrated: boolean;
   bots: Record<string, BotBinding>;
@@ -279,7 +305,7 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
     bots: {},
     blackboard: [],
     inbox: [],
-    fanoutRuns: [],
+    fanoutRuns: readFanOutRuns(),
     pendingActions: readPendingQueue(),
     activeBotId: initialUi.activeBotId,
     activeTab: initialUi.activeTab,
@@ -543,7 +569,11 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
         targets: res.targets ?? [],
         createdAt: res.createdAt ?? Date.now(),
       };
-      set((s) => ({ fanoutRuns: [...s.fanoutRuns, run] }));
+      set((s) => {
+        const fanoutRuns = [...s.fanoutRuns, run].slice(-MAX_PERSISTED_FANOUTS);
+        writeFanOutRuns(fanoutRuns);
+        return { fanoutRuns };
+      });
       return run;
     },
 

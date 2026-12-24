@@ -66,6 +66,38 @@ const AGENT_TRAILER =
   /\r?\n\r?\n<codev-agent>\r?\n([\s\S]*?)\r?\n<\/codev-agent>\s*$/;
 const WORKSPACE_SESSIONS_TRAILER =
   /\r?\n\r?\n<codev-workspace-sessions>\r?\n([\s\S]*?)\r?\n<\/codev-workspace-sessions>\s*$/;
+const BOT_TURN_TRAILER =
+  /\r?\n\r?\n<codev-bot-turn\b[^>]*>[\s\S]*?<\/codev-bot-turn>\s*$/;
+const BOT_ENVELOPE_OPEN_RE = /\r?\n\r?\n<codev-bot\s+role="[^"]*"[^>]*>\r?\n/;
+const BOT_ENVELOPE_CLOSE_RE = /<\/codev-bot>\s*$/;
+
+function stripTrailingBotEnvelope(raw: string): string | null {
+  if (!BOT_ENVELOPE_CLOSE_RE.test(raw)) return null;
+  const openMatches = [...raw.matchAll(new RegExp(BOT_ENVELOPE_OPEN_RE.source, "g"))];
+  const lastOpen = openMatches[openMatches.length - 1];
+  if (!lastOpen || lastOpen.index === undefined) return null;
+  return raw.slice(0, lastOpen.index);
+}
+
+/** Strips host-injected `<codev-bot>` / `<codev-bot-turn>` trailers from a message. */
+export function stripBotInjectedTags(raw: string): string {
+  let current = raw;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const strippedEnvelope = stripTrailingBotEnvelope(current);
+    if (strippedEnvelope !== null) {
+      current = strippedEnvelope;
+      changed = true;
+    }
+    const turnMatch = current.match(BOT_TURN_TRAILER);
+    if (turnMatch) {
+      current = current.slice(0, turnMatch.index);
+      changed = true;
+    }
+  }
+  return current.trim();
+}
 const RUN_TAG_PREFIX = /^<codev-run\s+seq="(\d+)"\s*\/>\r?\n/;
 const SUBAGENT_RESULT_RE =
   /^<codev-subagent-result\s+sessionId="([^"]+)"\s+name="([^"]+)"\s+runSeq="(\d+)"\s+outcome="([^"]+)">\r?\n([\s\S]*?)\r?\n<\/codev-subagent-result>\s*$/;
@@ -140,6 +172,16 @@ export function splitReferences(raw: string) {
     if (browserMatch) {
       browser = browserMatch[1].trim();
       raw = raw.slice(0, browserMatch.index);
+      changed = true;
+    }
+    const strippedBot = stripTrailingBotEnvelope(raw);
+    if (strippedBot !== null) {
+      raw = strippedBot;
+      changed = true;
+    }
+    const botTurnMatch = raw.match(BOT_TURN_TRAILER);
+    if (botTurnMatch) {
+      raw = raw.slice(0, botTurnMatch.index);
       changed = true;
     }
   }

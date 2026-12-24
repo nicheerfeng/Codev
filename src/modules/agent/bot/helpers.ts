@@ -26,12 +26,12 @@ export const DEFAULT_PROJECT_SOUL_TEMPLATE = `# SOUL.md — 项目 Bot（<项目
 - 白板权限：仅允许 read / post / flag（限本人误写条目）；清理归档交给总管家。
 - 上供协议：常规进展静默写入白板或使用 report 单向上供（no-ack），高风险审批直投 Freedom 信息箱。`;
 
-export const DEFAULT_RUNTIME_PROTOCOL_NOTE = `<codev-bot protocol="v1">
+export const DEFAULT_RUNTIME_PROTOCOL_NOTE = `<codev-bot-protocol version="1">
 - Zero-Wake Blackboard：白板写入与纠错标记永不自动唤醒任何 Bot。
 - Single-Hop Fan-Out：多 @ 并发询问锁定 peer_cascade=false，回执标记 terminal=true。
 - No-Ack Protocol：report 与 governance 为单向终态语义，禁止“收到/谢谢”乒乓回复。
 - Attention Budget：常规进展静默落盘（FYI），仅审批/决策/交接异常进入 Needs you。
-</codev-bot>`;
+</codev-bot-protocol>`;
 
 export const DEFAULT_BOT_CONFIG: BotConfig = {
   enabled: true,
