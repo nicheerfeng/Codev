@@ -1,12 +1,17 @@
 export type { NoteItemRecord, NoteProjectRecord, NotepadSnapshot, NotepadChanged } from "./generated/contracts";
 export type {
+  BlackboardRow,
+  BotActorConfig,
+  BotActorRow,
   BrowserControl,
   BrowserGrant,
   BrowserOpen,
   BrowserTask,
   BuiltinSkillInfo,
   CronSettings,
+  FreedomInboxRow,
   GrepMatch,
+  HarnessDescriptor,
   OrchestrationSettings,
   PtySessionInfo,
   RunOutcome,

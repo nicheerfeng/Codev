@@ -69,6 +69,98 @@ export type HarnessRuntimeComponent = { id: string, label: string, installed: bo
 
 export type HarnessRuntimeStatus = { harnessId: string, checkedRemote: boolean, updating: boolean, updateAvailable: boolean, canUpdate: boolean, summary: string, components: Array<HarnessRuntimeComponent>, checkError: string | null, };
 
+export type HarnessDescriptor = { id: string, displayName: string, kind: string, command: string, args: Array<string>, installed: boolean, capabilities: Capabilities, };
+
+export type Message = { id: string, kind: string, role: string, text: string, thinking: string, toolName: string, toolCallId: string, toolKind: string, arguments: unknown, diff?: unknown, locations: Array<{ path?: string; line?: number }>, isError: boolean, status: string, images: Array<unknown>, streaming: boolean, 
+/**
+ * Unix milliseconds; 0 means the native record did not expose a usable time.
+ */
+createdAt: number, rawKind: string, sourceEventId: string | null, };
+
+export type PendingRequest = { id: string, kind: string, title: string, message: string, options: Array<string | { optionId: string; name: string; kind?: string }>, defaultValue: string, };
+
+export type BotActorConfig = { autoHandoff: boolean | null, handoffThresholdPercent: number | null, heartbeatIntervalMins: number | null, };
+
+export type BotActorRow = { id: string, role: string, workspaceId: string, displayName: string, customName: boolean, avatar: string, homeDir: string, activeSessionId: string, preferredHarness: string | null, preferredModel: string | null, rotationEpoch: number, configJson: string, createdAt: number, updatedAt: number, };
+
+export type BlackboardRow = { id: string, authorActorId: string, authorName: string, workspaceId: string | null, kind: string, content: string, status: string, flagReason: string | null, resolvedBy: string | null, createdAt: number, updatedAt: number, };
+
+export type FreedomInboxRow = { id: string, actorId: string, actorName: string, sessionId: string | null, requestId: string | null, severity: string, kind: string, title: string, summary: string, optionsJson: string | null, status: string, answer: string | null, createdAt: number, resolvedAt: number | null, };
+
+export type VcsCounts = { staged: number, modified: number, untracked: number, conflicted: number, };
+
+export type VcsEntry = { path: string, indexStatus: string, worktreeStatus: string, staged: boolean, unstaged: boolean, untracked: boolean, conflicted: boolean, renameFrom?: string, };
+
+export type VcsRemoteInfo = { name: string, fetchUrl: string, pushUrl: string, };
+
+export type VcsSnapshot = { snapshotId: number, worktreeRoot: string, commonGitDir: string, isWorktree: boolean, repoName: string, 
+/**
+ * Normal | Merging | Rebasing | CherryPicking | Reverting | Detached | Empty
+ */
+repoState: string, headOid: string, branch: string, detached: boolean, empty: boolean, upstream?: string, ahead: number, behind: number, counts: VcsCounts, entries: Array<VcsEntry>, remotes: Array<VcsRemoteInfo>, authorConfigured: boolean, truncated: boolean, };
+
+export type VcsBranch = { name: string, fullName: string, remote?: string, isCurrent: boolean, isRemote: boolean, upstream?: string, ahead: number, behind: number, commitOid: string, subject: string, worktreePath?: string, };
+
+export type VcsWorktree = { path: string, headOid: string, branch?: string, isMain: boolean, isLocked: boolean, lockReason?: string, prunable: boolean, sessionIds: Array<string>, };
+
+export type VcsRefBadge = { label: string, 
+/**
+ * head | local | remote | tag
+ */
+kind: string, };
+
+export type VcsCommit = { hash: string, shortHash: string, parents: Array<string>, subject: string, body: string, author: string, email: string, timestamp: number, dateDisplay: string, refs: Array<VcsRefBadge>, };
+
+export type VcsCommitFile = { path: string, status: string, oldPath?: string, additions: number, deletions: number, };
+
+export type VcsCommitDetail = { commit: VcsCommit, files: Array<VcsCommitFile>, };
+
+export type VcsStashEntry = { index: number, refName: string, message: string, branch?: string, dateDisplay: string, };
+
+export type VcsDiffPayload = { path: string, originalLabel: string, modifiedLabel: string, original: string, modified: string, unified: string, truncated: boolean, binary: boolean, };
+
+export type VcsConflictVersions = { path: string, base: string, ours: string, theirs: string, working: string, oursLabel: string, theirsLabel: string, };
+
+export type VcsDoctorIssue = { id: string, 
+/**
+ * error | warning | info
+ */
+severity: string, title: string, detail: string, fixable: boolean, };
+
+export type VcsDoctorReport = { gitInstalled: boolean, gitVersion?: string, gitPath?: string, isRepo: boolean, userName?: string, userEmail?: string, defaultBranch?: string, autocrlf?: string, pullRebase?: string, fetchPrune?: string, credentialHelper?: string, ghInstalled: boolean, ghAuthenticated: boolean, issues: Array<VcsDoctorIssue>, };
+
+export type VcsTurnFileSummary = { path: string, status: string, staged: boolean, untracked: boolean, additions: number, deletions: number, };
+
+export type VcsTurnDiffSummary = { turnId: string, worktreeRoot: string, branch: string, baseHeadOid: string, headOid: string, changedFiles: Array<VcsTurnFileSummary>, newCommits: number, dirtyBefore: number, dirtyAfter: number, };
+
+export type ForgeRepoRef = { provider: string, host: string, owner: string, repo: string, fullName: string, };
+
+export type ForgeRepoOption = { fullName: string, owner: string, repo: string, host: string, private: boolean, openIssuesCount: number, updatedAt: string, localRoot?: string, };
+
+export type ForgeAuthStatus = { 
+/**
+ * pat | gh | none
+ */
+source: string, authenticated: boolean, login?: string, hasSavedPat: boolean, ghInstalled: boolean, imageRepo?: string, };
+
+export type ForgeUploadedImage = { url: string, repoFullName: string, branch: string, path: string, usedFallbackRepo: boolean, };
+
+export type ForgeLabel = { name: string, color: string, };
+
+export type ForgeNotification = { id: string, reason: string, unread: boolean, subjectType: string, title: string, number?: number, repoFullName: string, htmlUrl: string, updatedAt: string, };
+
+export type ForgeIssue = { id: number, number: number, title: string, state: string, body: string, author: string, labels: Array<ForgeLabel>, commentsCount: number, updatedAt: string, htmlUrl: string, isAssignedToMe: boolean, };
+
+export type ForgeComment = { id: number, author: string, body: string, createdAt: string, htmlUrl: string, };
+
+export type ForgeCheckRun = { id: number, name: string, status: string, conclusion?: string, htmlUrl: string, };
+
+export type ForgePullRequest = { id: number, number: number, title: string, state: string, draft: boolean, body: string, author: string, headRef: string, baseRef: string, headSha: string, updatedAt: string, htmlUrl: string, checksStatus: string, };
+
+export type ForgePrFile = { filename: string, status: string, additions: number, deletions: number, patch?: string, };
+
+export type ForgeInboxSnapshot = { repo?: ForgeRepoRef, auth: ForgeAuthStatus, notifications: Array<ForgeNotification>, issues: Array<ForgeIssue>, pulls: Array<ForgePullRequest>, unreadCount: number, lastSyncedAt: number, error?: string, };
+
 export const HOST_OPS = {
   clientHello: "client.hello",
   hostSnapshot: "host.snapshot",

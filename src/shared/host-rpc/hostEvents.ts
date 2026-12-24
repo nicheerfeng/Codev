@@ -1,4 +1,12 @@
-import type { NotepadChanged, PtySessionInfo } from "./generated/contracts";
+import type {
+  BlackboardRow,
+  BotActorRow,
+  CronSettings,
+  FreedomInboxRow,
+  NotepadChanged,
+  PtySessionInfo,
+  ScheduleRow,
+} from "./generated/contracts";
 /**
  * Lightweight typed event bus bridging `agent_host` WebSocket push events to domain stores
  * (`vcs`, `forge`, `agent`, etc.) without direct store-to-store imports.
@@ -11,16 +19,16 @@ import type {
 } from "./types";
 
 export type BotChangedEventPayload = {
-  bots?: unknown;
-  blackboard?: unknown;
-  inbox?: unknown;
-  config?: unknown;
+  actors?: BotActorRow[];
+  blackboard?: BlackboardRow[];
+  inbox?: FreedomInboxRow[];
+  config?: Record<string, unknown>;
   [key: string]: unknown;
 };
 
 export type CronChangedEventPayload = {
-  settings?: unknown;
-  jobs?: unknown;
+  settings?: CronSettings;
+  jobs?: ScheduleRow[];
   [key: string]: unknown;
 };
 
