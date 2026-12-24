@@ -200,7 +200,7 @@ export function BotOrb({
       data-bot-appearance={activePack ? activePack.kind : appearanceId}
       data-no-drag
       aria-label={label}
-      title={`${label}\n点击打开 · 右键配置 · 拖动移动`}
+      title={`${label}\n双击打开 · 按住拖动 · 右键菜单`}
       className={`${isSpritePet ? "bot-pet-btn" : isImageAvatar ? "bot-orb-btn is-image-avatar" : "bot-orb-btn"} is-${mood}`}
       style={style}
       onPointerDown={handlePointerDown}

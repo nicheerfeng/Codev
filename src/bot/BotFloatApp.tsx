@@ -1,4 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Component,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   botAppearancesList,
@@ -97,6 +106,63 @@ function syncThemeClass() {
 
 const LazyWorkspaceShell = lazy(() => import("./BotFloatWorkspaceShell"));
 
+interface ErrorBoundaryProps {
+  onCollapse: () => void;
+  children: ReactNode;
+}
+
+interface ErrorBoundaryState {
+  error: Error | null;
+}
+
+class BotFloatErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error("[bot-float] workspace render failed:", error);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div
+          className="bot-float-loading"
+          style={{ flexDirection: "column", gap: 10, padding: 16, textAlign: "center" }}
+        >
+          <div style={{ fontWeight: 600 }}>Bot 工作台加载失败</div>
+          <div style={{ fontSize: 11, opacity: 0.78, maxWidth: 420, wordBreak: "break-word" }}>
+            {this.state.error.message}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              style={{ padding: "4px 10px", fontSize: 12, cursor: "pointer" }}
+            >
+              重试
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ error: null });
+                this.props.onCollapse();
+              }}
+              style={{ padding: "4px 10px", fontSize: 12, cursor: "pointer" }}
+            >
+              收起悬浮球
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function BotFloatApp() {
   const [expanded, setExpanded] = useState(false);
   const [ui, setUi] = useState<FloatUiConfig>(readFloatUiConfig);
@@ -182,7 +248,10 @@ export function BotFloatApp() {
     (next: boolean) => {
       setExpanded(next);
       if (isTauri()) {
-        void setBotFloatExpanded(next, entrySize).catch(() => {});
+        void setBotFloatExpanded(next, entrySize).catch((err) => {
+          console.error("[bot-float] set_bot_float_expanded failed:", err);
+          setExpanded(!next);
+        });
       }
     },
     [entrySize],
@@ -250,13 +319,15 @@ export function BotFloatApp() {
   }
 
   return (
-    <Suspense fallback={<div className="bot-float-loading">正在打开 Bot 工作台…</div>}>
-      <LazyWorkspaceShell
-        alwaysOnTop={ui.alwaysOnTop}
-        onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
-        onCollapse={() => toggleExpanded(false)}
-        onHideOrb={handleHideOrb}
-      />
-    </Suspense>
+    <BotFloatErrorBoundary onCollapse={() => toggleExpanded(false)}>
+      <Suspense fallback={<div className="bot-float-loading">正在打开 Bot 工作台…</div>}>
+        <LazyWorkspaceShell
+          alwaysOnTop={ui.alwaysOnTop}
+          onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
+          onCollapse={() => toggleExpanded(false)}
+          onHideOrb={handleHideOrb}
+        />
+      </Suspense>
+    </BotFloatErrorBoundary>
   );
 }

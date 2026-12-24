@@ -17,6 +17,8 @@ import "./orb.css";
 
 type OrbMood = "idle" | "working" | "alert";
 
+const DOUBLE_CLICK_MS = 380;
+
 function resolveSpriteRow(
   mood: OrbMood,
   hovered: boolean,
@@ -176,6 +178,7 @@ export function FloatOrb({
     moved: boolean;
     nativeDragStarted: boolean;
   } | null>(null);
+  const lastTapAtRef = useRef<number>(0);
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState(false);
 
@@ -224,6 +227,7 @@ export function FloatOrb({
     const dy = event.clientY - drag.startY;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
+    lastTapAtRef.current = 0;
 
     if (!drag.nativeDragStarted && isTauri()) {
       drag.nativeDragStarted = true;
@@ -242,12 +246,21 @@ export function FloatOrb({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     dragRef.current = null;
-    if (!drag.moved) onOpen();
+    if (!drag.moved) {
+      const now = performance.now();
+      if (lastTapAtRef.current > 0 && now - lastTapAtRef.current <= DOUBLE_CLICK_MS) {
+        lastTapAtRef.current = 0;
+        onOpen();
+      } else {
+        lastTapAtRef.current = now;
+      }
+    }
   };
 
   const handleContextMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    lastTapAtRef.current = 0;
     if (isTauri()) {
       void popupBotOrbMenu(false, alwaysOnTop).catch(() => {});
     }
@@ -268,7 +281,7 @@ export function FloatOrb({
         data-bot-appearance={activePack ? activePack.kind : appearanceId}
         data-no-drag
         aria-label={label}
-        title={`${label}\n点击打开 · 右键配置 · 拖动移动`}
+        title={`${label}\n双击打开 · 按住拖动 · 右键菜单`}
         className={`${isSpritePet ? "bot-pet-btn" : isImageAvatar ? "bot-orb-btn is-image-avatar" : "bot-orb-btn"} is-${mood}`}
         style={style}
         onPointerDown={handlePointerDown}
@@ -276,6 +289,13 @@ export function FloatOrb({
         onPointerUp={handlePointerUp}
         onPointerCancel={() => {
           dragRef.current = null;
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            lastTapAtRef.current = 0;
+            onOpen();
+          }
         }}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => {

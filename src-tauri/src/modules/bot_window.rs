@@ -154,18 +154,12 @@ fn show_window_respecting_focus(window: &tauri::WebviewWindow, focus: bool) {
         let _ = window.set_focus();
         return;
     }
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
-        if let Ok(hwnd) = window.hwnd() {
-            // SAFETY: hwnd belongs to this live WebView window.
-            unsafe {
-                ShowWindow(hwnd.0, SW_SHOWNOACTIVATE);
-            }
-            return;
-        }
+    // Always route visibility through Tauri/tao so WindowFlags::VISIBLE stays
+    // synchronized. When built with `.focused(false)`, tao uses SW_SHOWNOACTIVATE
+    // on Windows automatically without stealing focus from main.
+    if !window.is_visible().unwrap_or(false) {
+        let _ = window.show();
     }
-    let _ = window.show();
 }
 
 fn apply_transparent_frameless(window: &tauri::WebviewWindow, expanded: bool) {
@@ -584,9 +578,13 @@ pub async fn set_bot_float_expanded(
         let box_size = current_orb_box(&app);
         (box_size, box_size)
     };
+    if !window.is_visible().unwrap_or(false) {
+        let _ = window.show();
+    }
     let is_top = current_always_on_top(&app);
     resize_anchored_bottom_right(&window, target_w_logical, target_h_logical, expanded, is_top);
     if expanded {
+        let _ = window.show();
         let _ = window.set_focus();
     }
     Ok(())
