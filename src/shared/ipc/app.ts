@@ -89,8 +89,20 @@ export function openSettingsWindow(): Promise<void> {
   return invokeIpc<void>("open_settings_window");
 }
 
+export function isBotFloatOpen(): Promise<boolean> {
+  return invokeIpc<boolean>("is_bot_float_open");
+}
+
 export function openBotFloatWindow(): Promise<void> {
   return invokeIpc<void>("open_bot_float_window");
+}
+
+export function openBotSettingsInMain(): Promise<void> {
+  return invokeIpc<void>("open_bot_settings_in_main");
+}
+
+export function popupBotOrbMenu(expanded: boolean): Promise<void> {
+  return invokeIpc<void>("popup_bot_orb_menu", { expanded });
 }
 
 export function setBotFloatExpanded(expanded: boolean): Promise<void> {

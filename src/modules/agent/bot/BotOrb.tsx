@@ -1,37 +1,187 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isTauri } from "@/shared/ipc";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import { isTauri, popupBotOrbMenu } from "@/shared/ipc";
+import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+import {
+  BOT_ORB_SKINS,
+  DEFAULT_CUSTOM_SKIN,
+  sanitizeCustomSvg,
+  type BotOrbSkinId,
+  type CustomOrbSkinConfig,
+} from "./skins";
 import type { BotOrbMood, BotOrbPosition } from "./types";
 import "./bot.css";
 
 interface BotOrbProps {
-  mode: "in-app" | "float-window";
+  mode: "in-app" | "float-window" | "preview";
   mood: BotOrbMood;
   needsYouCount: number;
+  size?: number;
+  idleOpacity?: number;
+  skinId?: BotOrbSkinId;
+  customSkin?: CustomOrbSkinConfig;
   position?: BotOrbPosition;
   onPositionChange?: (pos: BotOrbPosition) => void;
+  onResetPosition?: () => void;
+  onPopOutFloat?: () => void;
+  onHideOrb?: () => void;
+  onOpenSettings?: () => void;
+  onSelectSkin?: (skinId: BotOrbSkinId) => void;
   onOpen: () => void;
   title?: string;
 }
 
 function clampOrbPosition(
   pos: BotOrbPosition,
+  size: number,
   container?: HTMLElement | null,
 ): BotOrbPosition {
-  const w = container?.clientWidth ?? (typeof window !== "undefined" ? window.innerWidth : 900);
-  const h = container?.clientHeight ?? (typeof window !== "undefined" ? window.innerHeight : 700);
+  const w =
+    container?.clientWidth ??
+    (typeof window !== "undefined" ? window.innerWidth : 900);
+  const h =
+    container?.clientHeight ??
+    (typeof window !== "undefined" ? window.innerHeight : 700);
   return {
-    right: Math.max(12, Math.min(pos.right, Math.max(12, w - 68))),
-    bottom: Math.max(16, Math.min(pos.bottom, Math.max(16, h - 72))),
+    right: Math.max(10, Math.min(pos.right, Math.max(10, w - size - 14))),
+    bottom: Math.max(12, Math.min(pos.bottom, Math.max(12, h - size - 14))),
   };
+}
+
+function OrbGlyph({
+  skinId,
+  customSvg,
+  glyphSize,
+}: {
+  skinId: BotOrbSkinId;
+  customSvg?: string;
+  glyphSize: number;
+}) {
+  const safeCustom = useMemo(
+    () => (skinId === "custom" ? sanitizeCustomSvg(customSvg ?? "") : ""),
+    [skinId, customSvg],
+  );
+
+  if (skinId === "custom" && safeCustom) {
+    return (
+      <svg
+        width={glyphSize}
+        height={glyphSize}
+        viewBox="0 0 24 24"
+        className="bot-orb-glyph"
+        aria-hidden="true"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized SVG fragment for user skin studio
+        dangerouslySetInnerHTML={{ __html: safeCustom }}
+      />
+    );
+  }
+
+  return (
+    <svg
+      width={glyphSize}
+      height={glyphSize}
+      viewBox="0 0 24 24"
+      className="bot-orb-glyph"
+      aria-hidden="true"
+    >
+      {skinId === "obsidian-ring" && (
+        <>
+          <circle
+            cx="12"
+            cy="12"
+            r="6.6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeOpacity="0.65"
+          />
+          <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+        </>
+      )}
+      {skinId === "glass-prism" && (
+        <>
+          <path
+            d="M12 4.4l6.2 7.6-6.2 7.6-6.2-7.6L12 4.4Z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.25"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M12 4.4v15.2M5.8 12h12.4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="0.9"
+            strokeOpacity="0.45"
+          />
+          <circle cx="12" cy="12" r="1.45" fill="currentColor" />
+        </>
+      )}
+      {skinId === "minimal-dot" && (
+        <circle cx="12" cy="12" r="2.6" fill="currentColor" />
+      )}
+      {(skinId === "stellar-core" || skinId === "custom") && (
+        <>
+          <ellipse
+            cx="12"
+            cy="12"
+            rx="8.4"
+            ry="3.1"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            transform="rotate(-28 12 12)"
+          />
+          <ellipse
+            cx="12"
+            cy="12"
+            rx="8.4"
+            ry="3.1"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.05"
+            strokeOpacity="0.52"
+            transform="rotate(32 12 12)"
+          />
+          <circle cx="12" cy="12" r="1.95" fill="currentColor" />
+        </>
+      )}
+    </svg>
+  );
 }
 
 export function BotOrb({
   mode,
   mood,
   needsYouCount,
-  position = { right: 20, bottom: 112 },
+  size = 30,
+  idleOpacity = 0.78,
+  skinId = "stellar-core",
+  customSkin = DEFAULT_CUSTOM_SKIN,
+  position = { right: 18, bottom: 108 },
   onPositionChange,
+  onResetPosition,
+  onPopOutFloat,
+  onHideOrb,
+  onOpenSettings,
+  onSelectSkin,
   onOpen,
   title,
 }: BotOrbProps) {
@@ -45,17 +195,20 @@ export function BotOrb({
     nativeDragStarted: boolean;
   } | null>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
+  const [parallax, setParallax] = useState({ x: 0, y: 0 });
+
+  const glyphSize = Math.max(12, Math.round(size * 0.54));
 
   const label =
     title ??
     (needsYouCount > 0
-      ? `Bot 管家（${needsYouCount} 项待你拍板）`
+      ? `Bot 管家（${needsYouCount} 项待拍板）`
       : mood === "working"
         ? "Bot 管家（运行中）"
-        : "打开 Bot 管家工作台");
+        : "Bot 管家");
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || mode === "preview") return;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -69,11 +222,21 @@ export function BotOrb({
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
+      setParallax({
+        x: Math.max(-1, Math.min(1, nx)),
+        y: Math.max(-1, Math.min(1, ny)),
+      });
+    }
+
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
 
     if (mode === "float-window") {
@@ -96,6 +259,7 @@ export function BotOrb({
             right: drag.originRight - dx,
             bottom: drag.originBottom - dy,
           },
+          size,
           container,
         ),
       );
@@ -114,66 +278,87 @@ export function BotOrb({
     }
   };
 
-  const handlePointerCancel = () => {
-    dragRef.current = null;
+  const handlePointerLeave = () => {
+    setParallax({ x: 0, y: 0 });
   };
+
+  const handleContextMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (mode === "float-window") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (isTauri()) {
+        void popupBotOrbMenu(false).catch(() => {});
+      }
+    }
+  };
+
+  const orbStyle = {
+    "--bot-orb-size": `${size}px`,
+    "--bot-orb-idle-opacity": String(idleOpacity),
+    "--orb-px": parallax.x.toFixed(2),
+    "--orb-py": parallax.y.toFixed(2),
+    ...(skinId === "custom"
+      ? {
+          "--bot-orb-accent": customSkin.accentColor,
+          "--bot-orb-ring": customSkin.ringColor,
+          "--bot-orb-surface": customSkin.surfaceColor,
+        }
+      : {}),
+  } as CSSProperties;
 
   const orbButton = (
     <button
       type="button"
       data-bot-orb=""
+      data-bot-skin={skinId}
       data-no-drag
       aria-label={label}
-      title={`${label}${mode === "float-window" ? "\n拖动可移动悬浮球位置" : "\n可拖拽避让输入框"}`}
-      className={`bot-orb-btn is-${mood}`}
+      title={`${label}\n点击打开 · 右键配置 · 拖动移动`}
+      className={`bot-orb-btn is-${mood} ${skinId === "custom" ? "is-custom" : ""}`}
+      style={orbStyle}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
+      onPointerCancel={() => {
+        dragRef.current = null;
+      }}
+      onPointerLeave={handlePointerLeave}
+      onContextMenu={handleContextMenu}
+      onClick={(e) => {
+        if (mode === "preview") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
     >
-      <span className="bot-orb-gloss" aria-hidden="true" />
-      <svg className="bot-orb-ring" viewBox="0 0 64 64" aria-hidden="true">
-        <ellipse
-          cx="32"
-          cy="32"
-          rx="29"
-          ry="13"
+      <span className="bot-orb-sheen" aria-hidden="true" />
+      <svg className="bot-orb-ring" viewBox="0 0 40 40" aria-hidden="true">
+        <circle
+          cx="20"
+          cy="20"
+          r="18.2"
           fill="none"
-          stroke="rgba(255,255,255,0.45)"
-          strokeWidth="1.5"
-          strokeDasharray="18 22"
+          stroke="currentColor"
+          strokeOpacity="0.2"
+          strokeWidth="1.1"
+        />
+        <circle
+          cx="20"
+          cy="20"
+          r="18.2"
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity={mood === "idle" ? "0.42" : "0.92"}
+          strokeWidth="1.3"
           strokeLinecap="round"
+          strokeDasharray={mood === "working" ? "24 90" : "18 96"}
         />
       </svg>
-      <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
-        <rect
-          x="5"
-          y="7"
-          width="14"
-          height="11"
-          rx="5"
-          fill="rgba(255,255,255,0.92)"
-        />
-        <line
-          x1="12"
-          y1="3.5"
-          x2="12"
-          y2="7"
-          stroke="rgba(255,255,255,0.92)"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-        <circle cx="12" cy="3" r="1.4" fill="rgba(255,255,255,0.95)" />
-        <circle cx="9.2" cy="12.5" r="1.55" fill={mood === "alert" ? "#be123c" : "#0f172a"} />
-        <circle cx="14.8" cy="12.5" r="1.55" fill={mood === "alert" ? "#be123c" : "#0f172a"} />
-        <path
-          d={mood === "alert" ? "M9.5 15.6c.8-.9 4.2-.9 5 0" : "M9.5 15.2c.8.8 4.2.8 5 0"}
-          fill="none"
-          stroke={mood === "alert" ? "#be123c" : "#334155"}
-          strokeWidth="1.35"
-          strokeLinecap="round"
-        />
-      </svg>
+      <OrbGlyph
+        skinId={skinId}
+        customSvg={customSkin.customSvg}
+        glyphSize={glyphSize}
+      />
       {needsYouCount > 0 && (
         <span className="bot-orb-badge" aria-hidden="true">
           {needsYouCount > 99 ? "99+" : needsYouCount}
@@ -181,6 +366,10 @@ export function BotOrb({
       )}
     </button>
   );
+
+  if (mode === "preview") {
+    return <div className="inline-flex items-center justify-center">{orbButton}</div>;
+  }
 
   if (mode === "float-window") {
     return <div className="bot-orb-float-stage">{orbButton}</div>;
@@ -192,7 +381,53 @@ export function BotOrb({
       className="bot-orb-anchor"
       style={{ right: position.right, bottom: position.bottom }}
     >
-      {orbButton}
+      <ContextMenu>
+        <ContextMenuTrigger asChild>{orbButton}</ContextMenuTrigger>
+        <ContextMenuContent className={COMPACT_CONTENT}>
+          <ContextMenuItem className={COMPACT_ITEM} onSelect={onOpen}>
+            打开 Bot 工作台
+          </ContextMenuItem>
+          {isTauri() && onPopOutFloat && (
+            <ContextMenuItem className={COMPACT_ITEM} onSelect={onPopOutFloat}>
+              弹出独立桌面球
+            </ContextMenuItem>
+          )}
+          {onSelectSkin && (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger className={COMPACT_ITEM}>
+                外观样式
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className={COMPACT_CONTENT}>
+                {BOT_ORB_SKINS.map((preset) => (
+                  <ContextMenuItem
+                    key={preset.id}
+                    className={COMPACT_ITEM}
+                    onSelect={() => onSelectSkin(preset.id)}
+                  >
+                    {skinId === preset.id ? `· ${preset.label}` : preset.label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          )}
+          <ContextMenuSeparator className="my-0.5" />
+          {onOpenSettings && (
+            <ContextMenuItem className={COMPACT_ITEM} onSelect={onOpenSettings}>
+              Bot 管家设置…
+            </ContextMenuItem>
+          )}
+          {onResetPosition && (
+            <ContextMenuItem className={COMPACT_ITEM} onSelect={onResetPosition}>
+              重置悬浮位置
+            </ContextMenuItem>
+          )}
+          {onHideOrb && (
+            <ContextMenuItem className={COMPACT_ITEM} onSelect={onHideOrb}>
+              隐藏悬浮球
+            </ContextMenuItem>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
     </div>
   );
 }

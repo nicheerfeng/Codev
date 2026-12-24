@@ -1,12 +1,12 @@
 import type { BotAvatarKey } from "./types";
 
-const AVATAR_PALETTE: Record<BotAvatarKey, { from: string; to: string; accent: string }> = {
-  orbit: { from: "#38bdf8", to: "#4f46e5", accent: "#e0f2fe" },
-  beacon: { from: "#f59e0b", to: "#ea580c", accent: "#fef3c7" },
-  sprout: { from: "#34d399", to: "#0d9488", accent: "#d1fae5" },
-  compass: { from: "#60a5fa", to: "#2563eb", accent: "#dbeafe" },
-  crystal: { from: "#c084fc", to: "#7c3aed", accent: "#f3e8ff" },
-  shield: { from: "#fb7185", to: "#e11d48", accent: "#ffe4e6" },
+const AVATAR_STROKE: Record<BotAvatarKey, string> = {
+  orbit: "#8ec2e2",
+  beacon: "#6aab8b",
+  sprout: "#86b89a",
+  compass: "#93a8cf",
+  crystal: "#aba3cc",
+  shield: "#c79e6e",
 };
 
 export const BOT_AVATAR_KEYS: BotAvatarKey[] = [
@@ -18,9 +18,10 @@ export const BOT_AVATAR_KEYS: BotAvatarKey[] = [
   "shield",
 ];
 
+/** Understated framed geometric glyph matching Codev's linear icon weight. */
 export function BotAvatar({
   avatar = "orbit",
-  size = 18,
+  size = 16,
   className = "",
   title,
 }: {
@@ -29,79 +30,63 @@ export function BotAvatar({
   className?: string;
   title?: string;
 }) {
-  const palette = AVATAR_PALETTE[avatar] ?? AVATAR_PALETTE.orbit;
-  const gradId = `bot-av-${avatar}`;
+  const stroke = AVATAR_STROKE[avatar] ?? AVATAR_STROKE.orbit;
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      className={`shrink-0 rounded-full ${className}`}
-      aria-hidden={title ? undefined : true}
+    <span
+      className={`bot-avatar-frame ${className}`}
+      style={{ width: size, height: size, color: stroke }}
       role={title ? "img" : undefined}
       aria-label={title}
+      aria-hidden={title ? undefined : true}
     >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={palette.from} />
-          <stop offset="100%" stopColor={palette.to} />
-        </linearGradient>
-      </defs>
-      <circle cx="12" cy="12" r="11" fill={`url(#${gradId})`} />
-      <circle cx="9" cy="7.5" r="3.5" fill="white" fillOpacity="0.24" />
-      {avatar === "orbit" && (
-        <>
-          <ellipse
-            cx="12"
-            cy="12"
-            rx="7.5"
-            ry="3.1"
-            fill="none"
-            stroke={palette.accent}
-            strokeWidth="1.4"
-            transform="rotate(-24 12 12)"
-          />
-          <circle cx="12" cy="12" r="2.7" fill={palette.accent} />
-        </>
-      )}
-      {avatar === "beacon" && (
-        <>
-          <circle cx="12" cy="12" r="4.6" fill="none" stroke={palette.accent} strokeWidth="1.4" />
-          <circle cx="12" cy="12" r="2.2" fill={palette.accent} />
-        </>
-      )}
-      {avatar === "sprout" && (
-        <path
-          d="M12 17V10.5M12 11.5c0-3 2.6-4.5 5-4.5 0 2.8-1.9 4.5-5 4.5ZM12 13c0-2.6-2.3-4-4.5-4 0 2.5 1.7 4 4.5 4Z"
-          fill="none"
-          stroke={palette.accent}
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )}
-      {avatar === "compass" && (
-        <>
-          <circle cx="12" cy="12" r="6" fill="none" stroke={palette.accent} strokeWidth="1.3" />
-          <path d="M14.8 9.2l-1.6 4.2-4 1.4 1.6-4.2 4-1.4Z" fill={palette.accent} />
-        </>
-      )}
-      {avatar === "crystal" && (
-        <path
-          d="M12 5.8l5 6.2-5 6.2-5-6.2 5-6.2Z"
-          fill={palette.accent}
-          fillOpacity="0.92"
-        />
-      )}
-      {avatar === "shield" && (
-        <path
-          d="M12 6.2l5 2.1v3.8c0 3.1-2.1 5.4-5 6.2-2.9-.8-5-3.1-5-6.2V8.3l5-2.1Z"
-          fill="none"
-          stroke={palette.accent}
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-      )}
-    </svg>
+      <svg
+        width={Math.max(10, Math.round(size * 0.72))}
+        height={Math.max(10, Math.round(size * 0.72))}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {avatar === "orbit" && (
+          <>
+            <ellipse cx="12" cy="12" rx="8.5" ry="3.4" transform="rotate(-28 12 12)" />
+            <ellipse cx="12" cy="12" rx="8.5" ry="3.4" transform="rotate(32 12 12)" opacity="0.55" />
+            <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+          </>
+        )}
+        {avatar === "beacon" && (
+          <>
+            <circle cx="12" cy="12" r="7.5" opacity="0.45" />
+            <circle cx="12" cy="12" r="3.4" />
+            <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+          </>
+        )}
+        {avatar === "sprout" && (
+          <>
+            <path d="M12 19V11" />
+            <path d="M12 12.5c0-3 2.5-5 5.5-5 0 3-2 5-5.5 5Z" />
+            <path d="M12 14.5c0-2.6-2.2-4.2-4.8-4.2 0 2.5 1.8 4.2 4.8 4.2Z" />
+          </>
+        )}
+        {avatar === "compass" && (
+          <>
+            <circle cx="12" cy="12" r="7.5" opacity="0.6" />
+            <path d="M15.4 8.6l-2.1 4.7-4.7 2.1 2.1-4.7 4.7-2.1Z" />
+          </>
+        )}
+        {avatar === "crystal" && (
+          <>
+            <path d="M12 4.5l6.5 7.5-6.5 7.5-6.5-7.5L12 4.5Z" />
+            <path d="M12 4.5v15" opacity="0.4" />
+          </>
+        )}
+        {avatar === "shield" && (
+          <path d="M12 4.5l6.5 2.7v4.6c0 3.7-2.7 6.5-6.5 7.7-3.8-1.2-6.5-4-6.5-7.7V7.2L12 4.5Z" />
+        )}
+      </svg>
+    </span>
   );
 }

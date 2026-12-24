@@ -23,6 +23,8 @@ import type { Theme } from "./types";
 type ThemeProviderProps = {
   children: React.ReactNode;
   defaultMode?: ThemePref;
+  /** False for transparent floating utility windows that must not install DWM/glass material or backdrop surfaces. */
+  manageWindowMaterial?: boolean;
 };
 
 function readFastMode(fallback: ThemePref): ThemePref {
@@ -53,6 +55,7 @@ function resolveTheme(id: string, custom: Theme[]): Theme {
 export function ThemeProvider({
   children,
   defaultMode = "system",
+  manageWindowMaterial = true,
 }: ThemeProviderProps) {
   const [mode, setModeState] = useState<ThemePref>(() =>
     readFastMode(defaultMode),
@@ -140,6 +143,10 @@ export function ThemeProvider({
 
   useEffect(() => {
     const root = document.documentElement;
+    if (!manageWindowMaterial) {
+      delete root.dataset.nativeGlass;
+      return;
+    }
     let active = true;
     const glass = activeTheme.material === "frosted-glass";
     if (!glass) delete root.dataset.nativeGlass;
@@ -167,7 +174,7 @@ export function ThemeProvider({
     return () => {
       active = false;
     };
-  }, [activeTheme.material, mode, resolvedMode]);
+  }, [activeTheme.material, manageWindowMaterial, mode, resolvedMode]);
 
   const setMode = useCallback((next: ThemePref) => {
     setModeState(next);
@@ -211,7 +218,7 @@ export function ThemeProvider({
 
   return (
     <ThemeProviderContext.Provider value={value}>
-      <SurfaceLayer />
+      {manageWindowMaterial && <SurfaceLayer />}
       {children}
     </ThemeProviderContext.Provider>
   );

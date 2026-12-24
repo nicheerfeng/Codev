@@ -322,6 +322,7 @@ export function BotInboxPanel() {
   const answerInboxItem = useBotPrototypeStore((s) => s.answerInboxItem);
   const dismissInboxItem = useBotPrototypeStore((s) => s.dismissInboxItem);
   const postChiefDigest = useBotPrototypeStore((s) => s.postChiefDigest);
+  const postMockNeedsYou = useBotPrototypeStore((s) => s.postMockNeedsYou);
 
   const needsYou = inbox.filter((i) => i.severity === "needs_you");
   const fyi = inbox.filter((i) => i.severity === "fyi");
@@ -394,9 +395,14 @@ export function BotInboxPanel() {
             彻底分离「Needs you」审批/决策与静默 FYI 汇报，防止消息风暴。
           </p>
         </div>
-        <Button size="xs" variant="outline" onClick={() => postChiefDigest()}>
-          模拟总管家收菜
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button size="xs" variant="ghost" onClick={() => postMockNeedsYou()}>
+            模拟待拍板
+          </Button>
+          <Button size="xs" variant="outline" onClick={() => postChiefDigest()}>
+            模拟总管家收菜
+          </Button>
+        </div>
       </div>
       <section className="space-y-2">
         <div className="text-[11px] font-medium text-amber-600 dark:text-amber-300">

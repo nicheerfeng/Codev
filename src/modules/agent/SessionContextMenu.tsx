@@ -91,6 +91,7 @@ export function SessionContextMenuContent({
   const workspaces = useAgentStore((s) => s.workspaces);
   const maxDepth = useAgentStore((s) => s.orchestrationSettings.maxDepth);
   const botMap = useBotPrototypeStore((s) => s.bots);
+  const botEnabled = useBotPrototypeStore((s) => s.botConfig.enabled);
   const bindChief = useBotPrototypeStore((s) => s.bindChief);
   const bindProjectBot = useBotPrototypeStore((s) => s.bindProjectBot);
   const unbindBot = useBotPrototypeStore((s) => s.unbindBot);
@@ -233,7 +234,10 @@ export function SessionContextMenuContent({
         </ContextMenuItem>
       )}
       <ContextMenuSeparator className="my-0.5" />
-      {!session.archived && !session.readOnly && isChat && (
+      {!session.archived &&
+        !session.readOnly &&
+        isChat &&
+        (botEnabled || boundBot?.role === "chief") && (
         <ContextMenuItem
           className={COMPACT_ITEM}
           onSelect={() => {
@@ -262,7 +266,11 @@ export function SessionContextMenuContent({
               : "设为总管家"}
         </ContextMenuItem>
       )}
-      {!session.archived && !session.readOnly && !isChat && workspace && (
+      {!session.archived &&
+        !session.readOnly &&
+        !isChat &&
+        workspace &&
+        (botEnabled || boundBot?.role === "project") && (
         <ContextMenuItem
           className={COMPACT_ITEM}
           onSelect={() => {

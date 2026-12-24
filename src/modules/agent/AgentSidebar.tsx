@@ -190,14 +190,16 @@ export function AgentSidebar({
     })),
   );
   const botMap = useBotPrototypeStore((s) => s.bots);
+  const botEnabled = useBotPrototypeStore((s) => s.botConfig.enabled);
   const renameBot = useBotPrototypeStore((s) => s.renameBot);
   const botsBySessionId = useMemo(() => {
     const map = new Map<string, BotBinding>();
+    if (!botEnabled) return map;
     for (const bot of Object.values(botMap)) {
       map.set(bot.sessionId, bot);
     }
     return map;
-  }, [botMap]);
+  }, [botMap, botEnabled]);
   const [search, setSearch] = useState("");
   const [archive, setArchive] = useState(false);
   const [limits, setLimits] = useState<Record<string, number>>({});

@@ -30,8 +30,11 @@ export {
   type DbTableSummary,
   focusMainWindowFromBot,
   githubLatestRelease,
+  isBotFloatOpen,
   openBotFloatWindow,
+  openBotSettingsInMain,
   openSettingsWindow,
+  popupBotOrbMenu,
   setBotFloatExpanded,
   setWindowMaterial,
 } from "./app";

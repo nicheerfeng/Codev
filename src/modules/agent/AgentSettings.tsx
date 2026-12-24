@@ -18,6 +18,7 @@ import {
 import { AgentSettingsNavigation, AgentSettingsTabs, HARNESS_PANELS } from "./AgentSettingsNavigation";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
 import { BuiltinSkillsPanel } from "./BuiltinSkillsPanel";
+import { BotSettingsPanel } from "./bot/BotSettingsPanel";
 import { OrchestrationSettingsPanel } from "./OrchestrationSettingsPanel";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -68,7 +69,7 @@ type DocsInfo = {
 
 type HarnessTab = "general" | "models" | "skills" | "plugins";
 type GeneralTab = "prefs" | "voice";
-type EvolutionTab = "remote" | "browser" | "orchestration" | "skills";
+type EvolutionTab = "remote" | "browser" | "orchestration" | "skills" | "bot";
 
 const HARNESS_TABS: ReadonlyArray<readonly [HarnessTab, string]> = [
   ["models", "模型"],
@@ -87,16 +88,21 @@ const EVOLUTION_TABS: ReadonlyArray<readonly [EvolutionTab, string]> = [
   ["browser", "浏览器"],
   ["orchestration", "子代理编排"],
   ["skills", "内置技能"],
+  ["bot", "Bot 管家"],
 ];
 
 export function AgentSettings({
   open,
   onClose,
   initialPanel = "pi",
+  initialEvolutionTab = "remote",
+  botFloatOpen = false,
 }: {
   open: boolean;
   onClose: () => void;
-  initialPanel?: "pi" | "pi-rust";
+  initialPanel?: "pi" | "pi-rust" | "evolution";
+  initialEvolutionTab?: EvolutionTab;
+  botFloatOpen?: boolean;
 }) {
   const harnesses = useAgentStore((s) => s.harnesses);
   const quickHarnesses = useAgentStore((s) => s.quickHarnesses);
@@ -104,7 +110,7 @@ export function AgentSettings({
   const [panel, setPanel] = useState<string>(initialPanel);
   const [piTab, setPiTab] = useState<HarnessTab>("models");
   const [generalTab, setGeneralTab] = useState<GeneralTab>("prefs");
-  const [evolutionTab, setEvolutionTab] = useState<EvolutionTab>("remote");
+  const [evolutionTab, setEvolutionTab] = useState<EvolutionTab>(initialEvolutionTab);
   const [acpTabs, setAcpTabs] = useState<Record<string, HarnessTab>>({});
   const [modelsOpened, setModelsOpened] = useState(initialPanel === "pi");
   const [modelsDirty, setModelsDirty] = useState(false);
@@ -215,12 +221,14 @@ export function AgentSettings({
 
   useEffect(() => {
     if (!open) return;
+    setPanel(initialPanel);
+    setEvolutionTab(initialEvolutionTab);
     setSettingsError("");
     setDocsInfo(null);
     setDiagnoses({});
     void refresh();
     void loadDocs();
-  }, [open, refresh, loadDocs]);
+  }, [open, initialPanel, initialEvolutionTab, refresh, loadDocs]);
 
   const inRemoteTab = open && panel === "evolution" && evolutionTab === "remote";
 
@@ -700,6 +708,9 @@ export function AgentSettings({
                 {panel === "evolution" && evolutionTab === "orchestration" && <OrchestrationSettingsPanel />}
                 {panel === "evolution" && evolutionTab === "skills" && (
                   <BuiltinSkillsPanel onJumpTab={setEvolutionTab} />
+                )}
+                {panel === "evolution" && evolutionTab === "bot" && (
+                  <BotSettingsPanel botFloatOpen={botFloatOpen} />
                 )}
                 {inRemoteTab && (
                   <RemoteSettingsPanel

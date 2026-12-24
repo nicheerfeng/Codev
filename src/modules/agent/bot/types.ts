@@ -1,3 +1,7 @@
+import type { BotOrbSkinId, CustomOrbSkinConfig } from "./skins";
+
+export type { BotOrbSkinId, CustomOrbSkinConfig };
+
 export type BotRole = "chief" | "project";
 
 export type BotAvatarKey =
@@ -21,6 +25,18 @@ export interface BotBinding {
   lastDigest?: string;
   boundAt: number;
   updatedAt: number;
+}
+
+export interface BotConfig {
+  enabled: boolean;
+  orbVisible: boolean;
+  orbSize: number;
+  idleOpacity: number;
+  skinId: BotOrbSkinId;
+  customSkin: CustomOrbSkinConfig;
+  chiefSoulTemplate: string;
+  projectSoulTemplate: string;
+  runtimeProtocolNote: string;
 }
 
 export type BlackboardEntryKind = "milestone" | "blocker" | "decision" | "note";

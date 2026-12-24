@@ -7,6 +7,7 @@ import {
   sortSessionsWithBotsPinned,
   useBotPrototypeStore,
 } from "./store";
+import { sanitizeCustomSvg } from "./skins";
 import type { SessionSummary, Workspace } from "../types";
 
 const wsAlpha: Workspace = {
@@ -196,14 +197,39 @@ describe("bot prototype store", () => {
     ]);
   });
 
-  it("derives alert mood when open needs_you inbox items exist", () => {
+  it("starts in calm idle mood and switches to alert only on needs_you", () => {
     const state = useBotPrototypeStore.getState();
-    expect(computeBotMood([], {}, {}, state.inbox)).toBe("alert");
-    for (const item of state.inbox) {
+    expect(computeBotMood([], {}, {}, state.inbox)).toBe("idle");
+
+    state.postMockNeedsYou();
+    const withAlert = useBotPrototypeStore.getState().inbox;
+    expect(computeBotMood([], {}, {}, withAlert)).toBe("alert");
+
+    for (const item of withAlert) {
       if (item.severity === "needs_you") {
         useBotPrototypeStore.getState().dismissInboxItem(item.id);
       }
     }
     expect(computeBotMood([], {}, {}, useBotPrototypeStore.getState().inbox)).toBe("idle");
+  });
+
+  it("clamps orb config updates and sanitizes custom SVG snippets", () => {
+    const store = useBotPrototypeStore.getState();
+    store.updateBotConfig({ orbSize: 99, idleOpacity: 0.1, skinId: "obsidian-ring" });
+    expect(useBotPrototypeStore.getState().botConfig.orbSize).toBe(36);
+    expect(useBotPrototypeStore.getState().botConfig.idleOpacity).toBe(0.35);
+    expect(useBotPrototypeStore.getState().botConfig.skinId).toBe("obsidian-ring");
+
+    store.updateCustomSkin({ accentColor: "#a0c4ff" });
+    expect(useBotPrototypeStore.getState().botConfig.skinId).toBe("custom");
+    expect(useBotPrototypeStore.getState().botConfig.customSkin.accentColor).toBe("#a0c4ff");
+
+    const cleaned = sanitizeCustomSvg(
+      `<circle cx="12" cy="12" r="4" onclick="alert(1)" /><script>evil()</script><a href="javascript:bad()"></a>`,
+    );
+    expect(cleaned).not.toContain("<script");
+    expect(cleaned).not.toContain("onclick");
+    expect(cleaned).not.toContain("javascript:");
+    expect(cleaned).toContain("<circle");
   });
 });

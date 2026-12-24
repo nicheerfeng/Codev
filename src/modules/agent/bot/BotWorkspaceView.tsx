@@ -21,6 +21,7 @@ interface BotWorkspaceViewProps {
   onPopOutFloat?: () => void;
   onDockBackToMain?: () => void;
   onCloseFloatWindow?: () => void;
+  onOpenSettings?: () => void;
   onJumpToSession?: (sessionId: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function BotWorkspaceView({
   onPopOutFloat,
   onDockBackToMain,
   onCloseFloatWindow,
+  onOpenSettings,
   onJumpToSession,
 }: BotWorkspaceViewProps) {
   const bots = useBotPrototypeStore((s) => s.bots);
@@ -82,9 +84,14 @@ export function BotWorkspaceView({
         </div>
         {mode === "in-app" ? (
           <div className="flex shrink-0 items-center gap-1">
+            {onOpenSettings && (
+              <Button variant="ghost" size="xs" onClick={onOpenSettings}>
+                设置
+              </Button>
+            )}
             {isTauri() && onPopOutFloat && (
               <Button variant="outline" size="xs" onClick={onPopOutFloat}>
-                弹出独立悬浮窗
+                弹出桌面球
               </Button>
             )}
             <Button variant="ghost" size="xs" onClick={onClose}>
@@ -93,6 +100,11 @@ export function BotWorkspaceView({
           </div>
         ) : (
           <div className="flex shrink-0 items-center gap-1">
+            {onOpenSettings && (
+              <Button variant="ghost" size="xs" onClick={onOpenSettings}>
+                设置
+              </Button>
+            )}
             <Button variant="ghost" size="xs" onClick={onClose}>
               收起为球
             </Button>

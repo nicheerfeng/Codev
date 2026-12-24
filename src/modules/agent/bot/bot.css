@@ -1,46 +1,35 @@
-@keyframes bot-orb-breathe {
-  0%, 100% {
-    transform: translateY(0px) scale(1);
-    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.34), 0 0 0 0 rgba(56, 189, 248, 0.16);
-  }
-  50% {
-    transform: translateY(-2px) scale(1.03);
-    box-shadow: 0 13px 26px rgba(15, 23, 42, 0.4), 0 0 0 6px rgba(56, 189, 248, 0.08);
-  }
-}
-
-@keyframes bot-orb-working {
-  0%, 100% {
-    transform: scale(1);
-    box-shadow: 0 10px 22px rgba(14, 116, 144, 0.4), 0 0 0 0 rgba(45, 212, 191, 0.42);
-  }
-  50% {
-    transform: scale(1.05);
-    box-shadow: 0 12px 26px rgba(14, 116, 144, 0.48), 0 0 0 10px rgba(45, 212, 191, 0);
-  }
-}
-
-@keyframes bot-orb-jump {
-  0%, 60%, 100% {
-    transform: translateY(0px) rotate(0deg);
-  }
-  15% {
-    transform: translateY(-6px) rotate(-4deg);
-  }
-  30% {
-    transform: translateY(0px) rotate(3deg);
-  }
-  42% {
-    transform: translateY(-3px) rotate(-2deg);
-  }
-}
-
-@keyframes bot-orb-orbit {
+@keyframes bot-orb-orbit-sweep {
   from {
-    transform: rotate(-18deg);
+    transform: rotate(0deg);
   }
   to {
-    transform: rotate(342deg);
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bot-orb-core-whisper {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.045);
+  }
+}
+
+@keyframes bot-orb-alert-halo {
+  0%, 100% {
+    box-shadow:
+      0 3px 10px rgba(0, 0, 0, 0.34),
+      0 0 0 0 rgba(217, 149, 66, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  50% {
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.4),
+      0 0 0 4px rgba(217, 149, 66, 0),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
 }
 
@@ -62,90 +51,179 @@
 }
 
 .bot-orb-btn {
+  --bot-orb-size: 30px;
+  --bot-orb-idle-opacity: 0.78;
+  --bot-orb-accent: #8ec2e2;
+  --bot-orb-ring: #8ec2e2;
+  --bot-orb-surface: #1d2128;
+  --orb-px: 0;
+  --orb-py: 0;
+
   position: relative;
   pointer-events: auto;
-  width: 52px;
-  height: 52px;
+  width: var(--bot-orb-size);
+  height: var(--bot-orb-size);
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   padding: 0;
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
-  background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.92) 0%, rgba(186, 230, 253, 0.7) 18%, rgba(56, 189, 248, 0.92) 44%, rgba(79, 70, 229, 0.96) 78%, rgba(30, 27, 75, 0.98) 100%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: filter 160ms ease, transform 160ms ease;
   user-select: none;
+  color: rgba(226, 232, 240, 0.9);
+  background:
+    radial-gradient(
+      circle at calc(50% + var(--orb-px) * 18%) calc(42% + var(--orb-py) * 18%),
+      #2b303a 0%,
+      var(--bot-orb-surface) 62%,
+      #12151a 100%
+    );
+  box-shadow:
+    0 3px 10px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  transition:
+    opacity 180ms ease,
+    border-color 180ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
 }
 
-.bot-orb-btn:active {
-  cursor: grabbing;
-}
-
-.bot-orb-btn:hover {
-  filter: brightness(1.08);
+html:not(.dark) .bot-orb-btn:not(.is-custom) {
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.14);
+  background:
+    radial-gradient(
+      circle at calc(50% + var(--orb-px) * 18%) calc(42% + var(--orb-py) * 18%),
+      #ffffff 0%,
+      #f1f5f9 65%,
+      #e2e8f0 100%
+    );
+  box-shadow:
+    0 3px 10px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .bot-orb-btn.is-idle {
-  animation: bot-orb-breathe 4.4s ease-in-out infinite;
+  opacity: var(--bot-orb-idle-opacity);
+}
+
+.bot-orb-btn.is-idle:hover {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--bot-orb-accent) 48%, rgba(255, 255, 255, 0.18));
+  transform: translateY(-1px) scale(1.06);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .bot-orb-btn.is-working {
-  background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.92) 0%, rgba(167, 243, 208, 0.74) 18%, rgba(20, 184, 166, 0.94) 48%, rgba(37, 99, 235, 0.96) 82%, rgba(15, 23, 42, 0.98) 100%);
-  animation: bot-orb-working 1.8s ease-in-out infinite;
+  opacity: 1;
+  color: #6aab8b;
+  border-color: rgba(106, 171, 139, 0.36);
 }
 
 .bot-orb-btn.is-alert {
-  background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.94) 0%, rgba(254, 243, 199, 0.8) 18%, rgba(245, 158, 11, 0.95) 48%, rgba(225, 29, 72, 0.95) 82%, rgba(76, 5, 25, 0.98) 100%);
-  box-shadow: 0 10px 24px rgba(225, 29, 72, 0.36), 0 0 0 3px rgba(245, 158, 11, 0.25);
-  animation: bot-orb-jump 2.2s ease-in-out infinite;
+  opacity: 1;
+  color: #d99542;
+  border-color: rgba(217, 149, 66, 0.52);
+  animation: bot-orb-alert-halo 2.6s ease-in-out infinite;
 }
 
-.bot-orb-gloss {
+.bot-orb-btn.is-custom {
+  color: var(--bot-orb-accent);
+  border-color: color-mix(in srgb, var(--bot-orb-ring) 42%, rgba(255, 255, 255, 0.16));
+}
+
+.bot-orb-btn:active {
+  transform: scale(0.91);
+}
+
+.bot-orb-sheen {
   position: absolute;
-  top: 7px;
-  left: 11px;
-  width: 20px;
-  height: 11px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0));
-  transform: rotate(-22deg);
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at calc(50% + var(--orb-px) * 28%) calc(30% + var(--orb-py) * 24%),
+    rgba(255, 255, 255, 0.12) 0%,
+    transparent 56%
+  );
   pointer-events: none;
+}
+
+.bot-orb-glyph {
+  position: relative;
+  z-index: 1;
+  transform: translate(
+    calc(var(--orb-px) * 1.4px),
+    calc(var(--orb-py) * 1.4px)
+  );
+  transition: transform 140ms ease;
+}
+
+.bot-orb-btn.is-idle .bot-orb-glyph {
+  animation: bot-orb-core-whisper 4.8s ease-in-out infinite;
 }
 
 .bot-orb-ring {
   position: absolute;
-  inset: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  color: var(--bot-orb-ring);
   pointer-events: none;
-  animation: bot-orb-orbit 9s linear infinite;
+  transform-origin: center;
+  animation: bot-orb-orbit-sweep 16s linear infinite;
+}
+
+.bot-orb-btn.is-idle:hover .bot-orb-ring {
+  animation-duration: 5s;
 }
 
 .bot-orb-btn.is-working .bot-orb-ring {
-  animation-duration: 2.6s;
+  color: #6aab8b;
+  animation-duration: 2.2s;
+}
+
+.bot-orb-btn.is-alert .bot-orb-ring {
+  color: #d99542;
+  animation-duration: 7s;
 }
 
 .bot-orb-badge {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  top: -4px;
+  right: -4px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
   border-radius: 999px;
-  background: #e11d48;
-  color: #fff;
-  border: 1.5px solid var(--background, #0b1220);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 15px;
+  background: #231d15;
+  color: #f0b35e;
+  border: 1px solid rgba(217, 149, 66, 0.7);
+  font-size: 8.5px;
+  font-weight: 600;
+  line-height: 11px;
   text-align: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+html:not(.dark) .bot-orb-badge {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.5);
+}
+
+/* Understated framed geometric avatar matching sidebar harness icons */
+.bot-avatar-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, var(--border));
+  background: color-mix(in srgb, currentColor 9%, transparent);
 }
 
 /* Dedicated Bot Workspace View */
@@ -163,8 +241,8 @@
 
 .bot-workspace.is-float {
   border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
-  border-radius: 14px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
 }
 
 .bot-ws-header {
@@ -239,22 +317,18 @@
   padding: 1px 5px;
   border-radius: 999px;
   font-size: 9px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 13px;
-  background: color-mix(in srgb, #38bdf8 18%, transparent);
-  color: #0284c7;
+  background: color-mix(in srgb, var(--muted) 85%, transparent);
+  color: var(--muted-foreground);
   flex-shrink: 0;
 }
 
-.dark .bot-sidebar-badge {
-  color: #7dd3fc;
-}
-
 .bot-sidebar-badge.is-chief {
-  background: color-mix(in srgb, #6366f1 20%, transparent);
-  color: #4f46e5;
+  background: color-mix(in srgb, #8ec2e2 16%, transparent);
+  color: #5ea3ce;
 }
 
 .dark .bot-sidebar-badge.is-chief {
-  color: #a5b4fc;
+  color: #8ec2e2;
 }

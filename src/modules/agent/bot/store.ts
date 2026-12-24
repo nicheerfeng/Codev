@@ -1,11 +1,13 @@
 import { create } from "zustand";
 import { sortSessionsNaturally, type SessionManualAnchors } from "../sidebarOrder";
 import { isBusy, type SessionSummary, type SessionView, type Workspace } from "../types";
+import { DEFAULT_CUSTOM_SKIN, type BotOrbSkinId, type CustomOrbSkinConfig } from "./skins";
 import type {
   BlackboardEntry,
   BlackboardEntryKind,
   BotAvatarKey,
   BotBinding,
+  BotConfig,
   BotFanOutReply,
   BotOrbMood,
   BotOrbPosition,
@@ -17,7 +19,38 @@ import type {
 
 export const BOT_STORAGE_KEY = "codev.bot.stage0.v1";
 export const CHIEF_BOT_ID = "bot:chief";
-export const DEFAULT_ORB_POSITION: BotOrbPosition = { right: 20, bottom: 112 };
+export const DEFAULT_ORB_POSITION: BotOrbPosition = { right: 18, bottom: 108 };
+
+export const DEFAULT_CHIEF_SOUL_TEMPLATE = `# SOUL.md — 总管家（Chief Steward）
+- 角色：全局唯一跨项目管家（绑定于 chat 工作区，Home: <appData>/bots/chief/）。
+- 职责：收菜汇总、白板治理（resolve / purge / compact）、向人类 Freedom 信息箱输出高信噪比决策卡。
+- 边界：默认不直接修改业务项目代码；跨项目执行一律派发给对应项目 Bot。
+- 防死循环：处理治理工单后仅更新白板状态，绝不回发确认消息唤醒提交者。`;
+
+export const DEFAULT_PROJECT_SOUL_TEMPLATE = `# SOUL.md — 项目 Bot（<项目名称>-bot）
+- 角色：本工作区常驻管家（Home: <workspace>/.agents/.codev/bot/）。
+- 职责：维护本项目 MEMORY.md 与专题记忆，编排 worker 子代理（agent spawn / send / stop）。
+- 白板权限：仅允许 read / post / flag（限本人误写条目）；清理归档交给总管家。
+- 上供协议：常规进展静默写入白板或使用 report 单向上供（no-ack），高风险审批直投 Freedom 信息箱。`;
+
+export const DEFAULT_RUNTIME_PROTOCOL_NOTE = `<codev-bot protocol="v1">
+- Zero-Wake Blackboard：白板写入与纠错标记永不自动唤醒任何 Bot。
+- Single-Hop Fan-Out：多 @ 并发询问锁定 peer_cascade=false，回执标记 terminal=true。
+- No-Ack Protocol：report 与 governance 为单向终态语义，禁止“收到/谢谢”乒乓回复。
+- Attention Budget：常规进展静默落盘（FYI），仅审批/决策/交接异常进入 Needs you。
+</codev-bot>`;
+
+export const DEFAULT_BOT_CONFIG: BotConfig = {
+  enabled: true,
+  orbVisible: true,
+  orbSize: 30,
+  idleOpacity: 0.78,
+  skinId: "stellar-core",
+  customSkin: { ...DEFAULT_CUSTOM_SKIN },
+  chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
+  projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
+  runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
+};
 
 const PROJECT_AVATARS: BotAvatarKey[] = [
   "beacon",
@@ -36,6 +69,7 @@ interface PersistedBotState {
   activeBotId: string | null;
   activeTab: BotWorkspaceTab;
   orbPosition: BotOrbPosition;
+  botConfig: BotConfig;
 }
 
 export interface BotPrototypeState extends Omit<PersistedBotState, "version"> {
@@ -75,6 +109,7 @@ export interface BotPrototypeState extends Omit<PersistedBotState, "version"> {
   answerInboxItem: (itemId: string, answer: string) => void;
   dismissInboxItem: (itemId: string) => void;
   postChiefDigest: () => InboxItem;
+  postMockNeedsYou: () => InboxItem;
   sendMultiBotPrompt: (input: {
     activeBotId: string | null;
     text: string;
@@ -83,8 +118,22 @@ export interface BotPrototypeState extends Omit<PersistedBotState, "version"> {
   setActiveBotId: (botId: string | null) => void;
   setActiveTab: (tab: BotWorkspaceTab) => void;
   setOrbPosition: (pos: BotOrbPosition) => void;
+  resetOrbPosition: () => void;
+  updateBotConfig: (patch: Partial<Omit<BotConfig, "customSkin">>) => void;
+  updateCustomSkin: (patch: Partial<CustomOrbSkinConfig>) => void;
+  resetBotPrompts: () => void;
   hydrateFromStorage: () => void;
   resetPrototype: () => void;
+}
+
+export function clampOrbSize(size: number): number {
+  if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.orbSize;
+  return Math.max(26, Math.min(36, Math.round(size)));
+}
+
+export function clampIdleOpacity(opacity: number): number {
+  if (!Number.isFinite(opacity)) return DEFAULT_BOT_CONFIG.idleOpacity;
+  return Math.max(0.35, Math.min(1, Math.round(opacity * 100) / 100));
 }
 
 export function defaultBotName(role: BotRole, workspaceTitle?: string): string {
@@ -195,34 +244,23 @@ function makeSeedState(): Omit<PersistedBotState, "version"> {
         authorBotId: "bot:demo-project",
         authorName: "示例项目-bot",
         kind: "milestone",
-        content: "已完成记事本顶栏归位与独立悬浮窗单窗变形方案对齐（mock 演示条目）。",
+        content: "已完成单球互斥、星核微质感悬浮球与「无限进化 → Bot 管家」配置页。",
         status: "active",
         createdAt: now - 14 * min,
         updatedAt: now - 14 * min,
       },
     ],
+    // Seed strictly FYI so initial startup stays serene with zero red alert badge.
     inbox: [
       {
         id: "inbox-seed-1",
         botId: CHIEF_BOT_ID,
         botName: "总管家",
-        severity: "needs_you",
-        kind: "decision",
-        title: "确认 Stage 0 悬浮球与独立视口交互手感",
-        summary:
-          "主窗口隐藏至托盘后，bot-float 独立悬浮窗保持置顶可用；你可以在这里预览 Freedom 信息箱的审批/决策卡与多 @ 单跳扇出卡片。",
-        options: ["认可交互方向", "继续微调尺寸", "补充快捷键"],
-        status: "open",
-        createdAt: now - 10 * min,
-      },
-      {
-        id: "inbox-seed-2",
-        botId: CHIEF_BOT_ID,
-        botName: "总管家",
         severity: "fyi",
         kind: "digest",
-        title: "静默汇总示例：白板暂无阻塞项",
-        summary: "常规进展与白板写入默认静默落盘，不触发系统弹窗或 TTS 语音打扰。",
+        title: "静默汇总示例：当前无待拍板事项",
+        summary:
+          "常规进展与白板写入默认静默落盘，不触发系统弹窗或角标打扰。如需预览琥珀态提示，可点击右上角「模拟待拍板」。",
         status: "open",
         createdAt: now - 4 * min,
       },
@@ -240,6 +278,69 @@ function makeSeedState(): Omit<PersistedBotState, "version"> {
     activeBotId: CHIEF_BOT_ID,
     activeTab: "chat",
     orbPosition: { ...DEFAULT_ORB_POSITION },
+    botConfig: {
+      ...DEFAULT_BOT_CONFIG,
+      customSkin: { ...DEFAULT_CUSTOM_SKIN },
+    },
+  };
+}
+
+function normalizeBotConfig(raw: unknown): BotConfig {
+  const input = (raw && typeof raw === "object" ? raw : {}) as Partial<BotConfig>;
+  const validSkins: BotOrbSkinId[] = [
+    "stellar-core",
+    "obsidian-ring",
+    "glass-prism",
+    "minimal-dot",
+    "custom",
+  ];
+  const skinId = validSkins.includes(input.skinId as BotOrbSkinId)
+    ? (input.skinId as BotOrbSkinId)
+    : DEFAULT_BOT_CONFIG.skinId;
+  const customInput = (
+    input.customSkin && typeof input.customSkin === "object"
+      ? input.customSkin
+      : {}
+  ) as Partial<CustomOrbSkinConfig>;
+  return {
+    enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_BOT_CONFIG.enabled,
+    orbVisible:
+      typeof input.orbVisible === "boolean" ? input.orbVisible : DEFAULT_BOT_CONFIG.orbVisible,
+    orbSize: clampOrbSize(typeof input.orbSize === "number" ? input.orbSize : DEFAULT_BOT_CONFIG.orbSize),
+    idleOpacity: clampIdleOpacity(
+      typeof input.idleOpacity === "number" ? input.idleOpacity : DEFAULT_BOT_CONFIG.idleOpacity,
+    ),
+    skinId,
+    customSkin: {
+      accentColor:
+        typeof customInput.accentColor === "string" && customInput.accentColor.trim()
+          ? customInput.accentColor.trim()
+          : DEFAULT_CUSTOM_SKIN.accentColor,
+      ringColor:
+        typeof customInput.ringColor === "string" && customInput.ringColor.trim()
+          ? customInput.ringColor.trim()
+          : DEFAULT_CUSTOM_SKIN.ringColor,
+      surfaceColor:
+        typeof customInput.surfaceColor === "string" && customInput.surfaceColor.trim()
+          ? customInput.surfaceColor.trim()
+          : DEFAULT_CUSTOM_SKIN.surfaceColor,
+      customSvg:
+        typeof customInput.customSvg === "string"
+          ? customInput.customSvg
+          : DEFAULT_CUSTOM_SKIN.customSvg,
+    },
+    chiefSoulTemplate:
+      typeof input.chiefSoulTemplate === "string"
+        ? input.chiefSoulTemplate
+        : DEFAULT_CHIEF_SOUL_TEMPLATE,
+    projectSoulTemplate:
+      typeof input.projectSoulTemplate === "string"
+        ? input.projectSoulTemplate
+        : DEFAULT_PROJECT_SOUL_TEMPLATE,
+    runtimeProtocolNote:
+      typeof input.runtimeProtocolNote === "string"
+        ? input.runtimeProtocolNote
+        : DEFAULT_RUNTIME_PROTOCOL_NOTE,
   };
 }
 
@@ -280,6 +381,7 @@ function readPersistedState(): Omit<PersistedBotState, "version"> {
         typeof parsed.orbPosition.bottom === "number"
           ? parsed.orbPosition
           : seed.orbPosition,
+      botConfig: normalizeBotConfig(parsed.botConfig),
     };
   } catch {
     return makeSeedState();
@@ -298,6 +400,7 @@ function writePersistedState(state: BotPrototypeState) {
       activeBotId: state.activeBotId,
       activeTab: state.activeTab,
       orbPosition: state.orbPosition,
+      botConfig: state.botConfig,
     };
     window.localStorage.setItem(BOT_STORAGE_KEY, JSON.stringify(payload));
   } catch {
@@ -531,7 +634,6 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
         createdAt: now,
         updatedAt: now,
       };
-      // Zero-Wake Blackboard: append only, never triggers a bot turn or message.
       commit((s) => ({ blackboard: [entry, ...s.blackboard] }));
       return entry;
     },
@@ -633,6 +735,24 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
       return item;
     },
 
+    postMockNeedsYou: () => {
+      const state = get();
+      const item: InboxItem = {
+        id: makeId("inbox"),
+        botId: CHIEF_BOT_ID,
+        botName: state.bots[CHIEF_BOT_ID]?.displayName ?? "总管家",
+        severity: "needs_you",
+        kind: "decision",
+        title: "模拟审批：是否允许子代理同步更新文档索引？",
+        summary: "用于预览悬浮球克制的琥珀色 Needs you 呼吸环与角标提示效果。",
+        options: ["批准执行", "暂缓"],
+        status: "open",
+        createdAt: Date.now(),
+      };
+      commit((s) => ({ inbox: [item, ...s.inbox] }));
+      return item;
+    },
+
     sendMultiBotPrompt: ({ activeBotId, text, mentions }) => {
       const trimmed = text.trim();
       if (!trimmed) return null;
@@ -707,6 +827,37 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
     setActiveBotId: (activeBotId) => commit(() => ({ activeBotId })),
     setActiveTab: (activeTab) => commit(() => ({ activeTab })),
     setOrbPosition: (orbPosition) => commit(() => ({ orbPosition })),
+    resetOrbPosition: () => commit(() => ({ orbPosition: { ...DEFAULT_ORB_POSITION } })),
+    updateBotConfig: (patch) =>
+      commit((s) => ({
+        botConfig: {
+          ...s.botConfig,
+          ...patch,
+          orbSize:
+            patch.orbSize !== undefined ? clampOrbSize(patch.orbSize) : s.botConfig.orbSize,
+          idleOpacity:
+            patch.idleOpacity !== undefined
+              ? clampIdleOpacity(patch.idleOpacity)
+              : s.botConfig.idleOpacity,
+        },
+      })),
+    updateCustomSkin: (patch) =>
+      commit((s) => ({
+        botConfig: {
+          ...s.botConfig,
+          skinId: "custom",
+          customSkin: { ...s.botConfig.customSkin, ...patch },
+        },
+      })),
+    resetBotPrompts: () =>
+      commit((s) => ({
+        botConfig: {
+          ...s.botConfig,
+          chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
+          projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
+          runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
+        },
+      })),
     hydrateFromStorage: () => {
       set(readPersistedState());
     },
