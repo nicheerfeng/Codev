@@ -115,7 +115,7 @@ pub(super) fn strip_models_prefix(value: &str) -> &str {
 
 pub(super) fn normalize_acp_model_name(harness: &str, model_id: &str, raw_name: &str) -> String {
     let trimmed_raw = raw_name.trim();
-    if harness != "acp:antigravity" {
+    if !super::super::driver::driver_for(harness).is_antigravity() {
         return if trimmed_raw.is_empty() {
             model_id.to_string()
         } else {
@@ -255,7 +255,7 @@ pub(super) fn apply_provider_scope_with_preferred(
     available_models: Option<&[Value]>,
     preferred_model_id: Option<&str>,
 ) {
-    if view.binding.harness_id == "acp:antigravity" {
+    if super::super::driver::driver_for(&view.binding.harness_id).is_antigravity() {
         if let Some(configured) = configured_models {
             let acp_models = view.models.clone();
             let config_id = acp_models

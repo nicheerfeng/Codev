@@ -276,7 +276,7 @@ trust_level = "trusted"
 pub fn list(host: &Host, harness: &str) -> Result<Value, String> {
     let settings = read(host, harness)?;
     let items = settings.items.iter().map(|p| Ok(json!({"id":p.id,"name":p.name,"baseUrl":p.base_url,"model":p.model,"models":p.models,"hasKey":secrets::get(&p.id)?.is_some()}))).collect::<Result<Vec<_>, String>>()?;
-    let native = (harness == "acp:codex").then(|| {
+    let native = super::driver::driver_for(harness).is_codex().then(|| {
         let mut config = codex_native_config();
         if let Some(id) = config["providerId"].as_str() {
             let models = settings.native_models.get(id).cloned().unwrap_or_default();
@@ -284,7 +284,7 @@ pub fn list(host: &Host, harness: &str) -> Result<Value, String> {
         }
         config
     });
-    let can_import = harness == "acp:codex" && !settings.legacy_imported
+    let can_import = super::driver::driver_for(harness).is_codex() && !settings.legacy_imported
         && codex_config_path().is_ok_and(|p| p.with_file_name("codev.json").is_file());
     let active = if settings.active == CODEX_OFFICIAL { CODEX_OFFICIAL } else { &settings.active };
     Ok(json!({"active": active, "items": items, "native": native, "canImport":can_import}))
@@ -293,7 +293,7 @@ pub fn list(host: &Host, harness: &str) -> Result<Value, String> {
 pub fn catalog_action(host: &Host, harness: &str, payload: &Value, action: &str) -> Result<Value, String> {
     let id = payload["id"].as_str().unwrap_or_default();
     match action {
-        "harness.providers.import" if harness == "acp:codex" => catalog::import_legacy(host),
+        "harness.providers.import" if super::driver::driver_for(harness).is_codex() => catalog::import_legacy(host),
         "harness.providers.duplicate" => catalog::duplicate(host, harness, id),
         "harness.providers.discover" => catalog::discover(host, harness, id, payload),
         _ => Err("不支持此资源操作".into()),
@@ -324,7 +324,7 @@ pub fn save(host: &Host, harness: &str, payload: &Value) -> Result<Value, String
     let old_key = if key.is_empty() { None } else { secrets::get(&id)? };
     if !key.is_empty() { secrets::set(&id, key)?; }
     if let Some(old) = settings.items.iter_mut().find(|p| p.id == id) { *old = item; } else { settings.items.push(item); }
-    if harness == "acp:antigravity" && settings.active.is_empty() {
+    if super::driver::driver_for(harness).is_antigravity() && settings.active.is_empty() {
         settings.active = id.clone();
     }
     if let Err(error) = write(host, harness, &settings) {
@@ -335,7 +335,7 @@ pub fn save(host: &Host, harness: &str, payload: &Value) -> Result<Value, String
         return Err(error);
     }
     let result = list(host, harness);
-    if harness == "acp:antigravity" {
+    if super::driver::driver_for(harness).is_antigravity() {
         refresh_agy_session_models(host);
     }
     result
@@ -346,7 +346,7 @@ pub fn remove(host: &Host, harness: &str, id: &str) -> Result<Value, String> {
     if !settings.items.iter().any(|p| p.id == id) { return Err("资源不存在".into()); }
     if settings.active == id { return Err("请先切换到其他供应商".into()); }
     let session_ids: std::collections::HashSet<_> = lock(&host.state).sessions.keys().cloned().collect();
-    if harness == "acp:antigravity" && lock(&host.store).preference("agySessionProviders").and_then(|v| v.as_object().cloned()).is_some_and(|m| m.iter().any(|(session, v)| session_ids.contains(session) && v.as_str() == Some(id))) {
+    if super::driver::driver_for(harness).is_antigravity() && lock(&host.store).preference("agySessionProviders").and_then(|v| v.as_object().cloned()).is_some_and(|m| m.iter().any(|(session, v)| session_ids.contains(session) && v.as_str() == Some(id))) {
         return Err("此供应商仍有绑定的 Antigravity 线程，请保留配置以便恢复会话".into());
     }
     settings.items.retain(|p| p.id != id);
@@ -357,7 +357,7 @@ pub fn remove(host: &Host, harness: &str, id: &str) -> Result<Value, String> {
 
 pub fn selected(host: &Host, harness: &str) -> Result<Option<Provider>, String> {
     let settings = read(host, harness)?;
-    if settings.active.is_empty() || (harness == "acp:codex" && settings.active == CODEX_OFFICIAL) { return Ok(None); }
+    if settings.active.is_empty() || (super::driver::driver_for(harness).is_codex() && settings.active == CODEX_OFFICIAL) { return Ok(None); }
     settings.items.into_iter().find(|p| p.id == settings.active).map(Some).ok_or("当前供应商不存在".into())
 }
 
@@ -536,7 +536,7 @@ pub fn acp_provider_scope(
 ) -> (String, Option<Vec<String>>) {
     match acp_session_provider(host, session_id, harness, native) {
         Ok(Some(provider)) => {
-            let models = (harness == "acp:antigravity" && !provider.models.is_empty()).then_some(provider.models);
+            let models = (super::driver::driver_for(harness).is_antigravity() && !provider.models.is_empty()).then_some(provider.models);
             (provider.name, models)
         }
         _ => {
@@ -894,14 +894,14 @@ pub async fn apply_codex(runtime: &Arc<Runtime>, provider: Option<&Provider>) ->
 
 pub async fn prepare_reconnect(host: &Host, harness: &str, provider_id: &str) -> Result<Vec<String>, String> {
     let settings = read(host, harness)?;
-    if harness == "acp:codex" && settings.active != provider_id { return Err("请先切换到此供应商，再应用到线程".into()); }
-    if harness == "acp:antigravity" && !provider_id.is_empty() && !settings.items.iter().any(|p| p.id == provider_id) { return Err("供应商不存在".into()); }
+    if super::driver::driver_for(harness).is_codex() && settings.active != provider_id { return Err("请先切换到此供应商，再应用到线程".into()); }
+    if super::driver::driver_for(harness).is_antigravity() && !provider_id.is_empty() && !settings.items.iter().any(|p| p.id == provider_id) { return Err("供应商不存在".into()); }
     let bindings = lock(&host.store).preference("agySessionProviders").and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let runtimes: Vec<_> = {
         let state = lock(&host.state);
         lock(&host.runtimes).iter().filter(|(id, _)| {
             state.sessions.get(*id).is_some_and(|v| v.binding.harness_id == harness &&
-                (harness == "acp:codex" || bindings.get(*id).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(settings.active.as_str()) == provider_id))
+                (super::driver::driver_for(harness).is_codex() || bindings.get(*id).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(settings.active.as_str()) == provider_id))
         }).map(|(id, runtime)| (id.clone(), runtime.clone())).collect()
     };
     let mut guards = Vec::new();
@@ -925,14 +925,14 @@ async fn set_codex_model(host: &Host, id: &str, runtime: &Arc<Runtime>, model: &
 }
 
 pub async fn activate(host: &Arc<Host>, harness: &str, id: &str) -> Result<Value, String> {
-    if harness == "acp:antigravity" && id.is_empty() {
+    if super::driver::driver_for(harness).is_antigravity() && id.is_empty() {
         return Err("Antigravity 仅支持第三方中转资源，已禁用个人账号登录".into());
     }
     let mut settings = read(host, harness)?;
     let next = if id.is_empty() { None } else { Some(settings.items.iter().find(|p| p.id == id).cloned().ok_or("供应商不存在")?) };
     if let Some(ref provider) = next { secrets::get(&provider.id)?.ok_or("供应商密钥不存在")?; }
     let previous = settings.items.iter().find(|p| p.id == settings.active).cloned();
-    if harness == "acp:codex" {
+    if super::driver::driver_for(harness).is_codex() {
         let runtimes: Vec<_> = { let state = lock(&host.state); lock(&host.runtimes).iter().filter(|(id, _)| state.sessions.get(*id).is_some_and(|v| v.binding.harness_id == harness)).map(|(id, r)| (id.clone(), r.clone())).collect() };
         let mut guards = Vec::new();
         for (_, runtime) in &runtimes { guards.push(runtime.gate.try_lock().map_err(|_| "会话正在应用配置，请稍后切换")?); }
@@ -973,7 +973,7 @@ pub async fn activate(host: &Arc<Host>, harness: &str, id: &str) -> Result<Value
     settings.active = id.into();
     write(host, harness, &settings)?;
     let result = list(host, harness);
-    if harness == "acp:antigravity" {
+    if super::driver::driver_for(harness).is_antigravity() {
         refresh_agy_session_models(host);
     }
     result
@@ -990,7 +990,7 @@ fn refresh_agy_session_models(host: &Host) {
         state
             .sessions
             .iter()
-            .filter(|(_, v)| v.binding.harness_id == "acp:antigravity")
+            .filter(|(_, v)| super::driver::driver_for(&v.binding.harness_id).is_antigravity())
             .map(|(id, _)| id.clone())
             .collect()
     };

@@ -1,6 +1,7 @@
 //! Cross-cutting Freedom Inbox persistence shared by Bot Steward and Cron reminders.
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CREATE_INBOX_SQL: &str = r#"
@@ -26,8 +27,9 @@ CREATE INDEX IF NOT EXISTS idx_freedom_inbox_request
     ON freedom_inbox(request_id) WHERE request_id IS NOT NULL;
 "#;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct FreedomInboxRow {
     pub id: String,
     pub actor_id: String,
@@ -41,7 +43,9 @@ pub struct FreedomInboxRow {
     pub options_json: Option<String>,
     pub status: String,
     pub answer: Option<String>,
+    #[ts(type = "number")]
     pub created_at: i64,
+    #[ts(type = "number | null")]
     pub resolved_at: Option<i64>,
 }
 

@@ -10,6 +10,26 @@ import type {
   VcsSnapshot,
 } from "./types";
 
+export type BotChangedEventPayload = {
+  bots?: unknown;
+  blackboard?: unknown;
+  inbox?: unknown;
+  config?: unknown;
+  [key: string]: unknown;
+};
+
+export type CronChangedEventPayload = {
+  settings?: unknown;
+  jobs?: unknown;
+  [key: string]: unknown;
+};
+
+export type CronTriggeredEventPayload = {
+  jobId?: string;
+  triggeredAt?: number;
+  [key: string]: unknown;
+};
+
 type HostEventMap = {
   "host.notepad.changed": NotepadChanged;
   "host.org.changed": { scope: "workspace" | "agent"; organization: unknown };
@@ -23,9 +43,9 @@ type HostEventMap = {
   "host.devices.changed": PairedDevices;
   "views.evicted": { sessionIds: string[] };
   "agent.focusSession": { cwd: string; sessionId: string };
-  "bot.changed": Record<string, unknown>;
-  "cron.changed": Record<string, unknown>;
-  "cron.triggered": Record<string, unknown>;
+  "bot.changed": BotChangedEventPayload;
+  "cron.changed": CronChangedEventPayload;
+  "cron.triggered": CronTriggeredEventPayload;
 };
 
 type Listener<K extends keyof HostEventMap> = (

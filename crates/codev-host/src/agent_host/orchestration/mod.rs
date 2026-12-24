@@ -311,17 +311,15 @@ impl Host {
 
     /// Refresh cached per-session unread mail counts from SQLite (O(1) lookup in `summary()`).
     pub(super) fn refresh_unread_mail_cache(&self) {
-        if let Ok(counts) = codev_db::mailbox::unread_counts(lock(&self.store).connection()) {
+        if let Ok(counts) = lock(&self.store).with_conn(|conn| codev_db::mailbox::unread_counts(conn)) {
             self.orchestration.set_unread_counts(counts);
         }
     }
 
     /// On Host startup, transition any leftover `delivering` mailbox messages to `unknown`.
     pub(super) fn recover_mailbox_on_start(&self) {
-        let recovered = {
-            let store = lock(&self.store);
-            codev_db::mailbox::recover_delivering_messages(store.connection(), now_ms())
-        };
+        let recovered = lock(&self.store)
+            .with_conn(|conn| codev_db::mailbox::recover_delivering_messages(conn, now_ms()));
         match recovered {
             Ok(rows) if !rows.is_empty() => {
                 log::warn!(

@@ -12,7 +12,9 @@ export {
   type ToolId,
 } from "@/modules/plugins";
 export {
+  canCloseTabWhenLastInSpace,
   canReplaceInTab,
+  canSplitTab,
   type EditableDocumentTab,
   type EditorGroupTab,
   type FileBackedTab,
@@ -25,9 +27,12 @@ export {
   isEditableDocumentTab,
   isEditorGroupTab,
   isFileBackedTab,
+  isGitDiffTab,
+  isGitHistoryTab,
   isSerializableTabKind,
   isTerminalTab,
   matchesDocumentPath,
+  needsTabUnsavedConfirm,
   TAB_REGISTRY,
   type TabCategory,
   type TabKind,

@@ -159,7 +159,9 @@ export function HarnessGeneralPanel({
   onSavePolicy,
   onRefresh,
 }: {
-  harness: Pick<Harness, "id" | "displayName" | "kind">;
+  harness: Pick<Harness, "id" | "displayName" | "kind"> & {
+    capabilities?: Partial<Harness["capabilities"]>;
+  };
   diagnosis?: Diagnosis;
   policy?: PolicyEntry;
   quickCreateEnabled: boolean;
@@ -196,7 +198,7 @@ export function HarnessGeneralPanel({
                 {diagnosis?.resolvedPath ||
                   (diagnosis ? "未找到启动程序" : "正在定位程序…")}
               </div>
-              {harness.id === "acp:codex" && diagnosis?.codexBinary && (
+              {harness.capabilities?.providerConfigMode === "codex" && diagnosis?.codexBinary && (
                 <div className="break-all text-[10px] text-muted-foreground/85">
                   生效 Codex 内核（{diagnosis.codexBinary.sourceLabel}
                   {diagnosis.codexBinary.version
@@ -205,7 +207,7 @@ export function HarnessGeneralPanel({
                   ）：{diagnosis.codexBinary.path}
                 </div>
               )}
-              {harness.id === "acp:codex" &&
+              {harness.capabilities?.providerConfigMode === "codex" &&
                 diagnosis?.codexCliPath &&
                 diagnosis.codexCliPath !== diagnosis?.codexBinary?.path && (
                   <div className="break-all text-[10px] text-muted-foreground/75">

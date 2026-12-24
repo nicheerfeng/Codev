@@ -12,6 +12,7 @@ import {
 } from "@/modules/editor";
 import { usePreferencesStore } from "@/modules/settings";
 import {
+  isTerminalTab as isTabTerminal,
   type MarkdownViewMode,
   type Tab,
   useTabSwitcher,
@@ -365,7 +366,7 @@ export function useAppEditorTabs({
       const tabId = newTab(path);
       setTimeout(() => {
         const tab = tabsRef.current.find((x) => x.id === tabId);
-        if (!tab || tab.kind !== "terminal") return;
+        if (!isTabTerminal(tab)) return;
         const t = terminalRefs.current.get(tab.activeLeafId);
         if (!t) return;
         t.write(`cd ${quoteShellArg(path)}\r`);

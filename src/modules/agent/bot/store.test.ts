@@ -6,7 +6,7 @@ import {
   defaultBotHomeDir,
   parseBotMentions,
   sortSessionsWithBotsPinned,
-  useBotPrototypeStore,
+  useBotStore,
 } from "./store";
 import { splitReferences, stripBotInjectedTags } from "../sessionReferences";
 import {
@@ -67,7 +67,7 @@ function makeSession(
 
 describe("bot steward store & helpers", () => {
   beforeEach(() => {
-    useBotPrototypeStore.setState({
+    useBotStore.setState({
       hydrated: false,
       bots: {},
       blackboard: [],
@@ -88,7 +88,7 @@ describe("bot steward store & helpers", () => {
   });
 
   it("applies host snapshot for actors, blackboard, inbox, and config", () => {
-    useBotPrototypeStore.getState().applyHostSnapshot({
+    useBotStore.getState().applyHostSnapshot({
       config: { enabled: true, runtimeProtocolNote: "<codev-bot/>" },
       actors: [
         {
@@ -132,7 +132,7 @@ describe("bot steward store & helpers", () => {
       ],
     });
 
-    const state = useBotPrototypeStore.getState();
+    const state = useBotStore.getState();
     expect(state.hydrated).toBe(true);
     expect(state.bots[CHIEF_BOT_ID].sessionId).toBe("s-chief");
     expect(state.bots[CHIEF_BOT_ID].rotationEpoch).toBe(2);
@@ -149,14 +149,14 @@ describe("bot steward store & helpers", () => {
       displayName: "自定义管家",
       customName: true,
     });
-    useBotPrototypeStore.setState({ bots: { [alpha.id]: alpha, [beta.id]: beta } });
+    useBotStore.setState({ bots: { [alpha.id]: alpha, [beta.id]: beta } });
 
-    useBotPrototypeStore.getState().syncWorkspaceTitles([
+    useBotStore.getState().syncWorkspaceTitles([
       { id: "ws-a", cwd: "D:\\a", title: "AlphaPro", manual: true },
       { id: "ws-b", cwd: "D:\\b", title: "BetaPro", manual: true },
     ]);
 
-    const bots = useBotPrototypeStore.getState().bots;
+    const bots = useBotStore.getState().bots;
     expect(bots["bot:a"].displayName).toBe("AlphaPro-bot");
     expect(bots["bot:b"].displayName).toBe("自定义管家");
   });
@@ -206,30 +206,30 @@ describe("bot steward store & helpers", () => {
   });
 
   it("clamps orb/pet sizes and maps Codex Pets v2 sprite rows", () => {
-    expect(useBotPrototypeStore.getState().botConfig.alwaysOnTop).toBe(true);
-    useBotPrototypeStore.getState().updateBotConfig({
+    expect(useBotStore.getState().botConfig.alwaysOnTop).toBe(true);
+    useBotStore.getState().updateBotConfig({
       orbSize: 99,
       petSize: 120,
       idleOpacity: 0.1,
       alwaysOnTop: false,
       appearanceId: "builtin:minimal-dot",
     });
-    const cfg = useBotPrototypeStore.getState().botConfig;
+    const cfg = useBotStore.getState().botConfig;
     expect(cfg.orbSize).toBe(44);
     expect(cfg.petSize).toBe(64);
     expect(cfg.idleOpacity).toBe(0.35);
     expect(cfg.alwaysOnTop).toBe(false);
     expect(cfg.appearanceId).toBe("builtin:minimal-dot");
 
-    useBotPrototypeStore.getState().setFloatPos({ x: 320, y: 480 });
-    expect(useBotPrototypeStore.getState().floatPos).toEqual({ x: 320, y: 480 });
-    useBotPrototypeStore.getState().resetFloatPos();
-    expect(useBotPrototypeStore.getState().floatPos).toBeNull();
+    useBotStore.getState().setFloatPos({ x: 320, y: 480 });
+    expect(useBotStore.getState().floatPos).toEqual({ x: 320, y: 480 });
+    useBotStore.getState().resetFloatPos();
+    expect(useBotStore.getState().floatPos).toBeNull();
 
-    useBotPrototypeStore.getState().requestOpenSettings();
-    expect(useBotPrototypeStore.getState().pendingOpenSettings).toBe(true);
-    useBotPrototypeStore.getState().consumeOpenSettings();
-    expect(useBotPrototypeStore.getState().pendingOpenSettings).toBe(false);
+    useBotStore.getState().requestOpenSettings();
+    expect(useBotStore.getState().pendingOpenSettings).toBe(true);
+    useBotStore.getState().consumeOpenSettings();
+    expect(useBotStore.getState().pendingOpenSettings).toBe(false);
 
     const samplePacks = [
       {
@@ -308,7 +308,7 @@ describe("bot steward store & helpers", () => {
   });
 
   it("defaults autoHandoff to true at 70%, clamps threshold, and syncs host snapshot", () => {
-    const initial = useBotPrototypeStore.getState().botConfig;
+    const initial = useBotStore.getState().botConfig;
     expect(initial.autoHandoff).toBe(true);
     expect(initial.handoffThresholdPercent).toBe(70);
 
@@ -316,21 +316,21 @@ describe("bot steward store & helpers", () => {
     expect(clampHandoffThreshold(99)).toBe(95);
     expect(clampHandoffThreshold(Number.NaN)).toBe(70);
 
-    useBotPrototypeStore.getState().updateBotConfig({
+    useBotStore.getState().updateBotConfig({
       autoHandoff: false,
       handoffThresholdPercent: 40,
     });
-    expect(useBotPrototypeStore.getState().botConfig.autoHandoff).toBe(false);
-    expect(useBotPrototypeStore.getState().botConfig.handoffThresholdPercent).toBe(50);
+    expect(useBotStore.getState().botConfig.autoHandoff).toBe(false);
+    expect(useBotStore.getState().botConfig.handoffThresholdPercent).toBe(50);
 
-    useBotPrototypeStore.getState().applyHostSnapshot({
+    useBotStore.getState().applyHostSnapshot({
       config: { autoHandoff: true, handoffThresholdPercent: 85 },
       actors: [],
       blackboard: [],
       inbox: [],
     });
-    expect(useBotPrototypeStore.getState().botConfig.autoHandoff).toBe(true);
-    expect(useBotPrototypeStore.getState().botConfig.handoffThresholdPercent).toBe(85);
+    expect(useBotStore.getState().botConfig.autoHandoff).toBe(true);
+    expect(useBotStore.getState().botConfig.handoffThresholdPercent).toBe(85);
   });
 
   it("strips bot envelopes, turn trailers, and handoff requests in stripBotInjectedTags & splitReferences", () => {

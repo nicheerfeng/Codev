@@ -25,7 +25,9 @@ export { useWindowTitle } from "./lib/useWindowTitle";
 export { useWorkspaceCwd } from "./lib/useWorkspaceCwd";
 export { useWorkspaceRoots } from "./lib/useWorkspaceRoots";
 export {
+  canCloseTabWhenLastInSpace,
   canReplaceInTab,
+  canSplitTab,
   type EditableDocumentTab,
   type EditorGroupTab,
   type FileBackedTab,
@@ -38,9 +40,12 @@ export {
   isEditableDocumentTab,
   isEditorGroupTab,
   isFileBackedTab,
+  isGitDiffTab,
+  isGitHistoryTab,
   isSerializableTabKind,
   isTerminalTab,
   matchesDocumentPath,
+  needsTabUnsavedConfirm,
   TAB_REGISTRY,
   type TabCategory,
   type TabKind,

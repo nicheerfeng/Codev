@@ -146,7 +146,8 @@ export function AgentComposer({
   const harnessDisplayName =
     harnesses.find((h) => h.id === session.harnessId)?.displayName ??
     session.harnessId;
-  const nativePi = isPiHarness(session.harnessId);
+  const activeHarness = harnesses.find((h) => h.id === session.harnessId);
+  const nativePi = isPiHarness(activeHarness ?? session.harnessId);
   const [filter, setFilter] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -381,7 +382,7 @@ export function AgentComposer({
     (command) =>
       command.name &&
       !(
-        session.harnessId === "pi" &&
+        session.capabilities.filtersSkillSlashCommands &&
         ["picot-config", "picot-custom-ui", "llama"].includes(command.name)
       ),
   );
@@ -1378,7 +1379,7 @@ export function AgentComposer({
                 !o.id.includes("thinking") &&
                 o.id !== "model" &&
                 !(
-                  session.harnessId === "acp:codex" &&
+                  session.capabilities.hidesModeConfigOption &&
                   (o.id === "collaboration_mode" || o.id === "fast-mode")
                 ),
             )

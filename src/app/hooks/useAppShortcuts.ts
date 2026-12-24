@@ -8,7 +8,11 @@ import {
   type ShortcutId,
   useGlobalShortcuts,
 } from "@/modules/shortcuts";
-import type { Tab } from "@/modules/tabs";
+import {
+  canSplitTab,
+  isTerminalTab as isTabTerminal,
+  type Tab,
+} from "@/modules/tabs";
 import {
   clearFocusedTerminal,
   leafIds,
@@ -99,7 +103,7 @@ export function useAppShortcuts({
   const splitActivePaneInActiveTab = useCallback(
     (dir: "row" | "col") => {
       const t = tabsRef.current.find((x) => x.id === activeId);
-      if (!t || t.kind !== "terminal") return;
+      if (!canSplitTab(t)) return;
       splitActivePane(activeId, dir);
     },
     [activeId, splitActivePane, tabsRef],
@@ -107,7 +111,7 @@ export function useAppShortcuts({
 
   const handleCloseTabOrPane = useCallback(() => {
     const t = tabsRef.current.find((x) => x.id === activeId);
-    if (t?.kind === "terminal" && leafIds(t.paneTree).length > 1) {
+    if (isTabTerminal(t) && leafIds(t.paneTree).length > 1) {
       closeActivePane(activeId);
       return;
     }

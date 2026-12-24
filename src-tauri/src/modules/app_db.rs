@@ -10,7 +10,7 @@ use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
@@ -137,15 +137,16 @@ impl AppDb {
 }
 
 #[derive(Default)]
+#[derive(Default)]
 pub struct AppDbState {
-    inner: Mutex<Option<AppDb>>,
+    inner: OnceLock<AppDb>,
 }
 
 impl AppDbState {
     pub fn init_dir(&self, dir: &Path) -> Result<(), String> {
-        let mut guard = self.inner.lock().map_err(|e| e.to_string())?;
-        if guard.is_none() {
-            *guard = Some(AppDb::open(dir)?);
+        if self.inner.get().is_none() {
+            let db = AppDb::open(dir)?;
+            let _ = self.inner.set(db);
         }
         Ok(())
     }
@@ -155,13 +156,18 @@ impl AppDbState {
         app: &AppHandle,
         f: impl FnOnce(&mut AppDb) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut guard = self.inner.lock().map_err(|e| e.to_string())?;
-        if guard.is_none() {
+        let db = if let Some(existing) = self.inner.get() {
+            existing
+        } else {
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            *guard = Some(AppDb::open(&dir)?);
-        }
-        let db = guard.as_mut().ok_or("数据库未初始化")?;
-        f(db)
+            let opened = AppDb::open(&dir)?;
+            let _ = self.inner.set(opened);
+            self.inner.get().ok_or("数据库未初始化")?
+        };
+        let mut handle = AppDb {
+            db: db.shared_db(),
+        };
+        f(&mut handle)
     }
 
     pub fn shared_db(&self, app: &AppHandle) -> Result<SharedDb, String> {
@@ -169,9 +175,11 @@ impl AppDbState {
     }
 
     pub fn with_opened_db<T>(&self, f: impl FnOnce(&mut AppDb) -> Result<T, String>) -> Option<T> {
-        let mut guard = self.inner.lock().ok()?;
-        let db = guard.as_mut()?;
-        f(db).ok()
+        let db = self.inner.get()?;
+        let mut handle = AppDb {
+            db: db.shared_db(),
+        };
+        f(&mut handle).ok()
     }
 }
 

@@ -31,7 +31,7 @@ import {
   isBuiltinAppearance,
 } from "./appearance";
 import { BotOrb } from "./BotOrb";
-import { useBotPrototypeStore } from "./store";
+import { useBotStore } from "./store";
 import type { BotOrbMood } from "./types";
 
 const PREVIEW_MOODS: ReadonlyArray<readonly [BotOrbMood, string]> = [
@@ -43,12 +43,12 @@ const PREVIEW_MOODS: ReadonlyArray<readonly [BotOrbMood, string]> = [
 type PromptKey = "protocol" | "chief" | "project";
 
 export function BotSettingsPanel() {
-  const botConfig = useBotPrototypeStore((s) => s.botConfig);
-  const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
-  const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
-  const updateBotConfig = useBotPrototypeStore((s) => s.updateBotConfig);
-  const resetBotPrompts = useBotPrototypeStore((s) => s.resetBotPrompts);
-  const resetFloatPos = useBotPrototypeStore((s) => s.resetFloatPos);
+  const botConfig = useBotStore((s) => s.botConfig);
+  const appearancePacks = useBotStore((s) => s.appearancePacks);
+  const refreshAppearancePacks = useBotStore((s) => s.refreshAppearancePacks);
+  const updateBotConfig = useBotStore((s) => s.updateBotConfig);
+  const resetBotPrompts = useBotStore((s) => s.resetBotPrompts);
+  const resetFloatPos = useBotStore((s) => s.resetFloatPos);
 
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [tuningOpen, setTuningOpen] = useState(false);

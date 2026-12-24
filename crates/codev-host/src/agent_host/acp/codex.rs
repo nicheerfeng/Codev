@@ -56,11 +56,11 @@ pub(super) fn ensure_harness_thinking_defaults(
     current_model_id: Option<&str>,
 ) {
     let harness = view.binding.harness_id.as_str();
-    if !matches!(harness, "acp:codex" | "acp:antigravity") {
+    if !super::super::driver::driver_for(harness).uses_managed_provider_catalog() {
         return;
     }
     if view.thinking_levels.is_empty() {
-        if harness == "acp:codex" {
+        if super::super::driver::driver_for(harness).is_codex() {
             let current_or_view = current_model_id.map(str::to_string).or_else(|| {
                 view.model
                     .as_ref()
@@ -77,7 +77,7 @@ pub(super) fn ensure_harness_thinking_defaults(
         }
     }
     if view.thinking_level.is_empty() || !view.thinking_levels.contains(&view.thinking_level) {
-        let from_model = (harness == "acp:codex")
+        let from_model = super::super::driver::driver_for(harness).is_codex()
             .then(|| current_model_id.and_then(codex_effort_from_model_id))
             .flatten();
         let from_pref = view.binding.preferences.thinking_level.clone();

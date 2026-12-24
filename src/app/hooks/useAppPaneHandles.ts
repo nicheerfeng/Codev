@@ -1,5 +1,5 @@
 import type { EditorPaneHandle } from "@/modules/editor";
-import type { CloseTabsPlan, Tab } from "@/modules/tabs";
+import { type CloseTabsPlan, isTerminalTab, type Tab } from "@/modules/tabs";
 import {
   disposeSession,
   hasLeaf,
@@ -81,7 +81,7 @@ export function useAppPaneHandles({
   useEffect(() => {
     const live = new Set<number>();
     for (const t of tabs) {
-      if (t.kind === "terminal") {
+      if (isTerminalTab(t)) {
         for (const id of leafIds(t.paneTree)) live.add(id);
       }
     }
@@ -181,9 +181,9 @@ export function useAppPaneHandles({
     (leafId: number, _code: number) => {
       const all = tabsRef.current;
       const tab = all.find(
-        (t) => t.kind === "terminal" && hasLeaf(t.paneTree, leafId),
+        (t) => isTerminalTab(t) && hasLeaf(t.paneTree, leafId),
       );
-      if (!tab || tab.kind !== "terminal") return;
+      if (!isTerminalTab(tab)) return;
       if (leafIds(tab.paneTree).length === 1 && all.length === 1) {
         void getCurrentWindow().close();
       } else {

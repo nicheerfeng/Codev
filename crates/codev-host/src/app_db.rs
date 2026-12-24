@@ -21,6 +21,10 @@ impl HostAppDb {
         Self { db }
     }
 
+    pub fn shared_db(&self) -> SharedDb {
+        self.db.clone()
+    }
+
     pub fn with_conn<T>(
         &self,
         f: impl FnOnce(&mut rusqlite::Connection) -> Result<T, String>,

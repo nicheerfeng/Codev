@@ -33,7 +33,7 @@ import {
   CHIEF_BOT_ID,
   parseBotMentions,
   resolveEffectiveBotHandoff,
-  useBotPrototypeStore,
+  useBotStore,
 } from "./store";
 import type { BotActorConfig, BotBinding } from "./types";
 
@@ -82,17 +82,17 @@ export function BotChatPanel({
   onJumpToSession?: (sessionId: string) => void;
   onOpenFile?: (path: string) => void;
 }) {
-  const renameBot = useBotPrototypeStore((s) => s.renameBot);
-  const resetBotName = useBotPrototypeStore((s) => s.resetBotName);
-  const handoffBot = useBotPrototypeStore((s) => s.handoffBot);
-  const handoffInflight = useBotPrototypeStore((s) => s.handoffInflight);
-  const botConfig = useBotPrototypeStore((s) => s.botConfig);
-  const updateBotActorConfig = useBotPrototypeStore((s) => s.updateBotActorConfig);
-  const ensureBotFiles = useBotPrototypeStore((s) => s.ensureBotFiles);
-  const sendFanOut = useBotPrototypeStore((s) => s.sendFanOut);
-  const fanoutRuns = useBotPrototypeStore((s) => s.fanoutRuns);
-  const inbox = useBotPrototypeStore((s) => s.inbox);
-  const pendingCount = useBotPrototypeStore((s) => s.pendingActions.length);
+  const renameBot = useBotStore((s) => s.renameBot);
+  const resetBotName = useBotStore((s) => s.resetBotName);
+  const handoffBot = useBotStore((s) => s.handoffBot);
+  const handoffInflight = useBotStore((s) => s.handoffInflight);
+  const botConfig = useBotStore((s) => s.botConfig);
+  const updateBotActorConfig = useBotStore((s) => s.updateBotActorConfig);
+  const ensureBotFiles = useBotStore((s) => s.ensureBotFiles);
+  const sendFanOut = useBotStore((s) => s.sendFanOut);
+  const fanoutRuns = useBotStore((s) => s.fanoutRuns);
+  const inbox = useBotStore((s) => s.inbox);
+  const pendingCount = useBotStore((s) => s.pendingActions.length);
 
   const connection = useAgentStore((s) => s.connection);
   const activeView = useAgentStore((s) =>

@@ -4,7 +4,7 @@ import {
   workspaceAuthorize,
   workspaceCurrentDir,
 } from "@/modules/workspace";
-import type { Tab } from "@/modules/tabs";
+import { needsTabUnsavedConfirm, type Tab } from "@/modules/tabs";
 import {
   getWslHome,
   LOCAL_WORKSPACE,
@@ -82,13 +82,7 @@ export function useWorkspaceSwitcher({
       ) {
         return false;
       }
-      const dirty = tabsRef.current.some(
-        (t) =>
-          (t.kind === "editor" ||
-            (t.kind === "markdown" && t.viewMode === "raw") ||
-            (t.kind === "html" && t.viewMode === "raw")) &&
-          t.dirty,
-      );
+      const dirty = tabsRef.current.some(needsTabUnsavedConfirm);
       if (dirty) {
         window.alert(
           "Save or close unsaved editor tabs before switching workspace.",

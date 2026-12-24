@@ -54,10 +54,21 @@ pub struct Capabilities {
     pub supports_partial_fork: bool,
     pub supports_live_fork: bool,
     pub is_desktop_only_managed: bool,
+    #[serde(default)]
+    pub installable_in_app: bool,
+    #[serde(default)]
+    pub uses_managed_provider_catalog: bool,
+    #[serde(default)]
+    pub provider_config_mode: String,
+    #[serde(default)]
+    pub filters_skill_slash_commands: bool,
+    #[serde(default)]
+    pub hides_mode_config_option: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct HarnessDescriptor {
     pub id: String,
     pub display_name: String,
@@ -259,8 +270,9 @@ pub struct SessionBinding {
     pub subagent: Option<SubagentMeta>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
+#[ts(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
     pub kind: String,
@@ -270,16 +282,21 @@ pub struct Message {
     pub tool_name: String,
     pub tool_call_id: String,
     pub tool_kind: String,
+    #[ts(type = "unknown")]
     pub arguments: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
     pub diff: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(type = "Array<{ path?: string; line?: number }>")]
     pub locations: Vec<Value>,
     pub is_error: bool,
     pub status: String,
+    #[ts(type = "Array<unknown>")]
     pub images: Vec<Value>,
     pub streaming: bool,
     /// Unix milliseconds; 0 means the native record did not expose a usable time.
+    #[ts(type = "number")]
     pub created_at: u64,
     pub raw_kind: String,
     pub source_event_id: Option<String>,
@@ -337,13 +354,15 @@ impl HostToolsPolicy {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct PendingRequest {
     pub id: String,
     pub kind: String,
     pub title: String,
     pub message: String,
+    #[ts(type = "Array<string | { optionId: string; name: string; kind?: string }>")]
     pub options: Vec<Value>,
     pub default_value: String,
 }
@@ -393,7 +412,7 @@ pub struct SessionView {
 }
 impl SessionView {
     pub fn new(binding: SessionBinding) -> Self {
-        let native_pi = matches!(binding.harness_id.as_str(), "pi" | "pi-rust");
+        let native_pi = super::driver::driver_for(&binding.harness_id).is_pi_family();
         // Saved settings are a preview; the runtime still validates them before sending.
         let model = binding
             .preferences

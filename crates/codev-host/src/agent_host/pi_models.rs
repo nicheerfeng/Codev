@@ -104,7 +104,7 @@ impl Host {
                 let _ = super::pi_rust_install::sync_models(&self.directory);
             }
             let ids: Vec<String> = lock(&self.state).sessions.values()
-                .filter(|view| matches!(view.binding.harness_id.as_str(), "pi" | "pi-rust")
+                .filter(|view| super::driver::driver_for(&view.binding.harness_id).is_pi_family()
                     && (view.instance_id.is_some() || !view.models.is_empty()))
                 .map(|view| view.binding.id.clone()).collect();
             for id in ids { self.publish_pi_model_choices(&id, &snapshot); }
@@ -130,7 +130,7 @@ impl Host {
             .ok()
             .map(|view| self.harness_preferences(&view.binding.harness_id));
         self.update(id, None, |view| {
-            if !matches!(view.binding.harness_id.as_str(), "pi" | "pi-rust")
+            if !super::driver::driver_for(&view.binding.harness_id).is_pi_family()
                 || view.model_catalog_version > catalog.version { return; }
             view.model_catalog_version = catalog.version;
             view.model_catalog_error = catalog.error.clone();

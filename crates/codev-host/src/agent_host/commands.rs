@@ -236,7 +236,7 @@ impl Host {
             "session.open" | "runtime.subscribe" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let view = self.view(id)?;
-                if matches!(view.binding.harness_id.as_str(), "pi" | "pi-rust") && view.models.is_empty() {
+                if super::driver::driver_for(&view.binding.harness_id).is_pi_family() && view.models.is_empty() {
                     if lock(&self.pi_model_catalog).revision.is_empty() {
                         let _ = self.refresh_pi_model_catalog();
                     }
@@ -275,7 +275,7 @@ impl Host {
             }
             "session.models.refresh" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
-                if !matches!(self.view(id)?.binding.harness_id.as_str(), "pi" | "pi-rust") {
+                if !super::driver::driver_for(&self.view(id)?.binding.harness_id).is_pi_family() {
                     return Err("此操作仅适用于 Pi 模型目录".into());
                 }
                 let _ = self.refresh_pi_model_catalog();
@@ -607,7 +607,7 @@ impl Host {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 if operation == "session.model" {
                     let current = self.view(id)?;
-                    if matches!(current.binding.harness_id.as_str(), "pi" | "pi-rust") {
+                    if super::driver::driver_for(&current.binding.harness_id).is_pi_family() {
                         return self.select_pi_model(id, payload).await;
                     }
                     if matches!(

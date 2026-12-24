@@ -131,7 +131,7 @@ function readUiState(): PersistedUi {
   }
 }
 
-function writeUiState(state: BotPrototypeState) {
+function writeUiState(state: BotStoreState) {
   if (!canUseLocalStorage()) return;
   try {
     const payload: PersistedUi = {
@@ -199,7 +199,7 @@ function writeFanOutRuns(runs: BotFanOutRun[]) {
   }
 }
 
-export interface BotPrototypeState {
+export interface BotStoreState {
   hydrated: boolean;
   bots: Record<string, BotBinding>;
   blackboard: BlackboardEntry[];
@@ -287,8 +287,8 @@ export interface BotPrototypeState {
 
 const initialUi = readUiState();
 
-export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
-  const commitUi = (updater: (s: BotPrototypeState) => Partial<BotPrototypeState>) => {
+export const useBotStore = create<BotStoreState>((set, get) => {
+  const commitUi = (updater: (s: BotStoreState) => Partial<BotStoreState>) => {
     set((s) => {
       const patch = updater(s);
       const next = { ...s, ...patch };
@@ -726,15 +726,15 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
 
 export function subscribeBotStorageSync(): () => void {
   const unlistenEvent = onHostEvent("bot.changed", (payload) => {
-    useBotPrototypeStore.getState().applyHostSnapshot(payload);
+    useBotStore.getState().applyHostSnapshot(payload);
   });
   const unlistenReady = agentClient.onReady(() => {
-    void useBotPrototypeStore.getState().refreshFromHost();
-    void useBotPrototypeStore.getState().flushPendingActions();
+    void useBotStore.getState().refreshFromHost();
+    void useBotStore.getState().flushPendingActions();
   });
   const onStorage = (event: StorageEvent) => {
     if (event.key === BOT_UI_STORAGE_KEY) {
-      useBotPrototypeStore.getState().hydrateUiFromStorage();
+      useBotStore.getState().hydrateUiFromStorage();
     }
   };
   if (typeof window !== "undefined") {

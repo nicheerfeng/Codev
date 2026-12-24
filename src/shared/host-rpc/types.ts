@@ -22,8 +22,15 @@ export type Harness = {
   capabilities: Capabilities;
 };
 
-export function isPiHarness(id: string): boolean {
-  return id === "pi" || id === "pi-rust";
+export function isPiHarness(
+  harnessOrId?: string | { id?: string; kind?: string } | null,
+): boolean {
+  if (!harnessOrId) return false;
+  if (typeof harnessOrId === "object") {
+    if (harnessOrId.kind) return harnessOrId.kind === "nativePi";
+    return isPiHarness(harnessOrId.id);
+  }
+  return harnessOrId === "pi" || harnessOrId === "pi-rust";
 }
 
 export type Workspace = {

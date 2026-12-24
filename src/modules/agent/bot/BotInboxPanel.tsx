@@ -1,13 +1,13 @@
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { formatShortTime } from "./helpers";
-import { useBotPrototypeStore } from "./store";
+import { useBotStore } from "./store";
 
 export function BotInboxPanel() {
-  const inbox = useBotPrototypeStore((s) => s.inbox);
-  const answerInboxItem = useBotPrototypeStore((s) => s.answerInboxItem);
-  const dismissInboxItem = useBotPrototypeStore((s) => s.dismissInboxItem);
-  const postChiefDigest = useBotPrototypeStore((s) => s.postChiefDigest);
+  const inbox = useBotStore((s) => s.inbox);
+  const answerInboxItem = useBotStore((s) => s.answerInboxItem);
+  const dismissInboxItem = useBotStore((s) => s.dismissInboxItem);
+  const postChiefDigest = useBotStore((s) => s.postChiefDigest);
 
   const needsYou = inbox.filter((i) => i.severity === "needs_you");
   const fyi = inbox.filter((i) => i.severity === "fyi");

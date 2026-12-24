@@ -419,7 +419,7 @@ pub(super) async fn handle_models(
                 pi_models.clone()
             } else {
                 let live = collect_live_harness_models(host, &h.id);
-                if matches!(h.id.as_str(), "acp:codex" | "acp:antigravity") {
+                if crate::agent_host::driver::driver_for(&h.id).uses_managed_provider_catalog() {
                     collect_provider_models(host, &h.id, &live)
                 } else {
                     live.into_iter()

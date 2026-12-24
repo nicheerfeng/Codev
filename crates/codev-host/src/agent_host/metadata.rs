@@ -1,37 +1,40 @@
 //! Application metadata only. Native transcripts and credentials remain owned by each CLI.
 use super::protocol::*;
+use codev_db::SharedDb;
 use rusqlite::{params, Connection};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 pub struct MetadataStore {
-    connection: Connection,
+    db: SharedDb,
 }
 impl MetadataStore {
+    pub fn from_shared(db: SharedDb) -> Self {
+        Self { db }
+    }
+
     pub fn open(directory: &Path) -> Result<Self, String> {
-        let connection = codev_db::open_connection(directory)?;
-        Ok(Self { connection })
+        Ok(Self::from_shared(SharedDb::open(directory)?))
     }
 
-    pub fn connection(&self) -> &Connection {
-        &self.connection
-    }
-
-    pub fn connection_mut(&mut self) -> &mut Connection {
-        &mut self.connection
+    pub fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.db.with_conn(f)
     }
 
     pub fn workspaces(&self) -> Result<Vec<Workspace>, String> {
-        workspaces_on(&self.connection)
+        self.db.with_conn(|conn| workspaces_on(conn))
     }
 
     pub fn sessions(&self) -> Result<Vec<SessionBinding>, String> {
-        sessions_on(&self.connection)
+        self.db.with_conn(|conn| sessions_on(conn))
     }
     pub fn save_workspace(&self, workspace: &Workspace) -> Result<(), String> {
         let body = serde_json::to_string(workspace).map_err(|e| e.to_string())?;
-        self.connection
-            .execute(
+        self.db.with_conn(|conn| {
+            conn.execute(
                 "INSERT INTO host_workspaces(id, body, cwd, title, manual, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(id) DO UPDATE SET
@@ -50,18 +53,20 @@ impl MetadataStore {
                 ],
             )
             .map_err(|e| e.to_string())?;
-        Ok(())
+            Ok(())
+        })
     }
     pub fn remove_workspace(&self, id: &str) -> Result<(), String> {
-        self.connection
-            .execute("DELETE FROM host_workspaces WHERE id=?1", [id])
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        self.db.with_conn(|conn| {
+            conn.execute("DELETE FROM host_workspaces WHERE id=?1", [id])
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
     }
     pub fn save_session(&self, session: &SessionBinding) -> Result<(), String> {
         let body = serde_json::to_string(session).map_err(|e| e.to_string())?;
-        self.connection
-            .execute(
+        self.db.with_conn(|conn| {
+            conn.execute(
                 "INSERT INTO host_sessions(id, body, workspace_id, harness_id, title, pinned, archived, imported, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(id) DO UPDATE SET
@@ -86,78 +91,102 @@ impl MetadataStore {
                 ],
             )
             .map_err(|e| e.to_string())?;
-        Ok(())
+            Ok(())
+        })
     }
     pub fn remove_session(&self, id: &str) -> Result<(), String> {
-        self.connection
-            .execute("DELETE FROM host_sessions WHERE id=?1", [id])
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        self.db.with_conn(|conn| {
+            conn.execute("DELETE FROM host_sessions WHERE id=?1", [id])
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
     }
     pub fn preference(&self, key: &str) -> Option<Value> {
-        self.connection
-            .query_row(
-                "SELECT body FROM host_preferences WHERE key=?1",
-                [key],
-                |r| r.get::<_, String>(0),
-            )
+        self.db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT body FROM host_preferences WHERE key=?1",
+                    [key],
+                    |r| r.get::<_, String>(0),
+                )
+                .map_err(|e| e.to_string())
+            })
             .ok()
             .and_then(|v| serde_json::from_str(&v).ok())
     }
     pub fn set_preference(&self, key: &str, value: &Value) -> Result<(), String> {
-        self.connection.execute("INSERT INTO host_preferences VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET body=excluded.body", params![key, value.to_string()]).map_err(|e| e.to_string())?;
-        Ok(())
+        let body = value.to_string();
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO host_preferences VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET body=excluded.body",
+                params![key, body],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })
     }
     pub fn devices(&self) -> Result<Vec<Value>, String> {
-        let mut s = self
-            .connection
-            .prepare("SELECT id,name,paired_at,revoked FROM host_devices ORDER BY paired_at DESC")
-            .map_err(|e| e.to_string())?;
-        let rows = s.query_map([], |r| Ok(serde_json::json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"pairedAt":r.get::<_,u64>(2)?,"revoked":r.get::<_,bool>(3)?}))).map_err(|e|e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())
+        self.db.with_conn(|conn| {
+            let mut s = conn
+                .prepare("SELECT id,name,paired_at,revoked FROM host_devices ORDER BY paired_at DESC")
+                .map_err(|e| e.to_string())?;
+            let rows = s.query_map([], |r| Ok(serde_json::json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"pairedAt":r.get::<_,u64>(2)?,"revoked":r.get::<_,bool>(3)?}))).map_err(|e|e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())
+        })
     }
     pub fn add_device(&self, id: &str, name: &str, hash: &str) -> Result<(), String> {
-        self.connection
-            .execute(
+        self.db.with_conn(|conn| {
+            conn.execute(
                 "INSERT INTO host_devices(id,name,token_hash,paired_at) VALUES (?1,?2,?3,?4)",
                 params![id, name, hash, now()],
             )
             .map_err(|e| e.to_string())?;
-        Ok(())
+            Ok(())
+        })
     }
     pub fn authorize_device(&self, hash: &str) -> Option<String> {
-        self.connection
-            .query_row(
-                "SELECT id FROM host_devices WHERE token_hash=?1 AND revoked=0",
-                [hash],
-                |r| r.get(0),
-            )
+        self.db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT id FROM host_devices WHERE token_hash=?1 AND revoked=0",
+                    [hash],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())
+            })
             .ok()
     }
     pub fn device_revoked(&self, hash: &str) -> bool {
-        self.connection
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM host_devices WHERE token_hash=?1 AND revoked=1)",
-                [hash],
-                |r| r.get(0),
-            )
+        self.db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM host_devices WHERE token_hash=?1 AND revoked=1)",
+                    [hash],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())
+            })
             .unwrap_or(true)
     }
     pub fn device_active(&self, id: &str) -> bool {
-        self.connection
-            .query_row(
-                "SELECT revoked=0 FROM host_devices WHERE id=?1",
-                [id],
-                |r| r.get::<_, bool>(0),
-            )
+        self.db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT revoked=0 FROM host_devices WHERE id=?1",
+                    [id],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(|e| e.to_string())
+            })
             .unwrap_or(false)
     }
     pub fn revoke_device(&self, id: &str) -> Result<(), String> {
-        self.connection
-            .execute("UPDATE host_devices SET revoked=1 WHERE id=?1", [id])
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        self.db.with_conn(|conn| {
+            conn.execute("UPDATE host_devices SET revoked=1 WHERE id=?1", [id])
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
     }
 }
 

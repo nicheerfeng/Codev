@@ -173,16 +173,12 @@ impl Host {
         Ok(Cow::Owned(prepared))
     }
 
-    fn authorize_caller(&self, key: &str) -> Option<(String, Arc<Runtime>)> {
-        let (id, runtime) = lock(&self.runtimes).iter().find_map(|(id, runtime)| {
-            (auth::equal(key, &runtime.references.key)
-                && !runtime.closing.load(Ordering::Acquire))
-            .then(|| (id.clone(), runtime.clone()))
-        })?;
+    fn ensure_caller_busy(&self, session_id: &str, runtime: &Arc<Runtime>) -> bool {
         let state = lock(&self.state);
-        let view = state.sessions.get(&id)?;
-        (view.busy() && view.instance_id.as_ref() == Some(&runtime.instance))
-            .then_some((id, runtime))
+        state
+            .sessions
+            .get(session_id)
+            .is_some_and(|view| view.busy() && view.instance_id.as_ref() == Some(&runtime.instance))
     }
 
     fn authorize_reference(&self, key: &str, target: &str) -> Option<String> {
@@ -294,10 +290,8 @@ async fn lookup(
     Json(args): Json<Vec<String>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let forbidden = || (StatusCode::FORBIDDEN, "仅可读取本轮明确引用的线程".to_owned());
-    if !peer.ip().is_loopback() {
-        return Err(forbidden());
-    }
-    let key = super::builtin_skill::extract_bearer_key(&headers).ok_or_else(forbidden)?;
+    let caller = super::cli_bridge::authorize_loopback_caller(&host, peer, &headers)
+        .map_err(|_| forbidden())?;
     let query = query::Query::parse(&args).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     if query.is_list() {
         if !host.orchestration_settings().workspace_session_read {
@@ -306,7 +300,10 @@ async fn lookup(
                 "未启用工作区线程只读感知，请在 Codev 设置中开启".into(),
             ));
         }
-        let (source, _) = host.authorize_caller(key).ok_or_else(forbidden)?;
+        if !host.ensure_caller_busy(&caller.session_id, &caller.runtime) {
+            return Err(forbidden());
+        }
+        let source = caller.session_id;
         let reader = host.clone();
         let result = tokio::task::spawn_blocking(move || query.run_list(&reader, &source))
             .await
@@ -321,15 +318,17 @@ async fn lookup(
                 "未启用工作区线程整理权限，请在 Codev 设置中开启".into(),
             ));
         }
-        let (source, runtime) = host.authorize_caller(key).ok_or_else(forbidden)?;
-        if runtime.device_read_only.load(Ordering::Acquire) {
+        if !host.ensure_caller_busy(&caller.session_id, &caller.runtime) {
+            return Err(forbidden());
+        }
+        if caller.runtime.device_read_only.load(Ordering::Acquire) {
             return Err((
                 StatusCode::FORBIDDEN,
                 "当前远端设备为只读模式，禁止整理工作区线程".into(),
             ));
         }
         let result = query
-            .run_manage(&host, &source)
+            .run_manage(&host, &caller.session_id)
             .await
             .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
         return Ok(Json(result));
@@ -338,6 +337,7 @@ async fn lookup(
         .target()
         .ok_or_else(|| (StatusCode::BAD_REQUEST, "缺少目标线程标识".into()))?
         .to_owned();
+    let key = &caller.runtime.references.key;
     let source = host.authorize_reference(key, &target).ok_or_else(forbidden)?;
     let reader = host.clone();
     let result = tokio::task::spawn_blocking(move || query.run(&reader, &source))

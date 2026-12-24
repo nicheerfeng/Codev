@@ -11,6 +11,8 @@ import { WebStack } from "@/modules/web";
 import { type OpenVcsDiffInput, VcsDiffView, VcsHistoryView } from "@/modules/vcs";
 import {
   getTabSurfaceFlags,
+  isGitDiffTab,
+  isGitHistoryTab,
   TabBar,
   type Tab,
 } from "@/modules/tabs";
@@ -203,7 +205,7 @@ function EditorGroup({
               onNavigateWebTab={onNavigateWebTab}
             />
           </div>
-          {showGitHistory && activeTab?.kind === "git-history" && (
+          {showGitHistory && isGitHistoryTab(activeTab) && (
             <div className="absolute inset-0">
               <Suspense fallback={null}>
                 <VcsHistoryView
@@ -214,7 +216,7 @@ function EditorGroup({
               </Suspense>
             </div>
           )}
-          {showGitDiff && activeTab?.kind === "git-diff" && (
+          {showGitDiff && isGitDiffTab(activeTab) && (
             <div className="absolute inset-0">
               <Suspense fallback={null}>
                 <VcsDiffView

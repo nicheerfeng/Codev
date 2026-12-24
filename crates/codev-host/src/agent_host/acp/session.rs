@@ -18,7 +18,7 @@ impl Host {
     ) -> Result<(), String> {
         let harness = self.view(id)?.binding.harness_id;
         let policy = self.host_tools_policy(&harness);
-        let is_antigravity = harness == "acp:antigravity";
+        let is_antigravity = super::super::driver::driver_for(&harness).is_antigravity();
         let client_info = if is_antigravity {
             antigravity_client_info(detect_agy_cli_version().await)
         } else {
@@ -62,7 +62,7 @@ impl Host {
                     .store(supports_steer, std::sync::atomic::Ordering::Release);
             }
         }
-        if harness == "acp:codex" {
+        if super::super::driver::driver_for(&harness).is_codex() {
             if let Some(provider) = providers::selected(self, &harness)? {
                 providers::apply_codex(runtime, Some(&provider)).await?;
             }
@@ -83,7 +83,7 @@ impl Host {
             .is_some_and(|v| !v.is_null());
         let resume = supports_load || supports_resume_cap;
         let view = self.view(id)?;
-        let imported_codex = harness == "acp:codex" && view.binding.imported;
+        let imported_codex = super::super::driver::driver_for(&harness).is_codex() && view.binding.imported;
         let cwd = lock(&self.state)
             .workspaces
             .get(&view.binding.workspace_id)
@@ -405,7 +405,7 @@ impl Host {
                     available_models.as_deref(),
                 )
                 .ok_or_else(|| {
-                    if harness == "acp:antigravity" {
+                    if super::super::driver::driver_for(&harness).is_antigravity() {
                         format!(
                             "当前 Antigravity 供应商配置的默认模型“{}”不被 agy CLI 支持，请检查或改用受支持的 Gemini 模型（如 gemini-4-hydrogen）",
                             default_model
@@ -451,9 +451,9 @@ impl Host {
                     .await
                     .map_err(|error| format!("无法恢复会话思考等级 {tier}：{error}"))?;
             } else if thought_config_id.is_empty()
-                && matches!(harness.as_str(), "acp:codex" | "acp:antigravity")
+                && super::super::driver::driver_for(&harness).uses_managed_provider_catalog()
                 && view_after_model.thinking_levels.iter().any(|t| t == tier)
-                && (harness == "acp:antigravity" || view_after_model.thinking_level != tier)
+                && (super::super::driver::driver_for(&harness).is_antigravity() || view_after_model.thinking_level != tier)
             {
                 let _ = self.apply_thinking_fallback(id, runtime, tier).await;
             }

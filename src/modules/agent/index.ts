@@ -11,6 +11,6 @@ export {
   computeBotMood,
   countNeedsYou,
   subscribeBotStorageSync,
-  useBotPrototypeStore,
+  useBotStore,
 } from "./bot/store";
 export { useDesktopBotFloatLifecycle } from "./bot/useDesktopBotFloatLifecycle";

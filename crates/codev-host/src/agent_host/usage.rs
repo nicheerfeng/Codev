@@ -130,7 +130,7 @@ fn process(conn: &mut Connection, path: &Path, source: &str) -> Result<usize, St
         let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
         if source == "codex" && kind == "session_meta" {
             state["session"] = v.pointer("/payload/id").cloned().unwrap_or(Value::Null);
-        } else if matches!(source, "pi" | "pi-rust") && kind == "session" {
+        } else if super::driver::driver_for(source).is_pi_family() && kind == "session" {
             state["session"] = v.get("id").cloned().unwrap_or(Value::Null);
         }
         if source == "codex" && kind == "turn_context" {

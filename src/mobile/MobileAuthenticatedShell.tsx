@@ -10,7 +10,7 @@ import {
   countNeedsYou,
   subscribeBotStorageSync,
   useAgentStore,
-  useBotPrototypeStore,
+  useBotStore,
 } from "@/modules/agent";
 import { useForgeStore } from "@/modules/forge";
 import { useTheme } from "@/modules/theme";
@@ -130,7 +130,7 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
   const activeAgentWorkspaceId = useAgentStore((s) => s.workspaceId);
   const snapshotsMap = useVcsStore((s) => s.snapshots);
   const totalUnread = useForgeStore((s) => s.totalForgeUnread);
-  const botInbox = useBotPrototypeStore((s) => s.inbox);
+  const botInbox = useBotStore((s) => s.inbox);
   const botNeedsYou = useMemo(() => countNeedsYou(botInbox), [botInbox]);
   useEffect(() => subscribeBotStorageSync(), []);
 

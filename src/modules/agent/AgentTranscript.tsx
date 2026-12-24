@@ -89,7 +89,6 @@ import {
 import {
   isBusy,
   isChatWorkspace,
-  isPiHarness,
   statusLabel,
   type AgentImage,
   type AgentMessage,
@@ -1881,7 +1880,7 @@ export function AgentTranscript({
               )}
               {!session.historyAvailable &&
                 session.imported &&
-                !isPiHarness(session.harnessId) &&
+                session.capabilities.providerConfigMode !== "pi" &&
                 !session.readOnly && (
                   <p className="agent-notice">
                     历史展示由代理的会话恢复结果提供。

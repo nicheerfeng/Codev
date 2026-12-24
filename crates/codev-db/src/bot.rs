@@ -3,6 +3,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use crate::inbox::{
@@ -63,16 +64,18 @@ fn default_config_json() -> String {
 }
 
 /// Per-Bot overrides persisted in `agent_actors.config_json` (`None` inherits global defaults).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
+#[ts(rename_all = "camelCase")]
 pub struct BotActorConfig {
     pub auto_handoff: Option<bool>,
     pub handoff_threshold_percent: Option<u8>,
     pub heartbeat_interval_mins: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct BotActorRow {
     pub id: String,
     pub role: String,
@@ -84,10 +87,13 @@ pub struct BotActorRow {
     pub active_session_id: String,
     pub preferred_harness: Option<String>,
     pub preferred_model: Option<String>,
+    #[ts(type = "number")]
     pub rotation_epoch: i64,
     #[serde(default = "default_config_json")]
     pub config_json: String,
+    #[ts(type = "number")]
     pub created_at: i64,
+    #[ts(type = "number")]
     pub updated_at: i64,
 }
 
@@ -97,8 +103,9 @@ impl BotActorRow {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct BlackboardRow {
     pub id: String,
     pub author_actor_id: String,
@@ -109,7 +116,9 @@ pub struct BlackboardRow {
     pub status: String,
     pub flag_reason: Option<String>,
     pub resolved_by: Option<String>,
+    #[ts(type = "number")]
     pub created_at: i64,
+    #[ts(type = "number")]
     pub updated_at: i64,
 }
 

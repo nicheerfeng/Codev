@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatShortTime } from "./helpers";
-import { CHIEF_BOT_ID, useBotPrototypeStore } from "./store";
+import { CHIEF_BOT_ID, useBotStore } from "./store";
 import type {
   BlackboardEntryKind,
   BlackboardStatus,
@@ -15,10 +15,10 @@ export function BotBlackboardPanel({
 }: {
   activeBot: BotBinding | null;
 }) {
-  const blackboard = useBotPrototypeStore((s) => s.blackboard);
-  const postBlackboard = useBotPrototypeStore((s) => s.postBlackboard);
-  const flagBlackboard = useBotPrototypeStore((s) => s.flagBlackboard);
-  const resolveBlackboard = useBotPrototypeStore((s) => s.resolveBlackboard);
+  const blackboard = useBotStore((s) => s.blackboard);
+  const postBlackboard = useBotStore((s) => s.postBlackboard);
+  const flagBlackboard = useBotStore((s) => s.flagBlackboard);
+  const resolveBlackboard = useBotStore((s) => s.resolveBlackboard);
 
   const [kind, setKind] = useState<BlackboardEntryKind>("note");
   const [content, setContent] = useState("");

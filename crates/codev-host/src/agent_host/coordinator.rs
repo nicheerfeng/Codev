@@ -308,7 +308,11 @@ impl Host {
         pty: Arc<crate::pty::PtyManager>,
         shared_db: Option<codev_db::SharedDb>,
     ) -> Result<Arc<Self>, String> {
-        let store = MetadataStore::open(&directory)?;
+        let app_db = Arc::new(match shared_db {
+            Some(db) => crate::app_db::HostAppDb::from_shared(db),
+            None => crate::app_db::HostAppDb::open_in(&directory)?,
+        });
+        let store = MetadataStore::from_shared(app_db.shared_db());
         let workspaces: BTreeMap<String, Workspace> = store
             .workspaces()?
             .into_iter()
@@ -363,10 +367,6 @@ impl Host {
                 let _ = workspace_registry.authorize(&ws.cwd);
             }
         }
-        let app_db = Arc::new(match shared_db {
-            Some(db) => crate::app_db::HostAppDb::from_shared(db),
-            None => crate::app_db::HostAppDb::open_in(&directory)?,
-        });
         let fs = Arc::new(crate::fs::FsService::new());
 
         Ok(Arc::new(Self {
@@ -1470,7 +1470,7 @@ impl Host {
     ) -> Result<(), String> {
         let mut binding = new_session_binding(id.clone(), workspace_id, harness, title);
         binding.temporary = true;
-        if matches!(harness, "pi" | "pi-rust") {
+        if super::driver::driver_for(harness).is_pi_family() {
             binding.preferences = self.harness_preferences(harness);
         }
         lock(&self.store).save_session(&binding)?;
@@ -1489,7 +1489,7 @@ impl Host {
     ) -> Result<(), String> {
         let mut binding = new_session_binding(id.clone(), &workspace.id, harness, title);
         binding.temporary = true;
-        if matches!(harness, "pi" | "pi-rust") {
+        if super::driver::driver_for(harness).is_pi_family() {
             binding.preferences = self.harness_preferences(harness);
         }
         lock(&self.store).save_session(&binding)?;

@@ -67,7 +67,7 @@ fn native_connection() -> Result<(Provider, String), String> {
 }
 
 fn connection(settings: &ProviderSettings, harness: &str, id: &str) -> Result<(Provider, String), String> {
-    if id.is_empty() && harness == "acp:codex" {
+    if id.is_empty() && super::super::driver::driver_for(harness).is_codex() {
         let (mut provider, key) = native_connection()?;
         if let Some(native_id) = codex_native_config()["providerId"].as_str() {
             provider.models = settings.native_models.get(native_id).cloned().unwrap_or_default();
@@ -235,7 +235,7 @@ pub(super) fn fetch_catalog_models(base_url: &str, key: &str, gemini: bool) -> R
 }
 
 pub(super) fn discover(host: &Host, harness: &str, id: &str, payload: &Value) -> Result<Value, String> {
-    let gemini = harness == "acp:antigravity";
+    let gemini = super::super::driver::driver_for(harness).is_antigravity();
     let models = if let Some(base) = payload.get("baseUrl") {
         // A draft URL must never receive a stored resource's key.
         preference(harness)?;

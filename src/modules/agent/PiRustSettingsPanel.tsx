@@ -52,7 +52,7 @@ export function PiRustSettingsPanel() {
   const command = useAgentStore((s) => s.command);
   const installed = useAgentStore((s) =>
     s.harnesses.some(
-      (harness) => harness.id === "pi-rust" && harness.installed,
+      (harness) => harness.capabilities.installableInApp && harness.installed,
     ),
   );
   const quick = useAgentStore((s) => s.quickHarnesses);

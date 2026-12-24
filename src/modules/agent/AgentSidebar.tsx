@@ -49,7 +49,7 @@ import {
   type SessionManualAnchors,
 } from "@/modules/agent/sidebarOrder";
 import { BotAvatar } from "./bot/BotAvatar";
-import { sortSessionsWithBotsPinned, useBotPrototypeStore } from "./bot/store";
+import { sortSessionsWithBotsPinned, useBotStore } from "./bot/store";
 import type { BotBinding } from "./bot/types";
 import {
   useAgentProjectRequest,
@@ -190,9 +190,9 @@ export function AgentSidebar({
       quickHarnesses: s.quickHarnesses,
     })),
   );
-  const botMap = useBotPrototypeStore((s) => s.bots);
-  const botEnabled = useBotPrototypeStore((s) => s.botConfig.enabled);
-  const renameBot = useBotPrototypeStore((s) => s.renameBot);
+  const botMap = useBotStore((s) => s.bots);
+  const botEnabled = useBotStore((s) => s.botConfig.enabled);
+  const renameBot = useBotStore((s) => s.renameBot);
   const botsBySessionId = useMemo(() => {
     const map = new Map<string, BotBinding>();
     if (!botEnabled) return map;
@@ -1350,7 +1350,7 @@ export function AgentSidebar({
                                 );
                                 if (
                                   !harness ||
-                                  (id === "pi-rust" && !harness.installed)
+                                  (harness.capabilities.installableInApp && !harness.installed)
                                 )
                                   return null;
                                 return (
@@ -1399,7 +1399,7 @@ export function AgentSidebar({
                         </ContextMenuTrigger>
                         <ContextMenuContent className={COMPACT_CONTENT}>
                           {harnesses
-                            .filter((harness) => harness.id === "pi-rust")
+                            .filter((harness) => harness.capabilities.installableInApp)
                             .map((harness) => (
                               <ContextMenuItem
                                 key={harness.id}
@@ -1611,7 +1611,7 @@ export function AgentSidebar({
                 <div className="agent-project-actions">
                   {quickHarnesses.map((id) => {
                     const harness = harnesses.find((item) => item.id === id);
-                    if (!harness || (id === "pi-rust" && !harness.installed))
+                    if (!harness || (harness.capabilities.installableInApp && !harness.installed))
                       return null;
                     return (
                       <button
@@ -1636,19 +1636,19 @@ export function AgentSidebar({
                   className={COMPACT_ITEM}
                   disabled={
                     creating ||
-                    (mobile && harness.id === "pi-rust" && !harness.installed)
+                    (mobile && harness.capabilities.installableInApp && !harness.installed)
                   }
                   onSelect={() => {
-                    if (harness.id === "pi-rust" && !harness.installed)
+                    if (harness.capabilities.installableInApp && !harness.installed)
                       onPiRustSettings?.();
                     else startChatSession(harness.id);
                   }}
                 >
                   <HarnessIcon harnessId={harness.id} harness={harness} />
-                  {harness.id === "pi-rust" && !harness.installed
+                  {harness.capabilities.installableInApp && !harness.installed
                     ? mobile
-                      ? "配置 Pi Rust（需桌面端安装）"
-                      : "配置 Pi Rust"
+                      ? `配置 ${harness.displayName}（需桌面端安装）`
+                      : `配置 ${harness.displayName}`
                     : `使用 ${harness.displayName} 新建聊天`}
                 </ContextMenuItem>
               ))}

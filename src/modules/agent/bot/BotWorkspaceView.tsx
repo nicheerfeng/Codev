@@ -27,7 +27,7 @@ import {
   CHIEF_BOT_ID,
   countNeedsYou,
   subscribeBotStorageSync,
-  useBotPrototypeStore,
+  useBotStore,
 } from "./store";
 import "./bot.css";
 
@@ -100,16 +100,16 @@ export function BotWorkspaceView({
   onJumpToSession,
   onOpenFile,
 }: BotWorkspaceViewProps) {
-  const bots = useBotPrototypeStore((s) => s.bots);
-  const inbox = useBotPrototypeStore((s) => s.inbox);
-  const blackboard = useBotPrototypeStore((s) => s.blackboard);
-  const activeBotId = useBotPrototypeStore((s) => s.activeBotId);
-  const activeTab = useBotPrototypeStore((s) => s.activeTab);
-  const setActiveBotId = useBotPrototypeStore((s) => s.setActiveBotId);
-  const setActiveTab = useBotPrototypeStore((s) => s.setActiveTab);
-  const refreshFromHost = useBotPrototypeStore((s) => s.refreshFromHost);
-  const resetBotName = useBotPrototypeStore((s) => s.resetBotName);
-  const ensureBotFiles = useBotPrototypeStore((s) => s.ensureBotFiles);
+  const bots = useBotStore((s) => s.bots);
+  const inbox = useBotStore((s) => s.inbox);
+  const blackboard = useBotStore((s) => s.blackboard);
+  const activeBotId = useBotStore((s) => s.activeBotId);
+  const activeTab = useBotStore((s) => s.activeTab);
+  const setActiveBotId = useBotStore((s) => s.setActiveBotId);
+  const setActiveTab = useBotStore((s) => s.setActiveTab);
+  const refreshFromHost = useBotStore((s) => s.refreshFromHost);
+  const resetBotName = useBotStore((s) => s.resetBotName);
+  const ensureBotFiles = useBotStore((s) => s.ensureBotFiles);
 
   const [sidebar, setSidebar] = useState<SidebarLayout>(readSidebarLayout);
   const [renameTrigger, setRenameTrigger] = useState<{ botId: string; nonce: number } | null>(null);

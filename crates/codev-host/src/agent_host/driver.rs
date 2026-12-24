@@ -32,6 +32,9 @@ pub trait HarnessDriver: Send + Sync {
     fn is_antigravity(&self) -> bool {
         false
     }
+    fn uses_managed_provider_catalog(&self) -> bool {
+        self.is_codex() || self.is_antigravity()
+    }
     fn uses_acp_fork(&self) -> bool {
         self.is_codex() || self.is_antigravity()
     }
@@ -168,6 +171,11 @@ impl HarnessDriver for PiDriver {
             supports_partial_fork: true,
             supports_live_fork: true,
             is_desktop_only_managed: false,
+            installable_in_app: false,
+            uses_managed_provider_catalog: false,
+            provider_config_mode: "pi".into(),
+            filters_skill_slash_commands: true,
+            hides_mode_config_option: false,
         }
     }
 
@@ -242,6 +250,11 @@ impl HarnessDriver for PiRustDriver {
             supports_partial_fork: true,
             supports_live_fork: true,
             is_desktop_only_managed: true,
+            installable_in_app: true,
+            uses_managed_provider_catalog: false,
+            provider_config_mode: "pi".into(),
+            filters_skill_slash_commands: false,
+            hides_mode_config_option: false,
         }
     }
 
@@ -308,6 +321,11 @@ impl HarnessDriver for CodexDriver {
             supports_partial_fork: true,
             supports_live_fork: true,
             is_desktop_only_managed: false,
+            installable_in_app: false,
+            uses_managed_provider_catalog: true,
+            provider_config_mode: "codex".into(),
+            filters_skill_slash_commands: false,
+            hides_mode_config_option: true,
         }
     }
 
@@ -424,6 +442,11 @@ impl HarnessDriver for AntigravityDriver {
             supports_partial_fork: true,
             supports_live_fork: false,
             is_desktop_only_managed: false,
+            installable_in_app: false,
+            uses_managed_provider_catalog: true,
+            provider_config_mode: "antigravity".into(),
+            filters_skill_slash_commands: false,
+            hides_mode_config_option: false,
         }
     }
 
@@ -474,6 +497,11 @@ impl HarnessDriver for GenericAcpDriver {
             supports_partial_fork: false,
             supports_live_fork: false,
             is_desktop_only_managed: false,
+            installable_in_app: false,
+            uses_managed_provider_catalog: false,
+            provider_config_mode: String::new(),
+            filters_skill_slash_commands: false,
+            hides_mode_config_option: false,
         }
     }
 

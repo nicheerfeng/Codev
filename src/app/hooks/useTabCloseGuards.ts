@@ -8,7 +8,11 @@ import {
 } from "@/app/hooks/tabCloseGuards";
 import { usePreferencesStore } from "@/modules/settings";
 import {
+  canCloseTabWhenLastInSpace,
   type CloseTabsPlan,
+  isEditableDocumentTab,
+  isTerminalTab,
+  needsTabUnsavedConfirm,
   nextActiveInSpace,
   planCloseAllTabs,
   planCloseOtherTabs,
@@ -25,14 +29,7 @@ function confirmRunningTerminal(): boolean {
 }
 
 /** 判断标签是否为当前关闭范围内的可保存未保存文件。 */
-function isDirtyFileTab(tab: Tab): boolean {
-  return (
-    (tab.kind === "editor" ||
-      (tab.kind === "markdown" && tab.viewMode === "raw") ||
-      (tab.kind === "html" && tab.viewMode === "raw")) &&
-    tab.dirty
-  );
-}
+const isDirtyFileTab = needsTabUnsavedConfirm;
 
 type Params = {
   tabs: Tab[];
@@ -100,15 +97,9 @@ export function useTabCloseGuards({
       const t = tabs.find((x) => x.id === id);
       // A file-only workspace may close its final editor; the final terminal
       // remains protected because it is the shell session for that space.
-      if (
-        nextActiveInSpace(tabs, id) === null &&
-        t?.kind !== "editor" &&
-        t?.kind !== "markdown" &&
-        t?.kind !== "html" &&
-        t?.kind !== "web"
-      )
+      if (nextActiveInSpace(tabs, id) === null && !canCloseTabWhenLastInSpace(t))
         return;
-      if (t?.kind === "terminal" && confirmRunningTerminal()) {
+      if (isTerminalTab(t) && confirmRunningTerminal()) {
         const leaves = leafIds(t.paneTree);
         const checks = await Promise.all(leaves.map(leafHasForegroundProcess));
         if (checks.some(Boolean)) {
@@ -127,7 +118,7 @@ export function useTabCloseGuards({
     const affected = tabsRef.current.filter((tab) => close.has(tab.id));
     return {
       leafIds: affected
-        .filter((tab) => tab.kind === "terminal")
+        .filter(isTerminalTab)
         .flatMap((tab) => leafIds(tab.paneTree)),
     };
   }, []);
@@ -312,13 +303,7 @@ export function useTabCloseGuards({
     (path: string) => {
       const dirty: number[] = [];
       for (const t of tabs) {
-        if (
-          t.kind === "terminal" ||
-          t.kind === "git-diff" ||
-          t.kind === "git-history" ||
-          t.kind === "web"
-        )
-          continue;
+        if (!isEditableDocumentTab(t)) continue;
         if (t.path !== path && !t.path.startsWith(`${path}/`)) continue;
         if (t.dirty) {
           dirty.push(t.id);

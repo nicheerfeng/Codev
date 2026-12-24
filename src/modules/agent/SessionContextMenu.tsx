@@ -23,7 +23,7 @@ import {
   type SessionSummary,
   type SessionView,
 } from "./types";
-import { CHIEF_BOT_ID, useBotPrototypeStore } from "./bot/store";
+import { CHIEF_BOT_ID, useBotStore } from "./bot/store";
 import { HOST_OPS } from "@/shared/host-rpc";
 
 function exportSessionMarkdown(
@@ -91,11 +91,11 @@ export function SessionContextMenuContent({
   const views = useAgentStore((s) => s.views);
   const workspaces = useAgentStore((s) => s.workspaces);
   const maxDepth = useAgentStore((s) => s.orchestrationSettings.maxDepth);
-  const botMap = useBotPrototypeStore((s) => s.bots);
-  const botEnabled = useBotPrototypeStore((s) => s.botConfig.enabled);
-  const bindChief = useBotPrototypeStore((s) => s.bindChief);
-  const bindProjectBot = useBotPrototypeStore((s) => s.bindProjectBot);
-  const unbindBot = useBotPrototypeStore((s) => s.unbindBot);
+  const botMap = useBotStore((s) => s.bots);
+  const botEnabled = useBotStore((s) => s.botConfig.enabled);
+  const bindChief = useBotStore((s) => s.bindChief);
+  const bindProjectBot = useBotStore((s) => s.bindProjectBot);
+  const unbindBot = useBotStore((s) => s.unbindBot);
   const workspace = workspaces.find((w) => w.id === session.workspaceId);
   const isChat = isChatWorkspace(workspace);
   const boundBot = Object.values(botMap).find(
@@ -112,11 +112,10 @@ export function SessionContextMenuContent({
   const canForkAsSubthread = (meta?.depth ?? 0) + 1 < maxDepth;
   const loadSession = (id: string) =>
     useAgentStore.getState().command<SessionView>(HOST_OPS.sessionOpen, {}, id);
-  const caps =
-    views[session.id]?.capabilities ??
-    harnesses.find((h) => h.id === session.harnessId)?.capabilities;
+  const harnessObj = harnesses.find((h) => h.id === session.harnessId);
+  const caps = views[session.id]?.capabilities ?? harnessObj?.capabilities;
   const supportsFork =
-    (caps?.supportsFork ?? isPiHarness(session.harnessId)) && !session.readOnly;
+    (caps?.supportsFork ?? isPiHarness(harnessObj ?? session.harnessId)) && !session.readOnly;
   const supportsLiveFork = caps?.supportsLiveFork ?? false;
   const forkBlockedReason =
     liveSession.state === "starting" || liveSession.state === "compacting"
@@ -209,7 +208,7 @@ export function SessionContextMenuContent({
       >
         导出 Markdown
       </ContextMenuItem>
-      {!mobile && isPiHarness(session.harnessId) && (
+      {!mobile && isPiHarness(harnesses.find((h) => h.id === session.harnessId) ?? session.harnessId) && (
         <ContextMenuItem
           className={COMPACT_ITEM}
           onSelect={() =>

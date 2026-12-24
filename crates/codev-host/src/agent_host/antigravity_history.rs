@@ -472,7 +472,7 @@ pub fn is_legacy_desktop_path(path: &str) -> bool {
 }
 
 pub fn has_indexed_history(binding: &SessionBinding) -> bool {
-    binding.harness_id == "acp:antigravity"
+    super::driver::driver_for(&binding.harness_id).is_antigravity()
         && binding
             .native_session_path
             .as_deref()

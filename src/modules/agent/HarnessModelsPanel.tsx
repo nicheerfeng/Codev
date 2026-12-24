@@ -89,7 +89,7 @@ export function HarnessModelsPanel({
   harnessId,
   onDirtyChange,
 }: {
-  harnessId: "acp:codex" | "acp:antigravity";
+  harnessId: string;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [data, setData] = useState<Inventory | null>(null);
@@ -103,7 +103,8 @@ export function HarnessModelsPanel({
   const [probing, setProbing] = useState(false);
   const [pendingApply, setPendingApply] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
-  const codex = harnessId === "acp:codex";
+  const harness = useAgentStore((s) => s.harnesses.find((h) => h.id === harnessId));
+  const codex = harness?.capabilities.providerConfigMode === "codex";
   const command = useAgentStore.getState().command;
   const dirty = !!draft && (
     draft.resource.id === NEW || !!draft.apiKey || !!modelInput.trim() ||

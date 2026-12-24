@@ -12,7 +12,7 @@ import {
   computeBotMood,
   countNeedsYou,
   subscribeBotStorageSync,
-  useBotPrototypeStore,
+  useBotStore,
 } from "./store";
 
 export interface DesktopBotFloatLifecycleOptions {
@@ -30,14 +30,14 @@ export function useDesktopBotFloatLifecycle({
   onOpenFile,
   onFocusAgentDock,
 }: DesktopBotFloatLifecycleOptions): void {
-  const hydrated = useBotPrototypeStore((s) => s.hydrated);
-  const botConfig = useBotPrototypeStore((s) => s.botConfig);
-  const bots = useBotPrototypeStore((s) => s.bots);
-  const inbox = useBotPrototypeStore((s) => s.inbox);
-  const floatPos = useBotPrototypeStore((s) => s.floatPos);
-  const appearancePacks = useBotPrototypeStore((s) => s.appearancePacks);
-  const refreshAppearancePacks = useBotPrototypeStore((s) => s.refreshAppearancePacks);
-  const refreshFromHost = useBotPrototypeStore((s) => s.refreshFromHost);
+  const hydrated = useBotStore((s) => s.hydrated);
+  const botConfig = useBotStore((s) => s.botConfig);
+  const bots = useBotStore((s) => s.bots);
+  const inbox = useBotStore((s) => s.inbox);
+  const floatPos = useBotStore((s) => s.floatPos);
+  const appearancePacks = useBotStore((s) => s.appearancePacks);
+  const refreshAppearancePacks = useBotStore((s) => s.refreshAppearancePacks);
+  const refreshFromHost = useBotStore((s) => s.refreshFromHost);
   const sessions = useAgentStore((s) => s.sessions);
   const views = useAgentStore((s) => s.views);
 
@@ -86,7 +86,7 @@ export function useDesktopBotFloatLifecycle({
   useEffect(() => {
     if (!isTauri() || !hydrated) return;
     if (botConfig.enabled && botConfig.orbVisible) {
-      const state = useBotPrototypeStore.getState();
+      const state = useBotStore.getState();
       void openBotFloatWindow({
         orbPx: entrySizeRef.current,
         alwaysOnTop: state.botConfig.alwaysOnTop,
@@ -134,7 +134,7 @@ export function useDesktopBotFloatLifecycle({
         clearMoveTimer();
         moveTimer = setTimeout(() => {
           moveTimer = null;
-          useBotPrototypeStore.getState().setFloatPos({ x: Math.round(x), y: Math.round(y) });
+          useBotStore.getState().setFloatPos({ x: Math.round(x), y: Math.round(y) });
         }, 250);
       },
     );
@@ -142,18 +142,18 @@ export function useDesktopBotFloatLifecycle({
     const unlistenAction = listenTauriEvent<string>(TAURI_EVENTS.botFloatAction, (event) => {
       if (event.payload === "reset_pos") {
         clearMoveTimer();
-        useBotPrototypeStore.getState().setFloatPos(null);
+        useBotStore.getState().setFloatPos(null);
       } else if (event.payload === "hide_orb") {
-        useBotPrototypeStore.getState().updateBotConfig({ orbVisible: false });
+        useBotStore.getState().updateBotConfig({ orbVisible: false });
       } else if (event.payload === "top_on") {
-        useBotPrototypeStore.getState().updateBotConfig({ alwaysOnTop: true });
+        useBotStore.getState().updateBotConfig({ alwaysOnTop: true });
       } else if (event.payload === "top_off") {
-        useBotPrototypeStore.getState().updateBotConfig({ alwaysOnTop: false });
+        useBotStore.getState().updateBotConfig({ alwaysOnTop: false });
       }
     });
 
     const unlistenTrayToggle = listenTauriEvent(TAURI_EVENTS.botTrayToggle, () => {
-      const store = useBotPrototypeStore.getState();
+      const store = useBotStore.getState();
       if (!store.botConfig.enabled) {
         store.updateBotConfig({ enabled: true, orbVisible: true });
       } else {
@@ -163,7 +163,7 @@ export function useDesktopBotFloatLifecycle({
 
     const unlistenOpenSettings = listenTauriEvent(TAURI_EVENTS.openBotSettings, () => {
       onFocusAgentDockRef.current();
-      useBotPrototypeStore.getState().requestOpenSettings();
+      useBotStore.getState().requestOpenSettings();
     });
 
     const unlistenOpenFile = listenTauriEvent<string>(TAURI_EVENTS.botOpenFile, (event) => {

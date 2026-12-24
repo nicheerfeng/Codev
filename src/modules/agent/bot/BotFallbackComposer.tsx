@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentStore } from "../store";
 import { BotAvatar } from "./BotAvatar";
-import { parseBotMentions, useBotPrototypeStore } from "./store";
+import { parseBotMentions, useBotStore } from "./store";
 import type { BotBinding } from "./types";
 import { HOST_OPS } from "@/shared/host-rpc";
 
@@ -20,7 +20,7 @@ export function BotFallbackComposer({
   connection: string;
   onDispatchFanOut: (targets: string[], text: string) => Promise<void>;
 }) {
-  const enqueuePendingAction = useBotPrototypeStore((s) => s.enqueuePendingAction);
+  const enqueuePendingAction = useBotStore((s) => s.enqueuePendingAction);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);

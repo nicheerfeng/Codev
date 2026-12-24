@@ -36,6 +36,12 @@ export type TabTypeDescriptor<K extends TabKind = TabKind> = {
   isEditableDocument: boolean;
   /** Whether this tab kind is persisted in workspace session serialization. */
   serializable: boolean;
+  /** Whether closing the final tab of this kind in a space is allowed. */
+  canCloseWhenLastInSpace: boolean;
+  /** Whether tabs of this kind support internal pane splitting. */
+  canSplit: boolean;
+  /** Whether closing this tab requires saving or confirming unsaved changes. */
+  needsUnsavedConfirm: (tab: Extract<Tab, { kind: K }>) => boolean;
   getSubtitle: (tab: Extract<Tab, { kind: K }>) => string | null;
   getTooltip: (tab: Extract<Tab, { kind: K }>) => string | undefined;
   supportsReplace: (tab: Extract<Tab, { kind: K }>) => boolean;
@@ -63,6 +69,9 @@ export const TAB_REGISTRY: { [K in TabKind]: TabTypeDescriptor<K> } = {
     isFileBacked: false,
     isEditableDocument: false,
     serializable: true,
+    canCloseWhenLastInSpace: false,
+    canSplit: true,
+    needsUnsavedConfirm: () => false,
     getSubtitle: (tab) =>
       tab.cwd
         ? tab.cwd.split(/[\\/]/).filter(Boolean).slice(-2).join("/") || tab.cwd
@@ -78,6 +87,9 @@ export const TAB_REGISTRY: { [K in TabKind]: TabTypeDescriptor<K> } = {
     isFileBacked: true,
     isEditableDocument: true,
     serializable: true,
+    canCloseWhenLastInSpace: true,
+    canSplit: false,
+    needsUnsavedConfirm: (tab) => tab.dirty,
     getSubtitle: (tab) => parentFolderName(tab.path),
     getTooltip: () => undefined,
     supportsReplace: (tab) => {
@@ -93,6 +105,9 @@ export const TAB_REGISTRY: { [K in TabKind]: TabTypeDescriptor<K> } = {
     isFileBacked: true,
     isEditableDocument: true,
     serializable: true,
+    canCloseWhenLastInSpace: true,
+    canSplit: false,
+    needsUnsavedConfirm: (tab) => tab.viewMode === "raw" && tab.dirty,
     getSubtitle: (tab) => parentFolderName(tab.path),
     getTooltip: () => undefined,
     supportsReplace: () => true,
@@ -109,6 +124,9 @@ export const TAB_REGISTRY: { [K in TabKind]: TabTypeDescriptor<K> } = {
     isFileBacked: true,
     isEditableDocument: true,
     serializable: true,
+    canCloseWhenLastInSpace: true,
+    canSplit: false,
+    needsUnsavedConfirm: (tab) => tab.viewMode === "raw" && tab.dirty,
     getSubtitle: (tab) => parentFolderName(tab.path),
     getTooltip: () => undefined,
     supportsReplace: (tab) => tab.viewMode === "raw",
@@ -125,6 +143,9 @@ export const TAB_REGISTRY: { [K in TabKind]: TabTypeDescriptor<K> } = {
     isFileBacked: true,
     isEditableDocument: false,
     serializable: false,
+    canCloseWhenLastInSpace: false,
+    canSplit: false,
+    needsUnsavedConfirm: () => false,
     getSubtitle: () => null,
     getTooltip: () => undefined,
     supportsReplace: () => false,
@@ -137,6 +158,9 @@ export const TAB_REGISTRY: { [K in TabKind]: TabTypeDescriptor<K> } = {
     isFileBacked: false,
     isEditableDocument: false,
     serializable: false,
+    canCloseWhenLastInSpace: false,
+    canSplit: false,
+    needsUnsavedConfirm: () => false,
     getSubtitle: () => null,
     getTooltip: () => undefined,
     supportsReplace: () => false,
@@ -149,6 +173,9 @@ export const TAB_REGISTRY: { [K in TabKind]: TabTypeDescriptor<K> } = {
     isFileBacked: false,
     isEditableDocument: false,
     serializable: true,
+    canCloseWhenLastInSpace: true,
+    canSplit: false,
+    needsUnsavedConfirm: () => false,
     getSubtitle: (tab) => webHostLabel(tab.url),
     getTooltip: (tab) => tab.url,
     supportsReplace: () => false,
@@ -190,6 +217,26 @@ export function isSerializableTabKind(kind: TabKind): boolean {
 
 export function hasTabUnsavedChanges(tab: Tab): boolean {
   return isEditableDocumentTab(tab) && tab.dirty;
+}
+
+export function needsTabUnsavedConfirm(tab: Tab): boolean {
+  return getTabDescriptor(tab).needsUnsavedConfirm(tab as never);
+}
+
+export function canCloseTabWhenLastInSpace(tab: Tab | undefined | null): boolean {
+  return !!tab && TAB_REGISTRY[tab.kind].canCloseWhenLastInSpace;
+}
+
+export function canSplitTab(tab: Tab | undefined | null): boolean {
+  return !!tab && TAB_REGISTRY[tab.kind].canSplit;
+}
+
+export function isGitDiffTab(tab: Tab | undefined | null): tab is GitDiffTab {
+  return tab?.kind === "git-diff";
+}
+
+export function isGitHistoryTab(tab: Tab | undefined | null): tab is GitHistoryTab {
+  return tab?.kind === "git-history";
 }
 
 export function canReplaceInTab(tab: Tab | undefined | null): boolean {

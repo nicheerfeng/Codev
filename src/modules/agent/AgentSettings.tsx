@@ -517,20 +517,18 @@ export function AgentSettings({
                 )}
                 {HARNESS_PANELS.filter(({ id }) => id !== "pi-rust").map(
                   ({ id, label }) => {
-                    const harness = harnesses.find(
-                      (item) => item.id === id,
-                    ) ?? {
+                    const found = harnesses.find((item) => item.id === id);
+                    const providerMode =
+                      found?.capabilities.providerConfigMode ??
+                      (id === "pi" ? "pi" : id === "acp:codex" ? "codex" : "antigravity");
+                    const harness = found ?? {
                       id,
                       displayName: label,
-                      kind:
-                        id === "pi" ? ("nativePi" as const) : ("acp" as const),
-                      installed: diagnoses[id]?.installed ?? false,
-                      supportsResume: true,
-                      supportsModels: true,
-                      supportsThinking: id !== "acp:antigravity",
+                      kind: id === "pi" ? ("nativePi" as const) : ("acp" as const),
+                      capabilities: { providerConfigMode: providerMode },
                     };
                     const docConfig =
-                      harness.id === "pi"
+                      providerMode === "pi" && !found?.capabilities.isDesktopOnlyManaged
                         ? {
                             id: "agent-pi-instructions",
                             label: "Pi 全局追加指令",
@@ -539,13 +537,9 @@ export function AgentSettings({
                             savedValue: docsInfo?.piAppendSystem,
                             disabled: !docsInfo,
                             onChange: setPiAppendDraft,
-                            onSave: () =>
-                              void saveDocument(
-                                "piAppendSystem",
-                                piAppendDraft,
-                              ),
+                            onSave: () => void saveDocument("piAppendSystem", piAppendDraft),
                           }
-                        : harness.id === "acp:codex"
+                        : providerMode === "codex"
                           ? {
                               id: "agent-codex-instructions",
                               label: "Codex 全局指令",

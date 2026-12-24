@@ -12,7 +12,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { isTauri } from "@/shared/ipc";
-import { subscribeBotStorageSync, useBotPrototypeStore } from "./bot/store";
+import { subscribeBotStorageSync, useBotStore } from "./bot/store";
 import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
@@ -169,9 +169,9 @@ export function AgentPane({
   const [settingsEvolutionTab, setSettingsEvolutionTab] = useState<"remote" | "bot">("remote");
   const [usage, setUsage] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const pendingOpenBotSettings = useBotPrototypeStore((s) => s.pendingOpenSettings);
-  const consumeOpenBotSettings = useBotPrototypeStore((s) => s.consumeOpenSettings);
-  const syncWorkspaceTitles = useBotPrototypeStore((s) => s.syncWorkspaceTitles);
+  const pendingOpenBotSettings = useBotStore((s) => s.pendingOpenSettings);
+  const consumeOpenBotSettings = useBotStore((s) => s.consumeOpenSettings);
+  const syncWorkspaceTitles = useBotStore((s) => s.syncWorkspaceTitles);
   useEffect(() => {
     if (mobile || isTauri()) return;
     return subscribeBotStorageSync();

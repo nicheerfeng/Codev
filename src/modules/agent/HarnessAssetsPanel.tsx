@@ -11,6 +11,8 @@ type Asset = { name: string; path: string; source: string; status?: string | nul
 
 export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kind: "models" | "skills" | "plugins" }) {
   const workspaceId = useAgentStore((state) => state.workspaceId);
+  const harness = useAgentStore((state) => state.harnesses.find((h) => h.id === harnessId));
+  const isManagedReadonly = Boolean(harness?.capabilities.isDesktopOnlyManaged);
   const [items, setItems] = useState<Asset[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,7 +49,7 @@ export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kin
           </Button>
         }
       />
-      {harnessId === "pi-rust" && (
+      {isManagedReadonly && (
         <SettingNote>{kind === "models" ? "只读 · 显示最近同步的模型，请在 Pi 模型页编辑。" : "只读 · 列出发现的资源，是否加载取决于运行时和项目信任设置。"}</SettingNote>
       )}
       {error && (

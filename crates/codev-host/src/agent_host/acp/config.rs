@@ -12,7 +12,7 @@ impl Host {
         };
         let harness = current_view.binding.harness_id.clone();
         if current_view.instance_id.is_some()
-            || !matches!(harness.as_str(), "acp:antigravity" | "acp:codex")
+            || !super::super::driver::driver_for(&harness).uses_managed_provider_catalog()
         {
             return;
         }
@@ -25,7 +25,7 @@ impl Host {
             .flatten()
             .filter(|s| !s.is_empty());
 
-        let (provider_label, default_model, configured_ids) = if harness == "acp:antigravity" {
+        let (provider_label, default_model, configured_ids) = if super::super::driver::driver_for(&harness).is_antigravity() {
             match providers::agy_for_session(self, id, native) {
                 Ok(Some(provider)) => (provider.name, provider.model, provider.models),
                 _ => return,
@@ -52,7 +52,7 @@ impl Host {
         let models: Vec<Value> = model_ids
             .iter()
             .map(|mid| {
-                let name = if harness == "acp:antigravity" {
+                let name = if super::super::driver::driver_for(&harness).is_antigravity() {
                     providers::agy_model_display_name(mid)
                 } else {
                     mid.clone()
@@ -115,7 +115,7 @@ impl Host {
                 .filter(|l| v.thinking_levels.iter().any(|t| t == *l))
             {
                 v.thinking_level = level.to_string();
-            } else if harness == "acp:codex" {
+            } else if super::super::driver::driver_for(&harness).is_codex() {
                 if let Some(level) = selected_model_id
                     .as_deref()
                     .and_then(codex_effort_from_model_id)

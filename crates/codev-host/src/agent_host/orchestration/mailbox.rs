@@ -117,14 +117,18 @@ async fn deliver_wake(
 ) -> Result<String, String> {
     let ts = now_ms();
     {
-        let store = lock(&host.store);
-        let _ = transition_status_cas(store.connection(), &row.id, &["queued"], "delivering", ts);
+        let _ = lock(&host.store).with_conn(|conn| {
+            let _ = transition_status_cas(conn, &row.id, &["queued"], "delivering", ts);
+            Ok(())
+        });
     }
     let wake_text = format_mail_block(row, from_name);
     let runtime_res = host.ensure_runtime(&row.to_session_id).await;
     if let Err(err) = runtime_res {
-        let store = lock(&host.store);
-        let _ = transition_status_cas(store.connection(), &row.id, &["delivering"], "failed", now_ms());
+        let _ = lock(&host.store).with_conn(|conn| {
+            let _ = transition_status_cas(conn, &row.id, &["delivering"], "failed", now_ms());
+            Ok(())
+        });
         return Err(err);
     }
     match host.accept_prompt(
@@ -132,19 +136,23 @@ async fn deliver_wake(
         json!({ "text": wake_text, "queue": true }),
     ) {
         Ok(()) => {
-            let store = lock(&host.store);
-            let _ = transition_status_cas(
-                store.connection(),
-                &row.id,
-                &["delivering"],
-                "accepted",
-                now_ms(),
-            );
+            let _ = lock(&host.store).with_conn(|conn| {
+                let _ = transition_status_cas(
+                    conn,
+                    &row.id,
+                    &["delivering"],
+                    "accepted",
+                    now_ms(),
+                );
+                Ok(())
+            });
             Ok("accepted".into())
         }
         Err(err) => {
-            let store = lock(&host.store);
-            let _ = transition_status_cas(store.connection(), &row.id, &["delivering"], "failed", now_ms());
+            let _ = lock(&host.store).with_conn(|conn| {
+                let _ = transition_status_cas(conn, &row.id, &["delivering"], "failed", now_ms());
+                Ok(())
+            });
             Err(err)
         }
     }
@@ -185,13 +193,12 @@ pub(super) async fn handle_mail_send(
         created_at: now,
         updated_at: now,
     };
-    let (saved, deduped) = {
-        let mut store = lock(&host.store);
-        match insert_mail_idempotent(store.connection_mut(), &row)? {
-            InsertMailResult::Inserted(r) => (r, false),
-            InsertMailResult::Deduplicated(r) => (r, true),
+    let (saved, deduped) = lock(&host.store).with_conn(|conn| {
+        match insert_mail_idempotent(conn, &row)? {
+            InsertMailResult::Inserted(r) => Ok((r, false)),
+            InsertMailResult::Deduplicated(r) => Ok((r, true)),
         }
-    };
+    })?;
     let mut status = saved.status.clone();
     if !deduped && effective_wake {
         status = deliver_wake(host, &saved, &from_name).await.unwrap_or_else(|_| "failed".into());
@@ -250,13 +257,12 @@ pub(super) async fn handle_mail_ask(
         created_at: now,
         updated_at: now,
     };
-    let (saved, deduped) = {
-        let mut store = lock(&host.store);
-        match insert_mail_idempotent(store.connection_mut(), &row)? {
-            InsertMailResult::Inserted(r) => (r, false),
-            InsertMailResult::Deduplicated(r) => (r, true),
+    let (saved, deduped) = lock(&host.store).with_conn(|conn| {
+        match insert_mail_idempotent(conn, &row)? {
+            InsertMailResult::Inserted(r) => Ok((r, false)),
+            InsertMailResult::Deduplicated(r) => Ok((r, true)),
         }
-    };
+    })?;
     if deduped && matches!(saved.status.as_str(), "replied" | "timed_out" | "failed" | "unknown") {
         return Ok(json!({
             "id": saved.id,
@@ -277,10 +283,7 @@ pub(super) async fn handle_mail_ask(
     let _yield_guard = host.orchestration.enter_yield(caller_id);
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
     loop {
-        let latest = {
-            let store = lock(&host.store);
-            get_mail(store.connection(), &saved.id)?
-        };
+        let latest = lock(&host.store).with_conn(|conn| get_mail(conn, &saved.id))?;
         if let Some(m) = latest {
             if matches!(m.status.as_str(), "replied" | "timed_out" | "failed" | "cancelled" | "unknown")
             {
@@ -304,10 +307,9 @@ pub(super) async fn handle_mail_ask(
         tokio::select! {
             _ = mail_wait.notify.notified() => continue,
             _ = sleep => {
-                let resolved = {
-                    let mut store = lock(&host.store);
-                    resolve_ask_cas(store.connection_mut(), &saved.id, "timed_out", None, now_ms())?
-                };
+                let resolved = lock(&host.store).with_conn(|conn| {
+                    resolve_ask_cas(conn, &saved.id, "timed_out", None, now_ms())
+                })?;
                 return Ok(json!({
                     "id": resolved.id,
                     "status": resolved.status,
@@ -325,26 +327,18 @@ pub(super) fn handle_mail_reply(
     msg_id: &str,
     message: String,
 ) -> Result<Value, String> {
-    let existing = {
-        let store = lock(&host.store);
-        get_mail(store.connection(), msg_id)?.ok_or_else(|| format!("未找到消息：{msg_id}"))?
-    };
+    let existing = lock(&host.store)
+        .with_conn(|conn| get_mail(conn, msg_id))?
+        .ok_or_else(|| format!("未找到消息：{msg_id}"))?;
     // Redline: only the addressed recipient session can reply to its own mail (no proxy bypass).
     if existing.to_session_id != caller_id {
         return Err("仅收件会话本人可回复该消息".into());
     }
-    let resolved = {
-        let mut store = lock(&host.store);
-        let row = resolve_ask_cas(
-            store.connection_mut(),
-            msg_id,
-            "replied",
-            Some(&message),
-            now_ms(),
-        )?;
-        let _ = mark_read(store.connection(), caller_id, &[msg_id.to_string()], now_ms());
-        row
-    };
+    let resolved = lock(&host.store).with_conn(|conn| {
+        let row = resolve_ask_cas(conn, msg_id, "replied", Some(&message), now_ms())?;
+        let _ = mark_read(conn, caller_id, &[msg_id.to_string()], now_ms());
+        Ok(row)
+    })?;
     host.orchestration.notify_mail(msg_id);
     host.refresh_unread_mail_cache();
     lock(&host.state).global_dirty = true;
@@ -361,13 +355,12 @@ pub(super) fn handle_mail_inbox(
     unread_only: bool,
     limit: usize,
 ) -> Result<Value, String> {
-    let rows = {
-        let store = lock(&host.store);
-        let list = list_inbox(store.connection(), caller_id, unread_only, limit)?;
+    let rows = lock(&host.store).with_conn(|conn| {
+        let list = list_inbox(conn, caller_id, unread_only, limit)?;
         let ids: Vec<String> = list.iter().map(|r| r.id.clone()).collect();
-        let _ = mark_read(store.connection(), caller_id, &ids, now_ms());
-        list
-    };
+        let _ = mark_read(conn, caller_id, &ids, now_ms());
+        Ok(list)
+    })?;
     host.refresh_unread_mail_cache();
     lock(&host.state).global_dirty = true;
     Ok(json!({
