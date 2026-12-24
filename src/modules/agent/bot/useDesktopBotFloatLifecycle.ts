@@ -143,12 +143,14 @@ export function useDesktopBotFloatLifecycle({
       if (event.payload === "reset_pos") {
         clearMoveTimer();
         useBotStore.getState().setFloatPos(null);
-      } else if (event.payload === "hide_orb") {
-        useBotStore.getState().updateBotConfig({ orbVisible: false });
       } else if (event.payload === "top_on") {
-        useBotStore.getState().updateBotConfig({ alwaysOnTop: true });
+        if (!useBotStore.getState().botConfig.alwaysOnTop) {
+          useBotStore.getState().updateBotConfig({ alwaysOnTop: true });
+        }
       } else if (event.payload === "top_off") {
-        useBotStore.getState().updateBotConfig({ alwaysOnTop: false });
+        if (useBotStore.getState().botConfig.alwaysOnTop) {
+          useBotStore.getState().updateBotConfig({ alwaysOnTop: false });
+        }
       }
     });
 

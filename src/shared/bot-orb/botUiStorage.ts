@@ -6,7 +6,7 @@ export const BOT_UI_STORAGE_KEY = STORAGE_KEYS.botUi;
 
 export const DEFAULT_BOT_ORB_UI_CONFIG: BotOrbUiConfig = {
   orbVisible: true,
-  alwaysOnTop: true,
+  alwaysOnTop: false,
   appearanceId: DEFAULT_APPEARANCE_ID,
   orbSize: 30,
   petSize: 44,

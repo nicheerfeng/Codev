@@ -42,7 +42,7 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
   autoHandoff: DEFAULT_AUTO_HANDOFF,
   handoffThresholdPercent: DEFAULT_HANDOFF_THRESHOLD_PERCENT,
   orbVisible: true,
-  alwaysOnTop: true,
+  alwaysOnTop: false,
   appearanceId: DEFAULT_APPEARANCE_ID,
   orbSize: 30,
   petSize: 44,

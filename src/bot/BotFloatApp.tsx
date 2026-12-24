@@ -209,13 +209,6 @@ export function BotFloatApp() {
     [updateUi],
   );
 
-  const handleHideOrb = useCallback(() => {
-    updateUi({ orbVisible: false });
-    if (isTauri()) {
-      void closeBotFloatWindow().catch(() => {});
-    }
-  }, [updateUi]);
-
   useEffect(() => {
     if (!isTauri()) return;
     const unlisten = listenTauriEvent<string>(TAURI_EVENTS.botFloatAction, (event) => {
@@ -232,9 +225,6 @@ export function BotFloatApp() {
         case "top_off":
           updateUi({ alwaysOnTop: false });
           break;
-        case "hide_orb":
-          handleHideOrb();
-          break;
         default:
           break;
       }
@@ -242,7 +232,7 @@ export function BotFloatApp() {
     return () => {
       void unlisten.then((fn) => fn());
     };
-  }, [toggleExpanded, updateUi, handleHideOrb]);
+  }, [toggleExpanded, updateUi]);
 
   if (!expanded) {
     return (
@@ -267,7 +257,6 @@ export function BotFloatApp() {
           alwaysOnTop={ui.alwaysOnTop}
           onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
           onCollapse={() => toggleExpanded(false)}
-          onHideOrb={handleHideOrb}
         />
       </Suspense>
     </BotFloatErrorBoundary>

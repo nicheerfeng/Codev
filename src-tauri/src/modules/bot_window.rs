@@ -56,7 +56,7 @@ impl Default for BotFloatInner {
         Self {
             orb_box_logical: DEFAULT_ORB_BOX_LOGICAL,
             expanded: false,
-            always_on_top: true,
+            always_on_top: false,
             orb_status: BotOrbStatusPayload::default(),
         }
     }
@@ -105,7 +105,7 @@ fn set_expanded_flag(app: &tauri::AppHandle, expanded: bool) {
 fn current_always_on_top(app: &tauri::AppHandle) -> bool {
     app.try_state::<BotFloatState>()
         .and_then(|s| s.inner.lock().ok().map(|v| v.always_on_top))
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 fn set_always_on_top_flag(app: &tauri::AppHandle, value: bool) {
@@ -160,6 +160,39 @@ fn monitor_tuple(monitor: &tauri::Monitor) -> (i32, i32, u32, u32, f64) {
         work.size.height,
         monitor.scale_factor(),
     )
+}
+
+fn apply_always_on_top(window: &tauri::WebviewWindow, always_on_top: bool) -> Result<(), String> {
+    window
+        .set_always_on_top(always_on_top)
+        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            let insert_after = if always_on_top {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            };
+            // SAFETY: hwnd belongs to this live WebView window and SetWindowPos is called with valid flags.
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd.0,
+                    insert_after,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 fn show_window_respecting_focus(window: &tauri::WebviewWindow, focus: bool) {
@@ -277,7 +310,7 @@ fn resize_anchored_bottom_right(
     let _ = window.set_size(LogicalSize::new(target_w_logical, target_h_logical));
     let _ = window.set_position(PhysicalPosition::new(next_x, next_y));
     apply_transparent_frameless(window, expanded);
-    let _ = window.set_always_on_top(always_on_top);
+    let _ = apply_always_on_top(window, always_on_top);
 }
 
 fn snap_to_primary_bottom_right(app: &tauri::AppHandle) {
@@ -352,7 +385,7 @@ pub async fn open_bot_float_window(
             resize_anchored_bottom_right(&window, box_size, box_size, false, is_top);
         } else {
             apply_transparent_frameless(&window, true);
-            let _ = window.set_always_on_top(is_top);
+            let _ = apply_always_on_top(&window, is_top);
         }
         show_window_respecting_focus(&window, should_focus);
         emit_visibility(&app, true);
@@ -424,7 +457,7 @@ pub async fn open_bot_float_window(
                 let next = !current_always_on_top(&handle_for_menu);
                 set_always_on_top_flag(&handle_for_menu, next);
                 if let Some(w) = handle_for_menu.get_webview_window(BOT_WINDOW_LABEL) {
-                    let _ = w.set_always_on_top(next);
+                    let _ = apply_always_on_top(&w, next);
                 }
                 let action = if next { "top_on" } else { "top_off" };
                 let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, action);
@@ -437,15 +470,11 @@ pub async fn open_bot_float_window(
             "bot-orb:open_settings" => {
                 show_main_and_emit_settings(&handle_for_menu);
             }
-            "bot-orb:hide_orb" => {
-                let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "hide_orb");
-                let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, "hide_orb");
-            }
             _ => {}
         }
     });
 
-    let _ = window.set_always_on_top(is_top);
+    let _ = apply_always_on_top(&window, is_top);
     show_window_respecting_focus(&window, should_focus);
     emit_visibility(&app, true);
     Ok(())
@@ -471,11 +500,15 @@ pub async fn set_bot_float_always_on_top(
     app: tauri::AppHandle,
     always_on_top: bool,
 ) -> Result<(), String> {
+    let changed = current_always_on_top(&app) != always_on_top;
     set_always_on_top_flag(&app, always_on_top);
     if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
-        window
-            .set_always_on_top(always_on_top)
-            .map_err(|e| e.to_string())?;
+        apply_always_on_top(&window, always_on_top)?;
+    }
+    if changed {
+        let action = if always_on_top { "top_on" } else { "top_off" };
+        let _ = app.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, action);
+        let _ = app.emit_to("main", BOT_ACTION_EVENT, action);
     }
     Ok(())
 }
@@ -541,8 +574,6 @@ pub async fn popup_bot_orb_menu(
         )
         .text("bot-orb:reset_pos", "重置位置")
         .text("bot-orb:open_settings", "Bot 管家设置…")
-        .separator()
-        .text("bot-orb:hide_orb", "隐藏悬浮入口")
         .build()
         .map_err(|e| e.to_string())?;
     window.popup_menu(&menu).map_err(|e| e.to_string())?;
@@ -621,7 +652,12 @@ pub async fn focus_session_in_main_from_bot(
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_orb_box, resolve_saved_position_in_monitors};
+    use super::{clamp_orb_box, resolve_saved_position_in_monitors, BotFloatInner};
+
+    #[test]
+    fn defaults_to_not_always_on_top() {
+        assert!(!BotFloatInner::default().always_on_top);
+    }
 
     #[test]
     fn gives_orb_box_safe_shadow_margin() {

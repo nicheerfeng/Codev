@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BubbleChatIcon from "@hugeicons/core-free-icons/BubbleChatIcon";
 import ClipboardListIcon from "@hugeicons/core-free-icons/ClipboardListIcon";
-import EyeOffIcon from "@hugeicons/core-free-icons/EyeOffIcon";
 import InboxIcon from "@hugeicons/core-free-icons/InboxIcon";
 import MinimizeScreenIcon from "@hugeicons/core-free-icons/MinimizeScreenIcon";
 import PinIcon from "@hugeicons/core-free-icons/PinIcon";
@@ -84,7 +83,6 @@ interface BotWorkspaceViewProps {
   alwaysOnTop?: boolean;
   onToggleAlwaysOnTop?: (next: boolean) => void;
   onClose?: () => void;
-  onHideOrb?: () => void;
   onOpenSettings?: () => void;
   onJumpToSession?: (sessionId: string) => void;
   onOpenFile?: (path: string) => void;
@@ -92,10 +90,9 @@ interface BotWorkspaceViewProps {
 
 export function BotWorkspaceView({
   mode,
-  alwaysOnTop = true,
+  alwaysOnTop = false,
   onToggleAlwaysOnTop,
   onClose,
-  onHideOrb,
   onOpenSettings,
   onJumpToSession,
   onOpenFile,
@@ -307,18 +304,6 @@ export function BotWorkspaceView({
               onClick={onClose}
             >
               <HugeiconsIcon icon={MinimizeScreenIcon} size={14} />
-            </Button>
-          )}
-          {onHideOrb && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="隐藏悬浮入口"
-              title="隐藏悬浮入口"
-              className="text-muted-foreground"
-              onClick={onHideOrb}
-            >
-              <HugeiconsIcon icon={EyeOffIcon} size={14} />
             </Button>
           )}
         </div>

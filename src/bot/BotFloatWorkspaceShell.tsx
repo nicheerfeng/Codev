@@ -7,6 +7,7 @@ import {
   disconnectDesktop,
   subscribeBotStorageSync,
   useAgentStore,
+  useBotStore,
 } from "@/modules/agent";
 import { ThemeProvider } from "@/modules/theme";
 import {
@@ -20,14 +21,12 @@ export interface BotFloatWorkspaceShellProps {
   alwaysOnTop: boolean;
   onToggleAlwaysOnTop: (next: boolean) => void;
   onCollapse: () => void;
-  onHideOrb: () => void;
 }
 
 export default function BotFloatWorkspaceShell({
   alwaysOnTop,
   onToggleAlwaysOnTop,
   onCollapse,
-  onHideOrb,
 }: BotFloatWorkspaceShellProps) {
   useEffect(() => {
     const unsub = subscribeBotStorageSync();
@@ -40,6 +39,10 @@ export default function BotFloatWorkspaceShell({
     };
   }, []);
 
+  useEffect(() => {
+    useBotStore.getState().hydrateUiFromStorage();
+  }, [alwaysOnTop]);
+
   return (
     <ThemeProvider manageWindowMaterial={false}>
       <TooltipProvider>
@@ -49,7 +52,6 @@ export default function BotFloatWorkspaceShell({
             alwaysOnTop={alwaysOnTop}
             onToggleAlwaysOnTop={onToggleAlwaysOnTop}
             onClose={onCollapse}
-            onHideOrb={onHideOrb}
             onOpenSettings={() => {
               if (isTauri()) void openBotSettingsInMain().catch(() => {});
             }}
