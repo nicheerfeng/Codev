@@ -84,6 +84,8 @@ impl Host {
                 };
                 let acp = runtime.acp_state().ok_or("非 ACP 运行时")?;
                 let request_id = format!("fs-write:{}", new_id());
+                let fs_title = format!("写入工作区文件：{rel}");
+                let fs_preview = preview.clone();
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 lock(&acp.fs_approvals).insert(request_id.clone(), tx);
                 self.update(id, Some(&runtime.instance), |v| {
@@ -91,7 +93,7 @@ impl Host {
                     v.pending_requests.push(PendingRequest {
                         id: request_id.clone(),
                         kind: "permission".into(),
-                        title: format!("写入工作区文件：{rel}"),
+                        title: fs_title.clone(),
                         message: preview,
                         options: vec![
                             json!({"optionId":"allow_once","name":"允许本次写入","kind":"allow_once"}),
@@ -101,6 +103,17 @@ impl Host {
                         default_value: "reject".into(),
                     });
                 });
+                self.project_permission_to_inbox(
+                    id,
+                    &request_id,
+                    &fs_title,
+                    &fs_preview,
+                    Some(vec![
+                        "允许本次写入".into(),
+                        "本会话允许自动写入".into(),
+                        "拒绝写入".into(),
+                    ]),
+                );
                 let approved = rx.await.unwrap_or(false);
                 self.update(id, Some(&runtime.instance), |v| {
                     v.pending_requests.retain(|p| p.id != request_id);

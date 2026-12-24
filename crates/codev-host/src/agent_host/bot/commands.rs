@@ -132,11 +132,18 @@ impl Host {
                     bot::upsert_actor(conn, &next)?;
                     Ok(next)
                 })?;
-                let _ = self.ensure_bot_home_files(&actor);
-                let _ = self.pin_session(&session_id, Some(true));
-                let _ = self
+                if let Err(err) = self.ensure_bot_home_files(&actor).await {
+                    log::warn!("[agent_host] bot.bind ensure_bot_home_files failed: {err}");
+                }
+                if let Err(err) = self.pin_session(&session_id, Some(true)) {
+                    log::warn!("[agent_host] bot.bind pin_session failed: {err}");
+                }
+                if let Err(err) = self
                     .rename_session(&session_id, &actor.display_name, None, false)
-                    .await;
+                    .await
+                {
+                    log::warn!("[agent_host] bot.bind rename_session failed: {err}");
+                }
                 self.emit_bot_changed();
                 Ok(json!(actor))
             }
@@ -264,11 +271,18 @@ impl Host {
                     bot::upsert_actor(conn, &next)?;
                     Ok(next)
                 })?;
-                let _ = self.ensure_bot_home_files(&updated);
-                let _ = self.pin_session(&new_session_id, Some(true));
-                let _ = self
+                if let Err(err) = self.ensure_bot_home_files(&updated).await {
+                    log::warn!("[agent_host] bot.rotate ensure_bot_home_files failed: {err}");
+                }
+                if let Err(err) = self.pin_session(&new_session_id, Some(true)) {
+                    log::warn!("[agent_host] bot.rotate pin_session failed: {err}");
+                }
+                if let Err(err) = self
                     .rename_session(&new_session_id, &updated.display_name, None, false)
-                    .await;
+                    .await
+                {
+                    log::warn!("[agent_host] bot.rotate rename_session failed: {err}");
+                }
                 self.emit_bot_changed();
                 Ok(json!(updated))
             }
@@ -279,7 +293,7 @@ impl Host {
                     .into_iter()
                     .find(|a| a.id == actor_id)
                     .ok_or("Bot 不存在")?;
-                let (soul, memory) = self.ensure_bot_home_files(&actor)?;
+                let (soul, memory) = self.ensure_bot_home_files(&actor).await?;
                 Ok(json!({
                     "homeDir": actor.home_dir,
                     "soulPath": crate::agent_host::metadata::display_path(&soul),
@@ -307,10 +321,11 @@ impl Host {
                 }
                 let actors = self.list_bot_actors()?;
                 let fanout_id = format!("fanout-{}", new_id());
-                let mut results = Vec::new();
-                for target_id in target_ids {
+                let mut results: Vec<Option<Value>> = vec![None; target_ids.len()];
+                let mut pending_tasks = Vec::new();
+                for (idx, target_id) in target_ids.into_iter().enumerate() {
                     let Some(actor) = actors.iter().find(|a| a.id == target_id) else {
-                        results.push(json!({
+                        results[idx] = Some(json!({
                             "actorId": target_id,
                             "accepted": false,
                             "error": "Bot 未绑定",
@@ -318,7 +333,7 @@ impl Host {
                         continue;
                     };
                     if !self.bot.check_cooldown("human", &actor.id) {
-                        results.push(json!({
+                        results[idx] = Some(json!({
                             "actorId": actor.id,
                             "sessionId": actor.active_session_id,
                             "displayName": actor.display_name,
@@ -335,38 +350,43 @@ impl Host {
                     let wrapped = format!(
                         "{prompt_text}\n\n<codev-bot-turn reply-to=\"human\" peer-cascade=\"false\" terminal=\"true\">请直接回答人类当前问题，禁止在本回合再互相 @ 唤醒其他 Bot。</codev-bot-turn>"
                     );
-                    let send_res = self
-                        .dispatch(
-                            principal,
-                            Command {
-                                request_id: format!("bot-fanout-{}", new_id()),
-                                operation: "session.prompt".into(),
-                                session_id: Some(actor.active_session_id.clone()),
-                                instance_id: None,
-                                payload: json!({ "text": wrapped }),
-                            },
-                        )
-                        .await;
-                    match send_res {
-                        Ok(_) => results.push(json!({
-                            "actorId": actor.id,
-                            "sessionId": actor.active_session_id,
-                            "displayName": actor.display_name,
-                            "avatar": actor.avatar,
-                            "baselineMsgCount": baseline_count,
-                            "accepted": true,
-                        })),
-                        Err(err) => results.push(json!({
-                            "actorId": actor.id,
-                            "sessionId": actor.active_session_id,
-                            "displayName": actor.display_name,
-                            "avatar": actor.avatar,
-                            "baselineMsgCount": baseline_count,
-                            "accepted": false,
-                            "error": err,
-                        })),
-                    }
+                    let actor_clone = actor.clone();
+                    let host = Arc::clone(self);
+                    let req = Command {
+                        request_id: format!("bot-fanout-{}", new_id()),
+                        operation: "session.prompt".into(),
+                        session_id: Some(actor.active_session_id.clone()),
+                        instance_id: None,
+                        payload: json!({ "text": wrapped }),
+                    };
+                    pending_tasks.push(async move {
+                        let send_res = host.dispatch(principal, req).await;
+                        let item = match send_res {
+                            Ok(_) => json!({
+                                "actorId": actor_clone.id,
+                                "sessionId": actor_clone.active_session_id,
+                                "displayName": actor_clone.display_name,
+                                "avatar": actor_clone.avatar,
+                                "baselineMsgCount": baseline_count,
+                                "accepted": true,
+                            }),
+                            Err(err) => json!({
+                                "actorId": actor_clone.id,
+                                "sessionId": actor_clone.active_session_id,
+                                "displayName": actor_clone.display_name,
+                                "avatar": actor_clone.avatar,
+                                "baselineMsgCount": baseline_count,
+                                "accepted": false,
+                                "error": err,
+                            }),
+                        };
+                        (idx, item)
+                    });
                 }
+                for (idx, item) in futures_util::future::join_all(pending_tasks).await {
+                    results[idx] = Some(item);
+                }
+                let results: Vec<Value> = results.into_iter().flatten().collect();
                 Ok(json!({
                     "fanoutId": fanout_id,
                     "text": prompt_text,
@@ -516,14 +536,29 @@ impl Host {
                 if let (Some(session_id), Some(req_id)) =
                     (resolved.session_id.as_deref(), resolved.request_id.as_deref())
                 {
-                    let approved = !answer.contains("拒绝") && !answer.eq_ignore_ascii_case("deny");
-                    let opt = if approved { "allow_once" } else { "reject_once" };
-                    let _ = self
-                        .adapter_respond_pending(
-                            session_id,
-                            &json!({ "id": req_id, "optionId": opt, "confirmed": approved }),
-                        )
-                        .await;
+                    let pending = self
+                        .view(session_id)
+                        .ok()
+                        .and_then(|v| v.pending_requests.into_iter().find(|p| p.id == req_id));
+                    let respond_payload = if let Some(pending) = pending.as_ref() {
+                        super::build_pending_answer_payload(pending, req_id, &answer)
+                    } else {
+                        let approved = !answer.contains("拒绝")
+                            && !answer.contains("取消")
+                            && !answer.eq_ignore_ascii_case("deny")
+                            && !answer.eq_ignore_ascii_case("reject")
+                            && !answer.eq_ignore_ascii_case("cancel");
+                        let opt = if approved { "allow_once" } else { "reject_once" };
+                        json!({ "id": req_id, "optionId": opt, "confirmed": approved })
+                    };
+                    if let Err(err) = self
+                        .adapter_respond_pending(session_id, &respond_payload)
+                        .await
+                    {
+                        log::warn!(
+                            "[agent_host] bot.inbox.answer forward failed ({session_id}/{req_id}): {err}"
+                        );
+                    }
                 } else if resolved.kind == "decision" {
                     if let Some(session_id) = resolved.session_id.as_deref() {
                         let _ = self

@@ -1,11 +1,9 @@
 import { useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { BotAvatar } from "./BotAvatar";
-import {
-  BotBlackboardPanel,
-  BotChatPanel,
-  BotInboxPanel,
-} from "./BotPanels";
+import { BotBlackboardPanel } from "./BotBlackboardPanel";
+import { BotChatPanel } from "./BotChatPanel";
+import { BotInboxPanel } from "./BotInboxPanel";
 import {
   CHIEF_BOT_ID,
   countNeedsYou,

@@ -113,8 +113,8 @@ pub(super) fn default_home_dir(app_data_dir: &Path, role: &str, workspace_cwd: &
     }
 }
 
-fn read_bounded_utf8(path: &Path, max_bytes: usize) -> String {
-    let Ok(raw) = std::fs::read_to_string(path) else {
+async fn read_bounded_utf8(path: &Path, max_bytes: usize) -> String {
+    let Ok(raw) = tokio::fs::read_to_string(path).await else {
         return String::new();
     };
     if raw.len() <= max_bytes {
@@ -184,27 +184,33 @@ impl Host {
         });
     }
 
-    pub(super) fn ensure_bot_home_files(&self, actor: &BotActorRow) -> Result<(PathBuf, PathBuf), String> {
+    pub(super) async fn ensure_bot_home_files(&self, actor: &BotActorRow) -> Result<(PathBuf, PathBuf), String> {
+        let cfg = self.bot_config();
         let home = PathBuf::from(&actor.home_dir);
-        std::fs::create_dir_all(home.join("memory")).map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(home.join("memory"))
+            .await
+            .map_err(|e| e.to_string())?;
         let soul_path = home.join("SOUL.md");
         let memory_path = home.join("MEMORY.md");
-        if !soul_path.exists() {
-            let cfg = self.bot_config();
+        if !tokio::fs::try_exists(&soul_path).await.unwrap_or(false) {
             let tpl = if actor.role == "chief" {
                 cfg.chief_soul_template
             } else {
                 cfg.project_soul_template
                     .replace("<项目名称>-bot", &actor.display_name)
             };
-            std::fs::write(&soul_path, tpl).map_err(|e| e.to_string())?;
+            tokio::fs::write(&soul_path, tpl)
+                .await
+                .map_err(|e| e.to_string())?;
         }
-        if !memory_path.exists() {
+        if !tokio::fs::try_exists(&memory_path).await.unwrap_or(false) {
             let init_memory = format!(
                 "# MEMORY.md — {}\n\n- 长期记忆索引（控制在 8 KB 内，专题细节放入 `memory/` 子目录）。\n",
                 actor.display_name
             );
-            std::fs::write(&memory_path, init_memory).map_err(|e| e.to_string())?;
+            tokio::fs::write(&memory_path, init_memory)
+                .await
+                .map_err(|e| e.to_string())?;
         }
         Ok((soul_path, memory_path))
     }
@@ -243,6 +249,7 @@ impl Host {
         request_id: &str,
         title: &str,
         summary: &str,
+        options: Option<Vec<String>>,
     ) {
         if !self.bot_config().enabled {
             return;
@@ -264,7 +271,9 @@ impl Host {
                 title.to_string()
             },
             summary: summary.chars().take(600).collect(),
-            options_json: Some(json!(["批准一次", "拒绝"]).to_string()),
+            options_json: options
+                .filter(|v| !v.is_empty())
+                .and_then(|v| serde_json::to_string(&v).ok()),
             status: "open".into(),
             answer: None,
             created_at: now_ms() as i64,
@@ -314,11 +323,11 @@ impl Host {
             return Ok(());
         }
 
-        let (soul_path, memory_path) = self.ensure_bot_home_files(&actor)?;
+        let (soul_path, memory_path) = self.ensure_bot_home_files(&actor).await?;
         let skill_path = builtin_skill::ensure_skill_file(&self.directory, "codev-bot", GUIDE).await?;
         let exe = builtin_skill::current_exe_display()?;
-        let soul = read_bounded_utf8(&soul_path, MAX_SOUL_BYTES);
-        let memory = read_bounded_utf8(&memory_path, MAX_MEMORY_BYTES);
+        let soul = read_bounded_utf8(&soul_path, MAX_SOUL_BYTES).await;
+        let memory = read_bounded_utf8(&memory_path, MAX_MEMORY_BYTES).await;
         let board_lines: Vec<String> = self
             .app_db
             .with_conn(|conn| bot::list_blackboard(conn, 8))
@@ -334,7 +343,7 @@ impl Host {
             "项目 Bot（project · 白板仅可追加与标记本人误写）"
         };
         let mut block = format!(
-            "\n\n<codev-bot role=\"{}\" actor=\"{}\" epoch=\"{}\">\n身份：{}（{}）\nCLI：\"{exe}\" bot help（技能：{}\nHome：{}\n{}\n",
+            "\n\n<codev-bot role=\"{}\" actor=\"{}\" epoch=\"{}\">\n身份：{}（{}）\nCLI：\"{exe}\" bot help（技能：{}）\nHome：{}\n{}\n",
             actor.role,
             actor.id,
             actor.rotation_epoch,
@@ -382,6 +391,109 @@ pub(super) fn inbox_row_to_json(row: FreedomInboxRow) -> Value {
     })
 }
 
+pub(super) fn extract_inbox_options(raw_options: &[Value]) -> Option<Vec<String>> {
+    let items: Vec<String> = raw_options
+        .iter()
+        .filter_map(|v| {
+            if let Some(s) = v.as_str() {
+                let t = s.trim();
+                (!t.is_empty()).then(|| t.to_string())
+            } else if let Some(obj) = v.as_object() {
+                ["name", "label", "optionId", "value"]
+                    .iter()
+                    .find_map(|k| obj.get(*k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()))
+                    .map(str::to_string)
+            } else {
+                None
+            }
+        })
+        .collect();
+    (!items.is_empty()).then_some(items)
+}
+
+pub(super) fn build_pending_answer_payload(
+    pending: &super::protocol::PendingRequest,
+    req_id: &str,
+    answer: &str,
+) -> Value {
+    let trimmed = answer.trim();
+    let rejected = trimmed.contains("拒绝")
+        || trimmed.contains("取消")
+        || trimmed.eq_ignore_ascii_case("deny")
+        || trimmed.eq_ignore_ascii_case("reject")
+        || trimmed.eq_ignore_ascii_case("cancel");
+    let approved = !rejected;
+
+    if matches!(pending.kind.as_str(), "select" | "confirm" | "input" | "editor") {
+        if pending.kind == "confirm" {
+            return json!({
+                "id": req_id,
+                "confirmed": approved,
+                "cancelled": false,
+            });
+        }
+        let matched = pending.options.iter().find_map(|opt| {
+            if let Some(s) = opt.as_str() {
+                (s.trim() == trimmed).then(|| json!(s))
+            } else if let Some(obj) = opt.as_object() {
+                let matches = ["label", "name", "value"].iter().any(|k| {
+                    obj.get(*k)
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| s.trim() == trimmed)
+                });
+                matches.then(|| {
+                    obj.get("value")
+                        .cloned()
+                        .or_else(|| obj.get("label").cloned())
+                        .or_else(|| obj.get("name").cloned())
+                        .unwrap_or_else(|| json!(trimmed))
+                })
+            } else {
+                None
+            }
+        });
+        if matched.is_none() && rejected {
+            return json!({ "id": req_id, "cancelled": true });
+        }
+        return json!({
+            "id": req_id,
+            "value": matched.unwrap_or_else(|| json!(trimmed)),
+            "cancelled": false,
+        });
+    }
+
+    let exact_option = pending.options.iter().find_map(|opt| {
+        let obj = opt.as_object()?;
+        let opt_id = obj.get("optionId").and_then(Value::as_str)?;
+        let name = obj.get("name").and_then(Value::as_str).unwrap_or("");
+        (opt_id == trimmed || name.trim() == trimmed).then(|| opt_id.to_string())
+    });
+    let kind_option = || {
+        let candidates: &[&str] = if approved {
+            &["allow_once", "allow_always"]
+        } else {
+            &["reject_once", "reject_always"]
+        };
+        candidates.iter().find_map(|want| {
+            pending.options.iter().find_map(|opt| {
+                let obj = opt.as_object()?;
+                (obj.get("kind").and_then(Value::as_str) == Some(*want))
+                    .then(|| obj.get("optionId").and_then(Value::as_str))
+                    .flatten()
+                    .map(str::to_string)
+            })
+        })
+    };
+    let option_id = exact_option
+        .or_else(kind_option)
+        .unwrap_or_else(|| if approved { "allow_once" } else { "reject_once" }.into());
+    json!({
+        "id": req_id,
+        "optionId": option_id,
+        "confirmed": approved,
+    })
+}
+
 pub(super) fn make_blackboard_row(
     author_actor_id: String,
     author_name: String,
@@ -402,5 +514,130 @@ pub(super) fn make_blackboard_row(
         resolved_by: None,
         created_at: ts,
         updated_at: ts,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_pending_answer_payload, extract_inbox_options, read_bounded_utf8};
+    use crate::agent_host::protocol::PendingRequest;
+    use serde_json::json;
+
+    #[test]
+    fn extracts_inbox_options_from_strings_and_objects() {
+        let opts = vec![
+            json!("  Alpha  "),
+            json!({ "name": "允许本次写入", "optionId": "allow_once" }),
+            json!({ "label": "Prod", "value": "prod" }),
+            json!({ "optionId": "custom_id" }),
+            json!({ "value": "val_only" }),
+            json!("   "),
+        ];
+        assert_eq!(
+            extract_inbox_options(&opts),
+            Some(vec![
+                "Alpha".into(),
+                "允许本次写入".into(),
+                "Prod".into(),
+                "custom_id".into(),
+                "val_only".into(),
+            ])
+        );
+        assert_eq!(extract_inbox_options(&[]), None);
+    }
+
+    #[test]
+    fn builds_acp_and_fs_write_answer_payloads() {
+        let acp_pending = PendingRequest {
+            id: "perm-1".into(),
+            kind: "permission".into(),
+            title: "Run command".into(),
+            message: String::new(),
+            options: vec![
+                json!({ "optionId": "custom-allow", "name": "Allow once", "kind": "allow_once" }),
+                json!({ "optionId": "custom-deny", "name": "Deny", "kind": "reject_once" }),
+            ],
+            default_value: String::new(),
+        };
+        let allow_by_kind = build_pending_answer_payload(&acp_pending, "perm-1", "批准一次");
+        assert_eq!(allow_by_kind["optionId"], "custom-allow");
+        assert_eq!(allow_by_kind["confirmed"], true);
+
+        let deny_by_kind = build_pending_answer_payload(&acp_pending, "perm-1", "拒绝");
+        assert_eq!(deny_by_kind["optionId"], "custom-deny");
+        assert_eq!(deny_by_kind["confirmed"], false);
+
+        let fs_pending = PendingRequest {
+            id: "fs-write:1".into(),
+            kind: "permission".into(),
+            title: "写入工作区文件".into(),
+            message: String::new(),
+            options: vec![
+                json!({ "optionId": "allow_once", "name": "允许本次写入", "kind": "allow_once" }),
+                json!({ "optionId": "allow_session", "name": "本会话允许自动写入", "kind": "allow_always" }),
+                json!({ "optionId": "reject", "name": "拒绝写入", "kind": "reject_once" }),
+            ],
+            default_value: "reject".into(),
+        };
+        let session_allow = build_pending_answer_payload(&fs_pending, "fs-write:1", "本会话允许自动写入");
+        assert_eq!(session_allow["optionId"], "allow_session");
+        let fs_reject = build_pending_answer_payload(&fs_pending, "fs-write:1", "拒绝写入");
+        assert_eq!(fs_reject["optionId"], "reject");
+        assert_eq!(fs_reject["confirmed"], false);
+    }
+
+    #[test]
+    fn builds_pi_confirm_and_select_answer_payloads() {
+        let confirm = PendingRequest {
+            id: "ui-1".into(),
+            kind: "confirm".into(),
+            title: "Continue?".into(),
+            message: String::new(),
+            options: vec![],
+            default_value: String::new(),
+        };
+        assert_eq!(
+            build_pending_answer_payload(&confirm, "ui-1", "批准一次"),
+            json!({ "id": "ui-1", "confirmed": true, "cancelled": false })
+        );
+        assert_eq!(
+            build_pending_answer_payload(&confirm, "ui-1", "拒绝"),
+            json!({ "id": "ui-1", "confirmed": false, "cancelled": false })
+        );
+
+        let select = PendingRequest {
+            id: "ui-2".into(),
+            kind: "select".into(),
+            title: "Pick env".into(),
+            message: String::new(),
+            options: vec![
+                json!({ "label": "生产环境", "value": "prod" }),
+                json!("staging"),
+            ],
+            default_value: String::new(),
+        };
+        assert_eq!(
+            build_pending_answer_payload(&select, "ui-2", "生产环境"),
+            json!({ "id": "ui-2", "value": "prod", "cancelled": false })
+        );
+        assert_eq!(
+            build_pending_answer_payload(&select, "ui-2", "取消"),
+            json!({ "id": "ui-2", "cancelled": true })
+        );
+    }
+
+    #[tokio::test]
+    async fn read_bounded_utf8_truncates_on_char_boundary() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("memory.md");
+        tokio::fs::write(&file, "你好世界ABC")
+            .await
+            .expect("write");
+        let truncated = read_bounded_utf8(&file, 7).await;
+        assert!(truncated.starts_with("你好"));
+        assert!(truncated.contains("已截断"));
+        assert!(!truncated.contains("世界"));
+        assert_eq!(read_bounded_utf8(&file, 100).await, "你好世界ABC");
+        assert_eq!(read_bounded_utf8(&dir.path().join("missing.md"), 10).await, "");
     }
 }

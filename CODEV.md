@@ -17,7 +17,7 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 
 - **`crates/codev-db`**：统一的 SQLite 连接管理与版本化迁移底座（`codev.sqlite3`，桌面与 Host 共用）。
 - **`crates/codev-host`**：共享宿主与远程服务核心（`Arc<Host>`），包含：
-  - **已统一单一实现**：`agent_host`（会话、驱动抽象 `HarnessDriver`、原生协议桥、请求去重、审批、历史发现、Tailscale/设备认证与 Axum 服务）、`vcs`、`forge`、`pty`（共享会话、输出和尺寸控制）、`proc`（含 Windows Job Object）；同时提供无头独立服务 `codev-server` 与契约导出工具 `export-contracts`。
+  - **已统一单一实现**：`agent_host`（会话、驱动抽象 `HarnessDriver`、原生协议桥、请求去重、审批、历史发现、Bot 管家控制面 `agent_host/bot`、Tailscale/设备认证与 Axum 服务）、`vcs`、`forge`、`pty`（共享会话、输出和尺寸控制）、`proc`（含 Windows Job Object）；同时提供无头独立服务 `codev-server` 与契约导出工具 `export-contracts`。
   - **Host/远端侧核心实现**：`fs`（含 `text_codec` 与带乐观锁的 `FsService`）、`workspace`（`WorkspaceRegistry`）、`app_db`（`HostAppDb`）。
 - **`src-tauri`**：桌面原生壳与本机直通模块。承载 Tauri 窗口/托盘/毛玻璃材质、原生拖放、OS 剪贴板、子 WebView（`web.rs`）、语音（`voice.rs`）、原地热更新（`updater/`）、`agent_host` 薄桥接层，**以及当前仍独立维护的桌面端 `fs` / `workspace` / `app_db` 本机实现**。
 
@@ -66,7 +66,7 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
   - `platform/`：宿主能力探测（Desktop vs Web）与状态分层。
   - 其余共享层：`file-icons`（懒加载图标包）、`language`、`overlay-lock`、`shortcuts`、`terminal-panes`、`text-search`、`ui-primitives`、`web-url`、`workspace-org`。
 - **`src/modules/`**：按业务域拆分的独立模块。
-  - `agent`：统一 Agent 工作区、多视口（最多 6 格）、输入区、代理与远程设置、版本探测与一键升级。
+  - `agent`：统一 Agent 工作区、多视口（最多 6 格）、输入区、Bot 管家工作台与设置面板（桌面收口到独立轻量化透明悬浮入口 `bot.html` / `bot-float`）、代理与远程设置、版本探测与一键升级。
   - `explorer`、`editor`、`markdown`、`html`、`reader`、`tabs`、`workspace`、`spaces`：多根文件树、双阅读器、代码编辑、大文本/Parquet 预览与远程目录选择器。
   - `terminal`：普通终端、多视口分屏、Shell 集成与搜索。
   - `vcs`、`forge`：工作区 Git（状态/Diff/提交图/Worktree/Doctor）与 GitHub 收件箱。

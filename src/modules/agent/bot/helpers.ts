@@ -205,6 +205,17 @@ export function computeBotMood(
   return "idle";
 }
 
+export function formatShortTime(ts: number): string {
+  try {
+    return new Date(ts).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
 export function sortSessionsWithBotsPinned<
   T extends { id: string; pinned: boolean; updatedAt: number },
 >(

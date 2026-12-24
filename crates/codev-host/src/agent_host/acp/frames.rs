@@ -414,6 +414,13 @@ impl Host {
                         .map(|v| serde_json::to_string_pretty(v).unwrap_or_default())
                         .unwrap_or_default()
                 };
+                let raw_options = params
+                    .get("options")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let inbox_options = super::super::bot::extract_inbox_options(&raw_options)
+                    .or_else(|| Some(vec!["批准一次".into(), "拒绝".into()]));
                 self.update(id, Some(&runtime.instance), |v| {
                     v.capabilities.supports_permission = true;
                     v.pending_requests.push(PendingRequest {
@@ -421,15 +428,17 @@ impl Host {
                         kind: "permission".into(),
                         title: inbox_title.clone(),
                         message: inbox_message.clone(),
-                        options: params
-                            .get("options")
-                            .and_then(Value::as_array)
-                            .cloned()
-                            .unwrap_or_default(),
+                        options: raw_options,
                         default_value: String::new(),
                     });
                 });
-                self.project_permission_to_inbox(id, &inbox_key, &inbox_title, &inbox_message);
+                self.project_permission_to_inbox(
+                    id,
+                    &inbox_key,
+                    &inbox_title,
+                    &inbox_message,
+                    inbox_options,
+                );
             }
             "fs/read_text_file" | "fs/write_text_file" => {
                 let Some(request_id) = frame.get("id").cloned() else {

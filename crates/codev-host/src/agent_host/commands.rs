@@ -554,6 +554,9 @@ impl Host {
                             .get("value")
                             .and_then(Value::as_bool)
                             .unwrap_or(!current);
+                        if next && self.is_bound_bot_session(id) {
+                            return Err("该线程已绑定为 Bot 管家，请先解绑后再归档".into());
+                        }
                         self.archive_session(id, next)?
                     }
                 };
@@ -561,6 +564,9 @@ impl Host {
             }
             "session.discard_empty" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                if self.is_bound_bot_session(id) {
+                    return Err("该线程已绑定为 Bot 管家，不能作为空会话清理".into());
+                }
                 let view = self.view(id)?;
                 if view.busy() {
                     return Err("运行中的会话不能清理".into());

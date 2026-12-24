@@ -363,6 +363,7 @@ impl Host {
             .is_ok_and(|view| super::driver::driver_for(&view.binding.harness_id).is_managed_pi());
         let mut finished = false;
         let mut title_changed = false;
+        let mut pi_inbox_req: Option<(String, String, String, Option<Vec<String>>)> = None;
         self.update(id, Some(&runtime.instance), |v| {
             if matches!(
                 kind.as_str(),
@@ -637,16 +638,30 @@ impl Host {
                 let method = text(&frame, "method");
                 if matches!(method.as_str(), "select" | "confirm" | "input" | "editor") {
                     if !v.pending_requests.iter().any(|p| p.id == request_id) {
+                        let title = text(&frame, "title");
+                        let message = text(&frame, "message");
+                        let options = frame
+                            .get("options")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        let inbox_opts = match method.as_str() {
+                            "confirm" => Some(vec!["批准一次".into(), "拒绝".into()]),
+                            "select" => super::bot::extract_inbox_options(&options),
+                            _ => None,
+                        };
+                        pi_inbox_req = Some((
+                            request_id.clone(),
+                            title.clone(),
+                            message.clone(),
+                            inbox_opts,
+                        ));
                         v.pending_requests.push(PendingRequest {
                             id: request_id,
                             kind: method,
-                            title: text(&frame, "title"),
-                            message: text(&frame, "message"),
-                            options: frame
-                                .get("options")
-                                .and_then(Value::as_array)
-                                .cloned()
-                                .unwrap_or_default(),
+                            title,
+                            message,
+                            options,
                             default_value: frame
                                 .get("prefill")
                                 .or_else(|| frame.get("text"))
@@ -829,6 +844,9 @@ impl Host {
             _ => {}
         }
         });
+        if let Some((req_id, title, msg, opts)) = pi_inbox_req {
+            self.project_permission_to_inbox(id, &req_id, &title, &msg, opts);
+        }
         if title_changed {
             let _ = self.persist(id);
         }
