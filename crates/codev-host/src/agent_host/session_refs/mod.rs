@@ -317,6 +317,7 @@ pub(super) async fn bind_local(host: Arc<Host>) -> Result<(), String> {
     tokio::spawn(async move {
         let service = routes()
             .merge(super::orchestration::routes())
+            .merge(super::bot::routes())
             .with_state(host.clone())
             .into_make_service_with_connect_info::<SocketAddr>();
         let _ = axum::serve(listener, service)

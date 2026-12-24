@@ -149,8 +149,10 @@ export function BotSettingsPanel({
       .catch(() => toast.error("复制失败"));
   };
 
-  const isCustomMedia = !isBuiltinAppearance(botConfig.appearanceId) &&
-    appearancePacks.some((p) => p.id === botConfig.appearanceId);
+  const activePack = isBuiltinAppearance(botConfig.appearanceId)
+    ? undefined
+    : appearancePacks.find((p) => p.id === botConfig.appearanceId);
+  const isSpritePet = activePack?.kind === "sprite";
   const activeEntrySize = effectiveEntrySize(
     botConfig.appearanceId,
     botConfig.orbSize,
@@ -212,7 +214,7 @@ export function BotSettingsPanel({
 
         <SettingRow
           title="Bot 外观"
-          description="支持极简图标、透明图片/GIF，或导入 Codex Pets 桌宠包（pet.json + 精灵图）。"
+          description="上传图片自动居中裁切为圆形按钮；桌宠包校验 pet.json 与透明精灵图网格（兼容 Codex Pets v1/v2）。"
           control={
             isTauri() ? (
               <div className="flex shrink-0 items-center gap-1.5">
@@ -394,29 +396,35 @@ export function BotSettingsPanel({
             <SettingCard>
               <SettingRow
                 htmlFor="bot-size-range"
-                title={isCustomMedia ? "桌宠 / 图片尺寸" : "极简图标尺寸"}
+                title={isSpritePet ? "桌宠精灵尺寸" : "圆形按钮尺寸"}
                 control={
                   <div className="flex items-center gap-2">
                     <input
                       id="bot-size-range"
                       type="range"
-                      min={isCustomMedia ? 32 : 26}
-                      max={isCustomMedia ? 72 : 36}
+                      min={isSpritePet ? 36 : 26}
+                      max={isSpritePet ? 64 : 44}
                       step={1}
-                      value={isCustomMedia ? botConfig.petSize : botConfig.orbSize}
+                      value={isSpritePet ? botConfig.petSize : botConfig.orbSize}
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         updateBotConfig(
-                          isCustomMedia ? { petSize: val } : { orbSize: val },
+                          isSpritePet ? { petSize: val } : { orbSize: val },
                         );
                         if (isTauri()) {
-                          void setBotFloatOrbSize(val).catch(() => {});
+                          void setBotFloatOrbSize(
+                            isSpritePet
+                              ? val
+                              : activePack?.kind === "image"
+                                ? Math.max(32, val)
+                                : val,
+                          ).catch(() => {});
                         }
                       }}
                       className="w-28 accent-primary"
                     />
                     <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
-                      {isCustomMedia ? botConfig.petSize : botConfig.orbSize}px
+                      {isSpritePet ? botConfig.petSize : botConfig.orbSize}px
                     </span>
                   </div>
                 }

@@ -3,13 +3,17 @@ import {
   CHIEF_BOT_ID,
   computeBotMood,
   defaultBotHomeDir,
-  migrateLegacySeedInbox,
   parseBotMentions,
   sortSessionsWithBotsPinned,
   useBotPrototypeStore,
 } from "./store";
-import { resolveSpriteCol, resolveSpriteRow } from "./appearance";
+import {
+  effectiveEntrySize,
+  resolveSpriteCol,
+  resolveSpriteRow,
+} from "./appearance";
 import type { SessionSummary, Workspace } from "../types";
+import type { BotBinding } from "./types";
 
 const wsAlpha: Workspace = {
   id: "ws-alpha",
@@ -18,12 +22,22 @@ const wsAlpha: Workspace = {
   manual: true,
 };
 
-const wsBeta: Workspace = {
-  id: "ws-beta",
-  cwd: "/home/dev/beta",
-  title: "Beta",
-  manual: true,
-};
+function makeBot(overrides: Partial<BotBinding>): BotBinding {
+  return {
+    id: "bot:ws-alpha",
+    role: "project",
+    workspaceId: wsAlpha.id,
+    sessionId: "s-a",
+    displayName: "Alpha-bot",
+    customName: false,
+    avatar: "beacon",
+    homeDir: "D:\\proj\\alpha\\.agents\\.codev\\bot",
+    rotationEpoch: 1,
+    boundAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
 
 function makeSession(
   id: string,
@@ -46,9 +60,16 @@ function makeSession(
   };
 }
 
-describe("bot prototype store", () => {
+describe("bot steward store & helpers", () => {
   beforeEach(() => {
-    useBotPrototypeStore.getState().resetPrototype();
+    useBotPrototypeStore.setState({
+      hydrated: false,
+      bots: {},
+      blackboard: [],
+      inbox: [],
+      fanoutRuns: [],
+      pendingActions: [],
+    });
   });
 
   it("uses .agents/.codev/bot for project bots and appData path for chief", () => {
@@ -61,121 +82,102 @@ describe("bot prototype store", () => {
     );
   });
 
-  it("enforces 1:1 project bot binding with rotation epoch increment", () => {
-    const store = useBotPrototypeStore.getState();
-    const first = store.bindProjectBot({
-      workspaceId: wsAlpha.id,
-      workspaceTitle: wsAlpha.title,
-      workspaceCwd: wsAlpha.cwd,
-      sessionId: "s-1",
+  it("applies host snapshot for actors, blackboard, inbox, and config", () => {
+    useBotPrototypeStore.getState().applyHostSnapshot({
+      config: { enabled: true, runtimeProtocolNote: "<codev-bot/>" },
+      actors: [
+        {
+          id: CHIEF_BOT_ID,
+          role: "chief",
+          workspaceId: "chat",
+          activeSessionId: "s-chief",
+          displayName: "总管家",
+          customName: false,
+          avatar: "orbit",
+          homeDir: "<appData>/bots/chief",
+          rotationEpoch: 2,
+          createdAt: 10,
+          updatedAt: 20,
+        },
+      ],
+      blackboard: [
+        {
+          id: "bb-1",
+          authorActorId: CHIEF_BOT_ID,
+          authorName: "总管家",
+          kind: "decision",
+          content: "ready",
+          status: "active",
+          createdAt: 10,
+          updatedAt: 10,
+        },
+      ],
+      inbox: [
+        {
+          id: "in-1",
+          botId: CHIEF_BOT_ID,
+          botName: "总管家",
+          severity: "needs_you",
+          kind: "approval",
+          title: "Approve",
+          summary: "run test",
+          status: "open",
+          createdAt: 10,
+        },
+      ],
     });
-    expect(first.displayName).toBe("Alpha-bot");
-    expect(first.rotationEpoch).toBe(1);
 
-    const rotated = store.bindProjectBot({
-      workspaceId: wsAlpha.id,
-      workspaceTitle: wsAlpha.title,
-      workspaceCwd: wsAlpha.cwd,
-      sessionId: "s-2",
-    });
-    expect(rotated.id).toBe(first.id);
-    expect(rotated.sessionId).toBe("s-2");
-    expect(rotated.rotationEpoch).toBe(2);
-    expect(Object.keys(useBotPrototypeStore.getState().bots)).toHaveLength(1);
+    const state = useBotPrototypeStore.getState();
+    expect(state.hydrated).toBe(true);
+    expect(state.bots[CHIEF_BOT_ID].sessionId).toBe("s-chief");
+    expect(state.bots[CHIEF_BOT_ID].rotationEpoch).toBe(2);
+    expect(state.blackboard).toHaveLength(1);
+    expect(state.inbox).toHaveLength(1);
+    expect(computeBotMood([], {}, {}, state.inbox)).toBe("alert");
   });
 
-  it("syncs workspace renames unless user manually renamed the bot", () => {
-    const store = useBotPrototypeStore.getState();
-    const alpha = store.bindProjectBot({
-      workspaceId: wsAlpha.id,
-      workspaceTitle: wsAlpha.title,
-      workspaceCwd: wsAlpha.cwd,
-      sessionId: "s-a",
+  it("syncs workspace renames unless customName is set", () => {
+    const alpha = makeBot({ id: "bot:a", workspaceId: "ws-a", displayName: "Alpha-bot" });
+    const beta = makeBot({
+      id: "bot:b",
+      workspaceId: "ws-b",
+      displayName: "自定义管家",
+      customName: true,
     });
-    const beta = store.bindProjectBot({
-      workspaceId: wsBeta.id,
-      workspaceTitle: wsBeta.title,
-      workspaceCwd: wsBeta.cwd,
-      sessionId: "s-b",
-    });
-    store.renameBot(beta.id, "自定义管家");
+    useBotPrototypeStore.setState({ bots: { [alpha.id]: alpha, [beta.id]: beta } });
 
-    store.syncWorkspaceTitles([
-      { ...wsAlpha, title: "AlphaPro" },
-      { ...wsBeta, title: "BetaPro" },
+    useBotPrototypeStore.getState().syncWorkspaceTitles([
+      { id: "ws-a", cwd: "D:\\a", title: "AlphaPro", manual: true },
+      { id: "ws-b", cwd: "D:\\b", title: "BetaPro", manual: true },
     ]);
 
     const bots = useBotPrototypeStore.getState().bots;
-    expect(bots[alpha.id].displayName).toBe("AlphaPro-bot");
-    expect(bots[beta.id].displayName).toBe("自定义管家");
-
-    store.resetBotName(beta.id, "BetaPro");
-    expect(useBotPrototypeStore.getState().bots[beta.id].displayName).toBe("BetaPro-bot");
+    expect(bots["bot:a"].displayName).toBe("AlphaPro-bot");
+    expect(bots["bot:b"].displayName).toBe("自定义管家");
   });
 
-  it("enforces zero-wake blackboard governance permissions", () => {
-    const store = useBotPrototypeStore.getState();
-    const alpha = store.bindProjectBot({
-      workspaceId: wsAlpha.id,
-      workspaceTitle: wsAlpha.title,
-      workspaceCwd: wsAlpha.cwd,
-      sessionId: "s-a",
+  it("parses multiple @mentions cleanly and ignores trailing punctuation", () => {
+    const chief = makeBot({
+      id: CHIEF_BOT_ID,
+      role: "chief",
+      displayName: "总管家",
+      sessionId: "s-chief",
     });
-    const beta = store.bindProjectBot({
-      workspaceId: wsBeta.id,
-      workspaceTitle: wsBeta.title,
-      workspaceCwd: wsBeta.cwd,
-      sessionId: "s-b",
-    });
-    const messageCountBefore = useBotPrototypeStore.getState().messages.length;
-    const entry = store.postBlackboard({
-      authorBotId: alpha.id,
-      kind: "note",
-      content: "接口已联调",
-      workspaceId: wsAlpha.id,
-    });
-    expect(entry).not.toBeNull();
-    expect(useBotPrototypeStore.getState().messages.length).toBe(messageCountBefore);
-
-    expect(store.flagBlackboard(entry!.id, beta.id, "误标记").ok).toBe(false);
-    expect(store.flagBlackboard(entry!.id, alpha.id, "路径笔误").ok).toBe(true);
-    expect(store.resolveBlackboard(entry!.id, alpha.id, "purge").ok).toBe(false);
-    expect(store.resolveBlackboard(entry!.id, CHIEF_BOT_ID, "purge").ok).toBe(true);
-  });
-
-  it("parses multiple @mentions and fans out terminal single-hop replies", () => {
-    const store = useBotPrototypeStore.getState();
-    store.bindChief({ workspaceId: "chat", sessionId: "s-chief" });
-    const alpha = store.bindProjectBot({
-      workspaceId: wsAlpha.id,
-      workspaceTitle: wsAlpha.title,
-      workspaceCwd: wsAlpha.cwd,
-      sessionId: "s-a",
-    });
-    const allBots = Object.values(useBotPrototypeStore.getState().bots);
-    expect(parseBotMentions("@总管家 @Alpha-bot 汇总进度", allBots)).toEqual([
+    const alpha = makeBot({ id: "bot:a", displayName: "Alpha-bot" });
+    expect(parseBotMentions("@总管家 @Alpha-bot，汇报进度", [chief, alpha])).toEqual([
       CHIEF_BOT_ID,
-      alpha.id,
+      "bot:a",
     ]);
-
-    const msg = store.sendMultiBotPrompt({
-      activeBotId: CHIEF_BOT_ID,
-      text: "@总管家 @Alpha-bot 汇总进度",
-    });
-    expect(msg?.role).toBe("fanout");
-    expect(msg?.replies).toHaveLength(2);
-    expect(msg?.replies?.every((r) => r.terminal)).toBe(true);
   });
 
   it("pins chief above project bots above normal pinned sessions", () => {
-    const store = useBotPrototypeStore.getState();
-    const chief = store.bindChief({ workspaceId: "chat", sessionId: "s-chief" });
-    const alpha = store.bindProjectBot({
-      workspaceId: wsAlpha.id,
-      workspaceTitle: wsAlpha.title,
-      workspaceCwd: wsAlpha.cwd,
-      sessionId: "s-a",
+    const chief = makeBot({
+      id: CHIEF_BOT_ID,
+      role: "chief",
+      sessionId: "s-chief",
+      displayName: "总管家",
     });
+    const alpha = makeBot({ id: "bot:a", sessionId: "s-a" });
     const list = [
       makeSession("s-normal-pinned", "chat", 999, true),
       makeSession("s-a", wsAlpha.id, 100, false),
@@ -198,51 +200,38 @@ describe("bot prototype store", () => {
     ]);
   });
 
-  it("starts in calm idle mood and switches to alert only on needs_you", () => {
-    const state = useBotPrototypeStore.getState();
-    expect(computeBotMood([], {}, {}, state.inbox)).toBe("idle");
-
-    state.postMockNeedsYou();
-    const withAlert = useBotPrototypeStore.getState().inbox;
-    expect(computeBotMood([], {}, {}, withAlert)).toBe("alert");
-
-    for (const item of withAlert) {
-      if (item.severity === "needs_you") {
-        useBotPrototypeStore.getState().dismissInboxItem(item.id);
-      }
-    }
-    expect(computeBotMood([], {}, {}, useBotPrototypeStore.getState().inbox)).toBe("idle");
-  });
-
-  it("clamps orb/pet sizes, migrates legacy seed alert, and maps Codex Pets sprite rows", () => {
-    const store = useBotPrototypeStore.getState();
-    store.updateBotConfig({
+  it("clamps orb/pet sizes and maps Codex Pets v2 sprite rows", () => {
+    useBotPrototypeStore.getState().updateBotConfig({
       orbSize: 99,
       petSize: 120,
       idleOpacity: 0.1,
       appearanceId: "builtin:minimal-dot",
     });
-    expect(useBotPrototypeStore.getState().botConfig.orbSize).toBe(36);
-    expect(useBotPrototypeStore.getState().botConfig.petSize).toBe(72);
-    expect(useBotPrototypeStore.getState().botConfig.idleOpacity).toBe(0.35);
-    expect(useBotPrototypeStore.getState().botConfig.appearanceId).toBe(
-      "builtin:minimal-dot",
-    );
+    const cfg = useBotPrototypeStore.getState().botConfig;
+    expect(cfg.orbSize).toBe(44);
+    expect(cfg.petSize).toBe(64);
+    expect(cfg.idleOpacity).toBe(0.35);
+    expect(cfg.appearanceId).toBe("builtin:minimal-dot");
 
-    const migrated = migrateLegacySeedInbox([
+    const samplePacks = [
       {
-        id: "inbox-seed-1",
-        botId: CHIEF_BOT_ID,
-        botName: "总管家",
-        severity: "needs_you",
-        kind: "decision",
-        title: "确认 Stage 0 悬浮球与独立视口交互手感",
-        summary: "legacy",
-        status: "open",
-        createdAt: 0,
+        id: "img-demo",
+        displayName: "Demo",
+        kind: "image" as const,
+        source: "managed" as const,
+        assetPath: "C:\\demo.png",
       },
-    ]);
-    expect(migrated[0].severity).toBe("fyi");
+      {
+        id: "pet-neko",
+        displayName: "Neko",
+        kind: "sprite" as const,
+        source: "managed" as const,
+        assetPath: "C:\\sheet.webp",
+      },
+    ];
+    expect(effectiveEntrySize("builtin:stellar-core", 30, 44, samplePacks)).toBe(30);
+    expect(effectiveEntrySize("img-demo", 28, 44, samplePacks)).toBe(32);
+    expect(effectiveEntrySize("pet-neko", 30, 44, samplePacks)).toBe(44);
 
     expect(resolveSpriteRow("idle", false, 2, false)).toBe(0);
     expect(resolveSpriteRow("idle", true, 2, false)).toBe(3);

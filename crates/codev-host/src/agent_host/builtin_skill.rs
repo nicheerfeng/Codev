@@ -66,6 +66,16 @@ impl Host {
                 settings_tab: Some("browser".into()),
                 content: super::browser::GUIDE.into(),
             },
+            BuiltinSkillInfo {
+                id: "codev-bot".into(),
+                name: "Bot 管家与零唤醒白板".into(),
+                cli_command: "codev bot".into(),
+                status: if self.bot_config().enabled { "enabled" } else { "disabled" }.into(),
+                summary: "项目 Bot 与唯一总管家的零唤醒共享白板、单向上供与 Freedom 信息箱原语（含角色权限与防死循环协议）。".into(),
+                path: skill_path("codev-bot"),
+                settings_tab: Some("bot".into()),
+                content: super::bot::GUIDE.into(),
+            },
         ]
     }
 }

@@ -14,7 +14,8 @@ pub struct BotAppearancePack {
     pub display_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// "image" (L2 PNG/WebP/GIF/SVG) or "sprite" (L3 Codex Pets sprite sheet)
+    /// "image" (L2 PNG/WebP/GIF/JPG/SVG, always framed as circular button)
+    /// or "sprite" (L3 Codex Pets sprite sheet)
     pub kind: String,
     /// "managed" (<appData>/bot-appearances) or "codex" (~/.codex/pets read-only)
     pub source: String,
@@ -78,9 +79,8 @@ fn is_safe_relative_file(raw: &str) -> bool {
     if path.is_absolute() {
         return false;
     }
-    path.components().all(|c| {
-        matches!(c, Component::Normal(_) | Component::CurDir)
-    })
+    path.components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 fn is_safe_pack_id(raw: &str) -> bool {
@@ -93,6 +93,21 @@ fn is_safe_pack_id(raw: &str) -> bool {
         && trimmed
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+}
+
+fn normalize_display_name(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return fallback.to_string();
+    }
+    trimmed.chars().take(20).collect()
 }
 
 fn slugify(raw: &str) -> String {
@@ -115,6 +130,117 @@ fn slugify(raw: &str) -> String {
     }
 }
 
+fn parse_png_dims(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    Some((w, h))
+}
+
+fn parse_gif_dims(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 10 || (&bytes[0..6] != b"GIF87a" && &bytes[0..6] != b"GIF89a") {
+        return None;
+    }
+    let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+    let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+    Some((w, h))
+}
+
+fn parse_webp_dims(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 30 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    match &bytes[12..16] {
+        b"VP8X" if bytes.len() >= 30 => {
+            let w = u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]) + 1;
+            let h = u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]) + 1;
+            Some((w, h))
+        }
+        b"VP8L" if bytes.len() >= 25 && bytes[20] == 0x2f => {
+            let b0 = bytes[21] as u32;
+            let b1 = bytes[22] as u32;
+            let b2 = bytes[23] as u32;
+            let b3 = bytes[24] as u32;
+            let w = (b0 | ((b1 & 0x3f) << 8)) + 1;
+            let h = (((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10))) + 1;
+            Some((w, h))
+        }
+        b"VP8 " if bytes.len() >= 30 && &bytes[23..26] == b"\x9d\x01\x2a" => {
+            let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3fff) as u32;
+            let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3fff) as u32;
+            Some((w, h))
+        }
+        _ => None,
+    }
+}
+
+fn inspect_image_header(bytes: &[u8], ext: &str) -> Result<Option<(u32, u32)>, String> {
+    match ext {
+        "png" => {
+            let dims = parse_png_dims(bytes).ok_or_else(|| "PNG 文件头无效或已损坏".to_string())?;
+            if dims.0 == 0 || dims.1 == 0 {
+                return Err("PNG 图片尺寸无效".to_string());
+            }
+            Ok(Some(dims))
+        }
+        "gif" => {
+            let dims = parse_gif_dims(bytes).ok_or_else(|| "GIF 文件头无效或已损坏".to_string())?;
+            if dims.0 == 0 || dims.1 == 0 {
+                return Err("GIF 图片尺寸无效".to_string());
+            }
+            Ok(Some(dims))
+        }
+        "webp" => {
+            if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return Err("WebP 文件头无效或已损坏".to_string());
+            }
+            Ok(parse_webp_dims(bytes))
+        }
+        "jpg" | "jpeg" => {
+            if bytes.len() < 3 || &bytes[0..3] != b"\xff\xd8\xff" {
+                return Err("JPEG 文件头无效或已损坏".to_string());
+            }
+            Ok(None)
+        }
+        "svg" => {
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| "SVG 文件不是有效的 UTF-8 文本".to_string())?;
+            let lower = text.to_ascii_lowercase();
+            if !lower.contains("<svg") {
+                return Err("SVG 文件缺少 <svg> 根节点".to_string());
+            }
+            if lower.contains("<script") || lower.contains("javascript:") {
+                return Err("SVG 包含不安全的脚本内容，已拒绝导入".to_string());
+            }
+            Ok(None)
+        }
+        _ => Err("仅支持 PNG / WebP / GIF / JPG / SVG 图片".to_string()),
+    }
+}
+
+fn validate_sprite_dimensions(dims: (u32, u32), cols: u32, rows: u32) -> Result<(), String> {
+    let (w, h) = dims;
+    let min_w = cols.saturating_mul(16);
+    let min_h = rows.saturating_mul(16);
+    if w < min_w || h < min_h {
+        return Err(format!(
+            "精灵图尺寸过小（{w}×{h}），按 {cols}×{rows} 网格至少需要 {min_w}×{min_h}；若为普通单图，请改用「上传图片…」"
+        ));
+    }
+    let cell_w = w as f64 / cols.max(1) as f64;
+    let cell_h = h as f64 / rows.max(1) as f64;
+    let ratio = cell_w / cell_h;
+    if !(0.35..=3.0).contains(&ratio) {
+        return Err(format!(
+            "按 {cols}×{rows} 切分后的单帧比例异常（{:.0}×{:.0}），请检查 pet.json 网格配置；若为普通单图，请改用「上传图片…」",
+            cell_w, cell_h
+        ));
+    }
+    Ok(())
+}
+
 fn load_image_pack(dir: &Path) -> Option<BotAppearancePack> {
     let manifest_path = dir.join("pack.json");
     let raw = std::fs::read_to_string(&manifest_path).ok()?;
@@ -128,7 +254,7 @@ fn load_image_pack(dir: &Path) -> Option<BotAppearancePack> {
     }
     Some(BotAppearancePack {
         id: manifest.id,
-        display_name: manifest.display_name,
+        display_name: normalize_display_name(&manifest.display_name, "自定义图片"),
         description: manifest.description,
         kind: "image".to_string(),
         source: "managed".to_string(),
@@ -141,11 +267,17 @@ fn load_image_pack(dir: &Path) -> Option<BotAppearancePack> {
     })
 }
 
-fn load_codex_pet_pack(dir: &Path, source: &str, id_override: Option<String>) -> Option<BotAppearancePack> {
+fn load_codex_pet_pack(
+    dir: &Path,
+    source: &str,
+    id_override: Option<String>,
+) -> Option<BotAppearancePack> {
     let manifest_path = dir.join("pet.json");
     let raw = std::fs::read_to_string(&manifest_path).ok()?;
     let manifest: CodexPetManifest = serde_json::from_str(&raw).ok()?;
-    let sheet_rel = manifest.spritesheet_path.unwrap_or_else(|| "spritesheet.webp".to_string());
+    let sheet_rel = manifest
+        .spritesheet_path
+        .unwrap_or_else(|| "spritesheet.webp".to_string());
     if !is_safe_relative_file(&sheet_rel) {
         return None;
     }
@@ -159,10 +291,10 @@ fn load_codex_pet_pack(dir: &Path, source: &str, id_override: Option<String>) ->
         .unwrap_or("pet")
         .to_string();
     let version = manifest.sprite_version_number.unwrap_or(2).clamp(1, 2);
-    let cols = manifest.cols.unwrap_or(8).clamp(1, 32);
+    let cols = manifest.cols.unwrap_or(8).clamp(1, 16);
     let default_rows = if version >= 2 { 11 } else { 9 };
-    let rows = manifest.rows.unwrap_or(default_rows).clamp(1, 32);
-    let fps = manifest.fps.unwrap_or(8).clamp(1, 24);
+    let rows = manifest.rows.unwrap_or(default_rows).clamp(1, 16);
+    let fps = manifest.fps.unwrap_or(8).clamp(2, 16);
     let id = id_override.unwrap_or_else(|| {
         let base = manifest.id.unwrap_or_else(|| folder_name.clone());
         if source == "codex" {
@@ -171,9 +303,13 @@ fn load_codex_pet_pack(dir: &Path, source: &str, id_override: Option<String>) ->
             folder_name.clone()
         }
     });
+    let display_name = normalize_display_name(
+        manifest.display_name.as_deref().unwrap_or(&folder_name),
+        &folder_name,
+    );
     Some(BotAppearancePack {
         id,
-        display_name: manifest.display_name.unwrap_or(folder_name),
+        display_name,
         description: manifest.description,
         kind: "sprite".to_string(),
         source: source.to_string(),
@@ -281,29 +417,36 @@ pub async fn bot_appearance_import_image(
             return Err("仅支持 PNG / WebP / GIF / JPG / SVG 图片".to_string());
         }
         let meta = std::fs::metadata(&src).map_err(|e| e.to_string())?;
+        if meta.len() == 0 {
+            return Err("图片文件为空".to_string());
+        }
         if meta.len() > MAX_IMAGE_BYTES {
             return Err("图片大小超过 20 MiB 上限".to_string());
         }
-        let stem = src
+        let bytes = std::fs::read(&src).map_err(|e| e.to_string())?;
+        let _dims = inspect_image_header(&bytes, &ext)?;
+
+        let raw_stem = src
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("custom")
-            .to_string();
+            .unwrap_or("custom");
+        let display_name = normalize_display_name(raw_stem, "自定义图片");
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let id = format!("img-{}-{ts}", slugify(&stem));
+        let id = format!("img-{}-{ts}", slugify(raw_stem));
         let dest_dir = root.join(&id);
         std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
         let asset_file = format!("asset.{ext}");
         let dest_asset = dest_dir.join(&asset_file);
-        std::fs::copy(&src, &dest_asset).map_err(|e| e.to_string())?;
+        std::fs::write(&dest_asset, &bytes).map_err(|e| e.to_string())?;
 
         let manifest = serde_json::json!({
             "id": id,
-            "displayName": stem,
-            "description": "自定义上传图片",
+            "displayName": display_name,
+            "description": "自定义圆形头像（自动居中裁切）",
+            "shape": "circle",
             "assetFile": asset_file,
         });
         std::fs::write(
@@ -314,8 +457,8 @@ pub async fn bot_appearance_import_image(
 
         Ok(BotAppearancePack {
             id,
-            display_name: stem,
-            description: Some("自定义上传图片".to_string()),
+            display_name,
+            description: Some("自定义圆形头像（自动居中裁切）".to_string()),
             kind: "image".to_string(),
             source: "managed".to_string(),
             asset_path: dest_asset.to_string_lossy().into_owned(),
@@ -359,10 +502,31 @@ pub async fn bot_appearance_import_pet_dir(
         if !src_sheet.is_file() {
             return Err(format!("缺少精灵图文件: {sheet_rel}"));
         }
+        let ext = src_sheet
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "png" | "webp" | "gif") {
+            return Err("桌宠精灵图仅支持透明 PNG / WebP / GIF 格式；普通图片请用「上传图片…」".to_string());
+        }
         let meta = std::fs::metadata(&src_sheet).map_err(|e| e.to_string())?;
+        if meta.len() == 0 {
+            return Err("精灵图文件为空".to_string());
+        }
         if meta.len() > MAX_SPRITE_BYTES {
             return Err("精灵图大小超过 25 MiB 上限".to_string());
         }
+        let sheet_bytes = std::fs::read(&src_sheet).map_err(|e| e.to_string())?;
+        let dims = inspect_image_header(&sheet_bytes, &ext)?;
+        let version = parsed.sprite_version_number.unwrap_or(2).clamp(1, 2);
+        let cols = parsed.cols.unwrap_or(8).clamp(1, 16);
+        let default_rows = if version >= 2 { 11 } else { 9 };
+        let rows = parsed.rows.unwrap_or(default_rows).clamp(1, 16);
+        if let Some(d) = dims {
+            validate_sprite_dimensions(d, cols, rows)?;
+        }
+
         let base_id = parsed
             .id
             .as_deref()
@@ -374,8 +538,8 @@ pub async fn bot_appearance_import_pet_dir(
         if let Some(parent) = dest_sheet.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        std::fs::copy(&manifest_path, dest_dir.join("pet.json")).map_err(|e| e.to_string())?;
-        std::fs::copy(&src_sheet, &dest_sheet).map_err(|e| e.to_string())?;
+        std::fs::write(dest_dir.join("pet.json"), &raw_manifest).map_err(|e| e.to_string())?;
+        std::fs::write(&dest_sheet, &sheet_bytes).map_err(|e| e.to_string())?;
 
         load_codex_pet_pack(&dest_dir, "managed", Some(pack_id))
             .ok_or_else(|| "导入桌宠包后无法读取".to_string())
@@ -404,6 +568,16 @@ pub async fn bot_appearance_delete(app: tauri::AppHandle, pack_id: String) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fake_png_bytes(w: u32, h: u32) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(24);
+        bytes.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        bytes.extend_from_slice(&13u32.to_be_bytes());
+        bytes.extend_from_slice(b"IHDR");
+        bytes.extend_from_slice(&w.to_be_bytes());
+        bytes.extend_from_slice(&h.to_be_bytes());
+        bytes
+    }
 
     #[test]
     fn rejects_unsafe_paths_and_pack_ids() {
@@ -436,5 +610,18 @@ mod tests {
         assert_eq!(pack.cols, Some(8));
         assert_eq!(pack.rows, Some(11));
         assert_eq!(pack.sprite_version, Some(2));
+    }
+
+    #[test]
+    fn validates_image_headers_and_sprite_grid_dimensions() {
+        assert!(inspect_image_header(b"not a png", "png").is_err());
+        assert!(inspect_image_header(b"<svg><script>alert(1)</script></svg>", "svg").is_err());
+        assert_eq!(
+            inspect_image_header(&fake_png_bytes(1536, 2288), "png").unwrap(),
+            Some((1536, 2288))
+        );
+        assert!(validate_sprite_dimensions((1536, 2288), 8, 11).is_ok());
+        assert!(validate_sprite_dimensions((64, 64), 8, 11).is_err());
+        assert!(validate_sprite_dimensions((1600, 180), 8, 11).is_err());
     }
 }

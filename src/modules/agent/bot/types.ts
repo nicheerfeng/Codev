@@ -23,18 +23,23 @@ export interface BotBinding {
   updatedAt: number;
 }
 
-export interface BotConfig {
+export interface BotHostConfig {
   enabled: boolean;
+  chiefSoulTemplate: string;
+  projectSoulTemplate: string;
+  runtimeProtocolNote: string;
+}
+
+export interface BotUiConfig {
   orbVisible: boolean;
   appearanceId: string;
   orbSize: number;
   petSize: number;
   idleOpacity: number;
   includeCodexPets: boolean;
-  chiefSoulTemplate: string;
-  projectSoulTemplate: string;
-  runtimeProtocolNote: string;
 }
+
+export interface BotConfig extends BotHostConfig, BotUiConfig {}
 
 export type BlackboardEntryKind = "milestone" | "blocker" | "decision" | "note";
 export type BlackboardStatus = "active" | "flagged" | "resolved" | "purged";
@@ -62,6 +67,7 @@ export interface InboxItem {
   botId: string;
   botName: string;
   sessionId?: string;
+  requestId?: string;
   severity: InboxSeverity;
   kind: InboxKind;
   title: string;
@@ -73,24 +79,28 @@ export interface InboxItem {
   resolvedAt?: number;
 }
 
-export interface BotFanOutReply {
-  botId: string;
-  botName: string;
-  avatar: BotAvatarKey;
-  status: "done" | "working";
+export interface BotFanOutTarget {
+  actorId: string;
+  sessionId?: string;
+  displayName?: string;
+  avatar?: BotAvatarKey;
+  baselineMsgCount?: number;
+  accepted: boolean;
+  error?: string;
+}
+
+export interface BotFanOutRun {
+  fanoutId: string;
+  threadKey: string;
   text: string;
-  terminal: true;
+  targets: BotFanOutTarget[];
   createdAt: number;
 }
 
-export interface BotThreadMessage {
+export interface PendingBotAction {
   id: string;
-  threadKey: string;
-  role: "user" | "bot" | "fanout";
-  text: string;
-  mentions?: string[];
-  replies?: BotFanOutReply[];
-  senderBotId?: string;
+  kind: "prompt" | "inbox_answer" | "board_post";
+  payload: Record<string, unknown>;
   createdAt: number;
 }
 

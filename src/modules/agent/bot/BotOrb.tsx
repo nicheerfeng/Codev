@@ -147,8 +147,13 @@ export function BotOrb({
   const activePack = isBuiltinAppearance(appearanceId)
     ? undefined
     : appearancePacks.find((p) => p.id === appearanceId);
-  const isCustomMedia = Boolean(activePack);
-  const renderSize = isCustomMedia ? petSize : orbSize;
+  const isSpritePet = activePack?.kind === "sprite";
+  const isImageAvatar = activePack?.kind === "image";
+  const renderSize = isSpritePet
+    ? petSize
+    : isImageAvatar
+      ? Math.max(32, orbSize)
+      : orbSize;
   const glyphSize = Math.max(12, Math.round(orbSize * 0.54));
   const pointerAngleDeg =
     hovered && Math.hypot(parallax.x, parallax.y) > 0.25
@@ -259,7 +264,7 @@ export function BotOrb({
       data-no-drag
       aria-label={label}
       title={`${label}\n点击打开 · 右键配置 · 拖动移动`}
-      className={`${isCustomMedia ? "bot-pet-btn" : "bot-orb-btn"} is-${mood}`}
+      className={`${isSpritePet ? "bot-pet-btn" : isImageAvatar ? "bot-orb-btn is-image-avatar" : "bot-orb-btn"} is-${mood}`}
       style={style}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -280,48 +285,50 @@ export function BotOrb({
         }
       }}
     >
-      {!isCustomMedia && (
+      {!isSpritePet && (
+        <svg className="bot-orb-ring" viewBox="0 0 40 40" aria-hidden="true">
+          <circle
+            cx="20"
+            cy="20"
+            r="18.2"
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity="0.34"
+            strokeWidth="1.2"
+          />
+          <circle
+            cx="20"
+            cy="20"
+            r="18.2"
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity={mood === "idle" ? "0.82" : "0.98"}
+            strokeWidth="1.45"
+            strokeLinecap="round"
+            strokeDasharray={mood === "working" ? "24 90" : "22 92"}
+          />
+        </svg>
+      )}
+
+      {!activePack && (
         <>
           <span className="bot-orb-sheen" aria-hidden="true" />
-          <svg className="bot-orb-ring" viewBox="0 0 40 40" aria-hidden="true">
-            <circle
-              cx="20"
-              cy="20"
-              r="18.2"
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity="0.2"
-              strokeWidth="1.1"
-            />
-            <circle
-              cx="20"
-              cy="20"
-              r="18.2"
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity={mood === "idle" ? "0.42" : "0.92"}
-              strokeWidth="1.3"
-              strokeLinecap="round"
-              strokeDasharray={mood === "working" ? "24 90" : "18 96"}
-            />
-          </svg>
           <BuiltinGlyph appearanceId={appearanceId} glyphSize={glyphSize} />
         </>
       )}
 
-      {activePack?.kind === "image" && (
-        <>
+      {isImageAvatar && activePack && (
+        <span className="bot-orb-image-clip">
           <img
             src={convertFileSrc(activePack.assetPath)}
             alt={activePack.displayName}
             draggable={false}
-            className="bot-pet-image"
+            className="bot-orb-image"
           />
-          {mood !== "idle" && <span className={`bot-pet-status-ring is-${mood}`} aria-hidden="true" />}
-        </>
+        </span>
       )}
 
-      {activePack?.kind === "sprite" && (
+      {isSpritePet && activePack && (
         <>
           <SpritePetRenderer
             pack={activePack}
@@ -330,7 +337,7 @@ export function BotOrb({
             size={renderSize}
             pointerAngleDeg={pointerAngleDeg}
           />
-          {mood !== "idle" && <span className={`bot-pet-status-ring is-${mood}`} aria-hidden="true" />}
+          <span className={`bot-pet-status-ring is-${mood}`} aria-hidden="true" />
         </>
       )}
 

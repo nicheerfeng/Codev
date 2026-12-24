@@ -150,6 +150,9 @@ impl Host {
             op if op.starts_with("pty.") => {
                 self.execute_pty_command(principal, &command).await
             }
+            op if op.starts_with("bot.") => {
+                Box::pin(self.execute_bot_command(principal, &command)).await
+            }
             op if op.starts_with("session.")
                 || matches!(op, "runtime.subscribe" | "permission.respond" | "extension.respond") =>
             {
@@ -538,7 +541,13 @@ impl Host {
                             self.rename_session(id, &text(payload, "title"), None, false).await?;
                         renamed
                     }
-                    "session.pin" => self.pin_session(id, payload.get("value").and_then(Value::as_bool))?,
+                    "session.pin" => {
+                        let next_pin = payload.get("value").and_then(Value::as_bool);
+                        if next_pin == Some(false) && self.is_bound_bot_session(id) {
+                            return Err("Bot 绑定线程始终置顶，请先解绑 Bot".into());
+                        }
+                        self.pin_session(id, next_pin)?
+                    }
                     _ => {
                         let current = self.view(id)?.binding.archived;
                         let next = payload
@@ -566,6 +575,9 @@ impl Host {
             }
             "session.delete" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                if self.is_bound_bot_session(id) {
+                    return Err("该线程已绑定为 Bot 管家，请先解绑后再删除".into());
+                }
                 let view = self.view(id)?;
                 if view.busy() {
                     return Err("运行中的会话不能删除，请先停止".into());
@@ -724,6 +736,10 @@ impl Host {
             "permission.respond" | "extension.respond" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 self.adapter_respond_pending(id, payload).await?;
+                let req_id = text(payload, "id");
+                if !req_id.is_empty() {
+                    self.resolve_permission_in_inbox(&req_id, "已在会话中处理");
+                }
                 Ok(json!({}))
             }
             _ => Err(format!("不支持的会话操作：{operation}")),
@@ -1684,6 +1700,7 @@ impl Host {
         }
         self.prepare_orchestration(id, runtime, &mut message).await?;
         self.prepare_workspace_sessions(id, runtime, &mut message).await?;
+        self.prepare_bot_prompt(id, runtime, &mut message).await?;
         payload["text"] = json!(message);
         let images = payload
             .get("images")
@@ -1987,5 +2004,7 @@ fn is_read_only_operation(operation: &str) -> bool {
             | "forge.pr.files"
             | "forge.auth.status"
             | "forge.image"
+            | "bot.snapshot"
+            | "bot.files.ensure"
     )
 }

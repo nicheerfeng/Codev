@@ -242,21 +242,19 @@ export function SessionContextMenuContent({
           className={COMPACT_ITEM}
           onSelect={() => {
             if (boundBot?.role === "chief") {
-              unbindBot(boundBot.id);
-              notifyAgent("已解绑总管家", "info");
+              void unbindBot(boundBot.id)
+                .then(() => notifyAgent("已解绑总管家", "info"))
+                .catch(report);
               return;
             }
-            const next = bindChief({
+            void bindChief({
               workspaceId: session.workspaceId,
               sessionId: session.id,
-            });
-            void command("session.pin", { value: true }, session.id).catch(report);
-            void command(
-              "session.rename",
-              { title: next.displayName },
-              session.id,
-            ).catch(report);
-            notifyAgent(`已设为全局唯一总管家：${next.displayName}`, "info");
+            })
+              .then((next) =>
+                notifyAgent(`已设为全局唯一总管家：${next.displayName}`, "info"),
+              )
+              .catch(report);
           }}
         >
           {boundBot?.role === "chief"
@@ -275,23 +273,21 @@ export function SessionContextMenuContent({
           className={COMPACT_ITEM}
           onSelect={() => {
             if (boundBot?.role === "project") {
-              unbindBot(boundBot.id);
-              notifyAgent(`已解绑项目 Bot：${boundBot.displayName}`, "info");
+              void unbindBot(boundBot.id)
+                .then(() => notifyAgent(`已解绑项目 Bot：${boundBot.displayName}`, "info"))
+                .catch(report);
               return;
             }
-            const next = bindProjectBot({
+            void bindProjectBot({
               workspaceId: workspace.id,
               workspaceTitle: workspace.title,
               workspaceCwd: workspace.cwd,
               sessionId: session.id,
-            });
-            void command("session.pin", { value: true }, session.id).catch(report);
-            void command(
-              "session.rename",
-              { title: next.displayName },
-              session.id,
-            ).catch(report);
-            notifyAgent(`已绑定项目 Bot：${next.displayName}`, "info");
+            })
+              .then((next) =>
+                notifyAgent(`已绑定项目 Bot：${next.displayName}`, "info"),
+              )
+              .catch(report);
           }}
         >
           {boundBot?.role === "project"

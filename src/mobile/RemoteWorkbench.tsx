@@ -3,7 +3,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
-import { AgentPane } from "@/modules/agent";
+import { AgentPane, BotWorkspaceView, useAgentStore } from "@/modules/agent";
 import { ForgeInboxPanel } from "@/modules/forge";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { RemoteFilesWorkspace } from "./RemoteFilesWorkspace";
@@ -176,6 +176,22 @@ export function RemoteWorkbench({
               >
                 <RemoteTerminalWorkspace activeRoot={activeRoot} />
               </Suspense>
+            </div>
+          )}
+          {tab === "bot" && (
+            <div className="h-full">
+              <BotWorkspaceView
+                mode="mobile"
+                onOpenFile={(path) => {
+                  files.open(path);
+                  if (!wide) setTreeOpen(false);
+                  select("files");
+                }}
+                onJumpToSession={(sessionId) => {
+                  void useAgentStore.getState().select(sessionId).catch(() => {});
+                  select("agent");
+                }}
+              />
             </div>
           )}
           {tab === "forge" && (

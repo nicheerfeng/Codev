@@ -238,6 +238,22 @@ export const HOST_OPS = {
   hostOrchestrationSet: "host.orchestration.set",
   hostBuiltinSkillsList: "host.builtin_skills.list",
   sessionPromote: "session.promote",
+  botSnapshot: "bot.snapshot",
+  botConfigSet: "bot.config.set",
+  botBind: "bot.bind",
+  botUnbind: "bot.unbind",
+  botRename: "bot.rename",
+  botAvatarSet: "bot.avatar.set",
+  botRotate: "bot.rotate",
+  botFilesEnsure: "bot.files.ensure",
+  botFanout: "bot.fanout",
+  botBoardPost: "bot.board.post",
+  botBoardFlag: "bot.board.flag",
+  botBoardGovern: "bot.board.govern",
+  botInboxPost: "bot.inbox.post",
+  botInboxAnswer: "bot.inbox.answer",
+  botInboxDismiss: "bot.inbox.dismiss",
+  botDigest: "bot.digest",
 } as const;
 
 export type HostOperation = (typeof HOST_OPS)[keyof typeof HOST_OPS];

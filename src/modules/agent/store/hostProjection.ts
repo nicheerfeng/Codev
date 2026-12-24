@@ -310,6 +310,12 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
     }
     return;
   }
+  if (event.kind === "bot.changed") {
+    if (event.payload && typeof event.payload === "object") {
+      emitHostEvent("bot.changed", event.payload as Record<string, unknown>);
+    }
+    return;
+  }
   if (event.kind === "host.changed") {
     const value = event.payload as Pick<
       HostSnapshot,

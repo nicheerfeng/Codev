@@ -5,6 +5,8 @@ mod admin_commands;
 mod antigravity_history;
 mod asset_inventory;
 mod auth;
+pub mod bot;
+pub use bot::run_bot_cli;
 mod bridge;
 pub mod browser;
 mod builtin_skill;

@@ -404,20 +404,23 @@ impl Host {
                     .get("rawInput")
                     .map(sanitize_acp_tool_payload)
                     .filter(|v| !v.is_null() && !v.as_object().is_some_and(serde_json::Map::is_empty));
+                let inbox_key = key.clone();
+                let inbox_title = text(tool, "title");
+                let inbox_message = if is_interaction {
+                    String::new()
+                } else {
+                    sanitized_input
+                        .as_ref()
+                        .map(|v| serde_json::to_string_pretty(v).unwrap_or_default())
+                        .unwrap_or_default()
+                };
                 self.update(id, Some(&runtime.instance), |v| {
                     v.capabilities.supports_permission = true;
                     v.pending_requests.push(PendingRequest {
                         id: key,
                         kind: "permission".into(),
-                        title: text(tool, "title"),
-                        message: if is_interaction {
-                            String::new()
-                        } else {
-                            sanitized_input
-                                .as_ref()
-                                .map(|v| serde_json::to_string_pretty(v).unwrap_or_default())
-                                .unwrap_or_default()
-                        },
+                        title: inbox_title.clone(),
+                        message: inbox_message.clone(),
                         options: params
                             .get("options")
                             .and_then(Value::as_array)
@@ -426,6 +429,7 @@ impl Host {
                         default_value: String::new(),
                     });
                 });
+                self.project_permission_to_inbox(id, &inbox_key, &inbox_title, &inbox_message);
             }
             "fs/read_text_file" | "fs/write_text_file" => {
                 let Some(request_id) = frame.get("id").cloned() else {

@@ -644,6 +644,7 @@ export function AgentPane({
                 setSettingsEvolutionTab("bot");
                 setSettings("evolution");
               }}
+              onOpenFile={onOpenFile}
               onJumpToSession={(sessionId) => {
                 setBotMode(false);
                 void useAgentStore.getState().select(sessionId).catch(report);

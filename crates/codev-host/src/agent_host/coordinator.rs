@@ -179,6 +179,7 @@ pub struct Host {
     pub browser: super::browser::BrowserService,
     pub(super) references: super::session_refs::Service,
     pub(super) orchestration: super::orchestration::Service,
+    pub(super) bot: super::bot::BotService,
     pub id: String,
     pub desktop_token: String,
     pub state: Mutex<State>,
@@ -372,6 +373,7 @@ impl Host {
             references: Default::default(),
             browser: Default::default(),
             orchestration: Default::default(),
+            bot: Default::default(),
             state: Mutex::new(State {
                 sequence: 0,
                 workspaces,

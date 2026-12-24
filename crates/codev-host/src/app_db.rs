@@ -22,6 +22,13 @@ impl HostAppDb {
         Self { db }
     }
 
+    pub fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&mut rusqlite::Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.db.with_conn(f)
+    }
+
     pub fn load_notepad(&self) -> Result<NotepadSnapshot, String> {
         let dir = self.db.data_dir().to_path_buf();
         self.db.with_conn(|conn| notepad::load_notepad(conn, &dir))

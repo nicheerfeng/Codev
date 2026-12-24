@@ -451,8 +451,8 @@ export function AgentSidebar({
     setRenaming(null);
     const boundBot = botsBySessionId.get(session.id);
     if (title && title !== (boundBot?.displayName ?? session.title)) {
-      command("session.rename", { title }, session.id);
-      if (boundBot) renameBot(boundBot.id, title);
+      if (boundBot) void renameBot(boundBot.id, title).catch(report);
+      else command("session.rename", { title }, session.id);
     }
   };
 

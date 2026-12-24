@@ -22,10 +22,12 @@ function resolveEntrySize(
   appearanceId: string,
   orbSize: number,
   petSize: number,
-  packs: Array<{ id: string }>,
+  packs: Array<{ id: string; kind: "image" | "sprite" }>,
 ): number {
   if (appearanceId.startsWith("builtin:")) return orbSize;
-  return packs.some((p) => p.id === appearanceId) ? petSize : orbSize;
+  const pack = packs.find((p) => p.id === appearanceId);
+  if (!pack) return orbSize;
+  return pack.kind === "image" ? Math.max(32, orbSize) : petSize;
 }
 
 export function BotFloatApp() {
@@ -134,7 +136,7 @@ export function BotFloatApp() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-transparent p-1">
+    <div className="h-screen w-screen overflow-hidden">
       <BotWorkspaceView
         mode="float-window"
         onClose={() => toggleExpanded(false)}

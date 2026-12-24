@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { agentClient, HOST_OPS, onHostEvent } from "@/shared/host-rpc";
 import { botAppearancesList, isTauri, type BotAppearancePack } from "@/shared/ipc";
 import { sortSessionsNaturally, type SessionManualAnchors } from "../sidebarOrder";
 import { isBusy, type SessionSummary, type SessionView, type Workspace } from "../types";
@@ -9,16 +10,19 @@ import type {
   BotAvatarKey,
   BotBinding,
   BotConfig,
-  BotFanOutReply,
+  BotFanOutRun,
+  BotHostConfig,
   BotOrbMood,
   BotOrbPosition,
   BotRole,
-  BotThreadMessage,
+  BotUiConfig,
   BotWorkspaceTab,
   InboxItem,
+  PendingBotAction,
 } from "./types";
 
-export const BOT_STORAGE_KEY = "codev.bot.stage0.v1";
+export const BOT_UI_STORAGE_KEY = "codev.bot.ui.v1";
+export const BOT_QUEUE_STORAGE_KEY = "codev.bot.pending.v1";
 export const CHIEF_BOT_ID = "bot:chief";
 export const DEFAULT_ORB_POSITION: BotOrbPosition = { right: 18, bottom: 108 };
 
@@ -46,15 +50,16 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
   orbVisible: true,
   appearanceId: DEFAULT_APPEARANCE_ID,
   orbSize: 30,
-  petSize: 48,
-  idleOpacity: 0.78,
+  petSize: 44,
+  idleOpacity: 0.88,
   includeCodexPets: true,
   chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
   projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
   runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
 };
 
-const PROJECT_AVATARS: BotAvatarKey[] = [
+const VALID_AVATARS: BotAvatarKey[] = [
+  "orbit",
   "beacon",
   "sprout",
   "compass",
@@ -62,81 +67,81 @@ const PROJECT_AVATARS: BotAvatarKey[] = [
   "shield",
 ];
 
-interface PersistedBotState {
-  version: 1;
-  bots: Record<string, BotBinding>;
-  blackboard: BlackboardEntry[];
-  inbox: InboxItem[];
-  messages: BotThreadMessage[];
-  activeBotId: string | null;
-  activeTab: BotWorkspaceTab;
-  orbPosition: BotOrbPosition;
-  botConfig: BotConfig;
+function asAvatar(raw: unknown): BotAvatarKey {
+  return VALID_AVATARS.includes(raw as BotAvatarKey)
+    ? (raw as BotAvatarKey)
+    : "orbit";
 }
 
-export interface BotPrototypeState extends Omit<PersistedBotState, "version"> {
-  appearancePacks: BotAppearancePack[];
-  refreshAppearancePacks: () => Promise<BotAppearancePack[]>;
-  bindChief: (input: {
-    workspaceId: string;
-    sessionId: string;
-    displayName?: string;
-  }) => BotBinding;
-  bindProjectBot: (input: {
-    workspaceId: string;
-    workspaceTitle: string;
-    workspaceCwd?: string;
-    sessionId: string;
-    avatar?: BotAvatarKey;
-  }) => BotBinding;
-  unbindBot: (botId: string) => void;
-  renameBot: (botId: string, nextName: string) => void;
-  resetBotName: (botId: string, workspaceTitle?: string) => void;
-  setBotAvatar: (botId: string, avatar: BotAvatarKey) => void;
-  syncWorkspaceTitles: (workspaces: Workspace[]) => void;
-  postBlackboard: (input: {
-    authorBotId: string;
-    kind: BlackboardEntryKind;
-    content: string;
-    workspaceId?: string;
-  }) => BlackboardEntry | null;
-  flagBlackboard: (
-    entryId: string,
-    actorBotId: string,
-    reason: string,
-  ) => { ok: boolean; error?: string };
-  resolveBlackboard: (
-    entryId: string,
-    actor: string,
-    action: "resolve" | "purge",
-  ) => { ok: boolean; error?: string };
-  answerInboxItem: (itemId: string, answer: string) => void;
-  dismissInboxItem: (itemId: string) => void;
-  postChiefDigest: () => InboxItem;
-  postMockNeedsYou: () => InboxItem;
-  sendMultiBotPrompt: (input: {
-    activeBotId: string | null;
-    text: string;
-    mentions?: string[];
-  }) => BotThreadMessage | null;
-  setActiveBotId: (botId: string | null) => void;
-  setActiveTab: (tab: BotWorkspaceTab) => void;
-  setOrbPosition: (pos: BotOrbPosition) => void;
-  resetOrbPosition: () => void;
-  updateBotConfig: (patch: Partial<BotConfig>) => void;
-  resetBotPrompts: () => void;
-  hydrateFromStorage: () => void;
-  resetPrototype: () => void;
+function mapActorRow(row: Record<string, unknown>): BotBinding {
+  return {
+    id: String(row.id ?? ""),
+    role: row.role === "chief" ? "chief" : "project",
+    workspaceId: String(row.workspaceId ?? ""),
+    sessionId: String(row.activeSessionId ?? row.sessionId ?? ""),
+    displayName: String(row.displayName ?? ""),
+    customName: Boolean(row.customName),
+    avatar: asAvatar(row.avatar),
+    homeDir: String(row.homeDir ?? ""),
+    rotationEpoch: Number(row.rotationEpoch ?? 1),
+    boundAt: Number(row.createdAt ?? row.boundAt ?? 0),
+    updatedAt: Number(row.updatedAt ?? 0),
+  };
+}
+
+function mapBlackboardRow(row: Record<string, unknown>): BlackboardEntry {
+  return {
+    id: String(row.id ?? ""),
+    authorBotId: String(row.authorActorId ?? row.authorBotId ?? ""),
+    authorName: String(row.authorName ?? ""),
+    workspaceId: typeof row.workspaceId === "string" ? row.workspaceId : undefined,
+    kind: (["milestone", "blocker", "decision", "note"].includes(String(row.kind))
+      ? String(row.kind)
+      : "note") as BlackboardEntryKind,
+    content: String(row.content ?? ""),
+    status: (["active", "flagged", "resolved", "purged"].includes(String(row.status))
+      ? String(row.status)
+      : "active") as BlackboardEntry["status"],
+    flagReason: typeof row.flagReason === "string" ? row.flagReason : undefined,
+    resolvedBy: typeof row.resolvedBy === "string" ? row.resolvedBy : undefined,
+    createdAt: Number(row.createdAt ?? 0),
+    updatedAt: Number(row.updatedAt ?? 0),
+  };
+}
+
+function mapInboxRow(row: Record<string, unknown>): InboxItem {
+  return {
+    id: String(row.id ?? ""),
+    botId: String(row.botId ?? row.actorId ?? CHIEF_BOT_ID),
+    botName: String(row.botName ?? row.actorName ?? "总管家"),
+    sessionId: typeof row.sessionId === "string" ? row.sessionId : undefined,
+    requestId: typeof row.requestId === "string" ? row.requestId : undefined,
+    severity: row.severity === "needs_you" ? "needs_you" : "fyi",
+    kind: (["approval", "decision", "handoff", "digest"].includes(String(row.kind))
+      ? String(row.kind)
+      : "digest") as InboxItem["kind"],
+    title: String(row.title ?? ""),
+    summary: String(row.summary ?? ""),
+    options: Array.isArray(row.options)
+      ? row.options.filter((v): v is string => typeof v === "string")
+      : undefined,
+    status: (["open", "answered", "dismissed"].includes(String(row.status))
+      ? String(row.status)
+      : "open") as InboxItem["status"],
+    answer: typeof row.answer === "string" ? row.answer : undefined,
+    createdAt: Number(row.createdAt ?? 0),
+    resolvedAt: typeof row.resolvedAt === "number" ? row.resolvedAt : undefined,
+  };
 }
 
 export function clampOrbSize(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.orbSize;
-  return Math.max(26, Math.min(36, Math.round(size)));
+  return Math.max(26, Math.min(44, Math.round(size)));
 }
 
 export function clampPetSize(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.petSize;
-  return Math.max(32, Math.min(72, Math.round(size)));
+  return Math.max(36, Math.min(64, Math.round(size)));
 }
 
 export function clampIdleOpacity(opacity: number): number {
@@ -226,120 +231,10 @@ export function sortSessionsWithBotsPinned<
   const natural = sortSessionsNaturally(list, anchors);
   const naturalIndex = new Map(natural.map((item, idx) => [item.id, idx]));
   return [...natural].sort(
-    (a, b) => rank(a) - rank(b) || (naturalIndex.get(a.id) ?? 0) - (naturalIndex.get(b.id) ?? 0),
+    (a, b) =>
+      rank(a) - rank(b) ||
+      (naturalIndex.get(a.id) ?? 0) - (naturalIndex.get(b.id) ?? 0),
   );
-}
-
-/** One-time migration: downgrade the old v1 demo alert so stale localStorage boots serene. */
-export function migrateLegacySeedInbox(inbox: InboxItem[]): InboxItem[] {
-  return inbox.map((item) => {
-    if (
-      item.id === "inbox-seed-1" &&
-      item.title === "确认 Stage 0 悬浮球与独立视口交互手感" &&
-      item.severity === "needs_you"
-    ) {
-      return { ...item, severity: "fyi" };
-    }
-    return item;
-  });
-}
-
-function makeSeedState(): Omit<PersistedBotState, "version"> {
-  const now = Date.now();
-  const min = 60_000;
-  return {
-    bots: {},
-    blackboard: [
-      {
-        id: "bb-seed-1",
-        authorBotId: CHIEF_BOT_ID,
-        authorName: "总管家",
-        kind: "decision",
-        content:
-          "Stage 0 交互原型：共享白板写入永远零唤醒（Zero-Wake），项目 Bot 仅可追加或标记本人误写，清理归档仅限总管家与人类执行。",
-        status: "active",
-        createdAt: now - 35 * min,
-        updatedAt: now - 35 * min,
-      },
-      {
-        id: "bb-seed-2",
-        authorBotId: "bot:demo-project",
-        authorName: "示例项目-bot",
-        kind: "milestone",
-        content: "已升级三层 Bot 外观（内置极简 / 上传图片动图 / 兼容 Codex Pets 桌宠包）。",
-        status: "active",
-        createdAt: now - 14 * min,
-        updatedAt: now - 14 * min,
-      },
-    ],
-    inbox: [
-      {
-        id: "inbox-seed-1",
-        botId: CHIEF_BOT_ID,
-        botName: "总管家",
-        severity: "fyi",
-        kind: "digest",
-        title: "静默汇总示例：当前无待拍板事项",
-        summary:
-          "常规进展与白板写入默认静默落盘，不触发系统弹窗或角标打扰。如需预览琥珀态提示，可点击右上角「模拟待拍板」。",
-        status: "open",
-        createdAt: now - 4 * min,
-      },
-    ],
-    messages: [
-      {
-        id: "msg-seed-1",
-        threadKey: CHIEF_BOT_ID,
-        role: "bot",
-        senderBotId: CHIEF_BOT_ID,
-        text: "这里是 Bot 专属工作台（Stage 0 原型）。右键任意项目线程选择「绑定为项目 Bot」，或右键聊天线程选择「设为总管家」，绑定后将自动改名、置顶并禁止误删。",
-        createdAt: now - 25 * min,
-      },
-    ],
-    activeBotId: CHIEF_BOT_ID,
-    activeTab: "chat",
-    orbPosition: { ...DEFAULT_ORB_POSITION },
-    botConfig: { ...DEFAULT_BOT_CONFIG },
-  };
-}
-
-function normalizeBotConfig(raw: unknown): BotConfig {
-  const input = (raw && typeof raw === "object" ? raw : {}) as Partial<BotConfig> & {
-    skinId?: string;
-  };
-  let appearanceId = DEFAULT_APPEARANCE_ID as string;
-  if (typeof input.appearanceId === "string" && input.appearanceId.trim()) {
-    appearanceId = input.appearanceId.trim();
-  } else if (input.skinId === "minimal-dot") {
-    appearanceId = "builtin:minimal-dot";
-  }
-  return {
-    enabled: typeof input.enabled === "boolean" ? input.enabled : DEFAULT_BOT_CONFIG.enabled,
-    orbVisible:
-      typeof input.orbVisible === "boolean" ? input.orbVisible : DEFAULT_BOT_CONFIG.orbVisible,
-    appearanceId,
-    orbSize: clampOrbSize(typeof input.orbSize === "number" ? input.orbSize : DEFAULT_BOT_CONFIG.orbSize),
-    petSize: clampPetSize(typeof input.petSize === "number" ? input.petSize : DEFAULT_BOT_CONFIG.petSize),
-    idleOpacity: clampIdleOpacity(
-      typeof input.idleOpacity === "number" ? input.idleOpacity : DEFAULT_BOT_CONFIG.idleOpacity,
-    ),
-    includeCodexPets:
-      typeof input.includeCodexPets === "boolean"
-        ? input.includeCodexPets
-        : DEFAULT_BOT_CONFIG.includeCodexPets,
-    chiefSoulTemplate:
-      typeof input.chiefSoulTemplate === "string"
-        ? input.chiefSoulTemplate
-        : DEFAULT_CHIEF_SOUL_TEMPLATE,
-    projectSoulTemplate:
-      typeof input.projectSoulTemplate === "string"
-        ? input.projectSoulTemplate
-        : DEFAULT_PROJECT_SOUL_TEMPLATE,
-    runtimeProtocolNote:
-      typeof input.runtimeProtocolNote === "string"
-        ? input.runtimeProtocolNote
-        : DEFAULT_RUNTIME_PROTOCOL_NOTE,
-  };
 }
 
 function canUseLocalStorage(): boolean {
@@ -350,96 +245,272 @@ function canUseLocalStorage(): boolean {
   }
 }
 
-function readPersistedState(): Omit<PersistedBotState, "version"> {
-  if (!canUseLocalStorage()) return makeSeedState();
+interface PersistedUi {
+  ui: BotUiConfig;
+  orbPosition: BotOrbPosition;
+  activeBotId: string | null;
+  activeTab: BotWorkspaceTab;
+}
+
+function readUiState(): PersistedUi {
+  const fallback: PersistedUi = {
+    ui: {
+      orbVisible: DEFAULT_BOT_CONFIG.orbVisible,
+      appearanceId: DEFAULT_BOT_CONFIG.appearanceId,
+      orbSize: DEFAULT_BOT_CONFIG.orbSize,
+      petSize: DEFAULT_BOT_CONFIG.petSize,
+      idleOpacity: DEFAULT_BOT_CONFIG.idleOpacity,
+      includeCodexPets: DEFAULT_BOT_CONFIG.includeCodexPets,
+    },
+    orbPosition: { ...DEFAULT_ORB_POSITION },
+    activeBotId: CHIEF_BOT_ID,
+    activeTab: "chat",
+  };
+  if (!canUseLocalStorage()) return fallback;
   try {
-    const raw = window.localStorage.getItem(BOT_STORAGE_KEY);
-    if (!raw) return makeSeedState();
-    const parsed = JSON.parse(raw) as Partial<PersistedBotState> | null;
-    if (!parsed || parsed.version !== 1) return makeSeedState();
-    const seed = makeSeedState();
-    const inbox = Array.isArray(parsed.inbox)
-      ? migrateLegacySeedInbox(parsed.inbox)
-      : seed.inbox;
+    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedUi>;
     return {
-      bots: parsed.bots && typeof parsed.bots === "object" ? parsed.bots : seed.bots,
-      blackboard: Array.isArray(parsed.blackboard) ? parsed.blackboard : seed.blackboard,
-      inbox,
-      messages: Array.isArray(parsed.messages) ? parsed.messages : seed.messages,
-      activeBotId:
-        typeof parsed.activeBotId === "string" || parsed.activeBotId === null
-          ? parsed.activeBotId
-          : seed.activeBotId,
-      activeTab:
-        parsed.activeTab === "chat" ||
-        parsed.activeTab === "inbox" ||
-        parsed.activeTab === "board"
-          ? parsed.activeTab
-          : seed.activeTab,
+      ui: {
+        orbVisible:
+          typeof parsed.ui?.orbVisible === "boolean"
+            ? parsed.ui.orbVisible
+            : fallback.ui.orbVisible,
+        appearanceId:
+          typeof parsed.ui?.appearanceId === "string" && parsed.ui.appearanceId.trim()
+            ? parsed.ui.appearanceId.trim()
+            : fallback.ui.appearanceId,
+        orbSize: clampOrbSize(parsed.ui?.orbSize ?? fallback.ui.orbSize),
+        petSize: clampPetSize(parsed.ui?.petSize ?? fallback.ui.petSize),
+        idleOpacity: clampIdleOpacity(parsed.ui?.idleOpacity ?? fallback.ui.idleOpacity),
+        includeCodexPets:
+          typeof parsed.ui?.includeCodexPets === "boolean"
+            ? parsed.ui.includeCodexPets
+            : fallback.ui.includeCodexPets,
+      },
       orbPosition:
         parsed.orbPosition &&
         typeof parsed.orbPosition.right === "number" &&
         typeof parsed.orbPosition.bottom === "number"
           ? parsed.orbPosition
-          : seed.orbPosition,
-      botConfig: normalizeBotConfig(parsed.botConfig),
+          : fallback.orbPosition,
+      activeBotId:
+        typeof parsed.activeBotId === "string" || parsed.activeBotId === null
+          ? parsed.activeBotId
+          : CHIEF_BOT_ID,
+      activeTab:
+        parsed.activeTab === "chat" ||
+        parsed.activeTab === "inbox" ||
+        parsed.activeTab === "board"
+          ? parsed.activeTab
+          : "chat",
     };
   } catch {
-    return makeSeedState();
+    return fallback;
   }
 }
 
-function writePersistedState(state: BotPrototypeState) {
+function writeUiState(state: BotPrototypeState) {
   if (!canUseLocalStorage()) return;
   try {
-    const payload: PersistedBotState = {
-      version: 1,
-      bots: state.bots,
-      blackboard: state.blackboard,
-      inbox: state.inbox,
-      messages: state.messages,
+    const payload: PersistedUi = {
+      ui: {
+        orbVisible: state.botConfig.orbVisible,
+        appearanceId: state.botConfig.appearanceId,
+        orbSize: state.botConfig.orbSize,
+        petSize: state.botConfig.petSize,
+        idleOpacity: state.botConfig.idleOpacity,
+        includeCodexPets: state.botConfig.includeCodexPets,
+      },
+      orbPosition: state.orbPosition,
       activeBotId: state.activeBotId,
       activeTab: state.activeTab,
-      orbPosition: state.orbPosition,
-      botConfig: state.botConfig,
     };
-    window.localStorage.setItem(BOT_STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(payload));
   } catch {
-    /* ignore quota errors in prototype */
+    /* ignore quota */
   }
 }
 
-function pickAvatar(index: number): BotAvatarKey {
-  return PROJECT_AVATARS[index % PROJECT_AVATARS.length] ?? "beacon";
-}
-
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function buildMockReplyText(target: BotBinding, prompt: string): string {
-  const snippet = prompt.trim().slice(0, 48);
-  if (target.role === "chief") {
-    return `【Stage 0 模拟回执】已收到「${snippet}」。本轮为单跳扇出（peer_cascade=false，terminal=true），总管家汇总后不会反过来唤醒其他项目 Bot。`;
+function readPendingQueue(): PendingBotAction[] {
+  if (!canUseLocalStorage()) return [];
+  try {
+    const raw = window.localStorage.getItem(BOT_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
-  return `【Stage 0 模拟回执】${target.displayName} 已记录「${snippet}」（Home: ${target.homeDir}）。终态回执已锁定，不会触发 Bot 间循环唤醒。`;
 }
+
+function writePendingQueue(queue: PendingBotAction[]) {
+  if (!canUseLocalStorage()) return;
+  try {
+    window.localStorage.setItem(BOT_QUEUE_STORAGE_KEY, JSON.stringify(queue));
+  } catch {
+    /* ignore */
+  }
+}
+
+export interface BotPrototypeState {
+  hydrated: boolean;
+  bots: Record<string, BotBinding>;
+  blackboard: BlackboardEntry[];
+  inbox: InboxItem[];
+  fanoutRuns: BotFanOutRun[];
+  pendingActions: PendingBotAction[];
+  activeBotId: string | null;
+  activeTab: BotWorkspaceTab;
+  orbPosition: BotOrbPosition;
+  botConfig: BotConfig;
+  appearancePacks: BotAppearancePack[];
+
+  applyHostSnapshot: (payload: Record<string, unknown>) => void;
+  refreshFromHost: () => Promise<void>;
+  refreshAppearancePacks: () => Promise<BotAppearancePack[]>;
+  syncWorkspaceTitles: (workspaces: Workspace[]) => void;
+
+  bindChief: (input: {
+    workspaceId: string;
+    sessionId: string;
+    displayName?: string;
+  }) => Promise<BotBinding>;
+  bindProjectBot: (input: {
+    workspaceId: string;
+    workspaceTitle: string;
+    workspaceCwd?: string;
+    sessionId: string;
+    avatar?: BotAvatarKey;
+  }) => Promise<BotBinding>;
+  unbindBot: (botId: string) => Promise<void>;
+  renameBot: (botId: string, nextName: string) => Promise<void>;
+  resetBotName: (botId: string) => Promise<void>;
+  setBotAvatar: (botId: string, avatar: BotAvatarKey) => Promise<void>;
+  rotateBot: (botId: string, harnessId?: string) => Promise<BotBinding>;
+  ensureBotFiles: (
+    botId: string,
+  ) => Promise<{ homeDir: string; soulPath: string; memoryPath: string }>;
+
+  postBlackboard: (input: {
+    authorBotId: string;
+    kind: BlackboardEntryKind;
+    content: string;
+    workspaceId?: string;
+  }) => Promise<BlackboardEntry | null>;
+  flagBlackboard: (
+    entryId: string,
+    actorBotId: string,
+    reason: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resolveBlackboard: (
+    entryId: string,
+    actor: string,
+    action: "resolve" | "purge",
+  ) => Promise<{ ok: boolean; error?: string }>;
+
+  answerInboxItem: (itemId: string, answer: string) => Promise<void>;
+  dismissInboxItem: (itemId: string) => Promise<void>;
+  postChiefDigest: () => Promise<void>;
+
+  sendFanOut: (input: {
+    threadKey: string;
+    targets: string[];
+    text: string;
+  }) => Promise<BotFanOutRun>;
+  enqueuePendingAction: (action: Omit<PendingBotAction, "id" | "createdAt">) => void;
+  flushPendingActions: () => Promise<void>;
+
+  setActiveBotId: (botId: string | null) => void;
+  setActiveTab: (tab: BotWorkspaceTab) => void;
+  setOrbPosition: (pos: BotOrbPosition) => void;
+  resetOrbPosition: () => void;
+  updateBotConfig: (patch: Partial<BotConfig>) => void;
+  resetBotPrompts: () => void;
+  hydrateUiFromStorage: () => void;
+}
+
+const initialUi = readUiState();
 
 export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
-  const commit = (
-    updater: (state: BotPrototypeState) => Partial<BotPrototypeState>,
-  ) => {
-    set((state) => {
-      const patch = updater(state);
-      const next = { ...state, ...patch };
-      writePersistedState(next);
+  const commitUi = (updater: (s: BotPrototypeState) => Partial<BotPrototypeState>) => {
+    set((s) => {
+      const patch = updater(s);
+      const next = { ...s, ...patch };
+      writeUiState(next);
       return patch;
     });
   };
 
   return {
-    ...readPersistedState(),
+    hydrated: false,
+    bots: {},
+    blackboard: [],
+    inbox: [],
+    fanoutRuns: [],
+    pendingActions: readPendingQueue(),
+    activeBotId: initialUi.activeBotId,
+    activeTab: initialUi.activeTab,
+    orbPosition: initialUi.orbPosition,
+    botConfig: {
+      ...DEFAULT_BOT_CONFIG,
+      ...initialUi.ui,
+    },
     appearancePacks: [],
+
+    applyHostSnapshot: (payload) => {
+      const cfg = (payload.config ?? {}) as Partial<BotHostConfig>;
+      const actorRows = Array.isArray(payload.actors)
+        ? (payload.actors as Array<Record<string, unknown>>)
+        : [];
+      const bots: Record<string, BotBinding> = {};
+      for (const row of actorRows) {
+        const mapped = mapActorRow(row);
+        if (mapped.id) bots[mapped.id] = mapped;
+      }
+      const blackboard = Array.isArray(payload.blackboard)
+        ? (payload.blackboard as Array<Record<string, unknown>>).map(mapBlackboardRow)
+        : [];
+      const inbox = Array.isArray(payload.inbox)
+        ? (payload.inbox as Array<Record<string, unknown>>).map(mapInboxRow)
+        : [];
+      set((s) => ({
+        hydrated: true,
+        bots,
+        blackboard,
+        inbox,
+        botConfig: {
+          ...s.botConfig,
+          enabled: typeof cfg.enabled === "boolean" ? cfg.enabled : s.botConfig.enabled,
+          chiefSoulTemplate:
+            typeof cfg.chiefSoulTemplate === "string"
+              ? cfg.chiefSoulTemplate
+              : s.botConfig.chiefSoulTemplate,
+          projectSoulTemplate:
+            typeof cfg.projectSoulTemplate === "string"
+              ? cfg.projectSoulTemplate
+              : s.botConfig.projectSoulTemplate,
+          runtimeProtocolNote:
+            typeof cfg.runtimeProtocolNote === "string"
+              ? cfg.runtimeProtocolNote
+              : s.botConfig.runtimeProtocolNote,
+        },
+      }));
+    },
+
+    refreshFromHost: async () => {
+      try {
+        const snap = await agentClient.request<Record<string, unknown>>(
+          HOST_OPS.botSnapshot,
+        );
+        if (snap && typeof snap === "object") {
+          get().applyHostSnapshot(snap);
+        }
+      } catch {
+        /* Host may not be connected yet; retry on ready event */
+      }
+    },
 
     refreshAppearancePacks: async () => {
       if (!isTauri()) return [];
@@ -452,397 +523,243 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
       }
     },
 
-    bindChief: ({ workspaceId, sessionId, displayName }) => {
-      const now = Date.now();
-      const existing = get().bots[CHIEF_BOT_ID];
-      const name = (displayName ?? "").trim();
-      const next: BotBinding = existing
-        ? {
-            ...existing,
-            workspaceId,
-            sessionId,
-            displayName: name || existing.displayName || defaultBotName("chief"),
-            rotationEpoch:
-              existing.sessionId === sessionId
-                ? existing.rotationEpoch
-                : existing.rotationEpoch + 1,
-            updatedAt: now,
-          }
-        : {
-            id: CHIEF_BOT_ID,
-            role: "chief",
-            workspaceId,
-            sessionId,
-            displayName: name || defaultBotName("chief"),
-            customName: Boolean(name && name !== "总管家"),
-            avatar: "orbit",
-            homeDir: defaultBotHomeDir("chief"),
-            rotationEpoch: 1,
-            boundAt: now,
-            updatedAt: now,
-          };
-      commit((s) => ({
-        bots: { ...s.bots, [CHIEF_BOT_ID]: next },
-        activeBotId: CHIEF_BOT_ID,
-      }));
-      return next;
+    syncWorkspaceTitles: (workspaces) => {
+      const byId = new Map(workspaces.map((ws) => [ws.id, ws]));
+      const bots = get().bots;
+      let changed = false;
+      const next: Record<string, BotBinding> = { ...bots };
+      for (const bot of Object.values(bots)) {
+        if (bot.role !== "project" || bot.customName) continue;
+        const ws = byId.get(bot.workspaceId);
+        if (!ws) continue;
+        const expected = defaultBotName("project", ws.title);
+        if (bot.displayName !== expected) {
+          next[bot.id] = { ...bot, displayName: expected };
+          changed = true;
+        }
+      }
+      if (changed) set({ bots: next });
     },
 
-    bindProjectBot: ({
+    bindChief: async ({ workspaceId, sessionId, displayName }) => {
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botBind,
+        { role: "chief", workspaceId, sessionId, displayName },
+      );
+      const actor = mapActorRow(raw);
+      commitUi((s) => ({
+        bots: { ...s.bots, [actor.id]: actor },
+        activeBotId: actor.id,
+      }));
+      return actor;
+    },
+
+    bindProjectBot: async ({
       workspaceId,
       workspaceTitle,
       workspaceCwd,
       sessionId,
       avatar,
     }) => {
-      const now = Date.now();
-      const currentBots = get().bots;
-      const existing = Object.values(currentBots).find(
-        (bot) => bot.role === "project" && bot.workspaceId === workspaceId,
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botBind,
+        { role: "project", workspaceId, sessionId, avatar },
       );
-      const projectCount = Object.values(currentBots).filter(
-        (bot) => bot.role === "project",
-      ).length;
-      const next: BotBinding = existing
-        ? {
-            ...existing,
-            sessionId,
-            homeDir: defaultBotHomeDir("project", workspaceCwd),
-            displayName: existing.customName
-              ? existing.displayName
-              : defaultBotName("project", workspaceTitle),
-            avatar: avatar ?? existing.avatar,
-            rotationEpoch:
-              existing.sessionId === sessionId
-                ? existing.rotationEpoch
-                : existing.rotationEpoch + 1,
-            updatedAt: now,
-          }
-        : {
-            id: `bot:${workspaceId}`,
-            role: "project",
-            workspaceId,
-            sessionId,
-            displayName: defaultBotName("project", workspaceTitle),
-            customName: false,
-            avatar: avatar ?? pickAvatar(projectCount),
-            homeDir: defaultBotHomeDir("project", workspaceCwd),
-            rotationEpoch: 1,
-            boundAt: now,
-            updatedAt: now,
-          };
-      commit((s) => ({
-        bots: { ...s.bots, [next.id]: next },
-        activeBotId: next.id,
+      const actor = mapActorRow(raw);
+      if (!actor.homeDir) {
+        actor.homeDir = defaultBotHomeDir("project", workspaceCwd);
+      }
+      if (!actor.displayName) {
+        actor.displayName = defaultBotName("project", workspaceTitle);
+      }
+      commitUi((s) => ({
+        bots: { ...s.bots, [actor.id]: actor },
+        activeBotId: actor.id,
       }));
-      return next;
+      return actor;
     },
 
-    unbindBot: (botId) => {
-      commit((s) => {
-        if (!s.bots[botId]) return {};
+    unbindBot: async (botId) => {
+      await agentClient.request(HOST_OPS.botUnbind, { actorId: botId });
+      commitUi((s) => {
         const bots = { ...s.bots };
         delete bots[botId];
-        const activeBotId =
-          s.activeBotId === botId
-            ? bots[CHIEF_BOT_ID]
-              ? CHIEF_BOT_ID
-              : Object.keys(bots)[0] ?? CHIEF_BOT_ID
-            : s.activeBotId;
-        return { bots, activeBotId };
+        return {
+          bots,
+          activeBotId:
+            s.activeBotId === botId
+              ? bots[CHIEF_BOT_ID]
+                ? CHIEF_BOT_ID
+                : Object.keys(bots)[0] ?? CHIEF_BOT_ID
+              : s.activeBotId,
+        };
       });
     },
 
-    renameBot: (botId, nextName) => {
+    renameBot: async (botId, nextName) => {
       const trimmed = nextName.trim();
       if (!trimmed) return;
-      commit((s) => {
-        const bot = s.bots[botId];
-        if (!bot) return {};
-        return {
-          bots: {
-            ...s.bots,
-            [botId]: {
-              ...bot,
-              displayName: trimmed,
-              customName: true,
-              updatedAt: Date.now(),
-            },
-          },
-        };
-      });
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botRename,
+        { actorId: botId, displayName: trimmed },
+      );
+      const actor = mapActorRow(raw);
+      set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
     },
 
-    resetBotName: (botId, workspaceTitle) => {
-      commit((s) => {
-        const bot = s.bots[botId];
-        if (!bot) return {};
-        return {
-          bots: {
-            ...s.bots,
-            [botId]: {
-              ...bot,
-              displayName: defaultBotName(bot.role, workspaceTitle),
-              customName: false,
-              updatedAt: Date.now(),
-            },
-          },
-        };
-      });
+    resetBotName: async (botId) => {
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botRename,
+        { actorId: botId, resetDefault: true },
+      );
+      const actor = mapActorRow(raw);
+      set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
     },
 
-    setBotAvatar: (botId, avatar) => {
-      commit((s) => {
-        const bot = s.bots[botId];
-        if (!bot) return {};
-        return {
-          bots: {
-            ...s.bots,
-            [botId]: { ...bot, avatar, updatedAt: Date.now() },
-          },
-        };
-      });
+    setBotAvatar: async (botId, avatar) => {
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botAvatarSet,
+        { actorId: botId, avatar },
+      );
+      const actor = mapActorRow(raw);
+      set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
     },
 
-    syncWorkspaceTitles: (workspaces) => {
-      const byId = new Map(workspaces.map((ws) => [ws.id, ws]));
-      const bots = get().bots;
-      let changed = false;
-      const nextBots: Record<string, BotBinding> = { ...bots };
-      for (const bot of Object.values(bots)) {
-        if (bot.role !== "project" || bot.customName) continue;
-        const ws = byId.get(bot.workspaceId);
-        if (!ws) continue;
-        const expectedName = defaultBotName("project", ws.title);
-        const expectedHome = defaultBotHomeDir("project", ws.cwd);
-        if (bot.displayName !== expectedName || bot.homeDir !== expectedHome) {
-          nextBots[bot.id] = {
-            ...bot,
-            displayName: expectedName,
-            homeDir: expectedHome,
-            updatedAt: Date.now(),
-          };
-          changed = true;
-        }
-      }
-      if (changed) commit(() => ({ bots: nextBots }));
+    rotateBot: async (botId, harnessId) => {
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botRotate,
+        { actorId: botId, harnessId },
+      );
+      const actor = mapActorRow(raw);
+      set((s) => ({ bots: { ...s.bots, [actor.id]: actor } }));
+      return actor;
     },
 
-    postBlackboard: ({ authorBotId, kind, content, workspaceId }) => {
+    ensureBotFiles: async (botId) => {
+      return agentClient.request<{
+        homeDir: string;
+        soulPath: string;
+        memoryPath: string;
+      }>(HOST_OPS.botFilesEnsure, { actorId: botId });
+    },
+
+    postBlackboard: async ({ authorBotId, kind, content, workspaceId }) => {
       const trimmed = content.trim();
       if (!trimmed) return null;
-      const bot = get().bots[authorBotId];
-      const now = Date.now();
-      const entry: BlackboardEntry = {
-        id: makeId("bb"),
-        authorBotId,
-        authorName:
-          authorBotId === "human"
-            ? "人类"
-            : bot?.displayName ?? (authorBotId === CHIEF_BOT_ID ? "总管家" : authorBotId),
-        workspaceId: workspaceId ?? bot?.workspaceId,
-        kind,
-        content: trimmed,
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
-      };
-      commit((s) => ({ blackboard: [entry, ...s.blackboard] }));
+      const raw = await agentClient.request<Record<string, unknown>>(
+        HOST_OPS.botBoardPost,
+        { authorActorId: authorBotId, kind, content: trimmed, workspaceId },
+      );
+      const entry = mapBlackboardRow(raw);
+      set((s) => ({
+        blackboard: s.blackboard.some((e) => e.id === entry.id)
+          ? s.blackboard
+          : [entry, ...s.blackboard],
+      }));
       return entry;
     },
 
-    flagBlackboard: (entryId, actorBotId, reason) => {
-      const entry = get().blackboard.find((item) => item.id === entryId);
-      if (!entry) return { ok: false, error: "白板条目不存在" };
-      const isPrivileged = actorBotId === "human" || actorBotId === CHIEF_BOT_ID;
-      if (!isPrivileged && entry.authorBotId !== actorBotId) {
-        return { ok: false, error: "项目 Bot 仅可标记本人写入的条目" };
+    flagBlackboard: async (entryId, actorBotId, reason) => {
+      try {
+        await agentClient.request(HOST_OPS.botBoardFlag, {
+          entryId,
+          actorId: actorBotId,
+          reason,
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
-      const trimmed = reason.trim() || "请求总管家治理核对";
-      commit((s) => ({
-        blackboard: s.blackboard.map((item) =>
-          item.id === entryId
-            ? {
-                ...item,
-                status: "flagged",
-                flagReason: trimmed,
-                updatedAt: Date.now(),
-              }
-            : item,
-        ),
-      }));
-      return { ok: true };
     },
 
-    resolveBlackboard: (entryId, actor, action) => {
-      if (actor !== "human" && actor !== CHIEF_BOT_ID) {
-        return {
-          ok: false,
-          error: "仅总管家或人类可执行白板清理与治理操作",
-        };
+    resolveBlackboard: async (entryId, actor, action) => {
+      try {
+        await agentClient.request(HOST_OPS.botBoardGovern, {
+          entryId,
+          actorId: actor,
+          action,
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
-      const exists = get().blackboard.some((item) => item.id === entryId);
-      if (!exists) return { ok: false, error: "白板条目不存在" };
-      commit((s) => ({
-        blackboard: s.blackboard.map((item) =>
-          item.id === entryId
-            ? {
-                ...item,
-                status: action === "resolve" ? "resolved" : "purged",
-                resolvedBy: actor === "human" ? "人类" : "总管家",
-                updatedAt: Date.now(),
-              }
-            : item,
-        ),
-      }));
-      return { ok: true };
     },
 
-    answerInboxItem: (itemId, answer) => {
-      const trimmed = answer.trim();
-      if (!trimmed) return;
-      commit((s) => ({
-        inbox: s.inbox.map((item) =>
-          item.id === itemId
-            ? {
-                ...item,
-                status: "answered",
-                answer: trimmed,
-                resolvedAt: Date.now(),
-              }
-            : item,
-        ),
-      }));
+    answerInboxItem: async (itemId, answer) => {
+      await agentClient.request(HOST_OPS.botInboxAnswer, { itemId, answer });
     },
 
-    dismissInboxItem: (itemId) => {
-      commit((s) => ({
-        inbox: s.inbox.map((item) =>
-          item.id === itemId
-            ? { ...item, status: "dismissed", resolvedAt: Date.now() }
-            : item,
-        ),
-      }));
+    dismissInboxItem: async (itemId) => {
+      await agentClient.request(HOST_OPS.botInboxDismiss, { itemId });
     },
 
-    postChiefDigest: () => {
-      const state = get();
-      const projectBots = Object.values(state.bots).filter(
-        (bot) => bot.role === "project",
-      );
-      const activeEntries = state.blackboard.filter((e) => e.status === "active").length;
-      const flaggedEntries = state.blackboard.filter((e) => e.status === "flagged").length;
-      const item: InboxItem = {
-        id: makeId("inbox"),
-        botId: CHIEF_BOT_ID,
-        botName: state.bots[CHIEF_BOT_ID]?.displayName ?? "总管家",
-        severity: flaggedEntries > 0 ? "needs_you" : "fyi",
-        kind: "digest",
-        title: `总管家收菜摘要：${projectBots.length} 个项目 Bot · ${flaggedEntries} 条待治理`,
-        summary: `当前白板有效条目 ${activeEntries} 条，待治理标记 ${flaggedEntries} 条。已按零唤醒策略聚合，不打扰子代理运行。`,
-        options: flaggedEntries > 0 ? ["立即治理白板", "稍后处理"] : undefined,
-        status: "open",
-        createdAt: Date.now(),
-      };
-      commit((s) => ({ inbox: [item, ...s.inbox] }));
-      return item;
+    postChiefDigest: async () => {
+      await agentClient.request(HOST_OPS.botDigest, {});
     },
 
-    postMockNeedsYou: () => {
-      const state = get();
-      const item: InboxItem = {
-        id: makeId("inbox"),
-        botId: CHIEF_BOT_ID,
-        botName: state.bots[CHIEF_BOT_ID]?.displayName ?? "总管家",
-        severity: "needs_you",
-        kind: "decision",
-        title: "模拟审批：是否允许子代理同步更新文档索引？",
-        summary: "用于预览悬浮入口克制的琥珀色 Needs you 提示效果。",
-        options: ["批准执行", "暂缓"],
-        status: "open",
-        createdAt: Date.now(),
-      };
-      commit((s) => ({ inbox: [item, ...s.inbox] }));
-      return item;
-    },
-
-    sendMultiBotPrompt: ({ activeBotId, text, mentions }) => {
-      const trimmed = text.trim();
-      if (!trimmed) return null;
-      const state = get();
-      const allBots = Object.values(state.bots);
-      const parsedIds =
-        mentions && mentions.length > 0
-          ? mentions.filter((id) => Boolean(state.bots[id]))
-          : parseBotMentions(trimmed, allBots);
-      const targetIds =
-        parsedIds.length > 0
-          ? parsedIds
-          : activeBotId && state.bots[activeBotId]
-            ? [activeBotId]
-            : [];
-      const threadKey = activeBotId ?? targetIds[0] ?? CHIEF_BOT_ID;
-      const now = Date.now();
-      const userMsg: BotThreadMessage = {
-        id: makeId("msg"),
+    sendFanOut: async ({ threadKey, targets, text }) => {
+      const res = await agentClient.request<{
+        fanoutId: string;
+        text: string;
+        targets: BotFanOutRun["targets"];
+        createdAt: number;
+      }>(HOST_OPS.botFanout, { targets, text });
+      const run: BotFanOutRun = {
+        fanoutId: res.fanoutId,
         threadKey,
-        role: "user",
-        text: trimmed,
-        mentions: parsedIds,
-        createdAt: now,
+        text: res.text,
+        targets: res.targets ?? [],
+        createdAt: res.createdAt ?? Date.now(),
       };
-      const replies: BotFanOutReply[] = targetIds.map((botId) => {
-        const bot = state.bots[botId];
-        return {
-          botId,
-          botName: bot.displayName,
-          avatar: bot.avatar,
-          status: "done",
-          text: buildMockReplyText(bot, trimmed),
-          terminal: true,
-          createdAt: now + 1,
-        };
-      });
-      const responseMsg: BotThreadMessage | null =
-        replies.length > 1
-          ? {
-              id: makeId("msg"),
-              threadKey,
-              role: "fanout",
-              text: "",
-              mentions: targetIds,
-              replies,
-              createdAt: now + 1,
-            }
-          : replies.length === 1
-            ? {
-                id: makeId("msg"),
-                threadKey,
-                role: "bot",
-                senderBotId: replies[0].botId,
-                text: replies[0].text,
-                createdAt: now + 1,
-              }
-            : {
-                id: makeId("msg"),
-                threadKey,
-                role: "bot",
-                senderBotId: CHIEF_BOT_ID,
-                text: "尚未绑定 Bot 线程：请在 Agent 侧栏右键线程选择「设为总管家」或「绑定为项目 Bot」，即可对真实会话锚点进行多 @ 单跳扇出演示。",
-                createdAt: now + 1,
-              };
-      commit((s) => ({
-        messages: [...s.messages, userMsg, ...(responseMsg ? [responseMsg] : [])],
-      }));
-      return responseMsg;
+      set((s) => ({ fanoutRuns: [...s.fanoutRuns, run] }));
+      return run;
     },
 
-    setActiveBotId: (activeBotId) => commit(() => ({ activeBotId })),
-    setActiveTab: (activeTab) => commit(() => ({ activeTab })),
-    setOrbPosition: (orbPosition) => commit(() => ({ orbPosition })),
-    resetOrbPosition: () => commit(() => ({ orbPosition: { ...DEFAULT_ORB_POSITION } })),
-    updateBotConfig: (patch) =>
-      commit((s) => ({
+    enqueuePendingAction: (action) => {
+      const next: PendingBotAction = {
+        ...action,
+        id: `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: Date.now(),
+      };
+      set((s) => {
+        const pendingActions = [...s.pendingActions, next];
+        writePendingQueue(pendingActions);
+        return { pendingActions };
+      });
+    },
+
+    flushPendingActions: async () => {
+      const queue = [...get().pendingActions];
+      if (queue.length === 0) return;
+      const remaining: PendingBotAction[] = [];
+      for (const item of queue) {
+        try {
+          if (item.kind === "inbox_answer") {
+            await agentClient.request(HOST_OPS.botInboxAnswer, item.payload);
+          } else if (item.kind === "board_post") {
+            await agentClient.request(HOST_OPS.botBoardPost, item.payload);
+          } else if (item.kind === "prompt") {
+            const sessionId = String(item.payload.sessionId ?? "");
+            const text = String(item.payload.text ?? "");
+            if (sessionId && text) {
+              await agentClient.request(HOST_OPS.sessionPrompt, { text }, sessionId);
+            }
+          }
+        } catch {
+          remaining.push(item);
+        }
+      }
+      set({ pendingActions: remaining });
+      writePendingQueue(remaining);
+    },
+
+    setActiveBotId: (activeBotId) => commitUi(() => ({ activeBotId })),
+    setActiveTab: (activeTab) => commitUi(() => ({ activeTab })),
+    setOrbPosition: (orbPosition) => commitUi(() => ({ orbPosition })),
+    resetOrbPosition: () => commitUi(() => ({ orbPosition: { ...DEFAULT_ORB_POSITION } })),
+
+    updateBotConfig: (patch) => {
+      commitUi((s) => ({
         botConfig: {
           ...s.botConfig,
           ...patch,
@@ -855,33 +772,64 @@ export const useBotPrototypeStore = create<BotPrototypeState>((set, get) => {
               ? clampIdleOpacity(patch.idleOpacity)
               : s.botConfig.idleOpacity,
         },
-      })),
-    resetBotPrompts: () =>
-      commit((s) => ({
-        botConfig: {
-          ...s.botConfig,
-          chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
-          projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
-          runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
-        },
-      })),
-    hydrateFromStorage: () => {
-      set(readPersistedState());
+      }));
+      const hostPatch: Partial<BotHostConfig> = {};
+      if (patch.enabled !== undefined) hostPatch.enabled = patch.enabled;
+      if (patch.chiefSoulTemplate !== undefined) {
+        hostPatch.chiefSoulTemplate = patch.chiefSoulTemplate;
+      }
+      if (patch.projectSoulTemplate !== undefined) {
+        hostPatch.projectSoulTemplate = patch.projectSoulTemplate;
+      }
+      if (patch.runtimeProtocolNote !== undefined) {
+        hostPatch.runtimeProtocolNote = patch.runtimeProtocolNote;
+      }
+      if (Object.keys(hostPatch).length > 0) {
+        void agentClient.request(HOST_OPS.botConfigSet, hostPatch).catch(() => {});
+      }
     },
-    resetPrototype: () => {
-      const seed = makeSeedState();
-      commit(() => seed);
+
+    resetBotPrompts: () => {
+      get().updateBotConfig({
+        chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
+        projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
+        runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
+      });
+    },
+
+    hydrateUiFromStorage: () => {
+      const ui = readUiState();
+      set((s) => ({
+        orbPosition: ui.orbPosition,
+        activeBotId: ui.activeBotId,
+        activeTab: ui.activeTab,
+        botConfig: { ...s.botConfig, ...ui.ui },
+      }));
     },
   };
 });
 
 export function subscribeBotStorageSync(): () => void {
-  if (!canUseLocalStorage()) return () => {};
+  const unlistenEvent = onHostEvent("bot.changed", (payload) => {
+    useBotPrototypeStore.getState().applyHostSnapshot(payload);
+  });
+  const unlistenReady = agentClient.onReady(() => {
+    void useBotPrototypeStore.getState().refreshFromHost();
+    void useBotPrototypeStore.getState().flushPendingActions();
+  });
   const onStorage = (event: StorageEvent) => {
-    if (event.key === BOT_STORAGE_KEY) {
-      useBotPrototypeStore.getState().hydrateFromStorage();
+    if (event.key === BOT_UI_STORAGE_KEY) {
+      useBotPrototypeStore.getState().hydrateUiFromStorage();
     }
   };
-  window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+  }
+  return () => {
+    unlistenEvent();
+    unlistenReady();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorage);
+    }
+  };
 }

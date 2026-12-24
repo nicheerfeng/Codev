@@ -6,7 +6,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useAgentStore } from "@/modules/agent";
+import {
+  countNeedsYou,
+  subscribeBotStorageSync,
+  useAgentStore,
+  useBotPrototypeStore,
+} from "@/modules/agent";
 import { useForgeStore } from "@/modules/forge";
 import { useTheme } from "@/modules/theme";
 import { useVcsStore } from "@/modules/vcs";
@@ -125,6 +130,9 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
   const activeAgentWorkspaceId = useAgentStore((s) => s.workspaceId);
   const snapshotsMap = useVcsStore((s) => s.snapshots);
   const totalUnread = useForgeStore((s) => s.totalForgeUnread);
+  const botInbox = useBotPrototypeStore((s) => s.inbox);
+  const botNeedsYou = useMemo(() => countNeedsYou(botInbox), [botInbox]);
+  useEffect(() => subscribeBotStorageSync(), []);
 
   const workspaceRoots = useMemo(() => {
     const roots: string[] = [];
@@ -169,6 +177,7 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
             >
               {label}
               {id === "forge" && totalUnread > 0 ? ` ${totalUnread}` : ""}
+              {id === "bot" && botNeedsYou > 0 ? ` ${botNeedsYou}` : ""}
             </button>
           ))}
           {split && (
@@ -217,7 +226,7 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
           <div className="flex items-center gap-1 pr-2">
             <nav
               aria-label="工作区"
-              className="grid h-14 min-w-0 flex-1 grid-cols-5"
+              className="grid h-14 min-w-0 flex-1 grid-cols-6"
             >
               {REMOTE_PANELS.map(({ id, label, icon }) => (
                 <button
@@ -232,6 +241,11 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
                   {id === "forge" && totalUnread > 0 && (
                     <span className="absolute mb-7 ml-6 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">
                       {totalUnread}
+                    </span>
+                  )}
+                  {id === "bot" && botNeedsYou > 0 && (
+                    <span className="absolute mb-7 ml-6 rounded-full bg-amber-500 px-1 text-[9px] text-black">
+                      {botNeedsYou}
                     </span>
                   )}
                 </button>

@@ -5,6 +5,7 @@ fn main() {
     codev_host::agent_host::browser::run_web_cli();
     codev_host::agent_host::run_session_cli();
     codev_host::agent_host::run_agent_cli();
+    codev_host::agent_host::run_bot_cli();
     #[cfg(target_os = "macos")]
     {
         // Disable macOS press-and-hold character popup, so key repeat works in terminal.

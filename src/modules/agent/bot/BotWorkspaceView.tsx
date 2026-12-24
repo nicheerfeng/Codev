@@ -16,13 +16,14 @@ import {
 import "./bot.css";
 
 interface BotWorkspaceViewProps {
-  mode: "in-app" | "float-window";
-  onClose: () => void;
+  mode: "in-app" | "float-window" | "mobile";
+  onClose?: () => void;
   onPopOutFloat?: () => void;
   onDockBackToMain?: () => void;
   onCloseFloatWindow?: () => void;
   onOpenSettings?: () => void;
   onJumpToSession?: (sessionId: string) => void;
+  onOpenFile?: (path: string) => void;
 }
 
 export function BotWorkspaceView({
@@ -33,6 +34,7 @@ export function BotWorkspaceView({
   onCloseFloatWindow,
   onOpenSettings,
   onJumpToSession,
+  onOpenFile,
 }: BotWorkspaceViewProps) {
   const bots = useBotPrototypeStore((s) => s.bots);
   const inbox = useBotPrototypeStore((s) => s.inbox);
@@ -41,8 +43,13 @@ export function BotWorkspaceView({
   const activeTab = useBotPrototypeStore((s) => s.activeTab);
   const setActiveBotId = useBotPrototypeStore((s) => s.setActiveBotId);
   const setActiveTab = useBotPrototypeStore((s) => s.setActiveTab);
+  const refreshFromHost = useBotPrototypeStore((s) => s.refreshFromHost);
 
-  useEffect(() => subscribeBotStorageSync(), []);
+  useEffect(() => {
+    const unsub = subscribeBotStorageSync();
+    void refreshFromHost();
+    return unsub;
+  }, [refreshFromHost]);
 
   const chief = bots[CHIEF_BOT_ID] ?? null;
   const projectBots = useMemo(
@@ -63,6 +70,73 @@ export function BotWorkspaceView({
     [blackboard],
   );
 
+  // On mobile, prioritize Freedom Inbox automatically when items await human decision.
+  useEffect(() => {
+    if (mode === "mobile" && needsYou > 0) {
+      setActiveTab("inbox");
+    }
+  }, [mode, needsYou, setActiveTab]);
+
+  if (mode === "mobile") {
+    return (
+      <div className="bot-workspace h-full" data-bot-workspace="mobile">
+        <div className="flex shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-1.5">
+          {(
+            [
+              ["inbox", `信息箱${needsYou > 0 ? ` ${needsYou}` : ""}`],
+              ["chat", "对话"],
+              ["board", `白板${flaggedCount > 0 ? ` ${flaggedCount}` : ""}`],
+            ] as const
+          ).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                activeTab === tab
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {activeTab === "chat" && allBots.length > 0 && (
+          <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border/60 bg-card/40 px-2 py-1.5">
+            {allBots.map((bot) => (
+              <button
+                key={bot.id}
+                type="button"
+                onClick={() => setActiveBotId(bot.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${
+                  activeBot?.id === bot.id
+                    ? "border-primary/60 bg-accent text-foreground"
+                    : "border-border/70 text-muted-foreground"
+                }`}
+              >
+                <BotAvatar avatar={bot.avatar} size={14} />
+                <span>{bot.displayName}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <section className="bot-ws-main">
+          {activeTab === "chat" && (
+            <BotChatPanel
+              activeBot={activeBot}
+              allBots={allBots}
+              onJumpToSession={onJumpToSession}
+              onOpenFile={onOpenFile}
+            />
+          )}
+          {activeTab === "inbox" && <BotInboxPanel />}
+          {activeTab === "board" && <BotBlackboardPanel activeBot={activeBot} />}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`bot-workspace ${mode === "float-window" ? "is-float" : ""}`}
@@ -72,15 +146,12 @@ export function BotWorkspaceView({
         className="bot-ws-header"
         {...(mode === "float-window" ? { "data-tauri-drag-region": "" } : {})}
       >
-        <BotAvatar avatar={activeBot?.avatar ?? "orbit"} size={20} />
+        <BotAvatar avatar={activeBot?.avatar ?? "orbit"} size={18} />
         <div
           className="min-w-0 flex-1 truncate text-[12.5px] font-medium"
           {...(mode === "float-window" ? { "data-tauri-drag-region": "" } : {})}
         >
-          Bot 管家工作台
-          <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-            Stage 0
-          </span>
+          Bot 管家
         </div>
         {mode === "in-app" ? (
           <div className="flex shrink-0 items-center gap-1">
@@ -91,12 +162,14 @@ export function BotWorkspaceView({
             )}
             {isTauri() && onPopOutFloat && (
               <Button variant="outline" size="xs" onClick={onPopOutFloat}>
-                弹出桌面球
+                弹出桌面悬浮
               </Button>
             )}
-            <Button variant="ghost" size="xs" onClick={onClose}>
-              返回 Agent
-            </Button>
+            {onClose && (
+              <Button variant="ghost" size="xs" onClick={onClose}>
+                返回 Agent
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex shrink-0 items-center gap-1">
@@ -105,9 +178,11 @@ export function BotWorkspaceView({
                 设置
               </Button>
             )}
-            <Button variant="ghost" size="xs" onClick={onClose}>
-              收起为球
-            </Button>
+            {onClose && (
+              <Button variant="ghost" size="xs" onClick={onClose}>
+                收起
+              </Button>
+            )}
             {onDockBackToMain && (
               <Button variant="outline" size="xs" onClick={onDockBackToMain}>
                 回主窗口
@@ -141,12 +216,12 @@ export function BotWorkspaceView({
                   setActiveTab("chat");
                 }}
               >
-                <BotAvatar avatar={chief?.avatar ?? "orbit"} size={18} />
+                <BotAvatar avatar={chief?.avatar ?? "orbit"} size={16} />
                 <span className="min-w-0 flex-1 truncate">
                   {chief?.displayName ?? "总管家（未绑定）"}
                 </span>
                 {needsYou > 0 && (
-                  <span className="rounded-full bg-rose-500 px-1.5 text-[9px] font-semibold leading-4 text-white">
+                  <span className="rounded-full bg-amber-500/20 px-1.5 text-[9px] font-semibold leading-4 text-amber-600 dark:text-amber-300">
                     {needsYou}
                   </span>
                 )}
@@ -173,7 +248,7 @@ export function BotWorkspaceView({
                         setActiveTab("chat");
                       }}
                     >
-                      <BotAvatar avatar={bot.avatar} size={18} />
+                      <BotAvatar avatar={bot.avatar} size={16} />
                       <span className="min-w-0 flex-1 truncate">
                         {bot.displayName}
                       </span>
@@ -182,7 +257,7 @@ export function BotWorkspaceView({
                 </div>
               ) : (
                 <p className="px-2 py-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
-                  在 Agent 侧栏右键任意项目线程，点击「绑定为项目 Bot」即可在此出现。
+                  在 Agent 侧栏右键任意项目线程选择「绑定为项目 Bot」。
                 </p>
               )}
             </div>
@@ -194,7 +269,7 @@ export function BotWorkspaceView({
               className={`bot-ws-nav-item ${activeTab === "chat" ? "is-active" : ""}`}
               onClick={() => setActiveTab("chat")}
             >
-              <span className="flex-1">多 @ 对话</span>
+              <span className="flex-1">对话与多 @</span>
             </button>
             <button
               type="button"
@@ -229,7 +304,7 @@ export function BotWorkspaceView({
               activeBot={activeBot}
               allBots={allBots}
               onJumpToSession={onJumpToSession}
-              onOpenBoard={() => setActiveTab("board")}
+              onOpenFile={onOpenFile}
             />
           )}
           {activeTab === "inbox" && <BotInboxPanel />}

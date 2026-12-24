@@ -230,6 +230,23 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     ("hostOrchestrationSet", "host.orchestration.set"),
     ("hostBuiltinSkillsList", "host.builtin_skills.list"),
     ("sessionPromote", "session.promote"),
+    // Bot Steward Control Plane
+    ("botSnapshot", "bot.snapshot"),
+    ("botConfigSet", "bot.config.set"),
+    ("botBind", "bot.bind"),
+    ("botUnbind", "bot.unbind"),
+    ("botRename", "bot.rename"),
+    ("botAvatarSet", "bot.avatar.set"),
+    ("botRotate", "bot.rotate"),
+    ("botFilesEnsure", "bot.files.ensure"),
+    ("botFanout", "bot.fanout"),
+    ("botBoardPost", "bot.board.post"),
+    ("botBoardFlag", "bot.board.flag"),
+    ("botBoardGovern", "bot.board.govern"),
+    ("botInboxPost", "bot.inbox.post"),
+    ("botInboxAnswer", "bot.inbox.answer"),
+    ("botInboxDismiss", "bot.inbox.dismiss"),
+    ("botDigest", "bot.digest"),
 ];
 
 fn export_decl<T: TS>(cfg: &Config) -> String {

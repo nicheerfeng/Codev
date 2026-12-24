@@ -30,7 +30,7 @@ function statusMeta(status: string): { label: string; cls: string } {
 export function BuiltinSkillsPanel({
   onJumpTab,
 }: {
-  onJumpTab: (tab: "browser" | "orchestration") => void;
+  onJumpTab: (tab: "browser" | "orchestration" | "bot") => void;
 }) {
   const [skills, setSkills] = useState<BuiltinSkillInfo[]>([]);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);

@@ -69,5 +69,6 @@ export function effectiveEntrySize(
 ): number {
   if (isBuiltinAppearance(appearanceId)) return orbSize;
   const pack = packs.find((p) => p.id === appearanceId);
-  return pack ? petSize : orbSize;
+  if (!pack) return orbSize;
+  return pack.kind === "image" ? Math.max(32, orbSize) : petSize;
 }

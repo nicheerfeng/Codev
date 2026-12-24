@@ -62,9 +62,9 @@ html[data-bot-float="true"] #bot-root {
 /* L1: built-in minimal matte-glass stellar-core entry */
 .bot-orb-btn {
   --bot-orb-size: 30px;
-  --bot-orb-idle-opacity: 0.78;
+  --bot-orb-idle-opacity: 0.88;
   --bot-orb-accent: #8ec2e2;
-  --bot-orb-ring: #8ec2e2;
+  --bot-orb-ring: #9dd0f0;
   --bot-orb-surface: #1d2128;
   --orb-px: 0;
   --orb-py: 0;
@@ -74,7 +74,7 @@ html[data-bot-float="true"] #bot-root {
   width: var(--bot-orb-size);
   height: var(--bot-orb-size);
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   padding: 0;
   cursor: pointer;
   touch-action: none;
@@ -172,12 +172,40 @@ html:not(.dark) .bot-orb-btn {
   animation: bot-orb-core-whisper 4.8s ease-in-out infinite;
 }
 
+.bot-orb-btn.is-image-avatar {
+  background: #141820;
+  box-shadow:
+    0 3px 12px rgba(0, 0, 0, 0.42),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.bot-orb-image-clip {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  display: block;
+}
+
+.bot-orb-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+
 .bot-orb-ring {
   position: absolute;
   inset: -3px;
   width: calc(100% + 6px);
   height: calc(100% + 6px);
   color: var(--bot-orb-ring);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 45%, transparent));
   pointer-events: none;
   transform-origin: center;
   animation: bot-orb-orbit-sweep 16s linear infinite;
@@ -197,9 +225,9 @@ html:not(.dark) .bot-orb-btn {
   animation-duration: 7s;
 }
 
-/* L2 (image/GIF) & L3 (Codex Pets sprite sheet): completely frameless transparent host */
+/* L3 (Codex Pets sprite sheet): frameless transparent host with subtle ambient contrast */
 .bot-pet-btn {
-  --bot-orb-size: 48px;
+  --bot-orb-size: 44px;
   --bot-orb-idle-opacity: 0.92;
   position: relative;
   pointer-events: auto;
@@ -214,6 +242,7 @@ html:not(.dark) .bot-orb-btn {
   align-items: center;
   justify-content: center;
   user-select: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.32));
   transition: opacity 180ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -224,14 +253,6 @@ html:not(.dark) .bot-orb-btn {
 .bot-pet-btn:hover {
   opacity: 1;
   transform: translateY(-1px) scale(1.04);
-}
-
-.bot-pet-image {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  user-select: none;
 }
 
 .bot-sprite-frame {
@@ -245,18 +266,23 @@ html:not(.dark) .bot-orb-btn {
   inset: -3px;
   border-radius: 999px;
   pointer-events: none;
-  border: 1.3px solid transparent;
+  border: 1.4px solid transparent;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.bot-pet-btn:hover .bot-pet-status-ring.is-idle {
+  border-color: rgba(157, 208, 240, 0.38);
 }
 
 .bot-pet-status-ring.is-working {
-  border-color: rgba(106, 171, 139, 0.65);
+  border-color: rgba(106, 171, 139, 0.85);
   border-right-color: transparent;
   animation: bot-orb-orbit-sweep 2.2s linear infinite;
 }
 
 .bot-pet-status-ring.is-alert {
-  border-color: rgba(217, 149, 66, 0.72);
-  box-shadow: 0 0 0 2px rgba(217, 149, 66, 0.14);
+  border-color: rgba(217, 149, 66, 0.88);
+  box-shadow: 0 0 0 2px rgba(217, 149, 66, 0.22);
 }
 
 .bot-orb-badge {
@@ -308,9 +334,9 @@ html:not(.dark) .bot-orb-badge {
 }
 
 .bot-workspace.is-float {
-  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
-  border-radius: 12px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .bot-ws-header {

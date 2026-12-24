@@ -1,6 +1,6 @@
 # Phase 3 规划设计路线图：Codev Bot 管家体系（交互层 → 底层架构 → 递进开发）
 
-> **状态：设计评审稿（Interaction-First，先定交互与样式，再定底层契约，最后分阶段开发）**
+> **状态：Stage 0–3 核心底座与端到端闭环已落地（SQLite v7 `agent_actors` / `bot_blackboard` / `freedom_inbox`、`codev-host` 控制面与 `codev bot` CLI、`SOUL.md`/`MEMORY.md` 自动初始化与冷启动注入、真实多 `@` 单跳流式扇出、三层 Bot 外观 + 独立透明悬浮窗、手机端 Bot/信息箱 Tab 与离线队列）**
 > 所属总纲：[README.md](README.md) · 前置底座：[Phase 1](Phase1-unified-subagent-mvp.md)、[Phase 2](Phase2-multihop-and-mailbox.md)、[Phase 3 概要](Phase3-project-bot-board-memory.md)
 > 产品边界见 [CODEV.md](../../../CODEV.md)，工程红线见 [AGENTS.md](../../../AGENTS.md)。
 

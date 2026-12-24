@@ -1,0 +1,406 @@
+//! Host-authoritative Bot steward control plane (`agent_actors`, `bot_blackboard`, `freedom_inbox`).
+mod cli;
+mod commands;
+mod dispatch;
+
+pub use cli::run_bot_cli;
+pub(super) use dispatch::routes;
+
+use super::{
+    bridge::lock,
+    builtin_skill,
+    coordinator::{Host, Runtime},
+    protocol::{new_id, now_ms},
+};
+use codev_db::bot::{self, BlackboardRow, BotActorRow, FreedomInboxRow};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+pub(super) const ROUTE: &str = "/v1/bot";
+pub(super) const GUIDE: &str = include_str!("SKILL.md");
+pub(super) const PREFERENCE_KEY: &str = "botSteward";
+pub const CHIEF_ACTOR_ID: &str = "bot:chief";
+const MAX_MEMORY_BYTES: usize = 8 * 1024;
+const MAX_SOUL_BYTES: usize = 8 * 1024;
+const FANOUT_COOLDOWN_MS: u64 = 1_500;
+
+pub const DEFAULT_CHIEF_SOUL: &str = "# SOUL.md — 总管家（Chief Steward）
+- 角色：全局唯一跨项目管家（绑定于 chat 工作区，Home: <appData>/bots/chief/）。
+- 职责：收菜汇总、白板治理（resolve / purge / compact）、向人类 Freedom 信息箱输出高信噪比决策卡。
+- 边界：默认不直接修改业务项目代码；跨项目执行一律派发给对应项目 Bot。
+- 防死循环：处理治理工单后仅更新白板状态，绝不回发确认消息唤醒提交者。";
+
+pub const DEFAULT_PROJECT_SOUL: &str = "# SOUL.md — 项目 Bot（<项目名称>-bot）
+- 角色：本工作区常驻管家（Home: <workspace>/.agents/.codev/bot/）。
+- 职责：维护本项目 MEMORY.md 与专题记忆，编排 worker 子代理（agent spawn / send / stop）。
+- 白板权限：仅允许 read / post / flag（限本人误写条目）；清理归档交给总管家。
+- 上供协议：常规进展静默写入白板或使用 report 单向上供（no-ack），高风险审批直投 Freedom 信息箱。";
+
+pub const DEFAULT_RUNTIME_PROTOCOL: &str = r#"<codev-bot protocol="v1">
+- Zero-Wake Blackboard：白板写入与纠错标记永不自动唤醒任何 Bot。
+- Single-Hop Fan-Out：多 @ 并发询问锁定 peer_cascade=false，回执标记 terminal=true。
+- No-Ack Protocol：report 与 governance 为单向终态语义，禁止“收到/谢谢”乒乓回复。
+- Attention Budget：常规进展静默落盘（FYI），仅审批/决策/交接异常进入 Needs you。
+</codev-bot>"#;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BotHostConfig {
+    pub enabled: bool,
+    pub chief_soul_template: String,
+    pub project_soul_template: String,
+    pub runtime_protocol_note: String,
+}
+
+impl Default for BotHostConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            chief_soul_template: DEFAULT_CHIEF_SOUL.into(),
+            project_soul_template: DEFAULT_PROJECT_SOUL.into(),
+            runtime_protocol_note: DEFAULT_RUNTIME_PROTOCOL.into(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct BotService {
+    injected: Mutex<HashSet<(String, String)>>,
+    cooldowns: Mutex<HashMap<(String, String), u64>>,
+}
+
+impl BotService {
+    pub(super) fn mark_injected(&self, session_id: &str, instance_id: &str) -> bool {
+        lock(&self.injected).insert((session_id.to_string(), instance_id.to_string()))
+    }
+
+    pub(super) fn check_cooldown(&self, from: &str, target: &str) -> bool {
+        let now = now_ms();
+        let mut map = lock(&self.cooldowns);
+        let key = (from.to_string(), target.to_string());
+        if let Some(last) = map.get(&key) {
+            if now.saturating_sub(*last) < FANOUT_COOLDOWN_MS {
+                return false;
+            }
+        }
+        map.insert(key, now);
+        true
+    }
+}
+
+pub(super) fn default_bot_name(role: &str, workspace_title: &str) -> String {
+    if role == "chief" {
+        return "总管家".into();
+    }
+    let trimmed = workspace_title.trim();
+    format!("{}-bot", if trimmed.is_empty() { "项目" } else { trimmed })
+}
+
+pub(super) fn default_home_dir(app_data_dir: &Path, role: &str, workspace_cwd: &str) -> PathBuf {
+    if role == "chief" {
+        return app_data_dir.join("bots").join("chief");
+    }
+    let trimmed = workspace_cwd.trim();
+    if trimmed.is_empty() {
+        app_data_dir.join("bots").join("project-fallback")
+    } else {
+        PathBuf::from(trimmed).join(".agents").join(".codev").join("bot")
+    }
+}
+
+fn read_bounded_utf8(path: &Path, max_bytes: usize) -> String {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return String::new();
+    };
+    if raw.len() <= max_bytes {
+        return raw;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n…（已截断）", &raw[..end])
+}
+
+impl Host {
+    pub(super) fn bot_config(&self) -> BotHostConfig {
+        lock(&self.store)
+            .preference(PREFERENCE_KEY)
+            .and_then(|v| serde_json::from_value::<BotHostConfig>(v).ok())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn set_bot_config(&self, config: &BotHostConfig) -> Result<(), String> {
+        let val = serde_json::to_value(config).map_err(|e| e.to_string())?;
+        lock(&self.store).set_preference(PREFERENCE_KEY, &val)
+    }
+
+    pub(super) fn is_bound_bot_session(&self, session_id: &str) -> bool {
+        self.app_db
+            .with_conn(|conn| bot::find_actor_by_session(conn, session_id))
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
+    pub(super) fn find_bot_actor_by_session(&self, session_id: &str) -> Option<BotActorRow> {
+        self.app_db
+            .with_conn(|conn| bot::find_actor_by_session(conn, session_id))
+            .ok()
+            .flatten()
+    }
+
+    pub(super) fn list_bot_actors(&self) -> Result<Vec<BotActorRow>, String> {
+        self.app_db.with_conn(|conn| bot::list_actors(conn))
+    }
+
+    pub(super) fn sync_bot_names_for_workspaces(&self) {
+        let workspaces = {
+            let state = lock(&self.state);
+            state.workspaces.clone()
+        };
+        let _ = self.app_db.with_conn(|conn| {
+            let actors = bot::list_actors(conn)?;
+            for mut actor in actors {
+                if actor.role != "project" || actor.custom_name {
+                    continue;
+                }
+                let Some(ws) = workspaces.get(&actor.workspace_id) else {
+                    continue;
+                };
+                let expected = default_bot_name("project", &ws.title);
+                if actor.display_name != expected {
+                    actor.display_name = expected;
+                    actor.updated_at = now_ms() as i64;
+                    let _ = bot::upsert_actor(conn, &actor);
+                }
+            }
+            Ok(())
+        });
+    }
+
+    pub(super) fn ensure_bot_home_files(&self, actor: &BotActorRow) -> Result<(PathBuf, PathBuf), String> {
+        let home = PathBuf::from(&actor.home_dir);
+        std::fs::create_dir_all(home.join("memory")).map_err(|e| e.to_string())?;
+        let soul_path = home.join("SOUL.md");
+        let memory_path = home.join("MEMORY.md");
+        if !soul_path.exists() {
+            let cfg = self.bot_config();
+            let tpl = if actor.role == "chief" {
+                cfg.chief_soul_template
+            } else {
+                cfg.project_soul_template
+                    .replace("<项目名称>-bot", &actor.display_name)
+            };
+            std::fs::write(&soul_path, tpl).map_err(|e| e.to_string())?;
+        }
+        if !memory_path.exists() {
+            let init_memory = format!(
+                "# MEMORY.md — {}\n\n- 长期记忆索引（控制在 8 KB 内，专题细节放入 `memory/` 子目录）。\n",
+                actor.display_name
+            );
+            std::fs::write(&memory_path, init_memory).map_err(|e| e.to_string())?;
+        }
+        Ok((soul_path, memory_path))
+    }
+
+    pub(super) fn bot_snapshot_value(&self) -> Value {
+        self.sync_bot_names_for_workspaces();
+        let config = self.bot_config();
+        let actors = self
+            .app_db
+            .with_conn(|conn| bot::list_actors(conn))
+            .unwrap_or_default();
+        let blackboard = self
+            .app_db
+            .with_conn(|conn| bot::list_blackboard(conn, 150))
+            .unwrap_or_default();
+        let inbox = self
+            .app_db
+            .with_conn(|conn| bot::list_inbox(conn, 150))
+            .unwrap_or_default();
+        json!({
+            "config": config,
+            "actors": actors,
+            "blackboard": blackboard,
+            "inbox": inbox.into_iter().map(inbox_row_to_json).collect::<Vec<_>>(),
+        })
+    }
+
+    pub(super) fn emit_bot_changed(&self) {
+        self.emit_event("bot.changed", self.bot_snapshot_value());
+    }
+
+    /// Automatically project pending permission/extension requests on bound Bot sessions into Freedom Inbox.
+    pub(super) fn project_permission_to_inbox(
+        &self,
+        session_id: &str,
+        request_id: &str,
+        title: &str,
+        summary: &str,
+    ) {
+        if !self.bot_config().enabled {
+            return;
+        }
+        let Some(actor) = self.find_bot_actor_by_session(session_id) else {
+            return;
+        };
+        let row = FreedomInboxRow {
+            id: format!("inbox-{}", new_id()),
+            actor_id: actor.id,
+            actor_name: actor.display_name,
+            session_id: Some(session_id.to_string()),
+            request_id: Some(request_id.to_string()),
+            severity: "needs_you".into(),
+            kind: "approval".into(),
+            title: if title.trim().is_empty() {
+                "工具执行等待审批".into()
+            } else {
+                title.to_string()
+            },
+            summary: summary.chars().take(600).collect(),
+            options_json: Some(json!(["批准一次", "拒绝"]).to_string()),
+            status: "open".into(),
+            answer: None,
+            created_at: now_ms() as i64,
+            resolved_at: None,
+        };
+        if self
+            .app_db
+            .with_conn(|conn| bot::insert_or_coalesce_inbox(conn, &row))
+            .is_ok()
+        {
+            self.emit_bot_changed();
+        }
+    }
+
+    pub(super) fn resolve_permission_in_inbox(&self, request_id: &str, answer: &str) {
+        if self
+            .app_db
+            .with_conn(|conn| bot::resolve_inbox_by_request(conn, request_id, answer))
+            .is_ok_and(|n| n > 0)
+        {
+            self.emit_bot_changed();
+        }
+    }
+
+    /// Inject `<codev-bot>` + `SOUL.md` + bounded `MEMORY.md` + compact blackboard digest once per runtime.
+    pub(super) async fn prepare_bot_prompt(
+        &self,
+        session_id: &str,
+        runtime: &Runtime,
+        message: &mut String,
+    ) -> Result<(), String> {
+        let cfg = self.bot_config();
+        if !cfg.enabled {
+            return Ok(());
+        }
+        let Some(actor) = self.find_bot_actor_by_session(session_id) else {
+            return Ok(());
+        };
+        let already_in_history = {
+            let state = lock(&self.state);
+            state
+                .sessions
+                .get(session_id)
+                .is_some_and(|v| builtin_skill::has_injected_marker_since_compaction(&v.messages, "<codev-bot "))
+        };
+        if !self.bot.mark_injected(session_id, &runtime.instance) || already_in_history {
+            return Ok(());
+        }
+
+        let (soul_path, memory_path) = self.ensure_bot_home_files(&actor)?;
+        let skill_path = builtin_skill::ensure_skill_file(&self.directory, "codev-bot", GUIDE).await?;
+        let exe = builtin_skill::current_exe_display()?;
+        let soul = read_bounded_utf8(&soul_path, MAX_SOUL_BYTES);
+        let memory = read_bounded_utf8(&memory_path, MAX_MEMORY_BYTES);
+        let board_lines: Vec<String> = self
+            .app_db
+            .with_conn(|conn| bot::list_blackboard(conn, 8))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.status == "active" || e.status == "flagged")
+            .map(|e| format!("- [{}|{}] {}: {}", e.status, e.kind, e.author_name, e.content))
+            .collect();
+
+        let role_label = if actor.role == "chief" {
+            "总管家（chief · 可治理白板）"
+        } else {
+            "项目 Bot（project · 白板仅可追加与标记本人误写）"
+        };
+        let mut block = format!(
+            "\n\n<codev-bot role=\"{}\" actor=\"{}\" epoch=\"{}\">\n身份：{}（{}）\nCLI：\"{exe}\" bot help（技能：{}\nHome：{}\n{}\n",
+            actor.role,
+            actor.id,
+            actor.rotation_epoch,
+            actor.display_name,
+            role_label,
+            super::metadata::display_path(&skill_path),
+            actor.home_dir,
+            cfg.runtime_protocol_note,
+        );
+        if !soul.trim().is_empty() {
+            block.push_str(&format!("\n### SOUL.md\n{}\n", soul.trim()));
+        }
+        if !memory.trim().is_empty() {
+            block.push_str(&format!("\n### MEMORY.md\n{}\n", memory.trim()));
+        }
+        if !board_lines.is_empty() {
+            block.push_str(&format!("\n### 当前共享白板摘要\n{}\n", board_lines.join("\n")));
+        }
+        block.push_str("</codev-bot>");
+        message.push_str(&block);
+        Ok(())
+    }
+}
+
+pub(super) fn inbox_row_to_json(row: FreedomInboxRow) -> Value {
+    let options: Option<Vec<String>> = row
+        .options_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok());
+    json!({
+        "id": row.id,
+        "botId": row.actor_id,
+        "botName": row.actor_name,
+        "sessionId": row.session_id,
+        "requestId": row.request_id,
+        "severity": row.severity,
+        "kind": row.kind,
+        "title": row.title,
+        "summary": row.summary,
+        "options": options,
+        "status": row.status,
+        "answer": row.answer,
+        "createdAt": row.created_at,
+        "resolvedAt": row.resolved_at,
+    })
+}
+
+pub(super) fn make_blackboard_row(
+    author_actor_id: String,
+    author_name: String,
+    workspace_id: Option<String>,
+    kind: String,
+    content: String,
+) -> BlackboardRow {
+    let ts = now_ms() as i64;
+    BlackboardRow {
+        id: format!("bb-{}", new_id()),
+        author_actor_id,
+        author_name,
+        workspace_id,
+        kind,
+        content,
+        status: "active".into(),
+        flag_reason: None,
+        resolved_by: None,
+        created_at: ts,
+        updated_at: ts,
+    }
+}
