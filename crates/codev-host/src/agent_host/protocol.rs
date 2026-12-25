@@ -300,6 +300,9 @@ pub struct Message {
     pub created_at: u64,
     pub raw_kind: String,
     pub source_event_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub optimistic_id: Option<String>,
 }
 
 impl Message {
@@ -410,6 +413,35 @@ pub struct SessionView {
     pub history_available: bool,
     pub truncated: bool,
 }
+
+/// Settle any lingering streaming flags or unfinished tool cards when a turn ends,
+/// aborts, or crashes so UI cards never spin indefinitely.
+pub fn settle_unfinished_turn_messages(view: &mut SessionView, aborted: bool) {
+    for m in &mut view.messages {
+        m.streaming = false;
+        if m.status == "streaming" {
+            m.status = if aborted {
+                "error".into()
+            } else {
+                "completed".into()
+            };
+        }
+        if m.kind == "toolCall"
+            && matches!(m.status.as_str(), "running" | "pending" | "in_progress")
+        {
+            m.status = "error".into();
+            m.is_error = true;
+            if m.text.trim().is_empty() {
+                m.text = if aborted {
+                    "工具执行已中止".into()
+                } else {
+                    "工具执行未完成（轮次已结束）".into()
+                };
+            }
+        }
+    }
+}
+
 impl SessionView {
     pub fn new(binding: SessionBinding) -> Self {
         let native_pi = super::driver::driver_for(&binding.harness_id).is_pi_family();

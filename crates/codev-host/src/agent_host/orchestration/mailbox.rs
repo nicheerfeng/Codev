@@ -156,6 +156,10 @@ pub(in crate::agent_host) async fn deliver_wake(
         });
         return Err(err);
     }
+    // Authoritatively track inbound hop depth on the recipient session so subsequent
+    // `--wake` sends cannot bypass MAX_HOP_COUNT by omitting `--hop`.
+    host.orchestration
+        .record_inbound_hop(&row.to_session_id, row.hop_count.saturating_add(1));
     match host.accept_prompt(
         &row.to_session_id,
         json!({ "text": wake_text, "queue": true }),
@@ -194,7 +198,9 @@ pub(super) async fn handle_mail_send(
 ) -> Result<Value, String> {
     let (to_id, target_ws, _to_title, trace_id) = resolve_target(host, caller_id, target)?;
     let (from_name, _) = caller_meta(host, caller_id);
-    let hop = hop_override.unwrap_or(0);
+    let hop = hop_override
+        .unwrap_or(0)
+        .max(host.orchestration.inbound_hop_for(caller_id));
     let effective_wake = wake && hop < MAX_HOP_COUNT;
     let downgraded = wake && !effective_wake;
     let now = now_ms();
@@ -260,6 +266,12 @@ pub(super) async fn handle_mail_ask(
         .orchestration
         .register_wait_edges(caller_id, std::slice::from_ref(&to_id))?;
 
+    let hop = host.orchestration.inbound_hop_for(caller_id);
+    if hop >= MAX_HOP_COUNT {
+        return Err(format!(
+            "MAX_HOP_EXCEEDED: 跨会话唤醒链已达上限 ({MAX_HOP_COUNT})，请停止继续 ask 并汇报结果"
+        ));
+    }
     let now = now_ms();
     let deadline_at = now.saturating_add(timeout_ms);
     let row = AgentMessageRow {
@@ -275,7 +287,7 @@ pub(super) async fn handle_mail_ask(
         body: message,
         reply_body: None,
         wake: true,
-        hop_count: 0,
+        hop_count: hop,
         status: "queued".into(),
         read_at: None,
         deadline_at: Some(deadline_at),

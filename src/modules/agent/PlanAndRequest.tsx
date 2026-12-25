@@ -398,12 +398,15 @@ export function StructuredRequestCard({
       });
   };
   const isFsWrite = request.id.startsWith("fs-write:");
+  const isElicitation = request.id.startsWith("elicitation:");
   const isPermission = request.kind === "permission";
   const scopeLabel = isFsWrite
     ? "工作区内文件写入"
-    : isPermission
-      ? "代理工具权限"
-      : "扩展交互请求";
+    : isElicitation
+      ? "代理交互提问"
+      : isPermission
+        ? "代理工具权限"
+        : "扩展交互请求";
   const parsed = summarizeRequestBody(request.message);
   const isSecret = /password|secret|token|key|口令|密码/iu.test(
     `${request.title} ${request.message}`,

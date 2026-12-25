@@ -174,6 +174,21 @@ pub fn insert_or_coalesce_inbox(
     Ok(item.clone())
 }
 
+pub fn get_inbox_item(
+    conn: &Connection,
+    item_id: &str,
+) -> Result<Option<FreedomInboxRow>, String> {
+    conn.query_row(
+        "SELECT id, actor_id, actor_name, session_id, request_id, severity, kind,
+                title, summary, options_json, status, answer, created_at, resolved_at
+         FROM freedom_inbox WHERE id = ?1",
+        params![item_id],
+        map_inbox,
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
 pub fn resolve_inbox_item(
     conn: &Connection,
     item_id: &str,
@@ -188,15 +203,31 @@ pub fn resolve_inbox_item(
         params![item_id, status, answer, ts],
     )
     .map_err(|e| e.to_string())?;
-    conn.query_row(
-        "SELECT id, actor_id, actor_name, session_id, request_id, severity, kind,
-                title, summary, options_json, status, answer, created_at, resolved_at
-         FROM freedom_inbox WHERE id = ?1",
-        params![item_id],
-        map_inbox,
-    )
-    .optional()
-    .map_err(|e| e.to_string())
+    get_inbox_item(conn, item_id)
+}
+
+/// Atomically transition an `open` inbox item to `status`.
+/// Returns `Ok(Some(row))` only if this caller transitioned it from `'open'`,
+/// or `Ok(None)` if the row does not exist or was already resolved.
+pub fn resolve_inbox_item_cas(
+    conn: &Connection,
+    item_id: &str,
+    status: &str,
+    answer: Option<&str>,
+) -> Result<Option<FreedomInboxRow>, String> {
+    let ts = now_ms();
+    let changed = conn
+        .execute(
+            "UPDATE freedom_inbox
+             SET status = ?2, answer = COALESCE(?3, answer), resolved_at = ?4
+             WHERE id = ?1 AND status = 'open'",
+            params![item_id, status, answer, ts],
+        )
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Ok(None);
+    }
+    get_inbox_item(conn, item_id)
 }
 
 pub fn resolve_inbox_by_request(

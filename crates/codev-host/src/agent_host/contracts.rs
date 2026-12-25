@@ -261,7 +261,29 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     ("cronResume", "cron.resume"),
     ("cronRun", "cron.run"),
     ("cronDelete", "cron.delete"),
+    // Cross-Device Attention & Unread Control Plane
+    ("sessionMarkRead", "session.mark_read"),
+    ("hostAttentionPrefsGet", "host.attention_prefs.get"),
+    ("hostAttentionPrefsSet", "host.attention_prefs.set"),
 ];
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(rename_all = "camelCase")]
+pub struct AttentionPrefs {
+    /// `"all"` | `"needs"` | `"off"`
+    pub level: String,
+    pub digest_minutes: u32,
+}
+
+impl Default for AttentionPrefs {
+    fn default() -> Self {
+        Self {
+            level: "all".into(),
+            digest_minutes: 0,
+        }
+    }
+}
 
 fn export_decl<T: TS>(cfg: &Config) -> String {
     let raw = T::decl(cfg).replace("\r\n", "\n");
@@ -295,6 +317,7 @@ pub fn render_ts_contracts() -> String {
         export_decl::<crate::pty::PtySessionInfo>(&cfg),
         export_decl::<HostErrorCode>(&cfg),
         export_decl::<HostErrorPayload>(&cfg),
+        export_decl::<AttentionPrefs>(&cfg),
         export_decl::<Capabilities>(&cfg),
         export_decl::<Workspace>(&cfg),
         export_decl::<SessionPreferences>(&cfg),

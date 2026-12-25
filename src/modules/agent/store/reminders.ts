@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import type { StoreApi } from "zustand";
-import { isBusy, type SessionSummary } from "@/shared/host-rpc";
+import { HOST_OPS, isBusy, type SessionSummary } from "@/shared/host-rpc";
 import { playAgentSoundIfEnabled } from "../reminders/sound";
 import { clearUnreadIds, markUnreadTask } from "../reminders/unreadTasks";
 import { isSessionVisibleOnDesktop } from "../reminders/visibility";
@@ -49,6 +49,11 @@ export function markSessionsRead(
   store.setState((s) => ({
     unread: s.unread.filter((id) => !readSet.has(id)),
   }));
+  if (current.connection === "connected") {
+    void current
+      .command(HOST_OPS.sessionMarkRead, { sessionIds: unique })
+      .catch(() => {});
+  }
 }
 
 export function handleSessionReminders(
@@ -62,10 +67,12 @@ export function handleSessionReminders(
     lastAssistantText?: string;
     lastAssistantId?: string;
     allowVoiceSpeak?: boolean;
+    reason?: string;
   },
 ) {
-  const { previous, next } = input;
+  const { previous, next, reason } = input;
   const state = store.getState();
+  const prefsLevel = state.attentionPrefs?.level ?? "all";
 
   if (next.archived) {
     markSessionsRead(store, [next.id]);
@@ -82,6 +89,8 @@ export function handleSessionReminders(
   }
 
   const completedFromActive =
+    reason !== "reset" &&
+    reason !== "reconcile" &&
     !!previous &&
     isBusy(previous) &&
     previous.state !== "compacting" &&
@@ -104,12 +113,12 @@ export function handleSessionReminders(
             : { unread: [...s.unread, next.id] },
         );
       }
-      if (!state.mobile) {
+      if (!state.mobile && prefsLevel !== "off" && (prefsLevel === "all" || failed)) {
         playAgentSoundIfEnabled(failed ? "attention" : "finished");
       }
     }
 
-    if (!state.mobile) {
+    if (prefsLevel !== "off" && (prefsLevel === "all" || failed)) {
       const workspaceTitle = state.workspaces.find(
         (w) => w.id === next.workspaceId,
       )?.title;
@@ -121,6 +130,7 @@ export function handleSessionReminders(
             failed,
             kind: failed ? "failed" : "finished",
             preview: input.lastAssistantText?.slice(0, 120),
+            mobile: state.mobile,
           }),
         )
         .catch(() => undefined);
@@ -128,6 +138,7 @@ export function handleSessionReminders(
 
     if (
       !state.mobile &&
+      prefsLevel === "all" &&
       input.allowVoiceSpeak &&
       !next.error &&
       input.lastAssistantText &&
@@ -146,14 +157,14 @@ export function handleSessionReminders(
   }
 
   const enteredWaiting =
-    (input.prevPendingCount ?? 0) === 0 && (input.nextPendingCount ?? 0) > 0;
-  if (enteredWaiting && !state.mobile) {
-    const viewedNow = isSessionVisibleOnDesktop(
-      next.id,
-      state.selected,
-      state.slots,
-    );
-    if (!viewedNow) {
+    reason !== "reset" &&
+    (input.prevPendingCount ?? 0) === 0 &&
+    (input.nextPendingCount ?? 0) > 0;
+  if (enteredWaiting && prefsLevel !== "off") {
+    const viewedNow =
+      !state.mobile &&
+      isSessionVisibleOnDesktop(next.id, state.selected, state.slots);
+    if (!viewedNow && !state.mobile) {
       playAgentSoundIfEnabled("attention");
     }
     const workspaceTitle = state.workspaces.find(
@@ -166,6 +177,7 @@ export function handleSessionReminders(
           workspaceTitle,
           kind: "waiting",
           preview: input.pendingTitle,
+          mobile: state.mobile,
         }),
       )
       .catch(() => undefined);

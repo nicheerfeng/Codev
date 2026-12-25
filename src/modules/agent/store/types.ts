@@ -50,6 +50,8 @@ export type AgentState = {
   quickHarnesses: string[];
   projectHarnesses: Record<string, string[]>;
   unread: string[];
+  needsAttentionCount: number;
+  attentionPrefs: import("@/shared/host-rpc").AttentionPrefs;
   initDesktop: () => Promise<void>;
   connectRemote: (options: ConnectionOptions) => void;
   select: (id: string, viewport?: number) => Promise<void>;

@@ -51,10 +51,9 @@ export async function notifyAgentTurnFinished(input: {
   failed?: boolean;
   kind?: "finished" | "failed" | "waiting";
   preview?: string;
+  mobile?: boolean;
 }): Promise<void> {
   if (!agentNotifyEnabled()) return;
-  if (await windowIsForeground()) return;
-  if (!(await ensurePermission())) return;
   const kind = input.kind ?? (input.failed ? "failed" : "finished");
   const project = input.workspaceTitle || "Agent 工作区";
   const title =
@@ -67,6 +66,23 @@ export async function notifyAgentTurnFinished(input: {
     .filter(Boolean)
     .join(" — ")
     .slice(0, 140);
+  if (input.mobile) {
+    if (
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted" &&
+      typeof document !== "undefined" &&
+      document.hidden
+    ) {
+      try {
+        new Notification(title, { body: detail || title, icon: "/logo.png" });
+      } catch {
+        /* optional web notification */
+      }
+    }
+    return;
+  }
+  if (await windowIsForeground()) return;
+  if (!(await ensurePermission())) return;
   try {
     sendNotification({ title, body: detail || title });
   } catch {

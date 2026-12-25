@@ -138,4 +138,56 @@ describe("AgentHostClient resync handling", () => {
     expect(statuses[statuses.length - 1]).toBe("connected");
     client.disconnect();
   });
+
+  it("sends sinceSeq/serverId on reconnect, handles replay_ready, and reacts to resync_required", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new AgentHostClient();
+      const readyCalls = vi.fn();
+      client.onReady(readyCalls);
+      client.connect(
+        { endpoint: "ws://127.0.0.1:9999/ws", token: "tok" },
+        () => {},
+        () => {},
+      );
+      const first = FakeWebSocket.instances[0];
+      first.emit({
+        type: "snapshot",
+        snapshot: {
+          protocolVersion: 1,
+          serverId: "srv-abc",
+          sequence: 42,
+          workspaces: [],
+          sessions: [],
+          harnesses: [],
+        },
+      });
+      expect(readyCalls).toHaveBeenCalledTimes(1);
+
+      // Simulate unexpected drop (not disconnect).
+      first.onclose?.();
+      await vi.advanceTimersByTimeAsync(700);
+      const second = FakeWebSocket.instances[1];
+      expect(second).toBeDefined();
+      expect(second.url).toContain("sinceSeq=42");
+      expect(second.url).toContain("serverId=srv-abc");
+
+      // Server finishes incremental replay with replay_ready.
+      second.emit({
+        type: "replay_ready",
+        protocolVersion: 1,
+        serverId: "srv-abc",
+        sequence: 45,
+      });
+      expect(readyCalls).toHaveBeenCalledTimes(2);
+
+      // Server signals bulk backpressure overflow via resync_required.
+      second.emit({ type: "resync_required", sequence: 50 });
+      expect(second.sent).toHaveLength(1);
+      expect(second.sent[0]?.operation).toBe(HOST_OPS.hostResync);
+      client.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

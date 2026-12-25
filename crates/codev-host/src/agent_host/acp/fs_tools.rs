@@ -32,24 +32,37 @@ impl Host {
                 root.join(req_raw)
             };
             let canonical = if requested.exists() {
-                std::fs::canonicalize(&requested)
+                std::fs::canonicalize(&requested).map_err(|e| e.to_string())?
             } else {
-                requested
-                    .parent()
-                    .ok_or("文件路径无效")
-                    .and_then(|p| std::fs::canonicalize(p).map_err(|_| "父目录不存在"))
-                    .map(|p| p.join(requested.file_name().unwrap_or_default()))
-                    .map_err(std::io::Error::other)
-            }
-            .map_err(|e| e.to_string())?;
+                // Walk up to the nearest existing ancestor so creating files inside
+                // not-yet-created nested directories works while rejecting `..` escapes.
+                let mut suffix = Vec::new();
+                let mut cursor = requested.as_path();
+                loop {
+                    if cursor.exists() {
+                        break;
+                    }
+                    let name = cursor.file_name().ok_or("父目录不存在")?;
+                    if name == std::ffi::OsStr::new("..") {
+                        return Err("文件路径不能包含 ..".into());
+                    }
+                    suffix.push(name.to_os_string());
+                    cursor = cursor.parent().ok_or("父目录不存在")?;
+                }
+                let mut base = std::fs::canonicalize(cursor).map_err(|e| e.to_string())?;
+                for part in suffix.into_iter().rev() {
+                    if part == std::ffi::OsStr::new("..") {
+                        return Err("文件路径不能包含 ..".into());
+                    }
+                    base.push(part);
+                }
+                base
+            };
             Ok::<_, String>((root, canonical))
         })
         .await
         .map_err(|e| e.to_string())??;
-        let outside_allowed = allow_outside_policy
-            && (policy.allow_outside_workspace
-                || policy.permission == "allow_all"
-                || (!write && policy.permission == "allow_read"));
+        let outside_allowed = allow_outside_policy && policy.allow_outside_workspace;
         if !outside_allowed && !canonical.starts_with(&root) {
             return Err("代理文件请求超出绑定工作区".into());
         }

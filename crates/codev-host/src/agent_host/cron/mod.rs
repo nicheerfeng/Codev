@@ -225,6 +225,13 @@ impl Host {
         Ok(ok)
     }
 
+    pub(super) async fn cron_snapshot_value_async(self: &Arc<Self>) -> Value {
+        let host = Arc::clone(self);
+        tokio::task::spawn_blocking(move || host.cron_snapshot_value())
+            .await
+            .unwrap_or_else(|_| json!({ "enabled": false, "jobs": [] }))
+    }
+
     pub(super) async fn execute_cron_command(
         self: &Arc<Self>,
         principal: &Principal,
@@ -233,43 +240,76 @@ impl Host {
         let op = command.operation.as_str();
         let payload = &command.payload;
         match op {
-            "cron.snapshot" => Ok(self.cron_snapshot_value()),
+            "cron.snapshot" => Ok(self.cron_snapshot_value_async().await),
             "cron.settings.set" => {
                 principal.require_desktop()?;
-                let mut next = self.cron_settings();
-                if let Some(enabled) = payload.get("enabled").and_then(Value::as_bool) {
-                    next.enabled = enabled;
-                }
-                self.set_cron_settings(next)?;
-                Ok(self.cron_snapshot_value())
+                let enabled = payload.get("enabled").and_then(Value::as_bool);
+                let host = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    let mut next = host.cron_settings();
+                    if let Some(enabled) = enabled {
+                        next.enabled = enabled;
+                    }
+                    host.set_cron_settings(next)?;
+                    Ok::<Value, String>(host.cron_snapshot_value())
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "cron.pause" => {
                 principal.require_desktop()?;
-                let id = payload.get("id").and_then(Value::as_str).ok_or("缺少任务 ID")?;
-                if !self.pause_cron_schedule(id)? {
-                    return Err("定时任务不存在".into());
-                }
-                Ok(self.cron_snapshot_value())
+                let id = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or("缺少任务 ID")?
+                    .to_string();
+                let host = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    if !host.pause_cron_schedule(&id)? {
+                        return Err("定时任务不存在".into());
+                    }
+                    Ok::<Value, String>(host.cron_snapshot_value())
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "cron.resume" => {
                 principal.require_desktop()?;
-                let id = payload.get("id").and_then(Value::as_str).ok_or("缺少任务 ID")?;
-                self.resume_cron_schedule(id)?;
-                Ok(self.cron_snapshot_value())
+                let id = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or("缺少任务 ID")?
+                    .to_string();
+                let host = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    host.resume_cron_schedule(&id)?;
+                    Ok::<Value, String>(host.cron_snapshot_value())
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "cron.run" => {
                 principal.require_desktop()?;
                 let id = payload.get("id").and_then(Value::as_str).ok_or("缺少任务 ID")?;
                 self.trigger_cron_now(id).await?;
-                Ok(self.cron_snapshot_value())
+                Ok(self.cron_snapshot_value_async().await)
             }
             "cron.delete" => {
                 principal.require_desktop()?;
-                let id = payload.get("id").and_then(Value::as_str).ok_or("缺少任务 ID")?;
-                if !self.delete_cron_schedule(id)? {
-                    return Err("定时任务不存在".into());
-                }
-                Ok(self.cron_snapshot_value())
+                let id = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or("缺少任务 ID")?
+                    .to_string();
+                let host = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    if !host.delete_cron_schedule(&id)? {
+                        return Err("定时任务不存在".into());
+                    }
+                    Ok::<Value, String>(host.cron_snapshot_value())
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             _ => Err(format!("不支持的定时任务操作：{op}")),
         }

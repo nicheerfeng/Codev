@@ -36,6 +36,10 @@ import {
 } from "./store/reminders";
 import type { AgentNoticeLevel, AgentState, Draft } from "./store/types";
 import {
+  guardUnexpectedMessageVanish,
+  setSessionResyncHandler,
+} from "./store/vanishGuard";
+import {
   canAcceptViewportSlot,
   MAX_AGENT_VIEWPORTS,
   MAX_WARM_BG_VIEWS,
@@ -48,10 +52,12 @@ import {
 export {
   canAcceptViewportSlot,
   flushPendingDraftSave,
+  guardUnexpectedMessageVanish,
   MAX_AGENT_VIEWPORTS,
   MAX_WARM_BG_VIEWS,
   mergeView,
   notifyAgent,
+  setSessionResyncHandler,
   shareMessage,
   syncSummaryIntoView,
   toSessionSummary,
@@ -191,6 +197,7 @@ export function focusAgentSession(id: string, open = true) {
   const sessionWsId = state.sessions[id]?.workspaceId;
   const sessionWs = state.workspaces.find((w) => w.id === sessionWsId);
   let evictedIds: string[] = [];
+  const wasUnread = state.unread.includes(id);
   useAgentStore.setState((s) => {
     const pruned = pruneViewsMap(
       s.views,
@@ -212,6 +219,11 @@ export function focusAgentSession(id: string, open = true) {
       unread: s.unread.filter((v) => v !== id),
     };
   });
+  if (wasUnread && state.connection === "connected") {
+    void state
+      .command(HOST_OPS.sessionMarkRead, { sessionIds: [id] })
+      .catch(() => {});
+  }
   notifyEvictedViews(evictedIds);
   const view = state.views[id];
   if (open && (state.selected !== id || !view)) {
@@ -235,6 +247,7 @@ export function disconnectDesktop() {
     sessions: {},
     views: {},
     unread: [],
+    needsAttentionCount: 0,
   });
 }
 
@@ -249,13 +262,18 @@ export async function withInflightPrompt<T>(
 function establish(options: ConnectionOptions, mobile: boolean) {
   useAgentStore.setState({ mobile, error: "" });
   stopReady?.();
+  setSessionResyncHandler((sessionId) => {
+    const state = useAgentStore.getState();
+    if (state.selected === sessionId || state.slots.includes(sessionId)) {
+      void openSession(sessionId).catch(state.report);
+    }
+  });
   let initialReady = true;
   stopReady = agentClient.onReady(() => {
     const state = useAgentStore.getState();
     if (state.selected) void openSession(state.selected).catch(state.report);
     for (const id of new Set(state.slots)) {
-      if (!id || id === state.selected || !state.sessions[id]?.instanceId)
-        continue;
+      if (!id || id === state.selected || !state.sessions[id]) continue;
       void openSession(id).catch(state.report);
     }
     void agentClient
@@ -380,6 +398,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   quickHarnesses: ["pi", "acp:codex", "acp:antigravity"],
   projectHarnesses: {},
   unread: [],
+  needsAttentionCount: 0,
+  attentionPrefs: { level: "all", digestMinutes: 0 },
   initDesktop: () => {
     if (desktopInit) return desktopInit;
     desktopInit = (async () => {

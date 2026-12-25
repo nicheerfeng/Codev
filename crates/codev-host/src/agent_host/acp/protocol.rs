@@ -346,26 +346,13 @@ fn permission_option_id(option: &Value) -> String {
 
 fn pick_permission_option(options: &[Value], allow: bool) -> Option<String> {
     if allow {
-        for target_kind in ["allow_once", "allow_always"] {
-            if let Some(opt) = options.iter().find(|item| {
-                text(item, "kind") == target_kind && !permission_option_id(item).is_empty()
-            }) {
-                return Some(permission_option_id(opt));
-            }
-        }
         if let Some(opt) = options.iter().find(|item| {
-            let id = permission_option_id(item);
-            let kind = text(item, "kind").to_ascii_lowercase();
-            let name = text(item, "name").to_ascii_lowercase();
-            !id.is_empty()
-                && (kind.starts_with("allow")
-                    || id.to_ascii_lowercase().starts_with("allow")
-                    || name.contains("allow")
-                    || name.contains("允许")
-                    || name.contains("批准"))
+            text(item, "kind") == "allow_once" && !permission_option_id(item).is_empty()
         }) {
             return Some(permission_option_id(opt));
         }
+        // Fail safe: never auto-escalate to `allow_always` or arbitrary options when
+        // no single-use `allow_once` option is offered.
         return options
             .iter()
             .find(|item| {
@@ -373,11 +360,16 @@ fn pick_permission_option(options: &[Value], allow: bool) -> Option<String> {
                 let kind = text(item, "kind").to_ascii_lowercase();
                 let name = text(item, "name").to_ascii_lowercase();
                 !id.is_empty()
-                    && !kind.starts_with("reject")
-                    && !id.eq_ignore_ascii_case("reject")
-                    && !id.eq_ignore_ascii_case("deny")
-                    && !name.contains("deny")
-                    && !name.contains("拒绝")
+                    && kind != "allow_always"
+                    && !id.to_ascii_lowercase().contains("always")
+                    && !name.contains("always")
+                    && !name.contains("始终")
+                    && !name.contains("总是")
+                    && (kind == "allow_session"
+                        || id.eq_ignore_ascii_case("allow")
+                        || id.eq_ignore_ascii_case("allow_once")
+                        || name.contains("allow once")
+                        || name.contains("允许一次"))
             })
             .map(permission_option_id);
     }
@@ -466,6 +458,77 @@ fn is_read_only_permission_tool(tool: &Value) -> bool {
     })
 }
 
+pub fn is_destructive_command(cmd: &str) -> bool {
+    let lower = cmd.to_ascii_lowercase();
+    let tokens = [
+        "rm -rf",
+        "rm -fr",
+        "rm --recursive --force",
+        "rm --force --recursive",
+        "git reset --hard",
+        "git clean -f",
+        "git clean -fd",
+        "git clean -fx",
+        "git clean -df",
+        "git clean -xf",
+        "git push --force",
+        "git push -f",
+        "git push --force-with-lease",
+        "git branch -d",
+        "sudo ",
+        "dd of=",
+        "mkfs",
+        "shred ",
+        "rimraf ",
+        "del /s /q",
+        "rd /s /q",
+        "rmdir /s /q",
+    ];
+    if tokens.iter().any(|pat| {
+        if *pat == "git branch -d" {
+            cmd.contains("git branch -D")
+        } else {
+            lower.contains(pat)
+        }
+    }) {
+        return true;
+    }
+    if lower.contains("find ") && lower.contains(" -delete") {
+        return true;
+    }
+    if lower.contains("remove-item") && lower.contains("-recurse") && lower.contains("-force") {
+        return true;
+    }
+    if lower
+        .split(|c: char| matches!(c, ';' | '&' | '|' | '\n'))
+        .any(|seg| seg.trim_start().starts_with("format "))
+    {
+        return true;
+    }
+    false
+}
+
+fn permission_command_text(params: &Value) -> String {
+    let Some(tool) = params.get("toolCall") else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    let title = text(tool, "title");
+    if !title.is_empty() {
+        parts.push(title);
+    }
+    if let Some(raw) = tool.get("rawInput").and_then(Value::as_object) {
+        for key in ["command", "commandLine", "command_line", "cmd", "script"] {
+            if let Some(s) = raw.get(key).and_then(Value::as_str) {
+                if !s.is_empty() {
+                    parts.push(s.to_string());
+                }
+            }
+        }
+    }
+    parts.join("\n")
+}
+
 pub(super) fn resolve_permission_auto_reply(
     policy: &HostToolsPolicy,
     params: &Value,
@@ -484,6 +547,9 @@ pub(super) fn resolve_permission_auto_reply(
         "deny" => Some(false),
         _ => None,
     }?;
+    if allow && is_destructive_command(&permission_command_text(params)) {
+        return None;
+    }
     match pick_permission_option(options, allow) {
         Some(option_id) => Some(json!({ "outcome": "selected", "optionId": option_id })),
         None if !allow => Some(json!({ "outcome": "cancelled" })),
@@ -493,8 +559,29 @@ pub(super) fn resolve_permission_auto_reply(
 
 pub(in crate::agent_host) fn merge_acp_usage_update(existing: &Value, update: &Value) -> Value {
     let mut map = existing.as_object().cloned().unwrap_or_default();
+    let prev_window = existing
+        .get("window")
+        .or_else(|| existing.get("size"))
+        .and_then(Value::as_u64)
+        .filter(|&w| w > 0);
+    let has_cost = update.get("cost").is_some_and(|c| !c.is_null());
     if let Some(obj) = update.as_object() {
         for (key, value) in obj {
+            if matches!(key.as_str(), "window" | "size") {
+                if let Some(new_w) = value.as_u64() {
+                    if new_w == 0 {
+                        continue;
+                    }
+                    // Ignore smaller mid-stream placeholder windows when `cost` is absent.
+                    if let Some(old_w) = prev_window {
+                        if !has_cost && new_w < old_w {
+                            continue;
+                        }
+                    }
+                } else {
+                    continue;
+                }
+            }
             map.insert(key.clone(), value.clone());
         }
     }
@@ -507,15 +594,11 @@ pub(in crate::agent_host) fn merge_acp_usage_update(existing: &Value, update: &V
                 .or_else(|| map.get("used"))
                 .and_then(Value::as_u64)
         });
-    let window = update
+    let window = map
         .get("window")
-        .or_else(|| update.get("size"))
+        .or_else(|| map.get("size"))
         .and_then(Value::as_u64)
-        .or_else(|| {
-            map.get("window")
-                .or_else(|| map.get("size"))
-                .and_then(Value::as_u64)
-        });
+        .filter(|&w| w > 0);
     if let Some(tokens) = tokens {
         map.insert("tokens".into(), json!(tokens));
         map.insert("used".into(), json!(tokens));
@@ -535,6 +618,92 @@ pub(in crate::agent_host) fn merge_acp_usage_update(existing: &Value, update: &V
         map.insert("percent".into(), json!(percent.clamp(0.0, 100.0)));
     }
     Value::Object(map)
+}
+
+/// Build a bounded conversation replay prefix when recovering a lost ACP session so
+/// history stays within 25% of context window (and 160 KB UTF-8 for Antigravity),
+/// dropping oldest turns strictly on `user` message boundaries.
+pub(super) fn build_bounded_acp_replay(
+    messages: &[Message],
+    context_window: Option<u64>,
+    is_antigravity: bool,
+) -> Option<String> {
+    const MAX_PART_CHARS: usize = 8_000;
+    const AGY_MAX_BYTES: usize = 160_000;
+    const DEFAULT_WINDOW_TOKENS: u64 = 128_000;
+
+    let window_tokens = context_window.filter(|&w| w > 0).unwrap_or(DEFAULT_WINDOW_TOKENS);
+    let max_chars = ((window_tokens / 4) * 4) as usize; // 25% window * ~4 chars/token
+    let max_bytes = if is_antigravity {
+        AGY_MAX_BYTES
+    } else {
+        max_chars.saturating_mul(2)
+    };
+
+    let relevant: Vec<(String, String)> = messages
+        .iter()
+        .filter(|m| m.kind == "message" && matches!(m.role.as_str(), "user" | "assistant"))
+        .filter_map(|m| {
+            let body = m.text.trim();
+            if body.is_empty() {
+                return None;
+            }
+            let clipped = if body.chars().count() > MAX_PART_CHARS {
+                let head_n = (MAX_PART_CHARS * 7) / 10;
+                let tail_n = MAX_PART_CHARS - head_n;
+                let head_end = body.char_indices().nth(head_n).map(|(i, _)| i).unwrap_or(body.len());
+                let total = body.chars().count();
+                let tail_start = body.char_indices().nth(total - tail_n).map(|(i, _)| i).unwrap_or(0);
+                format!("{}\n…[已省略]…\n{}", &body[..head_end], &body[tail_start..])
+            } else {
+                body.to_string()
+            };
+            Some((m.role.clone(), clipped))
+        })
+        .collect();
+    if relevant.is_empty() {
+        return None;
+    }
+
+    // Group into turns starting at each `user` message.
+    let mut turns: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for (role, body) in relevant {
+        let label = if role == "user" { "用户" } else { "助手" };
+        let line = format!("[{label}]\n{body}");
+        if role == "user" && !current.is_empty() {
+            turns.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push_str("\n\n");
+        }
+        current.push_str(&line);
+    }
+    if !current.is_empty() {
+        turns.push(current);
+    }
+
+    let mut kept: Vec<String> = Vec::new();
+    let mut chars_used = 0usize;
+    let mut bytes_used = 0usize;
+    for turn in turns.into_iter().rev() {
+        let t_chars = turn.chars().count() + 2;
+        let t_bytes = turn.len() + 2;
+        if !kept.is_empty() && (chars_used + t_chars > max_chars || bytes_used + t_bytes > max_bytes) {
+            break;
+        }
+        chars_used += t_chars;
+        bytes_used += t_bytes;
+        kept.push(turn);
+    }
+    kept.reverse();
+    if kept.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "<codev-session-recovery>\n以下为此前会话的关键上下文（原会话已失效，系统自动恢复）：\n\n{}\n</codev-session-recovery>",
+        kept.join("\n\n")
+    ))
 }
 
 pub(in crate::agent_host) fn merge_acp_prompt_usage(

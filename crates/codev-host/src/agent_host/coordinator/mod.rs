@@ -100,6 +100,8 @@ pub struct PiRuntimeState {
 #[derive(Default)]
 pub struct AcpRuntimeState {
     pub permission_ids: Mutex<HashMap<String, Value>>,
+    pub elicitation_ids: Mutex<HashMap<String, Value>>,
+    pub pending_replay_prefix: Mutex<Option<String>>,
     pub fs_approvals: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
     pub session_auto_write: AtomicBool,
     pub supports_prompt_steer: AtomicBool,
@@ -198,6 +200,9 @@ pub struct Host {
     pub cookie_secret: Mutex<String>,
     pub requests: Mutex<HashMap<String, CachedRequest>>,
     pub completed: Mutex<VecDeque<String>>,
+    pub send_dedupe: Mutex<HashMap<(String, String), std::time::Instant>>,
+    pub(super) unread_sessions: Mutex<HashSet<String>>,
+    pub(super) attention_prefs: Mutex<super::contracts::AttentionPrefs>,
     pub auth: Mutex<super::auth::PairingState>,
     pub remote: Mutex<Option<super::server::RemoteListener>>,
     pub remote_enabled: std::sync::atomic::AtomicBool,
@@ -325,7 +330,7 @@ impl Host {
             .preference("hiddenNativeSessions")
             .and_then(|value| serde_json::from_value::<HashSet<String>>(value).ok())
             .unwrap_or_default();
-        let sessions = store
+        let sessions: BTreeMap<String, SessionView> = store
             .sessions()?
             .into_iter()
             .filter(|binding| {
@@ -370,6 +375,15 @@ impl Host {
                 let _ = workspace_registry.authorize(&ws.cwd);
             }
         }
+        let initial_unread: HashSet<String> = store
+            .preference("unreadSessions")
+            .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+            .map(|list| list.into_iter().filter(|id| sessions.contains_key(id)).collect())
+            .unwrap_or_default();
+        let initial_attention_prefs: super::contracts::AttentionPrefs = store
+            .preference("attentionPrefs")
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         let fs = Arc::new(crate::fs::FsService::new());
 
         Ok(Arc::new(Self {
@@ -398,6 +412,9 @@ impl Host {
             cookie_secret: Mutex::new(super::auth::secret()),
             requests: Mutex::new(HashMap::new()),
             completed: Mutex::new(VecDeque::new()),
+            send_dedupe: Mutex::new(HashMap::new()),
+            unread_sessions: Mutex::new(initial_unread),
+            attention_prefs: Mutex::new(initial_attention_prefs),
             auth: Mutex::new(super::auth::PairingState::default()),
             remote: Mutex::new(None),
             remote_enabled: std::sync::atomic::AtomicBool::new(false),
@@ -871,6 +888,127 @@ impl Host {
         store.set_preference("remoteReadOnlyDevices", &json!(list))?;
         Ok(list)
     }
+
+    /// Durable 30-minute deduplication window for retried `session.prompt` sends keyed
+    /// by `(session_id, optimistic_id)`. Returns `true` if this send was already seen.
+    pub(super) fn check_and_record_send_dedupe(&self, session_id: &str, optimistic_id: &str) -> bool {
+        const TTL: Duration = Duration::from_secs(30 * 60);
+        const MAX_ENTRIES: usize = 4096;
+        let now = std::time::Instant::now();
+        let key = (session_id.to_string(), optimistic_id.to_string());
+        let mut map = lock(&self.send_dedupe);
+        map.retain(|_, seen_at| now.saturating_duration_since(*seen_at) < TTL);
+        if map.contains_key(&key) {
+            return true;
+        }
+        if map.len() >= MAX_ENTRIES {
+            if let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, ts)| **ts)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
+        }
+        map.insert(key, now);
+        false
+    }
+
+    pub(super) fn attention_snapshot_fields(&self) -> (Vec<String>, usize, super::contracts::AttentionPrefs) {
+        let unread_ids: Vec<String> = {
+            let unread = lock(&self.unread_sessions);
+            let mut list: Vec<String> = unread.iter().cloned().collect();
+            list.sort();
+            list
+        };
+        let prefs = lock(&self.attention_prefs).clone();
+        let state = lock(&self.state);
+        let unread_set: HashSet<&str> = unread_ids.iter().map(String::as_str).collect();
+        let needs_attention = state
+            .sessions
+            .values()
+            .filter(|v| {
+                !v.binding.archived
+                    && (!v.pending_requests.is_empty()
+                        || unread_set.contains(v.binding.id.as_str()))
+            })
+            .count();
+        (unread_ids, needs_attention, prefs)
+    }
+
+    pub(super) fn emit_attention_changed(&self) {
+        let (unread_ids, needs_attention, prefs) = self.attention_snapshot_fields();
+        self.emit_event(
+            "host.attention.changed",
+            json!({
+                "unreadSessionIds": unread_ids,
+                "needsAttentionCount": needs_attention,
+                "attentionPrefs": prefs,
+            }),
+        );
+    }
+
+    pub(super) fn mark_session_unread(&self, session_id: &str) {
+        let skip = {
+            let state = lock(&self.state);
+            state.sessions.get(session_id).is_none_or(|v| {
+                v.binding.archived
+                    || v.binding
+                        .subagent
+                        .as_ref()
+                        .is_some_and(|meta| !meta.promoted)
+            })
+        };
+        if skip {
+            return;
+        }
+        let changed = lock(&self.unread_sessions).insert(session_id.to_string());
+        if changed {
+            let list: Vec<String> = lock(&self.unread_sessions).iter().cloned().collect();
+            let _ = lock(&self.store).set_preference("unreadSessions", &json!(list));
+            self.emit_attention_changed();
+        }
+    }
+
+    pub(super) fn mark_sessions_read(&self, session_ids: &[String]) {
+        let mut changed = false;
+        {
+            let mut unread = lock(&self.unread_sessions);
+            for id in session_ids {
+                if unread.remove(id) {
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            let list: Vec<String> = lock(&self.unread_sessions).iter().cloned().collect();
+            let _ = lock(&self.store).set_preference("unreadSessions", &json!(list));
+            self.emit_attention_changed();
+        }
+    }
+
+    pub(super) fn attention_prefs(&self) -> super::contracts::AttentionPrefs {
+        lock(&self.attention_prefs).clone()
+    }
+
+    pub(super) fn set_attention_prefs(
+        &self,
+        mut next: super::contracts::AttentionPrefs,
+    ) -> Result<super::contracts::AttentionPrefs, String> {
+        if !matches!(next.level.as_str(), "all" | "needs" | "off") {
+            next.level = "all".into();
+        }
+        next.digest_minutes = match next.digest_minutes {
+            5 => 5,
+            15 => 15,
+            _ => 0,
+        };
+        let value = serde_json::to_value(&next).map_err(|e| e.to_string())?;
+        lock(&self.store).set_preference("attentionPrefs", &value)?;
+        *lock(&self.attention_prefs) = next.clone();
+        self.emit_attention_changed();
+        Ok(next)
+    }
 }
 
 pub(super) fn remote_harness(harness: &HarnessDescriptor) -> Value {
@@ -878,6 +1016,6 @@ pub(super) fn remote_harness(harness: &HarnessDescriptor) -> Value {
 }
 
 pub fn summary(view: &SessionView) -> Value {
-    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"subagent":view.binding.subagent,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|super::session_refs::display_body(&m.text).chars().take(100).collect::<String>()).unwrap_or_default()})
+    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"subagent":view.binding.subagent,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"pendingRequestCount":view.pending_requests.len(),"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|super::session_refs::display_body(&m.text).chars().take(100).collect::<String>()).unwrap_or_default()})
 }
 

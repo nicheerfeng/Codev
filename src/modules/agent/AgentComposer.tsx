@@ -698,11 +698,16 @@ export function AgentComposer({
     const steerNow =
       busy && !starting && (steer || liveSteerAwaitingBackground);
     const browserGrant = resolveBrowserGrantForSend(draft.browser, browserTask);
+    const optimisticId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `opt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
       await useAgentStore.getState().command(
         HOST_OPS.sessionPrompt,
         {
           text: finalText,
+          optimisticId,
           ...(browserGrant ? { browser: browserGrant } : {}),
           ...(draft.sessionRefs?.length ? { sessionRefs: draft.sessionRefs } : {}),
           images: original.images,

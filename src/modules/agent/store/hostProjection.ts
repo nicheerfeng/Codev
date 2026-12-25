@@ -17,6 +17,10 @@ import { clearUnreadIds, markTaskRead } from "../reminders/unreadTasks";
 import { handleSessionReminders } from "./reminders";
 import type { AgentState } from "./types";
 import {
+  guardUnexpectedMessageVanish,
+  requestSessionResync,
+} from "./vanishGuard";
+import {
   notifyEvictedViews,
   pruneViewsMap,
   resetWarmViewOrder,
@@ -29,6 +33,10 @@ type StoreHandle = Pick<StoreApi<AgentState>, "getState" | "setState">;
 export function toSessionSummary(
   value: SessionSummary | SessionView,
 ): SessionSummary {
+  const pendingRequestCount =
+    "pendingRequests" in value && Array.isArray(value.pendingRequests)
+      ? value.pendingRequests.length
+      : value.pendingRequestCount;
   return {
     id: value.id,
     workspaceId: value.workspaceId,
@@ -46,6 +54,7 @@ export function toSessionSummary(
     ...(value.revision !== undefined ? { revision: value.revision } : {}),
     state: value.state,
     ...(value.error !== undefined ? { error: value.error } : {}),
+    ...(pendingRequestCount !== undefined ? { pendingRequestCount } : {}),
     ...(value.preview !== undefined ? { preview: value.preview } : {}),
   };
 }
@@ -111,7 +120,9 @@ export function syncSummaryIntoView(
     ...prevView,
     ...summary,
     pendingRequests:
-      sameInstance && summary.state === "waiting"
+      sameInstance &&
+      (summary.pendingRequestCount === undefined ||
+        summary.pendingRequestCount > 0)
         ? prevView.pendingRequests
         : [],
   };
@@ -233,7 +244,10 @@ export function restoreHostSnapshot(
       : selectedWs && !isChatWorkspace(selectedWs)
         ? selectedWs.id
         : (regularWorkspaces[0]?.id ?? null);
-  const nextUnread = previous.unread.filter(
+  const hostUnread = Array.isArray(snapshot.unreadSessionIds)
+    ? snapshot.unreadSessionIds
+    : previous.unread;
+  const nextUnread = hostUnread.filter(
     (id) => sessions[id] && !sessions[id].archived && !isBusy(sessions[id]),
   );
   const removedUnread = previous.unread.filter(
@@ -256,6 +270,8 @@ export function restoreHostSnapshot(
       : Math.max(0, nextSlots.indexOf(selected)),
     opened: nextOpened,
     unread: nextUnread,
+    needsAttentionCount: snapshot.needsAttentionCount ?? nextUnread.length,
+    ...(snapshot.attentionPrefs ? { attentionPrefs: snapshot.attentionPrefs } : {}),
   });
   notifyEvictedViews(evictedIds);
   if (snapshot.vcsSnapshots?.length || snapshot.forgeInboxes?.length) {
@@ -284,6 +300,33 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
       emitHostEvent("host.org.changed", {
         scope: data.scope === "agent" ? "agent" : "workspace",
         organization: data.organization,
+      });
+    }
+    return;
+  }
+  if (event.kind === "host.attention.changed") {
+    const data = event.payload as {
+      unreadSessionIds?: string[];
+      needsAttentionCount?: number;
+      attentionPrefs?: import("@/shared/host-rpc").AttentionPrefs;
+    };
+    if (data && typeof data === "object") {
+      store.setState((s) => {
+        const nextUnread = Array.isArray(data.unreadSessionIds)
+          ? data.unreadSessionIds
+          : s.unread;
+        const removed = s.unread.filter((id) => !nextUnread.includes(id));
+        if (removed.length > 0) {
+          clearUnreadIds(removed.map((id) => `agent:${id}`));
+        }
+        return {
+          unread: nextUnread,
+          needsAttentionCount:
+            typeof data.needsAttentionCount === "number"
+              ? data.needsAttentionCount
+              : nextUnread.length,
+          ...(data.attentionPrefs ? { attentionPrefs: data.attentionPrefs } : {}),
+        };
       });
     }
     return;
@@ -432,6 +475,7 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
       view: SessionView;
       messageUpserts: AgentMessage[];
       messageOrder: string[];
+      reason?: string;
     };
     const previous = state.views[patch.view.id];
     if (
@@ -442,13 +486,38 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
     const messages = new Map(previous?.messages.map((m) => [m.id, m]) ?? []);
     for (const message of patch.messageUpserts)
       messages.set(message.id, shareMessage(messages.get(message.id), message));
-    view = {
+    const missingIds = patch.messageOrder.filter((id) => !messages.has(id));
+    if (missingIds.length > 0) {
+      // Missing baseline: Host emitted an incremental patch against a warm
+      // published_messages cache that this client lacks (e.g. after view eviction
+      // or reconnect race). Never store a truncated view; update summary only and
+      // request a full session open/resync if the view is visible.
+      const prevSummary = state.sessions[patch.view.id];
+      const nextSummary = toSessionSummary(
+        prevSummary ? { ...prevSummary, ...patch.view } : patch.view,
+      );
+      store.setState((s) => ({
+        sessions: { ...s.sessions, [patch.view.id]: nextSummary },
+      }));
+      requestSessionResync(patch.view.id);
+      return;
+    }
+    const rawView: SessionView = {
       ...patch.view,
       _messageOrder: patch.messageOrder,
       messages: patch.messageOrder
         .map((id) => messages.get(id))
         .filter((m): m is AgentMessage => !!m),
     };
+    const guarded = guardUnexpectedMessageVanish(
+      previous,
+      rawView,
+      patch.reason,
+    );
+    view = guarded.view;
+    if (guarded.vanishedCount > 0) {
+      requestSessionResync(patch.view.id);
+    }
   } else view = event.payload as SessionView;
   const previous = state.sessions[view.id];
   const prevView = state.views[view.id];
@@ -483,6 +552,10 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
     lastAssistantText: lastAssistant?.text,
     lastAssistantId: lastAssistant?.id,
     allowVoiceSpeak: event.kind === "session.patch",
+    reason:
+      event.kind === "session.patch"
+        ? ((event.payload as { reason?: string })?.reason)
+        : ((view as unknown as { reason?: string })?.reason),
   });
   let evictedIds: string[] = [];
   store.setState((s) => {

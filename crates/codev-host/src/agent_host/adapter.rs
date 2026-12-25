@@ -12,9 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) const QUERY_TIMEOUT: Duration = Duration::from_secs(120);
-pub(super) const INTERACTIVE_PROMPT_TIMEOUT: Duration = Duration::from_secs(900);
 pub(super) const ACP_CANCEL_TIMEOUT: Duration = Duration::from_secs(15);
-pub(super) const ACP_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Explicit session lifecycle state transitions enforced by the coordinator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +35,15 @@ impl SessionPhase {
 }
 
 /// Runtime dispatch helpers delegated through `HarnessDriver` so command handlers stay clean.
+const STREAM_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(300);
+const TOOL_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(600);
+
+fn has_active_tool_calls(view: &SessionView) -> bool {
+    view.messages.iter().any(|m| {
+        m.kind == "toolCall" && matches!(m.status.as_str(), "running" | "pending" | "in_progress")
+    })
+}
+
 impl Host {
     /// Cancel all pending interactive approvals/UI requests and dispatch runtime cancel/abort.
     pub(super) async fn adapter_cancel_turn(
@@ -76,6 +83,15 @@ impl Host {
                         "id": native,
                         "result": { "outcome": { "outcome": "cancelled" } }
                     }));
+                }
+                for (_, meta) in lock(&acp.elicitation_ids).drain() {
+                    if let Some(native) = meta.get("rpcId").cloned() {
+                        let _ = runtime.bridge.send(json!({
+                            "jsonrpc": "2.0",
+                            "id": native,
+                            "result": { "action": "decline" }
+                        }));
+                    }
                 }
             }
             self.update(id, Some(&runtime.instance), |v| {
@@ -165,7 +181,10 @@ impl Host {
         }
         // An idle process does not emit a settle event for abort.
         if self.view(id)?.state == SessionPhase::Stopping.as_str() {
-            self.update(id, Some(&runtime.instance), |view| view.state = SessionPhase::Idle.as_str().into());
+            self.update(id, Some(&runtime.instance), |view| {
+                view.state = SessionPhase::Idle.as_str().into();
+                settle_unfinished_turn_messages(view, true);
+            });
         }
         Ok(())
     }
@@ -202,17 +221,57 @@ impl Host {
         if runtime.bridge.wire == Wire::Pi {
             let pi = runtime.pi_state().ok_or("非 Pi 运行时")?;
             pi.running.store(true, std::sync::atomic::Ordering::Release);
+            runtime.touch_activity();
             let wire_images = super::history::prompt_wire_images(&images);
-            let reply = match runtime
-                .bridge
-                .request_with_send_hook(
-                    "prompt",
-                    json!({"message": message, "images": wire_images}),
-                    INTERACTIVE_PROMPT_TIMEOUT,
-                    || drop(pi_gate),
-                )
-                .await
-            {
+            let mut req_fut = Box::pin(runtime.bridge.request_with_send_hook(
+                "prompt",
+                json!({"message": message, "images": wire_images}),
+                Duration::from_secs(24 * 3600),
+                || drop(pi_gate),
+            ));
+            let mut poll = tokio::time::interval(Duration::from_secs(15));
+            poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let reply = loop {
+                tokio::select! {
+                    res = &mut req_fut => break res,
+                    _ = poll.tick() => {
+                        if runtime.closing.load(std::sync::atomic::Ordering::Acquire) {
+                            break Err("代理已停止".into());
+                        }
+                        let (waiting_user, compacting, tools_running) = self
+                            .view(id)
+                            .map(|v| {
+                                (
+                                    !v.pending_requests.is_empty(),
+                                    v.state == SessionPhase::Compacting.as_str(),
+                                    has_active_tool_calls(&v),
+                                )
+                            })
+                            .unwrap_or((false, false, false));
+                        if waiting_user || compacting {
+                            runtime.touch_activity();
+                            continue;
+                        }
+                        let budget = if tools_running {
+                            TOOL_INACTIVITY_TIMEOUT
+                        } else {
+                            STREAM_INACTIVITY_TIMEOUT
+                        };
+                        let last = runtime.last_activity_ms.load(std::sync::atomic::Ordering::Acquire);
+                        if now_ms().saturating_sub(last) >= budget.as_millis() as u64 {
+                            let err = format!(
+                                "代理长时间无响应（超过 {} 分钟未收到输出），已断开，请重新发送消息",
+                                budget.as_secs() / 60
+                            );
+                            pi.running.store(false, std::sync::atomic::Ordering::Release);
+                            self.vcs.suppress_turn_baseline(id, turn_id);
+                            self.runtime_failed(id, runtime, &err);
+                            return Err(err);
+                        }
+                    }
+                }
+            };
+            let reply = match reply {
                 Ok(reply) => reply,
                 Err(e) => {
                     pi.running.store(false, std::sync::atomic::Ordering::Release);
@@ -243,7 +302,14 @@ impl Host {
         }
 
         let native = lock(&runtime.native_id).clone().ok_or("代理尚未初始化")?;
-        let mut prompt = vec![json!({"type": "text", "text": message})];
+        let replay_prefix = runtime
+            .acp_state()
+            .and_then(|acp| lock(&acp.pending_replay_prefix).take());
+        let final_message = match replay_prefix {
+            Some(prefix) if !prefix.is_empty() => format!("{prefix}\n\n{message}"),
+            _ => message,
+        };
+        let mut prompt = vec![json!({"type": "text", "text": final_message})];
         prompt.extend(super::history::prompt_wire_images(&images));
         runtime.touch_activity();
         runtime
@@ -254,7 +320,6 @@ impl Host {
             json!({"sessionId": native, "prompt": prompt}),
             Duration::from_secs(24 * 3600),
         ));
-        let inactivity_ms = ACP_INACTIVITY_TIMEOUT.as_millis() as u64;
         let mut poll = tokio::time::interval(Duration::from_secs(15));
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let reply = loop {
@@ -266,15 +331,28 @@ impl Host {
                     }
                     let waiting_user = runtime.acp_state().is_some_and(|acp| {
                         !lock(&acp.permission_ids).is_empty()
+                            || !lock(&acp.elicitation_ids).is_empty()
                             || !lock(&acp.fs_approvals).is_empty()
                     });
-                    if waiting_user {
+                    let (compacting, tools_running) = self
+                        .view(id)
+                        .map(|v| (v.state == SessionPhase::Compacting.as_str(), has_active_tool_calls(&v)))
+                        .unwrap_or((false, false));
+                    if waiting_user || compacting {
                         runtime.touch_activity();
                         continue;
                     }
+                    let budget = if tools_running {
+                        TOOL_INACTIVITY_TIMEOUT
+                    } else {
+                        STREAM_INACTIVITY_TIMEOUT
+                    };
                     let last = runtime.last_activity_ms.load(std::sync::atomic::Ordering::Acquire);
-                    if now_ms().saturating_sub(last) >= inactivity_ms {
-                        let err = "代理长时间无响应（超过 15 分钟未收到输出），已断开，请重新发送消息".to_string();
+                    if now_ms().saturating_sub(last) >= budget.as_millis() as u64 {
+                        let err = format!(
+                            "代理长时间无响应（超过 {} 分钟未收到输出），已断开，请重新发送消息",
+                            budget.as_secs() / 60
+                        );
                         runtime.active_prompts.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
                         self.vcs.suppress_turn_baseline(id, turn_id);
                         self.runtime_failed(id, runtime, &err);
@@ -306,9 +384,7 @@ impl Host {
                         v.capabilities.supports_context_usage = true;
                     }
                 }
-                for m in &mut v.messages {
-                    m.streaming = false;
-                }
+                settle_unfinished_turn_messages(v, was_cancelled || reply.is_err());
             });
             match reply {
                 Ok(_) => self.turn_finished(id, runtime),
@@ -377,6 +453,50 @@ impl Host {
             if let Some(tx) = lock(&acp.fs_approvals).remove(&request_id) {
                 let _ = tx.send(approved);
             }
+        } else if request_id.starts_with("elicitation:") {
+            let acp = runtime.acp_state().ok_or("非 ACP 运行时")?;
+            let meta = lock(&acp.elicitation_ids)
+                .remove(&request_id)
+                .ok_or("交互请求已处理")?;
+            let native = meta
+                .get("rpcId")
+                .cloned()
+                .ok_or("交互请求缺少标识")?;
+            let cancelled = payload
+                .get("cancelled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let result = if cancelled {
+                json!({ "action": "decline" })
+            } else {
+                let field = text(&meta, "field");
+                let field_type = text(&meta, "type");
+                let value = if field_type == "boolean" {
+                    json!(payload.get("confirmed").and_then(Value::as_bool).unwrap_or(false))
+                } else {
+                    let raw_val = payload
+                        .get("value")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let mapped = meta
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .and_then(|opts| {
+                            opts.iter()
+                                .find(|o| text(o, "optionId") == raw_val || text(o, "name") == raw_val)
+                                .map(|o| text(o, "optionId"))
+                        })
+                        .unwrap_or(raw_val);
+                    json!(mapped)
+                };
+                let mut content = serde_json::Map::new();
+                content.insert(field, value);
+                json!({ "action": "accept", "content": content })
+            };
+            runtime
+                .bridge
+                .send(json!({"jsonrpc": "2.0", "id": native, "result": result}))?;
         } else {
             let acp = runtime.acp_state().ok_or("非 ACP 运行时")?;
             let option = text(payload, "optionId");

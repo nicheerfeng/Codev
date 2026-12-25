@@ -80,10 +80,11 @@ impl Host {
         let exe = builtin_skill::current_exe_display()?;
         let soul = super::read_bounded_utf8(soul_path, MAX_SOUL_BYTES).await;
         let memory = super::read_bounded_utf8(memory_path, super::MAX_MEMORY_BYTES).await;
-        let board_entries = self
-            .app_db
-            .with_conn(|conn| bot::list_blackboard(conn, 100))
-            .unwrap_or_default();
+        let board_entries = crate::agent_host::cli_bridge::with_db_async(&self.app_db, |conn| {
+            bot::list_blackboard(conn, 100)
+        })
+        .await
+        .unwrap_or_default();
         let active_board = board_entries.iter().filter(|e| e.status == "active").count();
         let flagged_board = board_entries.iter().filter(|e| e.status == "flagged").count();
 

@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 impl Host {
     pub fn handle_acp_frame(self: &Arc<Self>, id: &str, runtime: &Arc<Runtime>, frame: Value) {
-        runtime.touch_activity();
         let method = text(&frame, "method");
         let params = frame.get("params").cloned().unwrap_or(Value::Null);
         if method == "session/update" {
@@ -41,18 +40,13 @@ impl Host {
                                     == 0
                         })
                         .unwrap_or(true);
-                    let call_id = text(update_peek, "toolCallId");
-                    let already_exists = self.view(id).is_ok_and(|v| {
-                        v.messages
-                            .iter()
-                            .any(|m| m.tool_call_id == call_id && (m.kind == "toolCall" || m.kind == "plan"))
-                    });
-                    if empty_content && already_exists {
+                    if empty_content {
                         return;
                     }
                 }
             }
         }
+        runtime.touch_activity();
         match method.as_str() {
             "session/update" => {
                 let update = params.get("update").unwrap_or(&Value::Null);
@@ -120,6 +114,23 @@ impl Host {
                                 .last()
                                 .filter(|m| m.kind == "message" && m.role == role && m.streaming)
                                 .map(|m| m.id.clone());
+                            if role == "user" && same.is_none() {
+                                let trimmed = chunk.trim();
+                                if let Some(pending) = v.messages.iter_mut().rev().find(|m| {
+                                    m.role == "user"
+                                        && matches!(
+                                            m.raw_kind.as_str(),
+                                            "pending_user_echo" | "pending_steer"
+                                        )
+                                        && (trimmed.is_empty()
+                                            || m.text.trim() == trimmed
+                                            || m.text.contains(trimmed)
+                                            || trimmed.contains(m.text.trim()))
+                                }) {
+                                    pending.raw_kind = "confirmed_user".into();
+                                    return;
+                                }
+                            }
                             if same.is_none() {
                                 let msg_id = new_id();
                                 let source_event_id = if role == "assistant" {
@@ -230,7 +241,34 @@ impl Host {
                             };
                             let tool = &mut v.messages[index];
                             if let Some(title) = update.get("title").and_then(Value::as_str) {
-                                tool.tool_name = bound_tail(title, TOOL_TEXT_LIMIT);
+                                let first_line = title
+                                    .lines()
+                                    .map(str::trim)
+                                    .find(|l| !l.is_empty())
+                                    .unwrap_or(title);
+                                tool.tool_name = bound_tail(first_line, TOOL_TEXT_LIMIT);
+                            }
+                            // Fold Antigravity `<conv-uuid>:<seq>` and Claude `parentToolUseId`
+                            // subagent tool calls cleanly without breaking the main text stream.
+                            let parent_call_id = update
+                                .pointer("/_meta/claudeCode/parentToolUseId")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                                .or_else(|| {
+                                    let (prefix, suffix) = tool.tool_call_id.rsplit_once(':')?;
+                                    (prefix.len() >= 16
+                                        && prefix.contains('-')
+                                        && suffix.chars().all(|c| c.is_ascii_digit()))
+                                    .then(|| prefix.to_string())
+                                });
+                            if let Some(parent_id) = parent_call_id {
+                                tool.raw_kind = "subagent_tool".into();
+                                if let Some(obj) = tool.arguments.as_object_mut() {
+                                    obj.entry("parentToolCallId".to_string())
+                                        .or_insert_with(|| json!(parent_id));
+                                } else if tool.arguments.is_null() {
+                                    tool.arguments = json!({ "parentToolCallId": parent_id });
+                                }
                             }
                             if let Some(tk) = update.get("kind").and_then(Value::as_str) {
                                 tool.tool_kind = tk.into();
@@ -350,6 +388,15 @@ impl Host {
                                 .cloned()
                                 .unwrap_or_default();
                             v.capabilities.supports_skills = !v.commands.is_empty();
+                            let has_compact_cmd = v.commands.iter().any(|cmd| {
+                                matches!(
+                                    cmd.get("name").and_then(Value::as_str).map(str::to_ascii_lowercase).as_deref(),
+                                    Some("compact" | "compress")
+                                )
+                            });
+                            if has_compact_cmd {
+                                v.capabilities.supports_compaction = true;
+                            }
                         }
                         "plan" => {
                             v.messages.push(Message {
@@ -439,6 +486,96 @@ impl Host {
                     &inbox_message,
                     inbox_options,
                 );
+            }
+            "elicitation/create" => {
+                let Some(native_id) = frame.get("id").cloned() else {
+                    return;
+                };
+                let key = format!("elicitation:{}", new_id());
+                let title = params
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("代理需要你的输入")
+                    .to_string();
+                let props = params
+                    .pointer("/requestedSchema/properties")
+                    .and_then(Value::as_object);
+                let (field_name, field_schema) = props
+                    .and_then(|map| map.iter().next())
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .unwrap_or_else(|| ("value".to_string(), json!({ "type": "string" })));
+                let field_type = field_schema
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("string");
+                let mut options = Vec::<Value>::new();
+                if let Some(enum_vals) = field_schema.get("enum").and_then(Value::as_array) {
+                    for v in enum_vals {
+                        if let Some(s) = v.as_str() {
+                            options.push(json!({ "optionId": s, "name": s, "kind": "select" }));
+                        }
+                    }
+                } else if let Some(one_of) = field_schema.get("oneOf").and_then(Value::as_array) {
+                    for item in one_of {
+                        let val = item.get("const").and_then(Value::as_str).unwrap_or("");
+                        let label = item
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or(val);
+                        if !val.is_empty() {
+                            options.push(json!({ "optionId": val, "name": label, "kind": "select" }));
+                        }
+                    }
+                }
+                let kind = if !options.is_empty() {
+                    "select"
+                } else if field_type == "boolean" {
+                    "confirm"
+                } else {
+                    "input"
+                };
+                let default_value = field_schema
+                    .get("default")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let description = field_schema
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                if let Some(acp) = runtime.acp_state() {
+                    lock(&acp.elicitation_ids).insert(
+                        key.clone(),
+                        json!({
+                            "rpcId": native_id,
+                            "field": field_name,
+                            "type": field_type,
+                            "options": options,
+                        }),
+                    );
+                }
+                let inbox_opts = if !options.is_empty() {
+                    super::super::bot::extract_inbox_options(&options)
+                } else if kind == "confirm" {
+                    Some(vec!["确认".into(), "取消".into()])
+                } else {
+                    None
+                };
+                self.update(id, Some(&runtime.instance), |v| {
+                    v.capabilities.supports_extension_ui = true;
+                    v.pending_requests.push(PendingRequest {
+                        id: key.clone(),
+                        kind: kind.into(),
+                        title: title.clone(),
+                        message: description.clone(),
+                        options,
+                        default_value,
+                    });
+                });
+                self.project_permission_to_inbox(id, &key, &title, &description, inbox_opts);
             }
             "fs/read_text_file" | "fs/write_text_file" => {
                 let Some(request_id) = frame.get("id").cloned() else {

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 /// Retain `agent_usage_records` for at most 180 days (~6 months, matching Unix-second timestamps).
 pub const USAGE_RETENTION_SECS: i64 = 180 * 24 * 60 * 60;
 
@@ -227,6 +227,14 @@ fn migrate(connection: &mut Connection) -> Result<(), String> {
         tx.execute_batch(bot_knowledge::CREATE_BOT_KNOWLEDGE_SQL)
             .map_err(|e| e.to_string())?;
     }
+    if current_version < 11 {
+        ensure_column(
+            &tx,
+            "agent_usage_records",
+            "purpose",
+            "TEXT NOT NULL DEFAULT 'chat'",
+        )?;
+    }
     prune_expired_usage_records(&tx, current_unix_secs())?;
 
     tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))
@@ -351,6 +359,14 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
+        let has_purpose: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('agent_usage_records') WHERE name='purpose')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(has_purpose);
 
         let journal_mode: String = conn
             .query_row("PRAGMA journal_mode", [], |r| r.get(0))
@@ -415,6 +431,14 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
+        let has_purpose: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('agent_usage_records') WHERE name='purpose')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(has_purpose);
 
         let project_name: String = conn
             .query_row(

@@ -95,6 +95,10 @@ export function evictTranscriptSessionCaches(sessionIds: string[]): void {
   evictThumbCaches(sessionIds);
 }
 
+export function sendKeyOf(message: { id: string; optimisticId?: string }): string {
+  return message.optimisticId || message.id;
+}
+
 export function AgentTranscript({
   session,
   onOpenFile,
@@ -238,7 +242,9 @@ export function AgentTranscript({
       const block = blocks[index];
       return block?.kind === "process"
         ? block.id
-        : (block?.message.id ?? index);
+        : block
+          ? sendKeyOf(block.message)
+          : index;
     },
   });
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
@@ -412,21 +418,6 @@ export function AgentTranscript({
           return original ? { ...image, ...original } : null;
         }),
       );
-      if (idx >= 0) {
-        useAgentStore.setState((state) => {
-          const target = state.views[session.id];
-          if (!target) return state;
-          return {
-            views: {
-              ...state.views,
-              [session.id]: {
-                ...target,
-                messages: target.messages.slice(0, idx),
-              },
-            },
-          };
-        });
-      }
       store.setDraft(session.id, {
         text: attachments.body,
         sessionRefs: parsed.refs,

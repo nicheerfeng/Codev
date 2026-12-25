@@ -199,6 +199,8 @@ impl Host {
         } else {
             DriverRuntimeState::Acp(AcpRuntimeState {
                 permission_ids: Mutex::new(HashMap::new()),
+                elicitation_ids: Mutex::new(HashMap::new()),
+                pending_replay_prefix: Mutex::new(None),
                 fs_approvals: Mutex::new(HashMap::new()),
                 session_auto_write: AtomicBool::new(false),
                 supports_prompt_steer: AtomicBool::new(false),
@@ -351,7 +353,10 @@ impl Host {
     }
 
     pub fn runtime_failed(self: &Arc<Self>, id: &str, runtime: &Arc<Runtime>, error: &str) {
+        self.orchestration.clear_session(id);
+        self.injections.clear_session(id);
         self.browser.finish(id, &runtime.instance);
+        self.settle_bot_mail_asks(id);
         runtime.closing.store(true, Ordering::Release);
         runtime.cancel_seq.fetch_add(1, Ordering::AcqRel);
         runtime.active_prompts.store(0, Ordering::Release);
@@ -379,9 +384,7 @@ impl Host {
             v.error = Some(error.into());
             v.pending_requests.clear();
             crashed_subagent = v.binding.subagent.is_some();
-            for m in &mut v.messages {
-                m.streaming = false;
-            }
+            settle_unfinished_turn_messages(v, true);
         });
         if crashed_subagent {
             self.settle_run(id, RunOutcome::Failed, Some(error));
@@ -415,8 +418,12 @@ impl Host {
                 v.queue.clear();
                 v.queue_paused = false;
             }
-            for m in &mut v.messages {
-                m.streaming = false;
+            settle_unfinished_turn_messages(v, true);
+            if let Some(meta) = v.binding.subagent.as_mut() {
+                if meta.run_seq > meta.completed_seq {
+                    meta.completed_seq = meta.run_seq;
+                    meta.last_outcome = Some(RunOutcome::Cancelled);
+                }
             }
         });
     }

@@ -46,6 +46,7 @@ type Row = {
   cost: number | null;
   durationMs: number | null;
   firstTokenMs: number | null;
+  purpose?: string;
 };
 type Group = {
   name: string;
@@ -64,6 +65,7 @@ type Data = {
   }>;
   providers: Group[];
   models: Group[];
+  purposes?: Group[];
   options: Array<{ model: string; provider: string; source: string }>;
 };
 type Sync = {
@@ -78,6 +80,27 @@ const sourceNames: Record<string, string> = {
   codex: "Codex",
   agy: "Antigravity",
 };
+const purposeNames: Record<string, string> = {
+  chat: "对话",
+  subagent: "子代理",
+  bot: "管家",
+  cron: "定时",
+};
+
+/** Compute decode-only throughput (tok/s), subtracting TTFT when meaningful (>= 250ms). */
+export function computeDecodeTokensPerSec(
+  output: number,
+  durationMs: number | null,
+  firstTokenMs: number | null,
+): number | null {
+  if (!durationMs || durationMs <= 0 || output < 200) return null;
+  const decodeMs =
+    firstTokenMs != null && durationMs - firstTokenMs >= 250
+      ? durationMs - firstTokenMs
+      : durationMs;
+  if (decodeMs <= 0) return null;
+  return Math.round((output / decodeMs) * 1000);
+}
 const harnessIds: Record<string, string> = {
   pi: "pi",
   "pi-rust": "pi-rust",
@@ -584,18 +607,25 @@ export function UsageDialog({
                       <tr>
                         <th>时间</th>
                         <th>应用</th>
+                        <th>用途</th>
                         <th>供应商</th>
                         <th>模型</th>
                         <th>成本</th>
                         <th>新增输入</th>
                         <th>输出</th>
                         <th>缓存命中</th>
-                        <th>速度</th>
+                        <th>解码速度</th>
                         <th>首字</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data?.rows.map((row, index) => (
+                      {data?.rows.map((row, index) => {
+                        const tokPerSec = computeDecodeTokensPerSec(
+                          row.output,
+                          row.durationMs,
+                          row.firstTokenMs,
+                        );
+                        return (
                         <tr key={`${row.timestamp}-${index}`}>
                           <td>
                             {row.timestamp
@@ -603,6 +633,7 @@ export function UsageDialog({
                               : "未知"}
                           </td>
                           <td>{sourceNames[row.source] ?? row.source}</td>
+                          <td>{purposeNames[row.purpose ?? "chat"] ?? row.purpose ?? "对话"}</td>
                           <td>{row.provider}</td>
                           <td>{row.model}</td>
                           <td>{money(row.cost)}</td>
@@ -610,9 +641,7 @@ export function UsageDialog({
                           <td>{format(row.output)}</td>
                           <td>{format(row.cacheRead)}</td>
                           <td>
-                            {row.durationMs && row.output >= 200
-                              ? `≈${Math.round((row.output / row.durationMs) * 1000)} tok/s`
-                              : "—"}
+                            {tokPerSec != null ? `≈${tokPerSec} tok/s` : "—"}
                           </td>
                           <td>
                             {row.firstTokenMs != null
@@ -620,7 +649,8 @@ export function UsageDialog({
                               : "—"}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

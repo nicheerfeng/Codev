@@ -24,9 +24,12 @@ use codev_db::{
     bot_knowledge::{self, BotHarvestPacketRow},
 };
 use serde_json::{json, Value};
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::SocketAddr,
+    sync::{atomic::Ordering, Arc},
+};
 
-const MAX_BODY_BYTES: usize = 256 * 1024;
+const MAX_BODY_BYTES: usize = 512 * 1024;
 
 pub(in crate::agent_host) fn routes() -> Router<Arc<Host>> {
     Router::new()
@@ -34,19 +37,48 @@ pub(in crate::agent_host) fn routes() -> Router<Arc<Host>> {
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 }
 
-fn authorize_bot(
+async fn authorize_bot(
     host: &Host,
     peer: SocketAddr,
     headers: &HeaderMap,
-) -> Result<(String, BotActorRow), (StatusCode, String)> {
+) -> Result<(String, BotActorRow, bool), (StatusCode, String)> {
     let caller = authorize_loopback_caller(host, peer, headers)?;
     if !host.bot_config().enabled {
         return Err(forbidden("Bot 管家机制未启用"));
     }
-    let actor = host
-        .find_bot_actor_by_session(&caller.session_id)
-        .ok_or_else(|| forbidden("当前会话未绑定任何 Bot 身份"))?;
-    Ok((caller.session_id, actor))
+    let read_only = caller.runtime.device_read_only.load(Ordering::Acquire);
+    let session_id = caller.session_id;
+    let session_id_q = session_id.clone();
+    let actor = with_db_async(&host.app_db, move |conn| {
+        bot::find_actor_by_session(conn, &session_id_q)
+    })
+    .await
+    .map_err(bad)?
+    .ok_or_else(|| forbidden("当前会话未绑定任何 Bot 身份"))?;
+    Ok((session_id, actor, read_only))
+}
+
+fn parse_inbox_options(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok("[]".into());
+    }
+    if trimmed.starts_with('[') {
+        let parsed: Vec<String> = serde_json::from_str(trimmed)
+            .map_err(|e| format!("--options JSON 数组格式无效：{e}"))?;
+        let cleaned: Vec<String> = parsed
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        return serde_json::to_string(&cleaned).map_err(|e| e.to_string());
+    }
+    let cleaned: Vec<String> = trimmed
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    serde_json::to_string(&cleaned).map_err(|e| e.to_string())
 }
 
 async fn dispatch(
@@ -55,7 +87,7 @@ async fn dispatch(
     headers: HeaderMap,
     Json(body): Json<BotCliEnvelope>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let (session_id, actor) = authorize_bot(&host, peer, &headers)?;
+    let (session_id, actor, read_only) = authorize_bot(&host, peer, &headers).await?;
     let args = &body.args;
     let cmd = args.first().map(String::as_str).unwrap_or("status");
 
@@ -90,10 +122,14 @@ async fn dispatch(
                     Ok(Json(json!({ "entries": items })))
                 }
                 "post" => {
+                    if read_only {
+                        return Err(forbidden("当前只读设备会话禁止写入共享白板"));
+                    }
                     let kind = flag_value(rest, "--kind").unwrap_or_else(|| "note".into());
                     let content = flag_value(rest, "--content")
+                        .or_else(|| body.stdin_content.clone())
                         .filter(|s| !s.trim().is_empty())
-                        .ok_or_else(|| bad("board post 必须提供 --content"))?;
+                        .ok_or_else(|| bad("board post 必须提供 --content 或 --stdin-json"))?;
                     let safe_kind = if matches!(kind.as_str(), "milestone" | "blocker" | "decision" | "note") {
                         kind
                     } else {
@@ -111,10 +147,13 @@ async fn dispatch(
                     with_db_async(&host.app_db, move |conn| bot::insert_blackboard(conn, &row_clone))
                         .await
                         .map_err(bad)?;
-                    host.emit_bot_changed();
+                    host.emit_bot_changed_async().await;
                     Ok(Json(json!({ "entry": row, "wake": false })))
                 }
                 "flag" => {
+                    if read_only {
+                        return Err(forbidden("当前只读设备会话禁止修改共享白板"));
+                    }
                     let entry_id = rest
                         .first()
                         .filter(|s| !s.starts_with("--"))
@@ -129,10 +168,13 @@ async fn dispatch(
                     })
                     .await
                     .map_err(forbidden)?;
-                    host.emit_bot_changed();
+                    host.emit_bot_changed_async().await;
                     Ok(Json(json!({ "ok": true, "wake": false })))
                 }
                 "resolve" | "purge" => {
+                    if read_only {
+                        return Err(forbidden("当前只读设备会话禁止治理共享白板"));
+                    }
                     if actor.role != "chief" && actor.id != CHIEF_ACTOR_ID {
                         return Err(forbidden("仅总管家可执行 board resolve / purge"));
                     }
@@ -148,13 +190,16 @@ async fn dispatch(
                     })
                     .await
                     .map_err(bad)?;
-                    host.emit_bot_changed();
+                    host.emit_bot_changed_async().await;
                     Ok(Json(json!({ "ok": true, "status": sub, "noAck": true })))
                 }
                 other => Err(bad(format!("未知 board 子命令：{other}"))),
             }
         }
         "report" => {
+            if read_only {
+                return Err(forbidden("当前只读设备会话禁止提交报告"));
+            }
             if args.iter().any(|a| a == "--packet-json") {
                 let raw_json = flag_value(args, "--packet-json")
                     .filter(|s| !s.starts_with("--") && !s.trim().is_empty())
@@ -199,13 +244,15 @@ async fn dispatch(
                 })
                 .await
                 .map_err(bad)?;
-                host.emit_bot_changed();
+                host.emit_bot_changed_async().await;
                 return Ok(Json(json!({ "packet": packet_out, "wake": false, "noAck": true })));
             }
             let title = flag_value(args, "--title")
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| bad("report 必须提供 --title 或 --packet-json"))?;
-            let summary = flag_value(args, "--summary").unwrap_or_default();
+            let summary = flag_value(args, "--summary")
+                .or_else(|| body.stdin_content.clone())
+                .unwrap_or_default();
             let row = FreedomInboxRow {
                 id: format!("inbox-{}", new_id()),
                 actor_id: actor.id,
@@ -225,7 +272,7 @@ async fn dispatch(
             let saved = with_db_async(&host.app_db, move |conn| bot::insert_or_coalesce_inbox(conn, &row))
                 .await
                 .map_err(bad)?;
-            host.emit_bot_changed();
+            host.emit_bot_changed_async().await;
             Ok(Json(json!({ "item": inbox_row_to_json(saved), "noAck": true })))
         }
         "harvest" => {
@@ -262,6 +309,9 @@ async fn dispatch(
             let rest = if args.len() > 2 { &args[2..] } else { &[] };
             match sub {
                 "capture" => {
+                    if read_only {
+                        return Err(forbidden("当前只读设备会话禁止生成文档快照"));
+                    }
                     let result = snapshot_actor_docs(&host, &actor, "cli_capture")
                         .await
                         .map_err(bad)?;
@@ -275,6 +325,9 @@ async fn dispatch(
                     Ok(Json(json!({ "snapshots": rows })))
                 }
                 "restore" => {
+                    if read_only {
+                        return Err(forbidden("当前只读设备会话禁止恢复文档快照"));
+                    }
                     let snap_id = rest
                         .first()
                         .filter(|s| !s.starts_with("--"))
@@ -351,13 +404,16 @@ async fn dispatch(
                     })
                     .await
                     .map_err(bad)?;
-                    host.emit_bot_changed();
+                    host.emit_bot_changed_async().await;
                     Ok(Json(json!({ "digested": count, "noAck": true })))
                 }
                 other => Err(bad(format!("未知 packets 子命令：{other}（支持 list|digest|help）"))),
             }
         }
         "inbox" => {
+            if read_only {
+                return Err(forbidden("当前只读设备会话禁止投递信息箱条目"));
+            }
             let sub = args.get(1).map(String::as_str).unwrap_or("post");
             if sub != "post" {
                 return Err(bad("inbox 仅支持 post 子命令"));
@@ -379,6 +435,10 @@ async fn dispatch(
             } else {
                 "decision".into()
             };
+            let options_json = flag_value(args, "--options")
+                .map(|raw| parse_inbox_options(&raw))
+                .transpose()
+                .map_err(bad)?;
             let row = FreedomInboxRow {
                 id: format!("inbox-{}", new_id()),
                 actor_id: actor.id,
@@ -388,8 +448,10 @@ async fn dispatch(
                 severity: severity.into(),
                 kind: safe_kind,
                 title: title.trim().into(),
-                summary: flag_value(args, "--summary").unwrap_or_default(),
-                options_json: None,
+                summary: flag_value(args, "--summary")
+                    .or_else(|| body.stdin_content.clone())
+                    .unwrap_or_default(),
+                options_json,
                 status: "open".into(),
                 answer: None,
                 created_at: now_ms() as i64,
@@ -398,7 +460,7 @@ async fn dispatch(
             let saved = with_db_async(&host.app_db, move |conn| bot::insert_or_coalesce_inbox(conn, &row))
                 .await
                 .map_err(bad)?;
-            host.emit_bot_changed();
+            host.emit_bot_changed_async().await;
             Ok(Json(inbox_row_to_json(saved)))
         }
         "handoff" => {
@@ -407,6 +469,9 @@ async fn dispatch(
             match sub {
                 "help" | "--help" | "-h" => Ok(Json(json!({ "guide": HANDOFF_GUIDE }))),
                 "save" => {
+                    if read_only {
+                        return Err(forbidden("当前只读设备会话禁止保存交接草稿"));
+                    }
                     let content = flag_value(rest, "--content")
                         .or_else(|| body.stdin_content.clone())
                         .ok_or_else(|| bad("handoff save 必须提供 --content 或 --stdin-json"))?;

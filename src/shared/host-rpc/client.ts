@@ -93,6 +93,70 @@ export class AgentHostClient {
   private frame: (frame: Frame) => void = () => {};
   private status: (state: string, error?: string) => void = () => {};
   private listeners = new Set<() => void>();
+  private wakeAttached = false;
+
+  private onWake = () => {
+    if (this.stopped || !this.options) return;
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    ) {
+      return;
+    }
+    if (!this.socket || this.socket.readyState === WebSocket.CLOSED) {
+      if (this.reconnect) {
+        clearTimeout(this.reconnect);
+        this.reconnect = null;
+      }
+      this.open();
+    }
+  };
+
+  private attachWakeListeners() {
+    if (this.wakeAttached || typeof window === "undefined") return;
+    this.wakeAttached = true;
+    window.addEventListener("online", this.onWake);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.onWake);
+    }
+  }
+
+  private detachWakeListeners() {
+    if (!this.wakeAttached || typeof window === "undefined") return;
+    this.wakeAttached = false;
+    window.removeEventListener("online", this.onWake);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.onWake);
+    }
+  }
+
+  private buildEndpoint(): string {
+    const base = this.options?.endpoint ?? "";
+    if (!base || this.sequence <= 0 || !this.serverId) return base;
+    const sep = base.includes("?") ? "&" : "?";
+    return `${base}${sep}sinceSeq=${this.sequence}&serverId=${encodeURIComponent(this.serverId)}`;
+  }
+
+  private finalizeReady(socket: WebSocket, previousServerId: string | null) {
+    this.ready = true;
+    this.attempts = 0;
+    this.updateStatus("connected");
+    for (const [id, request] of this.pending) {
+      if (
+        request.serverId &&
+        previousServerId &&
+        request.serverId !== this.serverId
+      ) {
+        clearTimeout(request.timer);
+        this.pending.delete(id);
+        request.reject(new Error("服务已经重启，请确认会话状态后重新操作"));
+      } else {
+        request.serverId = this.serverId;
+        socket.send(JSON.stringify(request.command));
+      }
+    }
+    for (const listener of this.listeners) listener();
+  }
 
   private updateStatus(state: string, error?: string) {
     if (this === agentClient) setHostConnectionState(state);
@@ -167,8 +231,9 @@ export class AgentHostClient {
   }
   private open() {
     if (!this.options || this.stopped) return;
+    this.attachWakeListeners();
     this.updateStatus(this.attempts ? "reconnecting" : "connecting");
-    const socket = new WebSocket(this.options.endpoint, [
+    const socket = new WebSocket(this.buildEndpoint(), [
       "codev-events",
       `codev-token.${this.options.token}`,
     ]);
@@ -216,25 +281,29 @@ export class AgentHostClient {
         const previous = this.serverId;
         this.serverId = typed.snapshot.serverId;
         this.sequence = typed.snapshot.sequence;
-        this.ready = true;
-        this.attempts = 0;
         this.frame(typed);
-        this.updateStatus("connected");
-        for (const [id, request] of this.pending) {
-          if (
-            request.serverId &&
-            previous &&
-            request.serverId !== this.serverId
-          ) {
-            clearTimeout(request.timer);
-            this.pending.delete(id);
-            request.reject(new Error("服务已经重启，请确认会话状态后重新操作"));
-          } else {
-            request.serverId = this.serverId;
-            socket.send(JSON.stringify(request.command));
-          }
+        this.finalizeReady(socket, previous);
+        return;
+      }
+      if (data.type === "replay_ready") {
+        const msg = data as unknown as Extract<Frame, { type: "replay_ready" }>;
+        if (msg.protocolVersion !== 1) {
+          this.updateStatus("failed", "主机协议版本不兼容，请同步更新客户端");
+          this.disconnect();
+          return;
         }
-        for (const listener of this.listeners) listener();
+        if (this.serverId && msg.serverId !== this.serverId) {
+          this.requestResync(socket);
+          return;
+        }
+        const previous = this.serverId;
+        this.serverId = msg.serverId;
+        this.sequence = Math.max(this.sequence, msg.sequence);
+        this.finalizeReady(socket, previous);
+        return;
+      }
+      if (data.type === "resync_required") {
+        this.requestResync(socket);
         return;
       }
       if (data.type === "event") {
@@ -320,7 +389,9 @@ export class AgentHostClient {
   disconnect() {
     this.stopped = true;
     this.ready = false;
+    this.detachWakeListeners();
     if (this.reconnect) clearTimeout(this.reconnect);
+    this.reconnect = null;
     this.socket?.close();
     this.socket = null;
     if (this === agentClient) setHostConnectionState("disconnected");

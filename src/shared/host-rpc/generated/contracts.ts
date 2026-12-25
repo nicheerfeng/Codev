@@ -25,6 +25,12 @@ export type HostErrorCode = "INVALID_PARAM" | "AUTH_DENIED" | "NOT_FOUND" | "WOR
 
 export type HostErrorPayload = { code: HostErrorCode, message: string, retryable: boolean, };
 
+export type AttentionPrefs = { 
+/**
+ * `"all"` | `"needs"` | `"off"`
+ */
+level: string, digestMinutes: number, };
+
 export type Capabilities = { supportsResume: boolean, supportsFork: boolean, supportsThinking: boolean, supportsPermission: boolean, supportsImages: boolean, supportsFileMentions: boolean, supportsQueue: boolean, supportsCompaction: boolean, supportsModelSelection: boolean, supportsSkills: boolean, supportsExtensionUi: boolean, supportsContextUsage: boolean, autoConnectOnCreate: boolean, supportsOfflineModelConfig: boolean, supportsWorkspaceSkills: boolean, supportsSlashSkillInvocation: boolean, supportsBackgroundSteerWait: boolean, supportsPartialFork: boolean, supportsLiveFork: boolean, isDesktopOnlyManaged: boolean, installableInApp: boolean, usesManagedProviderCatalog: boolean, providerConfigMode: string, filtersSkillSlashCommands: boolean, hidesModeConfigOption: boolean, };
 
 export type Workspace = { id: string, cwd: string, title: string, manual: boolean, kind: string, };
@@ -39,7 +45,7 @@ export type OrchestrationSettings = { enabled: boolean, maxConcurrent: number, m
 
 export type BuiltinSkillInfo = { id: string, name: string, cliCommand: string, status: string, summary: string, path: string, settingsTab: string | null, content: string, };
 
-export type SchedulePolicy = { misfire: string, overlap: string, maxRuns: number | null, };
+export type SchedulePolicy = { misfire: string, overlap: string, maxRuns: number | null, executionMode: string, quietSuppress: boolean, };
 
 export type ScheduleRunEntry = { at: number, status: string, trigger: string, summary?: string | null, error?: string | null, };
 
@@ -75,7 +81,7 @@ export type Message = { id: string, kind: string, role: string, text: string, th
 /**
  * Unix milliseconds; 0 means the native record did not expose a usable time.
  */
-createdAt: number, rawKind: string, sourceEventId: string | null, };
+createdAt: number, rawKind: string, sourceEventId: string | null, optimisticId?: string, };
 
 export type PendingRequest = { id: string, kind: string, title: string, message: string, options: Array<string | { optionId: string; name: string; kind?: string }>, defaultValue: string, };
 
@@ -375,6 +381,9 @@ export const HOST_OPS = {
   cronResume: "cron.resume",
   cronRun: "cron.run",
   cronDelete: "cron.delete",
+  sessionMarkRead: "session.mark_read",
+  hostAttentionPrefsGet: "host.attention_prefs.get",
+  hostAttentionPrefsSet: "host.attention_prefs.set",
 } as const;
 
 export type HostOperation = (typeof HOST_OPS)[keyof typeof HOST_OPS];

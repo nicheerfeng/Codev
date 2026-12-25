@@ -237,6 +237,46 @@ pub async fn verify_same_account_peer(peer_ip: IpAddr) -> Result<TailscalePeer, 
     Ok(peer)
 }
 
+/// Verify a `tailscale serve` reverse-proxied request using its `Tailscale-User-Login`
+/// header against the local node's account login (and optional forwarded Tailscale IP).
+pub async fn verify_same_account_login(
+    login: &str,
+    forwarded_ip: Option<IpAddr>,
+    node_hint: Option<&str>,
+) -> Result<TailscalePeer, String> {
+    let login = login.trim();
+    if login.is_empty() {
+        return Err("缺少 Tailscale-User-Login 请求头".into());
+    }
+    let local = query_local_identity()
+        .await
+        .ok_or_else(|| "本机 Tailscale 未连接或未处于运行状态".to_string())?;
+    let local_login = local
+        .login_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "无法读取本机 Tailscale 登录账号".to_string())?;
+    if !local_login.eq_ignore_ascii_case(login) {
+        return Err("访问设备不属于当前 Tailscale 账号，请改用配对码或令牌连接".into());
+    }
+    if let Some(ip) = forwarded_ip.filter(|ip| is_tailscale_ip(*ip)) {
+        if let Ok(peer) = verify_same_account_peer(ip).await {
+            return Ok(peer);
+        }
+    }
+    let fallback_name = node_hint
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(login)
+        .to_string();
+    Ok(TailscalePeer {
+        node_id: 0,
+        node_name: fallback_name,
+        user_id: local.user_id,
+    })
+}
+
 pub fn format_tailscale_device_name(node_name: &str) -> String {
     let suffix = " (Tailscale)";
     let max_prefix = 80usize.saturating_sub(suffix.chars().count());

@@ -49,6 +49,10 @@ pub struct SchedulePolicy {
     #[serde(default)]
     #[ts(type = "number | null")]
     pub max_runs: Option<i64>,
+    #[serde(default = "default_execution_mode")]
+    pub execution_mode: String,
+    #[serde(default)]
+    pub quiet_suppress: bool,
 }
 
 fn default_misfire() -> String {
@@ -59,12 +63,18 @@ fn default_overlap() -> String {
     "skip".into()
 }
 
+fn default_execution_mode() -> String {
+    "session".into()
+}
+
 impl Default for SchedulePolicy {
     fn default() -> Self {
         Self {
             misfire: default_misfire(),
             overlap: default_overlap(),
             max_runs: None,
+            execution_mode: default_execution_mode(),
+            quiet_suppress: false,
         }
     }
 }

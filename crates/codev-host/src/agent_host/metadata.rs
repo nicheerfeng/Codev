@@ -145,6 +145,31 @@ impl MetadataStore {
             Ok(())
         })
     }
+    pub fn upsert_tailscale_device(&self, new_id: &str, name: &str, hash: &str) -> Result<String, String> {
+        self.db.with_conn(|conn| {
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM host_devices WHERE name=?1 AND revoked=0 ORDER BY paired_at DESC LIMIT 1",
+                    params![name],
+                    |r| r.get(0),
+                )
+                .ok();
+            if let Some(id) = existing {
+                conn.execute(
+                    "UPDATE host_devices SET token_hash=?2, paired_at=?3 WHERE id=?1",
+                    params![id, hash, now()],
+                )
+                .map_err(|e| e.to_string())?;
+                return Ok(id);
+            }
+            conn.execute(
+                "INSERT INTO host_devices(id,name,token_hash,paired_at) VALUES (?1,?2,?3,?4)",
+                params![new_id, name, hash, now()],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(new_id.to_string())
+        })
+    }
     pub fn authorize_device(&self, hash: &str) -> Option<String> {
         self.db
             .with_conn(|conn| {

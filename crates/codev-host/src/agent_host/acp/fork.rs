@@ -243,10 +243,17 @@ impl Host {
                     providers::apply_codex_bridge(&bridge, Some(&provider)).await?;
                 }
             }
+            let data_dir = self.directory.clone();
+            let cwd_for_mcp = cwd.clone();
+            let mcp_servers = tokio::task::spawn_blocking(move || {
+                super::mcp::discover_acp_mcp_servers(&data_dir, &cwd_for_mcp)
+            })
+            .await
+            .unwrap_or_default();
             let mut params = json!({
                 "sessionId": source_native_id,
                 "cwd": cwd,
-                "mcpServers": [],
+                "mcpServers": mcp_servers,
             });
             if let Some(meta) = fork_meta {
                 params["_meta"] = meta;

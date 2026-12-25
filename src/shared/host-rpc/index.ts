@@ -1,5 +1,6 @@
 export type { NoteItemRecord, NoteProjectRecord, NotepadSnapshot, NotepadChanged } from "./generated/contracts";
 export type {
+  AttentionPrefs,
   BlackboardRow,
   BotActorConfig,
   BotActorRow,

@@ -294,6 +294,17 @@ impl Host {
             }
             "session.prompt" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                let optimistic_id = payload
+                    .get("optimisticId")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                if let Some(ref opt_id) = optimistic_id {
+                    if self.check_and_record_send_dedupe(id, opt_id) {
+                        return Ok(json!({"accepted": true, "deduped": true}));
+                    }
+                }
                 if !payload["browser"].is_null() {
                     principal.require_desktop()?;
                     if payload["steer"] == true || payload["queue"] == true || self.view(id)?.busy() {
@@ -670,7 +681,35 @@ impl Host {
                     Some(self.pi_rust_profile.lock().await)
                 } else { None };
                 if operation == "session.compact" {
-                    return self.compact_pi(id, &runtime, &payload["instructions"]).await;
+                    let view = self.view(id)?;
+                    if driver_for(&view.binding.harness_id).is_pi_family() {
+                        return self.compact_pi(id, &runtime, &payload["instructions"]).await;
+                    }
+                    let compact_cmd = view
+                        .commands
+                        .iter()
+                        .filter_map(|cmd| cmd.get("name").and_then(Value::as_str))
+                        .find(|name| matches!(name.to_ascii_lowercase().as_str(), "compact" | "compress"))
+                        .map(str::to_string);
+                    let Some(cmd_name) = compact_cmd else {
+                        return Err("该代理没有声明压缩能力".into());
+                    };
+                    if view.busy() {
+                        return Err("当前会话正在运行，请稍后再压缩".into());
+                    }
+                    let instructions = payload
+                        .get("instructions")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("");
+                    let prompt = if instructions.is_empty() {
+                        format!("/{cmd_name}")
+                    } else {
+                        format!("/{cmd_name} {instructions}")
+                    };
+                    self.accept_prompt(id, json!({ "text": prompt }))?;
+                    self.flush();
+                    return Ok(json!({ "accepted": true, "command": cmd_name }));
                 }
                 let _gate = runtime.gate.lock().await;
                 let view = self.view(id)?;
@@ -754,7 +793,45 @@ impl Host {
                 if !req_id.is_empty() {
                     self.resolve_permission_in_inbox(&req_id, "已在会话中处理");
                 }
+                self.emit_attention_changed();
                 Ok(json!({}))
+            }
+            "session.mark_read" => {
+                let ids: Vec<String> = payload
+                    .get("sessionIds")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_else(|| {
+                        command
+                            .session_id
+                            .clone()
+                            .into_iter()
+                            .collect()
+                    });
+                self.mark_sessions_read(&ids);
+                Ok(json!({ "ok": true }))
+            }
+            "host.attention_prefs.get" => Ok(json!(self.attention_prefs())),
+            "host.attention_prefs.set" => {
+                self.require_device_write(principal)?;
+                let mut next = self.attention_prefs();
+                if let Some(level) = payload.get("level").and_then(Value::as_str) {
+                    next.level = level.to_string();
+                }
+                if let Some(digest) = payload
+                    .get("digestMinutes")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                {
+                    next.digest_minutes = digest;
+                }
+                let saved = self.set_attention_prefs(next)?;
+                Ok(json!(saved))
             }
             _ => Err(format!("不支持的会话操作：{operation}")),
         }

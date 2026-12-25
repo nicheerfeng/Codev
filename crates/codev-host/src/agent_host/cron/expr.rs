@@ -29,6 +29,7 @@ pub struct CronExpr {
 enum TzMode {
     Local,
     Fixed(FixedOffset),
+    Iana(chrono_tz::Tz),
 }
 
 fn parse_tz(tz: &str) -> Result<TzMode, String> {
@@ -56,7 +57,10 @@ fn parse_tz(tz: &str) -> Result<TzMode, String> {
             .map(TzMode::Fixed)
             .ok_or_else(|| format!("无效时区偏移：{tz}"));
     }
-    Err(format!("暂不支持的时区：{tz}（可使用 local、UTC 或 +08:00）"))
+    if let Ok(iana) = trimmed.parse::<chrono_tz::Tz>() {
+        return Ok(TzMode::Iana(iana));
+    }
+    Err(format!("暂不支持的时区：{tz}（可使用 local、UTC、+08:00 或 IANA 时区如 Asia/Shanghai）"))
 }
 
 pub fn parse_duration_ms(raw: &str) -> Result<i64, String> {
@@ -124,6 +128,11 @@ pub fn parse_at_ms(raw: &str, tz: &str, now_ms: i64) -> Result<i64, String> {
             .earliest()
             .map(|dt| dt.timestamp_millis())
             .ok_or_else(|| format!("无效本地日期时间：{raw}")),
+        TzMode::Iana(iana) => iana
+            .from_local_datetime(&naive)
+            .earliest()
+            .map(|dt| dt.timestamp_millis())
+            .ok_or_else(|| format!("无效时区日期时间：{raw} ({tz})")),
     }
 }
 
@@ -252,6 +261,7 @@ impl CronExpr {
         let mut cursor = match mode {
             TzMode::Fixed(off) => start_utc.with_timezone(&off).naive_local(),
             TzMode::Local => start_utc.with_timezone(&Local).naive_local(),
+            TzMode::Iana(iana) => start_utc.with_timezone(&iana).naive_local(),
         };
 
         for _ in 0..MAX_CRON_SEARCH_MINUTES {
@@ -291,6 +301,7 @@ impl CronExpr {
                 let resolved = match mode {
                     TzMode::Fixed(off) => off.from_local_datetime(&cursor).earliest().map(|d| d.timestamp_millis()),
                     TzMode::Local => Local.from_local_datetime(&cursor).earliest().map(|d| d.timestamp_millis()),
+                    TzMode::Iana(iana) => iana.from_local_datetime(&cursor).earliest().map(|d| d.timestamp_millis()),
                 };
                 if let Some(ms) = resolved {
                     if ms > after_ms {

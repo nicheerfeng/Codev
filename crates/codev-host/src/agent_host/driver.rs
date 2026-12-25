@@ -84,6 +84,12 @@ pub trait HarnessDriver: Send + Sync {
     fn supports_subagent_target(&self) -> bool {
         true
     }
+    fn list_skills(&self, _cwd: Option<&str>) -> Result<Value, String> {
+        Err("不支持的代理".into())
+    }
+    fn list_plugins(&self) -> Result<Value, String> {
+        Err("不支持的代理".into())
+    }
     fn diagnose(&self, descriptor: &HarnessDescriptor) -> Value;
 }
 
@@ -329,6 +335,14 @@ impl HarnessDriver for CodexDriver {
         }
     }
 
+    fn list_skills(&self, cwd: Option<&str>) -> Result<Value, String> {
+        super::asset_inventory::codex_skills(cwd)
+    }
+
+    fn list_plugins(&self) -> Result<Value, String> {
+        super::asset_inventory::cli_plugins("codex")
+    }
+
     fn diagnose(&self, d: &HarnessDescriptor) -> Value {
         let managed_codex_info = super::codex_discovery::managed_codex_info();
         let best_codex = super::codex_discovery::resolve_best_codex_binary();
@@ -448,6 +462,14 @@ impl HarnessDriver for AntigravityDriver {
             filters_skill_slash_commands: false,
             hides_mode_config_option: false,
         }
+    }
+
+    fn list_skills(&self, cwd: Option<&str>) -> Result<Value, String> {
+        super::asset_inventory::antigravity_skills(cwd)
+    }
+
+    fn list_plugins(&self) -> Result<Value, String> {
+        super::asset_inventory::cli_plugins("agy")
     }
 
     fn diagnose(&self, d: &HarnessDescriptor) -> Value {
