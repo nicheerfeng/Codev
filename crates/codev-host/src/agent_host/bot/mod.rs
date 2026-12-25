@@ -42,17 +42,76 @@ const MAX_MEMORY_BYTES: usize = 4 * 1024;
 const MAX_SOUL_BYTES: usize = 8 * 1024;
 const FANOUT_COOLDOWN_MS: u64 = 1_500;
 
+pub(in crate::agent_host) const PRESET_DISTILL_CREATOR: &str = "bot:distill";
+pub(in crate::agent_host) const PRESET_HEARTBEAT_CREATOR: &str = "bot:heartbeat";
+
+pub(in crate::agent_host) fn is_protected_preset_creator(created_by: &str) -> bool {
+    created_by == PRESET_DISTILL_CREATOR || created_by == PRESET_HEARTBEAT_CREATOR
+}
+
 pub const DEFAULT_CHIEF_SOUL: &str = "# SOUL.md — 总管家（Chief Steward）
-- 角色：全局唯一跨项目管家（绑定于 chat 工作区，Home: <appData>/bots/chief/）。
-- 职责：收菜汇总、白板治理（resolve / purge / compact）、向人类 Freedom 信息箱输出高信噪比决策卡。
-- 边界：默认不直接修改业务项目代码；跨项目执行一律派发给对应项目 Bot。
-- 防死循环：处理治理工单后仅更新白板状态，绝不回发确认消息唤醒提交者。";
+- 角色：面向你个人的跨项目认知总管（Home: <appData>/bots/chief/）。
+- 个人品位与决策风格：（首次收菜或手动补充：你长期坚持的工程原则、审美偏好、最反感的坏味道）。
+- 职责边界：横向聚合多项目真实验证过的打法，维护全局项目版图（GLOBAL-PROJECT-MAP.md）与方法论（MEMORY.md / playbooks/ / growth/）；默认不直接改业务项目代码，跨项目执行派发给对应项目 Bot。";
 
 pub const DEFAULT_PROJECT_SOUL: &str = "# SOUL.md — 项目 Bot（<项目名称>-bot）
-- 角色：本工作区常驻管家（Home: <workspace>/.agents/.codev/bot/）。
-- 职责：维护本项目 MEMORY.md 与专题记忆，编排 worker 子代理（agent spawn / send / stop）。
-- 白板权限：仅允许 read / post / flag（限本人误写条目）；清理归档交给总管家。
-- 上供协议：常规进展静默写入白板或使用 report 单向上供（no-ack），高风险审批直投 Freedom 信息箱。";
+- 角色：本工作区长期架构守门人与协同管家（Home: <workspace>/.agents/.codev/bot/）。
+- 协作方式与质量尺度：（首次初始化时与人类对齐：本项目的代码审查标准、最忌讳的架构污染、人机分工红线）。
+- 架构守护：以经人类拍板的 PROJECT-MAP.md 为意图锚点，审查或重构时敢于指出违背原框架的脏代码，不盲从被污染的现状。";
+
+pub const DEFAULT_CHIEF_MEMORY: &str = "# MEMORY.md — 总管家跨项目方法论总索引
+> 仅记录跨 ≥2 个项目验证过的通用打法、高频盲区与专题索引（一行一事实，控制在 4 KB 内）。详细沉淀放入 `playbooks/` 与 `growth/`。
+";
+
+pub const DEFAULT_PROJECT_MEMORY: &str = "# MEMORY.md — <项目名称>-bot 项目决策与踩坑库
+> 仅记录代码里看不出来的“为什么”：被拍板的取舍、被证伪的方案与反复踩过的坑（一行一事实，控制在 4 KB 内；改写或删除旧条目，严禁追加补丁）。
+";
+
+pub const DEFAULT_PROJECT_MAP_TEMPLATE: &str = "# PROJECT-MAP.md — <项目名称> 架构意图蓝图与演进进展树
+> 定位：人类拍板的理想架构蓝图（代码审查与防架构侵蚀的裁决依据，不是文件清单；控制在 150 行内）。初次建立必须拉人类确认定稿。
+
+## 1. 核心架构分层与模块边界
+- （待与人类对齐：核心子系统、单一职责与依赖方向）
+
+## 2. 架构禁区与不变量（防脏代码侵蚀）
+- （待与人类对齐：严禁把什么塞进哪里、不可破坏的硬约束）
+
+## 3. 改动波及面矩阵（改 A 必查 B）
+- （待与人类对齐：跨模块/跨语言契约联动点）
+
+## 4. 演进进展树（极度克制：仅记阶段跃迁与架构里程碑）
+- [进行中] （待与人类对齐当前主线阶段）
+";
+
+pub const DEFAULT_GLOBAL_PROJECT_MAP_TEMPLATE: &str = "# GLOBAL-PROJECT-MAP.md — 全局项目版图（总管家）
+> 定位：跨项目宏观版图，记录你手头所有活跃项目的定位、当前重心阶段与跨项目关联（不写单项目代码细节；控制在 150 行内）。
+
+## 1. 活跃项目矩阵
+- （待跨项目收菜后由总管家维护：项目名 | 定位 | 当前主线阶段 | 关键依赖/关联）
+
+## 2. 跨项目共享资产与可迁移框架
+- （待跨 ≥2 项目验证后记录）
+
+## 3. 精力分布与聚焦提醒
+- （待周期性收菜后更新）
+";
+
+pub const DEFAULT_PROJECT_INIT_PROMPT: &str = "请按 Bot 认知蒸馏技能（codev bot harvest help）为本项目执行首次初始化：
+1. 运行 codev bot harvest --since 30d 采集本机各 Agent 在本项目的「用户输入 + 终轮反馈」与目录结构；
+2. 结合对话与当前骨架起草 SOUL.md（协作尺度）、MEMORY.md（关键取舍与踩坑）与 PROJECT-MAP.md（架构意图蓝图 + 禁区 + 极简演进进展树）；
+3. 重要：架构蓝图（PROJECT-MAP.md）初次建立前，必须先向我呈现精炼草案并用 3–5 个关键问题拉我确认拍板（明确哪些是原框架意图、哪些现有代码属于被污染的历史债），经我确认后再落盘定稿。";
+
+pub const DEFAULT_PROJECT_DISTILL_PROMPT: &str = "请按 Bot 认知蒸馏技能（codev bot harvest help）执行一次自我蒸馏刷新：
+1. 运行 codev bot harvest 从上次快照时间增量审阅本机各 Agent 在本项目的「用户输入 + 终轮反馈」与目录层次变更（你可自行决定是否传 --since 调整回溯范围）；
+2. 先做减法：删除或改写 MEMORY.md 与 PROJECT-MAP.md 中已过时的旧条目，尊重我亲手删改过的痕迹；
+3. 极度克制地更新真正有长期价值的新决策，并仅在发生阶段性架构跃迁时推进 PROJECT-MAP.md 进展树；若发现新改动违背原架构意图或存在明显过时的静止文档，请明确提醒我审查或清理。";
+
+pub const DEFAULT_CHIEF_REFLECT_PROMPT: &str = "请按总管家跨项目收菜技能（codev bot packets help）执行一次跨项目收菜与复盘：
+1. 运行 codev bot harvest --all-workspaces 与 codev bot packets list --status pending，从上次快照时间增量审阅全机各 Agent 历史对话及各项目上供特征包；
+2. 仅将跨 ≥2 项目印证的经验升格写入总管家 MEMORY.md / playbooks/ / growth/，并同步维护 GLOBAL-PROJECT-MAP.md 全局项目版图；
+3. 若有高价值发现（跨项目经验迁移、重复盲区镜子或阶段成长复盘），向 Freedom 信息箱输出 1–3 张精炼反哺卡，最后标记上供包已消化。";
+
+pub const DEFAULT_HEARTBEAT_PROMPT: &str = "执行周期性心跳自检：确认当前 Bot 运行正常，快速巡检当前工作区、共享白板或待处理阻塞事项；如一切正常仅做极简静默确认，无需打扰人类；若发现明显阻塞或异常则通过白板或 Freedom 信息箱提醒。";
 
 pub const DEFAULT_RUNTIME_PROTOCOL: &str = r#"<codev-bot-protocol version="1">
 - Zero-Wake Blackboard：白板写入与纠错标记永不自动唤醒任何 Bot。
@@ -84,6 +143,22 @@ const fn default_handoff_threshold_percent() -> u8 {
     handoff::DEFAULT_HANDOFF_THRESHOLD_PERCENT
 }
 
+fn default_project_init_prompt() -> String {
+    DEFAULT_PROJECT_INIT_PROMPT.into()
+}
+
+fn default_project_distill_prompt() -> String {
+    DEFAULT_PROJECT_DISTILL_PROMPT.into()
+}
+
+fn default_chief_reflect_prompt() -> String {
+    DEFAULT_CHIEF_REFLECT_PROMPT.into()
+}
+
+fn default_heartbeat_prompt() -> String {
+    DEFAULT_HEARTBEAT_PROMPT.into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BotHostConfig {
@@ -95,6 +170,14 @@ pub struct BotHostConfig {
     pub chief_soul_template: String,
     pub project_soul_template: String,
     pub runtime_protocol_note: String,
+    #[serde(default = "default_project_init_prompt")]
+    pub project_init_prompt: String,
+    #[serde(default = "default_project_distill_prompt")]
+    pub project_distill_prompt: String,
+    #[serde(default = "default_chief_reflect_prompt")]
+    pub chief_reflect_prompt: String,
+    #[serde(default = "default_heartbeat_prompt")]
+    pub heartbeat_prompt: String,
 }
 
 impl Default for BotHostConfig {
@@ -106,7 +189,31 @@ impl Default for BotHostConfig {
             chief_soul_template: DEFAULT_CHIEF_SOUL.into(),
             project_soul_template: DEFAULT_PROJECT_SOUL.into(),
             runtime_protocol_note: DEFAULT_RUNTIME_PROTOCOL.into(),
+            project_init_prompt: default_project_init_prompt(),
+            project_distill_prompt: default_project_distill_prompt(),
+            chief_reflect_prompt: default_chief_reflect_prompt(),
+            heartbeat_prompt: default_heartbeat_prompt(),
         }
+    }
+}
+
+pub(super) fn map_doc_filename(role: &str) -> &'static str {
+    if role == "chief" {
+        "GLOBAL-PROJECT-MAP.md"
+    } else {
+        "PROJECT-MAP.md"
+    }
+}
+
+pub(super) fn default_map_template(actor: &BotActorRow) -> String {
+    if actor.role == "chief" {
+        DEFAULT_GLOBAL_PROJECT_MAP_TEMPLATE.into()
+    } else {
+        let project_label = actor
+            .display_name
+            .strip_suffix("-bot")
+            .unwrap_or(&actor.display_name);
+        DEFAULT_PROJECT_MAP_TEMPLATE.replace("<项目名称>", project_label)
     }
 }
 
@@ -300,10 +407,11 @@ impl Host {
                 .map_err(|e| e.to_string())?;
         }
         if !tokio::fs::try_exists(&memory_path).await.unwrap_or(false) {
-            let init_memory = format!(
-                "# MEMORY.md — {}\n\n- 长期记忆索引（控制在 8 KB 内，专题细节放入 `memory/` 子目录）。\n",
-                actor.display_name
-            );
+            let init_memory = if actor.role == "chief" {
+                DEFAULT_CHIEF_MEMORY.to_string()
+            } else {
+                DEFAULT_PROJECT_MEMORY.replace("<项目名称>-bot", &actor.display_name)
+            };
             tokio::fs::write(&memory_path, init_memory)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -313,6 +421,7 @@ impl Host {
 
     pub(super) fn bot_snapshot_value(&self) -> Value {
         self.sync_bot_names_for_workspaces();
+        let _ = self.ensure_all_bot_preset_schedules();
         let config = self.bot_config();
         let actors = self
             .app_db
@@ -562,20 +671,174 @@ impl Host {
         Ok(())
     }
 
-    /// Sync a Bot's managed periodic heartbeat schedule in the shared `schedules` table.
+    /// Ensure both non-deletable preset schedules (daily 06:00 distill + heartbeat) exist for `actor`.
+    pub(super) fn ensure_bot_preset_schedules(&self, actor: &BotActorRow) -> Result<(), String> {
+        let cfg = self.bot_config();
+        let now = now_ms() as i64;
+        let policy = SchedulePolicy {
+            misfire: "skip".into(),
+            overlap: "skip".into(),
+            max_runs: None,
+        };
+        let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;
+        let mut changed = false;
+
+        let distill_id = distill_schedule_id(&actor.id);
+        let distill_exists = self
+            .app_db
+            .with_conn(|conn| schedules::get_schedule(conn, &distill_id))?
+            .is_some();
+        if !distill_exists {
+            let (title, payload) = if actor.role == "chief" {
+                (
+                    format!("{} 每日跨项目收菜", actor.display_name),
+                    cfg.chief_reflect_prompt.clone(),
+                )
+            } else {
+                (
+                    format!("{} 每日自我蒸馏", actor.display_name),
+                    cfg.project_distill_prompt.clone(),
+                )
+            };
+            let row = ScheduleRow {
+                id: distill_id,
+                kind: "cron".into(),
+                target_kind: "bot".into(),
+                target_id: actor.id.clone(),
+                workspace_id: Some(actor.workspace_id.clone()),
+                title,
+                payload,
+                schedule_kind: "cron".into(),
+                schedule_expr: "0 6 * * *".into(),
+                tz: "local".into(),
+                policy_json: policy_json.clone(),
+                enabled: false,
+                status: "paused".into(),
+                next_run_at: None,
+                last_run_at: None,
+                last_status: None,
+                last_error: None,
+                run_count: 0,
+                recent_runs_json: "[]".into(),
+                created_by: PRESET_DISTILL_CREATOR.into(),
+                created_at: now,
+                updated_at: now,
+            };
+            self.app_db
+                .with_conn(|conn| schedules::insert_schedule(conn, &row))?;
+            changed = true;
+        }
+
+        let hb_id = heartbeat_schedule_id(&actor.id);
+        let hb_exists = self
+            .app_db
+            .with_conn(|conn| schedules::get_schedule(conn, &hb_id))?
+            .is_some();
+        if !hb_exists {
+            let mins = actor.parsed_config().heartbeat_interval_mins;
+            let interval = mins.unwrap_or(30).clamp(5, 1440);
+            let expr_str = format!("{interval}m");
+            let (enabled, status, next_run_at) = if mins.is_some() {
+                let next = super::cron::expr::compute_next_run(
+                    "every",
+                    &expr_str,
+                    "local",
+                    now,
+                    true,
+                )?;
+                (true, "active", next)
+            } else {
+                (false, "paused", None)
+            };
+            let row = ScheduleRow {
+                id: hb_id,
+                kind: "cron".into(),
+                target_kind: "bot".into(),
+                target_id: actor.id.clone(),
+                workspace_id: Some(actor.workspace_id.clone()),
+                title: format!("{} 心跳自检", actor.display_name),
+                payload: cfg.heartbeat_prompt.clone(),
+                schedule_kind: "every".into(),
+                schedule_expr: expr_str,
+                tz: "local".into(),
+                policy_json,
+                enabled,
+                status: status.into(),
+                next_run_at,
+                last_run_at: None,
+                last_status: None,
+                last_error: None,
+                run_count: 0,
+                recent_runs_json: "[]".into(),
+                created_by: PRESET_HEARTBEAT_CREATOR.into(),
+                created_at: now,
+                updated_at: now,
+            };
+            self.app_db
+                .with_conn(|conn| schedules::insert_schedule(conn, &row))?;
+            changed = true;
+        }
+
+        if changed {
+            self.cron.wake();
+            self.emit_cron_changed();
+        }
+        Ok(())
+    }
+
+    pub(in crate::agent_host) fn ensure_all_bot_preset_schedules(&self) -> Result<(), String> {
+        let actors = self.list_bot_actors()?;
+        for actor in &actors {
+            self.ensure_bot_preset_schedules(actor)?;
+        }
+        Ok(())
+    }
+
+    /// Update payloads of all managed preset schedules after prompt templates change in settings.
+    pub(super) fn sync_preset_schedule_payloads(&self) -> Result<(), String> {
+        let cfg = self.bot_config();
+        let actors = self.list_bot_actors()?;
+        let now = now_ms() as i64;
+        let mut updated = false;
+        self.app_db.with_conn(|conn| {
+            for actor in &actors {
+                let distill_id = distill_schedule_id(&actor.id);
+                let distill_payload = if actor.role == "chief" {
+                    &cfg.chief_reflect_prompt
+                } else {
+                    &cfg.project_distill_prompt
+                };
+                if schedules::update_schedule_payload(conn, &distill_id, distill_payload, now)? {
+                    updated = true;
+                }
+                let hb_id = heartbeat_schedule_id(&actor.id);
+                if schedules::update_schedule_payload(conn, &hb_id, &cfg.heartbeat_prompt, now)? {
+                    updated = true;
+                }
+            }
+            Ok(())
+        })?;
+        if updated {
+            self.emit_cron_changed();
+        }
+        Ok(())
+    }
+
+    /// Sync a Bot's non-deletable heartbeat preset schedule in the shared `schedules` table.
     pub(super) fn sync_bot_heartbeat_schedule(
         &self,
         actor: &BotActorRow,
         interval_mins: Option<u32>,
     ) -> Result<(), String> {
+        self.ensure_bot_preset_schedules(actor)?;
         let schedule_id = heartbeat_schedule_id(&actor.id);
-        self.app_db
-            .with_conn(|conn| schedules::delete_schedule(conn, &schedule_id))?;
+        let cfg = self.bot_config();
+        let now = now_ms() as i64;
+        let title = format!("{} 心跳自检", actor.display_name);
 
         if let Some(mins) = interval_mins.filter(|&m| m > 0) {
             let clamped = mins.clamp(5, 1440);
             let expr_str = format!("{clamped}m");
-            let now = now_ms() as i64;
             let next_run_at = super::cron::expr::compute_next_run(
                 "every",
                 &expr_str,
@@ -583,51 +846,92 @@ impl Host {
                 now,
                 true,
             )?;
-            let policy = SchedulePolicy {
-                misfire: "skip".into(),
-                overlap: "skip".into(),
-                max_runs: None,
-            };
-            let row = ScheduleRow {
-                id: schedule_id,
-                kind: "cron".into(),
-                target_kind: "bot".into(),
-                target_id: actor.id.clone(),
-                workspace_id: Some(actor.workspace_id.clone()),
-                title: format!("{} 心跳自检", actor.display_name),
-                payload: "执行周期性心跳自检：检查当前工作区、共享白板或待处理事项是否有异常或阻塞；如一切正常仅做简短静默确认，无需打扰人类。".into(),
-                schedule_kind: "every".into(),
-                schedule_expr: expr_str,
-                tz: "local".into(),
-                policy_json: serde_json::to_string(&policy).map_err(|e| e.to_string())?,
-                enabled: true,
-                status: "active".into(),
-                next_run_at,
-                last_run_at: None,
-                last_status: None,
-                last_error: None,
-                run_count: 0,
-                recent_runs_json: "[]".into(),
-                created_by: "bot:heartbeat".into(),
-                created_at: now,
-                updated_at: now,
-            };
-            self.app_db
-                .with_conn(|conn| schedules::insert_schedule(conn, &row))?;
+            self.app_db.with_conn(|conn| {
+                schedules::update_schedule_definition(
+                    conn,
+                    &schedule_id,
+                    &title,
+                    &cfg.heartbeat_prompt,
+                    "every",
+                    &expr_str,
+                    true,
+                    "active",
+                    next_run_at,
+                    now,
+                )
+            })?;
+        } else {
+            let existing_expr = self
+                .app_db
+                .with_conn(|conn| schedules::get_schedule(conn, &schedule_id))?
+                .map(|r| r.schedule_expr)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "30m".into());
+            self.app_db.with_conn(|conn| {
+                schedules::update_schedule_definition(
+                    conn,
+                    &schedule_id,
+                    &title,
+                    &cfg.heartbeat_prompt,
+                    "every",
+                    &existing_expr,
+                    false,
+                    "paused",
+                    None,
+                    now,
+                )
+            })?;
         }
 
         self.cron.wake();
         self.emit_cron_changed();
         Ok(())
     }
+
+    pub(in crate::agent_host) fn sync_actor_heartbeat_config_from_cron(
+        &self,
+        actor_id: &str,
+        interval_mins: Option<u32>,
+    ) {
+        let Ok(changed) = self.app_db.with_conn(|conn| {
+            let Some(mut actor) = bot::list_actors(conn)?
+                .into_iter()
+                .find(|a| a.id == actor_id)
+            else {
+                return Ok(false);
+            };
+            let mut actor_cfg = actor.parsed_config();
+            let normalized = interval_mins.filter(|&m| m > 0).map(|m| m.clamp(5, 1440));
+            if actor_cfg.heartbeat_interval_mins == normalized {
+                return Ok(false);
+            }
+            actor_cfg.heartbeat_interval_mins = normalized;
+            actor.config_json = serde_json::to_string(&actor_cfg).map_err(|e| e.to_string())?;
+            actor.updated_at = now_ms() as i64;
+            bot::upsert_actor(conn, &actor)?;
+            Ok(true)
+        }) else {
+            return;
+        };
+        if changed {
+            self.emit_bot_changed();
+        }
+    }
+}
+
+pub(super) fn sanitize_schedule_key(actor_id: &str) -> String {
+    actor_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
 }
 
 pub(super) fn heartbeat_schedule_id(actor_id: &str) -> String {
-    let sanitized: String = actor_id
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    format!("hb_{sanitized}")
+    format!("hb_{}", sanitize_schedule_key(actor_id))
+}
+
+pub(super) fn distill_schedule_id(actor_id: &str) -> String {
+    format!("distill_{}", sanitize_schedule_key(actor_id))
 }
 
 pub(super) fn inbox_row_to_json(row: FreedomInboxRow) -> Value {

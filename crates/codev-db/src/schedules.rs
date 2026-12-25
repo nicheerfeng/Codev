@@ -341,6 +341,56 @@ pub fn record_schedule_run(
     Ok(Some(row))
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn update_schedule_definition(
+    conn: &Connection,
+    id: &str,
+    title: &str,
+    payload: &str,
+    schedule_kind: &str,
+    schedule_expr: &str,
+    enabled: bool,
+    status: &str,
+    next_run_at: Option<i64>,
+    updated_at: i64,
+) -> Result<bool, String> {
+    let changed = conn
+        .execute(
+            "UPDATE schedules
+             SET title = ?1, payload = ?2, schedule_kind = ?3, schedule_expr = ?4,
+                 enabled = ?5, status = ?6, next_run_at = ?7, updated_at = ?8
+             WHERE id = ?9",
+            params![
+                title,
+                payload,
+                schedule_kind,
+                schedule_expr,
+                if enabled { 1 } else { 0 },
+                status,
+                next_run_at,
+                updated_at,
+                id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(changed > 0)
+}
+
+pub fn update_schedule_payload(
+    conn: &Connection,
+    id: &str,
+    payload: &str,
+    updated_at: i64,
+) -> Result<bool, String> {
+    let changed = conn
+        .execute(
+            "UPDATE schedules SET payload = ?1, updated_at = ?2 WHERE id = ?3",
+            params![payload, updated_at, id],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(changed > 0)
+}
+
 pub fn delete_schedule(conn: &Connection, id: &str) -> Result<bool, String> {
     let changed = conn
         .execute("DELETE FROM schedules WHERE id = ?1", params![id])

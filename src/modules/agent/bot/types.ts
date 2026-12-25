@@ -35,6 +35,10 @@ export interface BotHostConfig {
   chiefSoulTemplate: string;
   projectSoulTemplate: string;
   runtimeProtocolNote: string;
+  projectInitPrompt: string;
+  projectDistillPrompt: string;
+  chiefReflectPrompt: string;
+  heartbeatPrompt: string;
 }
 
 export interface BotUiConfig {

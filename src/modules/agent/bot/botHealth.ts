@@ -121,10 +121,19 @@ export function computeBotHealth({
     };
   }
 
-  const detail =
+  const hasActiveHeartbeat = botCronJobs.some(
+    (job) =>
+      job.createdBy === "bot:heartbeat" &&
+      job.enabled &&
+      job.status !== "paused",
+  );
+  const baseDetail =
     contextPercent !== null
       ? `上下文 ${Math.round(contextPercent)}% · 运行正常`
       : "运行正常";
+  const detail = hasActiveHeartbeat
+    ? baseDetail
+    : `${baseDetail} · 心跳自检未开启（可在定时任务中启用以监控存活）`;
   return {
     level: "ok",
     label: "健康",

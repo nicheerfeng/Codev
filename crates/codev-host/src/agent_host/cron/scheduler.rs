@@ -140,6 +140,10 @@ impl Host {
         .await;
 
         let (status, summary, error) = self.deliver_cron_job(job, &policy.overlap).await;
+        if status == "error" && job.created_by == crate::agent_host::bot::PRESET_HEARTBEAT_CREATOR {
+            let err_msg = error.as_deref().unwrap_or("未知错误");
+            self.emit_heartbeat_offline_alert(job, err_msg).await;
+        }
         let job_id = job.id.clone();
         let st_clone = status.clone();
         let sum_clone = summary.clone();
@@ -188,6 +192,10 @@ impl Host {
         let now = now_ms() as i64;
         let policy = job.policy();
         let (status, summary, error) = self.deliver_cron_job(&job, &policy.overlap).await;
+        if status == "error" && job.created_by == crate::agent_host::bot::PRESET_HEARTBEAT_CREATOR {
+            let err_msg = error.as_deref().unwrap_or("未知错误");
+            self.emit_heartbeat_offline_alert(&job, err_msg).await;
+        }
         let job_id = job.id.clone();
         let st_clone = status.clone();
         let sum_clone = summary.clone();
@@ -340,5 +348,45 @@ impl Host {
             ),
             Err(err) => ("error".into(), None, Some(err)),
         }
+    }
+
+    async fn emit_heartbeat_offline_alert(self: &Arc<Self>, job: &ScheduleRow, err_msg: &str) {
+        let now = now_ms() as i64;
+        let inbox_row = FreedomInboxRow {
+            id: format!("hb-alert-{}", new_id()),
+            actor_id: "system".into(),
+            actor_name: "系统监控".into(),
+            session_id: None,
+            request_id: Some(format!("hb-offline:{}", job.target_id)),
+            severity: "needs_you".into(),
+            kind: "decision".into(),
+            title: format!("{}：Bot 疑似掉线或执行失败", job.title),
+            summary: format!("心跳自检投递失败：{err_msg}\n请检查对应线程与运行器状态。"),
+            options_json: None,
+            status: "open".into(),
+            answer: None,
+            created_at: now,
+            resolved_at: None,
+        };
+        let board_row = bot::BlackboardRow {
+            id: format!("bb-{}", new_id()),
+            author_actor_id: "system".into(),
+            author_name: "系统监控".into(),
+            workspace_id: job.workspace_id.clone(),
+            kind: "blocker".into(),
+            content: format!("{} 失败：{err_msg}", job.title),
+            status: "active".into(),
+            flag_reason: None,
+            resolved_by: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let _ = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+            let _ = codev_db::inbox::insert_or_coalesce_inbox(conn, &inbox_row)?;
+            bot::insert_blackboard(conn, &board_row)?;
+            Ok(())
+        })
+        .await;
+        self.emit_bot_changed();
     }
 }

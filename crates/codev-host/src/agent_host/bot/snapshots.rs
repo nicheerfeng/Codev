@@ -23,6 +23,19 @@ pub const DOC_KINDS: &[(&str, &str)] = &[
     ("project_map", "PROJECT-MAP.md"),
 ];
 
+pub fn doc_filename_for_role(role: &str, kind: &str) -> Option<&'static str> {
+    match kind {
+        "soul" => Some("SOUL.md"),
+        "memory" => Some("MEMORY.md"),
+        "project_map" => Some(super::map_doc_filename(role)),
+        _ => None,
+    }
+}
+
+pub fn doc_path_for_actor(actor: &BotActorRow, kind: &str) -> Option<PathBuf> {
+    doc_filename_for_role(&actor.role, kind).map(|name| Path::new(&actor.home_dir).join(name))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -31,17 +44,6 @@ pub struct SnapshotCaptureResult {
     pub trigger_reason: String,
     pub saved_kinds: Vec<String>,
     pub skipped_kinds: Vec<String>,
-}
-
-pub fn doc_filename(kind: &str) -> Option<&'static str> {
-    DOC_KINDS
-        .iter()
-        .find(|(k, _)| *k == kind)
-        .map(|(_, name)| *name)
-}
-
-pub fn doc_path(home_dir: &Path, kind: &str) -> Option<PathBuf> {
-    doc_filename(kind).map(|name| home_dir.join(name))
 }
 
 /// Stable 64-bit FNV-1a hex digest + byte length (zero external dependencies).
@@ -78,9 +80,13 @@ pub async fn snapshot_actor_docs(
     trigger_reason: &str,
 ) -> Result<SnapshotCaptureResult, String> {
     let home_dir = PathBuf::from(&actor.home_dir);
+    let role = actor.role.clone();
     let docs: Vec<(String, String, String)> = tokio::task::spawn_blocking(move || {
         let mut found = Vec::new();
-        for (kind, filename) in DOC_KINDS {
+        for (kind, _) in DOC_KINDS {
+            let Some(filename) = doc_filename_for_role(&role, kind) else {
+                continue;
+            };
             let path = home_dir.join(filename);
             if let Some(content) = read_doc_bounded(&path) {
                 found.push((
@@ -156,7 +162,7 @@ pub async fn restore_actor_doc_snapshot(
     if snap.actor_id != actor.id {
         return Err("快照不属于当前 Bot，拒绝恢复".into());
     }
-    let target_path = doc_path(Path::new(&actor.home_dir), &snap.doc_kind)
+    let target_path = doc_path_for_actor(actor, &snap.doc_kind)
         .ok_or_else(|| format!("不支持的快照文档类型：{}", snap.doc_kind))?;
 
     // Save current version first so restoring is itself reversible.
@@ -214,9 +220,16 @@ mod tests {
 
     #[test]
     fn resolves_known_doc_filenames() {
-        assert_eq!(doc_filename("soul"), Some("SOUL.md"));
-        assert_eq!(doc_filename("memory"), Some("MEMORY.md"));
-        assert_eq!(doc_filename("project_map"), Some("PROJECT-MAP.md"));
-        assert_eq!(doc_filename("unknown"), None);
+        assert_eq!(doc_filename_for_role("project", "soul"), Some("SOUL.md"));
+        assert_eq!(doc_filename_for_role("project", "memory"), Some("MEMORY.md"));
+        assert_eq!(
+            doc_filename_for_role("project", "project_map"),
+            Some("PROJECT-MAP.md")
+        );
+        assert_eq!(
+            doc_filename_for_role("chief", "project_map"),
+            Some("GLOBAL-PROJECT-MAP.md")
+        );
+        assert_eq!(doc_filename_for_role("project", "unknown"), None);
     }
 }

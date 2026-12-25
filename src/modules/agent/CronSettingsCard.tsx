@@ -170,6 +170,13 @@ export function CronSettingsCard() {
                   const expanded = expandedJobId === job.id;
                   const paused = !job.enabled || job.status === "paused";
                   const busy = busyId === job.id;
+                  const presetLabel =
+                    job.createdBy === "bot:distill"
+                      ? "预设·蒸馏"
+                      : job.createdBy === "bot:heartbeat"
+                        ? "预设·心跳"
+                        : null;
+                  const isProtected = presetLabel !== null;
                   return (
                     <div
                       key={job.id}
@@ -181,6 +188,11 @@ export function CronSettingsCard() {
                           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                           onClick={() => setExpandedJobId(expanded ? null : job.id)}
                         >
+                          {presetLabel && (
+                            <span className="shrink-0 rounded bg-primary/12 px-1 py-0.5 text-[10px] font-medium text-primary">
+                              {presetLabel}
+                            </span>
+                          )}
                           <span className="truncate font-medium text-foreground">
                             {job.title}
                           </span>
@@ -226,19 +238,21 @@ export function CronSettingsCard() {
                           >
                             执行
                           </Button>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="ghost"
-                            disabled={busy}
-                            className="h-6 px-1.5 text-[10px] text-muted-foreground hover:text-destructive"
-                            title="删除"
-                            onClick={() => {
-                              void mutate(HOST_OPS.cronDelete, { id: job.id }, job.id);
-                            }}
-                          >
-                            <HugeiconsIcon icon={Delete02Icon} size={12} />
-                          </Button>
+                          {!isProtected && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="ghost"
+                              disabled={busy}
+                              className="h-6 px-1.5 text-[10px] text-muted-foreground hover:text-destructive"
+                              title="删除"
+                              onClick={() => {
+                                void mutate(HOST_OPS.cronDelete, { id: job.id }, job.id);
+                              }}
+                            >
+                              <HugeiconsIcon icon={Delete02Icon} size={12} />
+                            </Button>
+                          )}
                         </div>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">

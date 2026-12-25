@@ -103,6 +103,7 @@ export function BotInspectorDrawer({
   onUpdateBotActorConfig,
   onHandoff,
   onOpenDoc,
+  onStartInit,
   onStartDistill,
   onRefreshCron,
 }: {
@@ -118,6 +119,7 @@ export function BotInspectorDrawer({
   onUpdateBotActorConfig: (patch: Partial<BotActorConfig>) => void;
   onHandoff: () => void;
   onOpenDoc?: (which: "soul" | "memory" | "project_map") => void;
+  onStartInit?: () => void;
   onStartDistill?: () => void;
   onRefreshCron: () => void;
 }) {
@@ -167,6 +169,11 @@ export function BotInspectorDrawer({
     }
   };
 
+  const mapDocFilename =
+    activeBot?.role === "chief" ? "GLOBAL-PROJECT-MAP.md" : "PROJECT-MAP.md";
+  const mapDocShortLabel =
+    activeBot?.role === "chief" ? "GLOBAL-MAP" : "MAP";
+
   const handleRestoreSnapshot = async (snap: BotDocSnapshotRow) => {
     if (!activeBot) return;
     const label =
@@ -174,7 +181,7 @@ export function BotInspectorDrawer({
         ? "SOUL.md"
         : snap.docKind === "memory"
           ? "MEMORY.md"
-          : "PROJECT-MAP.md";
+          : mapDocFilename;
     const ok = await confirmDialog(
       `确定将 ${label} 恢复为 ${formatNextRun(snap.createdAt)} 的备份吗？（恢复前会自动备份当前版本）`,
       { title: "恢复文档快照", kind: "warning" },
@@ -329,11 +336,11 @@ export function BotInspectorDrawer({
             )}
           </section>
 
-          {activeBot && (onOpenDoc || onStartDistill) && (
+          {activeBot && (onOpenDoc || onStartInit || onStartDistill) && (
             <section className="space-y-2 border-t border-border/60 pt-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10.5px] font-medium text-muted-foreground">
-                  人设、记忆与项目地图
+                  {activeBot.role === "chief" ? "人设、方法论与全局版图" : "人设、记忆与架构蓝图"}
                 </span>
                 <Button
                   type="button"
@@ -370,12 +377,24 @@ export function BotInspectorDrawer({
                     variant="outline"
                     size="xs"
                     className="justify-start gap-1 px-2"
+                    title={mapDocFilename}
                     onClick={() => onOpenDoc("project_map")}
                   >
                     <HugeiconsIcon icon={File01Icon} size={11} />
-                    <span className="truncate">MAP</span>
+                    <span className="truncate">{mapDocShortLabel}</span>
                   </Button>
                 </div>
+              )}
+              {activeBot.role !== "chief" && onStartInit && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="w-full gap-1.5"
+                  onClick={onStartInit}
+                >
+                  <HugeiconsIcon icon={SparklesIcon} size={12} />
+                  <span>首次初始化架构蓝图（需人类确认）</span>
+                </Button>
               )}
               {onStartDistill && (
                 <Button
@@ -387,8 +406,8 @@ export function BotInspectorDrawer({
                   <HugeiconsIcon icon={SparklesIcon} size={12} />
                   <span>
                     {activeBot.role === "chief"
-                      ? "总管家收菜与跨项目复盘"
-                      : "采集历史并蒸馏项目认知"}
+                      ? "跨项目收菜与版图复盘"
+                      : "增量蒸馏项目认知"}
                   </span>
                 </Button>
               )}
@@ -404,7 +423,7 @@ export function BotInspectorDrawer({
                           ? "SOUL"
                           : snap.docKind === "memory"
                             ? "MEMORY"
-                            : "MAP";
+                            : mapDocShortLabel;
                       return (
                         <div
                           key={snap.id}
@@ -467,7 +486,7 @@ export function BotInspectorDrawer({
                 })}
               </div>
               <p className="text-[10px] leading-relaxed text-muted-foreground">
-                开启后由内置 Cron 调度器驱动，休眠错过自动跳过、运行中不抢占对话。
+                托管于下方预设心跳 Cron（默认关闭、不可删除）；失败时自动向信息箱与白板发出掉线告警。
               </p>
             </section>
           )}
@@ -496,7 +515,13 @@ export function BotInspectorDrawer({
                     const badge = jobStatusBadge(job);
                     const paused = !job.enabled || job.status === "paused";
                     const busy = busyJobId === job.id;
-                    const isHeartbeat = job.createdBy === "bot:heartbeat";
+                    const presetLabel =
+                      job.createdBy === "bot:distill"
+                        ? "预设·蒸馏"
+                        : job.createdBy === "bot:heartbeat"
+                          ? "预设·心跳"
+                          : null;
+                    const isProtected = presetLabel !== null;
                     return (
                       <div
                         key={job.id}
@@ -504,9 +529,9 @@ export function BotInspectorDrawer({
                       >
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="flex min-w-0 items-center gap-1">
-                            {isHeartbeat && (
+                            {presetLabel && (
                               <span className="shrink-0 rounded bg-primary/12 px-1 py-0.25 text-[9px] text-primary">
-                                心跳
+                                {presetLabel}
                               </span>
                             )}
                             <span className="truncate font-medium text-foreground">
@@ -559,17 +584,19 @@ export function BotInspectorDrawer({
                           >
                             执行
                           </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            disabled={busy}
-                            title="删除任务"
-                            className="text-muted-foreground hover:text-destructive"
-                            onClick={() => void mutateCron(HOST_OPS.cronDelete, job.id)}
-                          >
-                            <HugeiconsIcon icon={Delete02Icon} size={11} />
-                          </Button>
+                          {!isProtected && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={busy}
+                              title="删除任务"
+                              className="text-muted-foreground hover:text-destructive"
+                              onClick={() => void mutateCron(HOST_OPS.cronDelete, job.id)}
+                            >
+                              <HugeiconsIcon icon={Delete02Icon} size={11} />
+                            </Button>
+                          )}
                         </div>
                       </div>
                     );

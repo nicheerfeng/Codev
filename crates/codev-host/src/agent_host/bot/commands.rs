@@ -51,8 +51,27 @@ impl Host {
                 if let Some(s) = payload.get("runtimeProtocolNote").and_then(Value::as_str) {
                     cfg.runtime_protocol_note = s.to_string();
                 }
+                let mut prompts_changed = false;
+                if let Some(s) = payload.get("projectInitPrompt").and_then(Value::as_str) {
+                    cfg.project_init_prompt = s.to_string();
+                }
+                if let Some(s) = payload.get("projectDistillPrompt").and_then(Value::as_str) {
+                    cfg.project_distill_prompt = s.to_string();
+                    prompts_changed = true;
+                }
+                if let Some(s) = payload.get("chiefReflectPrompt").and_then(Value::as_str) {
+                    cfg.chief_reflect_prompt = s.to_string();
+                    prompts_changed = true;
+                }
+                if let Some(s) = payload.get("heartbeatPrompt").and_then(Value::as_str) {
+                    cfg.heartbeat_prompt = s.to_string();
+                    prompts_changed = true;
+                }
                 let next_cfg: BotHostConfig = cfg;
                 self.set_bot_config(&next_cfg)?;
+                if prompts_changed {
+                    let _ = self.sync_preset_schedule_payloads();
+                }
                 self.emit_bot_changed();
                 Ok(json!(next_cfg))
             }
@@ -191,6 +210,9 @@ impl Host {
                 if let Err(err) = self.ensure_bot_home_files(&actor).await {
                     log::warn!("[agent_host] bot.bind ensure_bot_home_files failed: {err}");
                 }
+                if let Err(err) = self.ensure_bot_preset_schedules(&actor) {
+                    log::warn!("[agent_host] bot.bind ensure_bot_preset_schedules failed: {err}");
+                }
                 if let Err(err) = self.pin_session(&session_id, Some(true)) {
                     log::warn!("[agent_host] bot.bind pin_session failed: {err}");
                 }
@@ -210,7 +232,8 @@ impl Host {
                     return Err("缺少 actorId".into());
                 }
                 self.app_db.with_conn(|conn| bot::delete_actor(conn, &actor_id))?;
-                let _ = self.delete_cron_schedule(&super::heartbeat_schedule_id(&actor_id));
+                let _ = self.force_delete_cron_schedule(&super::heartbeat_schedule_id(&actor_id));
+                let _ = self.force_delete_cron_schedule(&super::distill_schedule_id(&actor_id));
                 self.emit_bot_changed();
                 Ok(json!({ "unbound": true, "actorId": actor_id }))
             }
@@ -312,14 +335,12 @@ impl Host {
                     .find(|a| a.id == actor_id)
                     .ok_or("Bot 不存在")?;
                 let (soul, memory) = self.ensure_bot_home_files(&actor).await?;
-                let project_map = std::path::PathBuf::from(&actor.home_dir).join("PROJECT-MAP.md");
+                let map_name = super::map_doc_filename(&actor.role);
+                let project_map = std::path::PathBuf::from(&actor.home_dir).join(map_name);
                 if !tokio::fs::try_exists(&project_map).await.unwrap_or(false)
                     && text(payload, "ensureProjectMap") == "true"
                 {
-                    let init_map = format!(
-                        "# PROJECT-MAP.md — {}\n\n> 只记录核心子系统边界、高频热点、绝对禁区/不变量与改动波及面（控制在 150 行内，不列全仓文件清单）。\n",
-                        actor.display_name
-                    );
+                    let init_map = super::default_map_template(&actor);
                     let _ = tokio::fs::write(&project_map, init_map).await;
                 }
                 Ok(json!({
@@ -327,6 +348,7 @@ impl Host {
                     "soulPath": crate::agent_host::metadata::display_path(&soul),
                     "memoryPath": crate::agent_host::metadata::display_path(&memory),
                     "projectMapPath": crate::agent_host::metadata::display_path(&project_map),
+                    "projectMapName": map_name,
                 }))
             }
             "bot.fanout" => {

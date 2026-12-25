@@ -59,6 +59,7 @@ fn is_default_memory_content(raw: &str) -> bool {
         }
         if trimmed.starts_with("# MEMORY.md")
             || trimmed.starts_with("- 长期记忆索引（控制在")
+            || trimmed.starts_with("> 仅记录")
         {
             continue;
         }
@@ -126,12 +127,16 @@ impl Host {
             ));
         }
 
-        let project_map_path = Path::new(&actor.home_dir).join("PROJECT-MAP.md");
+        let map_name = super::map_doc_filename(&actor.role);
+        let project_map_path = Path::new(&actor.home_dir).join(map_name);
         if tokio::fs::try_exists(&project_map_path).await.unwrap_or(false) {
             let map_display = metadata::display_path(&project_map_path);
-            block.push_str(&format!(
-                "- PROJECT-MAP.md（结构边界与波及面，按需读取）：{map_display}\n"
-            ));
+            let map_desc = if actor.role == "chief" {
+                "全局项目版图（跨项目定位与重心），按需读取"
+            } else {
+                "人类拍板的架构意图蓝图与进展树（审查/防侵蚀依据），按需读取"
+            };
+            block.push_str(&format!("- {map_name}（{map_desc}）：{map_display}\n"));
         }
 
         if actor.role == "chief" && flagged_board > 0 {

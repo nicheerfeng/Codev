@@ -40,7 +40,14 @@ const PREVIEW_MOODS: ReadonlyArray<readonly [BotOrbMood, string]> = [
   ["alert", "待拍板"],
 ];
 
-type PromptKey = "protocol" | "chief" | "project";
+type PromptKey =
+  | "protocol"
+  | "chief"
+  | "project"
+  | "projectInit"
+  | "projectDistill"
+  | "chiefReflect"
+  | "heartbeat";
 
 export function BotSettingsPanel() {
   const botConfig = useBotStore((s) => s.botConfig);
@@ -185,6 +192,34 @@ export function BotSettingsPanel() {
       hint: "<workspace>/.agents/.codev/bot/SOUL.md",
       value: botConfig.projectSoulTemplate,
       onChange: (projectSoulTemplate) => updateBotConfig({ projectSoulTemplate }),
+    },
+    {
+      key: "projectInit",
+      title: "项目 Bot 首次初始化提示词",
+      hint: "起草三件套并拉人类确认 PROJECT-MAP.md 架构意图蓝图",
+      value: botConfig.projectInitPrompt,
+      onChange: (projectInitPrompt) => updateBotConfig({ projectInitPrompt }),
+    },
+    {
+      key: "projectDistill",
+      title: "项目 Bot 日常 / 06:00 自我蒸馏提示词",
+      hint: "同步到预设每日 06:00 自我蒸馏 Cron（先删后写、克制更新）",
+      value: botConfig.projectDistillPrompt,
+      onChange: (projectDistillPrompt) => updateBotConfig({ projectDistillPrompt }),
+    },
+    {
+      key: "chiefReflect",
+      title: "总管家跨项目收菜提示词",
+      hint: "同步到总管家每日 06:00 收菜 Cron 与 GLOBAL-PROJECT-MAP.md",
+      value: botConfig.chiefReflectPrompt,
+      onChange: (chiefReflectPrompt) => updateBotConfig({ chiefReflectPrompt }),
+    },
+    {
+      key: "heartbeat",
+      title: "心跳自检默认提示词",
+      hint: "同步到所有 Bot 的心跳自检预设 Cron（失败自动告警）",
+      value: botConfig.heartbeatPrompt,
+      onChange: (heartbeatPrompt) => updateBotConfig({ heartbeatPrompt }),
     },
   ];
 
@@ -578,7 +613,7 @@ export function BotSettingsPanel() {
           />
           <span className="font-medium text-foreground">提示词与协议声明</span>
           <span className="ml-auto text-[11px] text-muted-foreground">
-            3 项（SOUL.md / &lt;codev-bot&gt;）
+            7 项（SOUL / 初始化 / 蒸馏 / 心跳 / 协议）
           </span>
         </button>
         {promptsOpen && (

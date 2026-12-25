@@ -69,6 +69,7 @@ impl Host {
     }
 
     pub(super) fn cron_snapshot_value(&self) -> Value {
+        let _ = self.ensure_all_bot_preset_schedules();
         let settings = self.cron_settings();
         let jobs = self
             .app_db
@@ -150,10 +151,18 @@ impl Host {
 
     pub(super) fn pause_cron_schedule(&self, id: &str) -> Result<bool, String> {
         let now = now_ms() as i64;
+        let existing = self
+            .app_db
+            .with_conn(|conn| schedules::get_schedule(conn, id))?;
         let ok = self
             .app_db
             .with_conn(|conn| schedules::update_schedule_state(conn, id, false, "paused", None, now))?;
         if ok {
+            if let Some(row) = existing {
+                if row.created_by == super::bot::PRESET_HEARTBEAT_CREATOR {
+                    self.sync_actor_heartbeat_config_from_cron(&row.target_id, None);
+                }
+            }
             self.cron.wake();
             self.emit_cron_changed();
         }
@@ -176,6 +185,15 @@ impl Host {
         self.app_db.with_conn(|conn| {
             schedules::update_schedule_state(conn, id, enabled, status, next_run, now)
         })?;
+        if enabled && row.created_by == super::bot::PRESET_HEARTBEAT_CREATOR {
+            let mins = row
+                .schedule_expr
+                .trim()
+                .strip_suffix('m')
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(30);
+            self.sync_actor_heartbeat_config_from_cron(&row.target_id, Some(mins));
+        }
         self.cron.wake();
         self.emit_cron_changed();
         self.app_db
@@ -183,6 +201,20 @@ impl Host {
     }
 
     pub(super) fn delete_cron_schedule(&self, id: &str) -> Result<bool, String> {
+        if let Some(row) = self
+            .app_db
+            .with_conn(|conn| schedules::get_schedule(conn, id))?
+        {
+            if super::bot::is_protected_preset_creator(&row.created_by) {
+                return Err(
+                    "该定时任务为 Bot 系统预设任务，不可删除；如暂不需要请点击暂停关闭".into(),
+                );
+            }
+        }
+        self.force_delete_cron_schedule(id)
+    }
+
+    pub(super) fn force_delete_cron_schedule(&self, id: &str) -> Result<bool, String> {
         let ok = self
             .app_db
             .with_conn(|conn| schedules::delete_schedule(conn, id))?;

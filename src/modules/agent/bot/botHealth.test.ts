@@ -135,7 +135,7 @@ describe("computeBotHealth", () => {
     expect(res.label).toBe("上下文偏高");
   });
 
-  it("returns ok when healthy", () => {
+  it("returns ok with heartbeat hint when heartbeat is disabled", () => {
     const res = computeBotHealth({
       activeBot: sampleBot,
       contextPercent: 18,
@@ -144,10 +144,26 @@ describe("computeBotHealth", () => {
       pendingCount: 0,
       hasSessionError: false,
       botInboxItems: [],
-      botCronJobs: [makeJob()],
+      botCronJobs: [makeJob({ createdBy: "bot:heartbeat", enabled: false, status: "paused" })],
     });
     expect(res.level).toBe("ok");
     expect(res.reason).toContain("18%");
+    expect(res.reason).toContain("心跳自检未开启");
+  });
+
+  it("returns plain ok when heartbeat preset is active", () => {
+    const res = computeBotHealth({
+      activeBot: sampleBot,
+      contextPercent: 18,
+      handoffThresholdPercent: 70,
+      autoHandoff: true,
+      pendingCount: 0,
+      hasSessionError: false,
+      botInboxItems: [],
+      botCronJobs: [makeJob({ createdBy: "bot:heartbeat", enabled: true, status: "active" })],
+    });
+    expect(res.level).toBe("ok");
+    expect(res.reason).toBe("上下文 18% · 运行正常");
   });
 });
 

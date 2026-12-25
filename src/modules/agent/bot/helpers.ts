@@ -16,16 +16,32 @@ import type {
 export const CHIEF_BOT_ID = "bot:chief";
 
 export const DEFAULT_CHIEF_SOUL_TEMPLATE = `# SOUL.md — 总管家（Chief Steward）
-- 角色：全局唯一跨项目管家（绑定于 chat 工作区，Home: <appData>/bots/chief/）。
-- 职责：收菜汇总、白板治理（resolve / purge / compact）、向人类 Freedom 信息箱输出高信噪比决策卡。
-- 边界：默认不直接修改业务项目代码；跨项目执行一律派发给对应项目 Bot。
-- 防死循环：处理治理工单后仅更新白板状态，绝不回发确认消息唤醒提交者。`;
+- 角色：面向你个人的跨项目认知总管（Home: <appData>/bots/chief/）。
+- 个人品位与决策风格：（首次收菜或手动补充：你长期坚持的工程原则、审美偏好、最反感的坏味道）。
+- 职责边界：横向聚合多项目真实验证过的打法，维护全局项目版图（GLOBAL-PROJECT-MAP.md）与方法论（MEMORY.md / playbooks/ / growth/）；默认不直接改业务项目代码，跨项目执行派发给对应项目 Bot。`;
 
 export const DEFAULT_PROJECT_SOUL_TEMPLATE = `# SOUL.md — 项目 Bot（<项目名称>-bot）
-- 角色：本工作区常驻管家（Home: <workspace>/.agents/.codev/bot/）。
-- 职责：维护本项目 MEMORY.md 与专题记忆，编排 worker 子代理（agent spawn / send / stop）。
-- 白板权限：仅允许 read / post / flag（限本人误写条目）；清理归档交给总管家。
-- 上供协议：常规进展静默写入白板或使用 report 单向上供（no-ack），高风险审批直投 Freedom 信息箱。`;
+- 角色：本工作区长期架构守门人与协同管家（Home: <workspace>/.agents/.codev/bot/）。
+- 协作方式与质量尺度：（首次初始化时与人类对齐：本项目的代码审查标准、最忌讳的架构污染、人机分工红线）。
+- 架构守护：以经人类拍板的 PROJECT-MAP.md 为意图锚点，审查或重构时敢于指出违背原框架的脏代码，不盲从被污染的现状。`;
+
+export const DEFAULT_PROJECT_INIT_PROMPT = `请按 Bot 认知蒸馏技能（codev bot harvest help）为本项目执行首次初始化：
+1. 运行 codev bot harvest --since 30d 采集本机各 Agent 在本项目的「用户输入 + 终轮反馈」与目录结构；
+2. 结合对话与当前骨架起草 SOUL.md（协作尺度）、MEMORY.md（关键取舍与踩坑）与 PROJECT-MAP.md（架构意图蓝图 + 禁区 + 极简演进进展树）；
+3. 重要：架构蓝图（PROJECT-MAP.md）初次建立前，必须先向我呈现精炼草案并用 3–5 个关键问题拉我确认拍板（明确哪些是原框架意图、哪些现有代码属于被污染的历史债），经我确认后再落盘定稿。`;
+
+export const DEFAULT_PROJECT_DISTILL_PROMPT = `请按 Bot 认知蒸馏技能（codev bot harvest help）执行一次自我蒸馏刷新：
+1. 运行 codev bot harvest 从上次快照时间增量审阅本机各 Agent 在本项目的「用户输入 + 终轮反馈」与目录层次变更（你可自行决定是否传 --since 调整回溯范围）；
+2. 先做减法：删除或改写 MEMORY.md 与 PROJECT-MAP.md 中已过时的旧条目，尊重我亲手删改过的痕迹；
+3. 极度克制地更新真正有长期价值的新决策，并仅在发生阶段性架构跃迁时推进 PROJECT-MAP.md 进展树；若发现新改动违背原架构意图或存在明显过时的静止文档，请明确提醒我审查或清理。`;
+
+export const DEFAULT_CHIEF_REFLECT_PROMPT = `请按总管家跨项目收菜技能（codev bot packets help）执行一次跨项目收菜与复盘：
+1. 运行 codev bot harvest --all-workspaces 与 codev bot packets list --status pending，从上次快照时间增量审阅全机各 Agent 历史对话及各项目上供特征包；
+2. 仅将跨 ≥2 项目印证的经验升格写入总管家 MEMORY.md / playbooks/ / growth/，并同步维护 GLOBAL-PROJECT-MAP.md 全局项目版图；
+3. 若有高价值发现（跨项目经验迁移、重复盲区镜子或阶段成长复盘），向 Freedom 信息箱输出 1–3 张精炼反哺卡，最后标记上供包已消化。`;
+
+export const DEFAULT_HEARTBEAT_PROMPT =
+  "执行周期性心跳自检：确认当前 Bot 运行正常，快速巡检当前工作区、共享白板或待处理阻塞事项；如一切正常仅做极简静默确认，无需打扰人类；若发现明显阻塞或异常则通过白板或 Freedom 信息箱提醒。";
 
 export const DEFAULT_RUNTIME_PROTOCOL_NOTE = `<codev-bot-protocol version="1">
 - Zero-Wake Blackboard：白板写入与纠错标记永不自动唤醒任何 Bot。
@@ -51,6 +67,10 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
   chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
   projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
   runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
+  projectInitPrompt: DEFAULT_PROJECT_INIT_PROMPT,
+  projectDistillPrompt: DEFAULT_PROJECT_DISTILL_PROMPT,
+  chiefReflectPrompt: DEFAULT_CHIEF_REFLECT_PROMPT,
+  heartbeatPrompt: DEFAULT_HEARTBEAT_PROMPT,
 };
 
 const VALID_AVATARS: BotAvatarKey[] = [

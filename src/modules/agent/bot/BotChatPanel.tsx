@@ -238,12 +238,8 @@ export function BotChatPanel({
     }
   };
 
-  const handleStartDistill = async () => {
-    if (!activeBot) return;
-    const prompt =
-      activeBot.role === "chief"
-        ? "请按总管家跨项目收菜技能（codev bot packets help）执行一次收菜复盘：运行 codev bot harvest --all-workspaces 与 codev bot packets list --status pending，从上次快照时间增量审阅全机各 Agent 历史对话（用户输入 + 终轮反馈）及待消化上供包，只在有跨项目实证时更新总管家记忆并向 Freedom 信息箱输出精炼反哺卡。"
-        : "请按 Bot 认知蒸馏技能（codev bot harvest help）运行一次增量对话收菜（codev bot harvest）：从上次快照时间往后审阅本机各 Agent 在本项目的「用户输入 + 终轮反馈」及目录层次变更（你可自行决定是否传 --since 调整回溯范围），极度克制地更新 SOUL.md / MEMORY.md / PROJECT-MAP.md（只记长期高价值变更，忽略细节）。";
+  const sendConfiguredPrompt = async (prompt: string) => {
+    if (!activeBot || !prompt.trim()) return;
     try {
       await useAgentStore
         .getState()
@@ -252,6 +248,19 @@ export function BotChatPanel({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const handleStartInit = async () => {
+    await sendConfiguredPrompt(botConfig.projectInitPrompt);
+  };
+
+  const handleStartDistill = async () => {
+    if (!activeBot) return;
+    const prompt =
+      activeBot.role === "chief"
+        ? botConfig.chiefReflectPrompt
+        : botConfig.projectDistillPrompt;
+    await sendConfiguredPrompt(prompt);
   };
 
   const botMentionOptions = useMemo<ComposerBotOption[]>(
@@ -441,6 +450,7 @@ export function BotChatPanel({
             );
         }}
         onOpenDoc={onOpenFile ? (which) => void handleOpenBotDoc(which) : undefined}
+        onStartInit={() => void handleStartInit()}
         onStartDistill={() => void handleStartDistill()}
         onRefreshCron={loadCronSnapshot}
       />

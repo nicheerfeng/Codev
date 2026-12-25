@@ -372,6 +372,19 @@ export function BotWorkspaceView({
                             <ContextMenuItem onSelect={() => void openDoc("memory")}>
                               打开 MEMORY.md
                             </ContextMenuItem>
+                            <ContextMenuItem
+                              onSelect={() => {
+                                void ensureBotFiles(bot.id, { ensureProjectMap: true })
+                                  .then((files) => onOpenFile(files.projectMapPath))
+                                  .catch((err) =>
+                                    toast.error(
+                                      err instanceof Error ? err.message : String(err),
+                                    ),
+                                  );
+                              }}
+                            >
+                              打开 GLOBAL-PROJECT-MAP.md
+                            </ContextMenuItem>
                           </>
                         )}
                       </ContextMenuContent>

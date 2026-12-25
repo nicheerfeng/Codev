@@ -11,8 +11,12 @@ import {
   CHIEF_BOT_ID,
   DEFAULT_AUTO_HANDOFF,
   DEFAULT_BOT_CONFIG,
+  DEFAULT_CHIEF_REFLECT_PROMPT,
   DEFAULT_CHIEF_SOUL_TEMPLATE,
   DEFAULT_HANDOFF_THRESHOLD_PERCENT,
+  DEFAULT_HEARTBEAT_PROMPT,
+  DEFAULT_PROJECT_DISTILL_PROMPT,
+  DEFAULT_PROJECT_INIT_PROMPT,
   DEFAULT_PROJECT_SOUL_TEMPLATE,
   DEFAULT_RUNTIME_PROTOCOL_NOTE,
   clampHandoffThreshold,
@@ -49,8 +53,12 @@ export {
   CHIEF_BOT_ID,
   DEFAULT_AUTO_HANDOFF,
   DEFAULT_BOT_CONFIG,
+  DEFAULT_CHIEF_REFLECT_PROMPT,
   DEFAULT_CHIEF_SOUL_TEMPLATE,
   DEFAULT_HANDOFF_THRESHOLD_PERCENT,
+  DEFAULT_HEARTBEAT_PROMPT,
+  DEFAULT_PROJECT_DISTILL_PROMPT,
+  DEFAULT_PROJECT_INIT_PROMPT,
   DEFAULT_PROJECT_SOUL_TEMPLATE,
   DEFAULT_RUNTIME_PROTOCOL_NOTE,
   clampHandoffThreshold,
@@ -248,6 +256,7 @@ export interface BotStoreState {
     soulPath: string;
     memoryPath: string;
     projectMapPath: string;
+    projectMapName?: string;
   }>;
 
   postBlackboard: (input: {
@@ -365,6 +374,22 @@ export const useBotStore = create<BotStoreState>((set, get) => {
             typeof cfg.runtimeProtocolNote === "string"
               ? cfg.runtimeProtocolNote
               : s.botConfig.runtimeProtocolNote,
+          projectInitPrompt:
+            typeof cfg.projectInitPrompt === "string"
+              ? cfg.projectInitPrompt
+              : s.botConfig.projectInitPrompt,
+          projectDistillPrompt:
+            typeof cfg.projectDistillPrompt === "string"
+              ? cfg.projectDistillPrompt
+              : s.botConfig.projectDistillPrompt,
+          chiefReflectPrompt:
+            typeof cfg.chiefReflectPrompt === "string"
+              ? cfg.chiefReflectPrompt
+              : s.botConfig.chiefReflectPrompt,
+          heartbeatPrompt:
+            typeof cfg.heartbeatPrompt === "string"
+              ? cfg.heartbeatPrompt
+              : s.botConfig.heartbeatPrompt,
         },
       }));
     },
@@ -546,6 +571,7 @@ export const useBotStore = create<BotStoreState>((set, get) => {
         soulPath: string;
         memoryPath: string;
         projectMapPath: string;
+        projectMapName?: string;
       }>(HOST_OPS.botFilesEnsure, {
         actorId: botId,
         ...(opts?.ensureProjectMap ? { ensureProjectMap: "true" } : {}),
@@ -714,6 +740,18 @@ export const useBotStore = create<BotStoreState>((set, get) => {
       if (patch.runtimeProtocolNote !== undefined) {
         hostPatch.runtimeProtocolNote = patch.runtimeProtocolNote;
       }
+      if (patch.projectInitPrompt !== undefined) {
+        hostPatch.projectInitPrompt = patch.projectInitPrompt;
+      }
+      if (patch.projectDistillPrompt !== undefined) {
+        hostPatch.projectDistillPrompt = patch.projectDistillPrompt;
+      }
+      if (patch.chiefReflectPrompt !== undefined) {
+        hostPatch.chiefReflectPrompt = patch.chiefReflectPrompt;
+      }
+      if (patch.heartbeatPrompt !== undefined) {
+        hostPatch.heartbeatPrompt = patch.heartbeatPrompt;
+      }
       if (Object.keys(hostPatch).length > 0) {
         void agentClient.request(HOST_OPS.botConfigSet, hostPatch).catch(() => {});
       }
@@ -724,6 +762,10 @@ export const useBotStore = create<BotStoreState>((set, get) => {
         chiefSoulTemplate: DEFAULT_CHIEF_SOUL_TEMPLATE,
         projectSoulTemplate: DEFAULT_PROJECT_SOUL_TEMPLATE,
         runtimeProtocolNote: DEFAULT_RUNTIME_PROTOCOL_NOTE,
+        projectInitPrompt: DEFAULT_PROJECT_INIT_PROMPT,
+        projectDistillPrompt: DEFAULT_PROJECT_DISTILL_PROMPT,
+        chiefReflectPrompt: DEFAULT_CHIEF_REFLECT_PROMPT,
+        heartbeatPrompt: DEFAULT_HEARTBEAT_PROMPT,
       });
     },
 

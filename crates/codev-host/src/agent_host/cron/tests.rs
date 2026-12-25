@@ -81,3 +81,85 @@ async fn cron_lifecycle_delivers_inbox_and_skips_misfire() {
 
     host.close_all();
 }
+
+#[tokio::test]
+async fn bot_preset_schedules_default_paused_cannot_delete_and_alert_on_heartbeat_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+    let ws = host.workspace(dir.path().to_str().unwrap()).unwrap();
+    let sid = host.create(&ws.id, "pi", "bot-owner").unwrap();
+    let now = now_ms() as i64;
+    let actor = bot::BotActorRow {
+        id: "bot:ws-test".into(),
+        role: "project".into(),
+        workspace_id: ws.id.clone(),
+        display_name: "Test-bot".into(),
+        custom_name: false,
+        avatar: "beacon".into(),
+        home_dir: dir.path().join("bot-home").to_string_lossy().into_owned(),
+        active_session_id: sid.clone(),
+        preferred_harness: Some("pi".into()),
+        preferred_model: None,
+        rotation_epoch: 1,
+        config_json: "{}".into(),
+        created_at: now,
+        updated_at: now,
+    };
+    host.app_db
+        .with_conn(|conn| bot::upsert_actor(conn, &actor))
+        .unwrap();
+
+    host.ensure_bot_preset_schedules(&actor).unwrap();
+    host.ensure_bot_preset_schedules(&actor).unwrap();
+
+    let distill_id = crate::agent_host::bot::distill_schedule_id(&actor.id);
+    let hb_id = crate::agent_host::bot::heartbeat_schedule_id(&actor.id);
+    let distill = host
+        .app_db
+        .with_conn(|conn| schedules::get_schedule(conn, &distill_id))
+        .unwrap()
+        .unwrap();
+    let hb = host
+        .app_db
+        .with_conn(|conn| schedules::get_schedule(conn, &hb_id))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(distill.schedule_kind, "cron");
+    assert_eq!(distill.schedule_expr, "0 6 * * *");
+    assert!(!distill.enabled);
+    assert_eq!(distill.status, "paused");
+    assert!(!hb.enabled);
+    assert_eq!(hb.status, "paused");
+
+    // Protected preset schedules cannot be deleted through normal delete_cron_schedule.
+    assert!(host.delete_cron_schedule(&distill_id).is_err());
+    assert!(host.delete_cron_schedule(&hb_id).is_err());
+
+    // Heartbeat error triggers offline alert in inbox and blackboard.
+    let mut broken = actor.clone();
+    broken.active_session_id = "missing-session".into();
+    host.app_db
+        .with_conn(|conn| bot::upsert_actor(conn, &broken))
+        .unwrap();
+    assert!(host.trigger_cron_now(&hb_id).await.is_err());
+
+    let inbox = host
+        .app_db
+        .with_conn(|conn| bot::list_inbox(conn, 20))
+        .unwrap();
+    assert!(inbox
+        .iter()
+        .any(|i| i.request_id.as_deref() == Some("hb-offline:bot:ws-test")));
+    let board = host
+        .app_db
+        .with_conn(|conn| bot::list_blackboard(conn, 20))
+        .unwrap();
+    assert!(board.iter().any(|b| b.kind == "blocker" && b.author_actor_id == "system"));
+
+    // Internal force delete succeeds (used by bot.unbind).
+    assert!(host.force_delete_cron_schedule(&distill_id).unwrap());
+    assert!(host.force_delete_cron_schedule(&hb_id).unwrap());
+
+    host.close_all();
+}
