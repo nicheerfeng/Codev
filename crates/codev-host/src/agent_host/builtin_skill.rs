@@ -140,6 +140,16 @@ impl Host {
                 settings_tab: None,
                 content: super::cron::GUIDE.into(),
             },
+            BuiltinSkillInfo {
+                id: "codev-ui".into(),
+                name: "聊天交互式绘制（OpenUI）".into(),
+                cli_command: "codev ui".into(),
+                status: "enabled".into(),
+                summary: "在聊天中使用 ```openui 代码块渲染交互式卡片、KPI、纯 SVG 图表、校验表单、安全 SVG 与支持在线资源和 $var 联动的沙箱 HTML/JS Canvas。".into(),
+                path: skill_path("codev-ui"),
+                settings_tab: None,
+                content: super::ui::GUIDE.into(),
+            },
         ]
     }
 
@@ -198,6 +208,7 @@ impl Host {
         if browser_active {
             lines.push("- browser: 内置浏览器（详见 web help）".into());
         }
+        lines.push("- ui: 在聊天中用 ```openui 代码块渲染交互式卡片、图表、表单、SVG 或 HTML/JS 画布（详见 ui help）".into());
         if lines.is_empty() {
             return Ok(());
         }
@@ -314,5 +325,16 @@ mod tests {
         assert!(state.mark_injected("s1", "i1", "bot"));
         state.clear_session("s1");
         assert!(state.mark_injected("s1", "i1", "caps"));
+    }
+
+    #[test]
+    fn builtin_skills_include_codev_ui() {
+        let dir = tempfile::TempDir::new().expect("tmp");
+        let host = super::Host::open(dir.path().join("host"), dir.path().join("web")).expect("open");
+        let skills = host.list_builtin_skills();
+        let ui = skills.iter().find(|s| s.id == "codev-ui").expect("codev-ui skill");
+        assert_eq!(ui.cli_command, "codev ui");
+        assert_eq!(ui.status, "enabled");
+        assert!(ui.content.contains("```openui"));
     }
 }

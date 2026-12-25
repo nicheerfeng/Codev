@@ -22,6 +22,7 @@ pub fn maybe_run_cli(include_desktop_web: bool) {
     super::run_agent_cli();
     super::run_bot_cli();
     super::run_cron_cli();
+    super::run_ui_cli();
 }
 
 pub(super) fn read_loopback_env(missing_msg: &str) -> Result<(u16, String), String> {

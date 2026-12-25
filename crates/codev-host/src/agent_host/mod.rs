@@ -9,6 +9,8 @@ pub mod bot;
 pub use bot::run_bot_cli;
 pub mod cron;
 pub use cron::run_cron_cli;
+pub mod ui;
+pub use ui::run_ui_cli;
 mod bridge;
 pub mod browser;
 mod builtin_skill;
