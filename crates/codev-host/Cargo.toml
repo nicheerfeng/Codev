@@ -15,6 +15,7 @@ path = "src/bin/export-contracts.rs"
 [dependencies]
 base64 = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
 codev-db = { path = "../codev-db" }
 axum = { version = "0.8", features = ["ws"] }
 chardetng = "0.1.17"

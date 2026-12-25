@@ -127,6 +127,7 @@ export type AgentMessage = {
   rawKind: string;
   createdAt?: number;
   sourceEventId?: string;
+  optimisticId?: string;
 };
 
 export type ConfigChoice = {
@@ -289,6 +290,9 @@ export type HostSnapshot = {
   harnesses: Harness[];
   vcsSnapshots?: VcsSnapshot[];
   forgeInboxes?: ForgeInboxSnapshot[];
+  unreadSessionIds?: string[];
+  needsAttentionCount?: number;
+  attentionPrefs?: import("./generated/contracts").AttentionPrefs;
 };
 
 export type HostEvent = {

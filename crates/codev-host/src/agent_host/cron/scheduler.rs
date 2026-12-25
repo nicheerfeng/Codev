@@ -23,6 +23,18 @@ fn format_cron_prompt(job: &ScheduleRow) -> String {
     )
 }
 
+pub(super) fn is_quiet_reply(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "(no output)" | "no_output" | "no output" | "heartbeat_ok" | "ok" | "无异常"
+    )
+}
+
 impl Host {
     pub(in crate::agent_host) fn start_cron_scheduler(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
@@ -309,6 +321,23 @@ impl Host {
         session_id: &str,
         overlap: &str,
     ) -> (String, Option<String>, Option<String>) {
+        let is_isolated = job.policy().execution_mode == "isolated";
+        let (target_ws, target_harness) = {
+            let state = lock(&self.state);
+            let Some(view) = state.sessions.get(session_id) else {
+                return (
+                    "error".into(),
+                    None,
+                    Some(format!("目标会话不存在：{session_id}")),
+                );
+            };
+            (view.binding.workspace_id.clone(), view.binding.harness_id.clone())
+        };
+        if is_isolated {
+            return self
+                .deliver_isolated(job, &target_ws, &target_harness)
+                .await;
+        }
         let is_busy = {
             let state = lock(&self.state);
             let Some(view) = state.sessions.get(session_id) else {
@@ -361,6 +390,108 @@ impl Host {
             ),
             Err(err) => ("error".into(), None, Some(err)),
         }
+    }
+
+    async fn deliver_isolated(
+        self: &Arc<Self>,
+        job: &ScheduleRow,
+        workspace_id: &str,
+        harness_id: &str,
+    ) -> (String, Option<String>, Option<String>) {
+        let title = format!("⏰ {}", job.title);
+        let temp_id = match self.create(workspace_id, harness_id, &title) {
+            Ok(id) => id,
+            Err(err) => return ("error".into(), None, Some(err)),
+        };
+        {
+            let mut state = lock(&self.state);
+            if let Some(v) = state.sessions.get_mut(&temp_id) {
+                v.binding.temporary = true;
+                state.dirty.insert(temp_id.clone());
+                state.global_dirty = true;
+            }
+        }
+        let prompt = format_cron_prompt(job);
+        let principal = Principal {
+            id: "desktop".into(),
+            desktop: true,
+        };
+        let dispatch_res = self
+            .dispatch(
+                &principal,
+                Command {
+                    request_id: new_id(),
+                    operation: "session.prompt".into(),
+                    session_id: Some(temp_id.clone()),
+                    instance_id: None,
+                    payload: json!({ "text": prompt }),
+                },
+            )
+            .await;
+        if let Err(err) = dispatch_res {
+            let _ = self.stop_runtime_async(&temp_id, false).await;
+            let _ = self.archive_session(&temp_id, true);
+            return ("error".into(), None, Some(err));
+        }
+
+        // Wait up to 600s for the isolated turn to settle.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let busy = lock(&self.state)
+                .sessions
+                .get(&temp_id)
+                .is_some_and(|v| v.busy());
+            if !busy || tokio::time::Instant::now() >= deadline {
+                break;
+            }
+        }
+        let (reply_text, err_text) = {
+            let state = lock(&self.state);
+            let Some(v) = state.sessions.get(&temp_id) else {
+                return ("error".into(), None, Some("隔离执行会话已丢失".into()));
+            };
+            let last_reply = v
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.role == "assistant" && m.kind == "message" && !m.text.trim().is_empty())
+                .map(|m| m.text.clone())
+                .unwrap_or_default();
+            (last_reply, v.error.clone())
+        };
+        let _ = self.stop_runtime_async(&temp_id, false).await;
+        let _ = self.archive_session(&temp_id, true);
+
+        if let Some(err) = err_text {
+            return ("error".into(), None, Some(err));
+        }
+        if job.policy().quiet_suppress && is_quiet_reply(&reply_text) {
+            return ("ok".into(), Some("静默巡检无异常（已抑制通知）".into()), None);
+        }
+        let summary_text: String = reply_text.chars().take(400).collect();
+        let inbox_row = FreedomInboxRow {
+            id: format!("cron-iso-{}", new_id()),
+            actor_id: job.created_by.clone(),
+            actor_name: "定时巡检".into(),
+            session_id: None,
+            request_id: None,
+            severity: "fyi".into(),
+            kind: "cron_reminder".into(),
+            title: job.title.clone(),
+            summary: summary_text.clone(),
+            options_json: None,
+            status: "open".into(),
+            answer: None,
+            created_at: now_ms() as i64,
+            resolved_at: None,
+        };
+        let _ = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+            codev_db::inbox::insert_or_coalesce_inbox(conn, &inbox_row)
+        })
+        .await;
+        self.emit_bot_changed_async().await;
+        ("ok".into(), Some(summary_text), None)
     }
 
     async fn emit_heartbeat_offline_alert(self: &Arc<Self>, job: &ScheduleRow, err_msg: &str) {

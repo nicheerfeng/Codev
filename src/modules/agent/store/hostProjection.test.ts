@@ -130,6 +130,8 @@ function makeStore(initial: Partial<AgentState>) {
     projectHarnesses: {},
     setProjectHarnesses: async () => {},
     unread: [],
+    needsAttentionCount: 0,
+    attentionPrefs: { level: "all", digestMinutes: 0 },
     initDesktop: async () => {},
     connectRemote: () => {},
     select: async () => {},

@@ -474,6 +474,7 @@ impl Host {
                 } else {
                     let m = frame.get("message").unwrap_or(&Value::Null);
                     if text(m, "role") == "assistant" {
+                        runtime.touch_activity();
                         let current = v
                             .messages
                             .iter()
@@ -500,6 +501,7 @@ impl Host {
                 }
             }
             "message_end" => {
+                runtime.touch_activity();
                 let m = frame.get("message").unwrap_or(&Value::Null);
                 let role = text(m, "role");
                 if role == "assistant" {
@@ -561,11 +563,30 @@ impl Host {
                         }
                         part.raw_kind = "confirmed_user".into();
                         part.source_event_id = None;
-                        if let Some(pending) = v.messages.iter_mut().find(|old| {
-                            old.role == "user" && old.raw_kind == "pending_user_echo"
-                                && old.text == part.text && old.images.len() == part.images.len()
-                        }) {
+                        let matched_idx = v
+                            .messages
+                            .iter()
+                            .position(|old| {
+                                old.role == "user"
+                                    && old.raw_kind == "pending_user_echo"
+                                    && old.optimistic_id.is_some()
+                                    && part.optimistic_id.is_some()
+                                    && old.optimistic_id == part.optimistic_id
+                            })
+                            .or_else(|| {
+                                v.messages.iter().position(|old| {
+                                    old.role == "user"
+                                        && old.raw_kind == "pending_user_echo"
+                                        && old.text == part.text
+                                        && old.images.len() == part.images.len()
+                                })
+                            });
+                        if let Some(idx) = matched_idx {
+                            let pending = &mut v.messages[idx];
                             pending.raw_kind = "confirmed_user".into();
+                            if pending.optimistic_id.is_none() {
+                                pending.optimistic_id = part.optimistic_id.take();
+                            }
                             continue;
                         }
                         if let Some(pi) = runtime.pi_state() {
@@ -575,6 +596,9 @@ impl Host {
                             }) {
                                 let item = tracked.remove(index);
                                 part.id = text(&item, "id");
+                                if let Some(opt_id) = item.get("optimisticId").and_then(Value::as_str) {
+                                    part.optimistic_id = Some(opt_id.to_string());
+                                }
                                 v.messages.retain(|m| m.id != part.id);
                             }
                         }
@@ -583,6 +607,7 @@ impl Host {
                 }
             }
             "tool_execution_start" => {
+                runtime.touch_activity();
                 let mut tool = Message {
                     id: format!("tool:{}", text(&frame, "toolCallId")),
                     kind: "toolCall".into(),
@@ -879,6 +904,7 @@ impl Host {
         self.notify_handoff_turn(id);
         self.on_subagent_turn_finished(id, runtime);
         self.settle_bot_mail_asks(id);
+        self.mark_session_unread(id);
         let host = self.clone();
         let id = id.to_string();
         let runtime = runtime.clone();

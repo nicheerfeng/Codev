@@ -244,7 +244,10 @@ export function restoreHostSnapshot(
       : selectedWs && !isChatWorkspace(selectedWs)
         ? selectedWs.id
         : (regularWorkspaces[0]?.id ?? null);
-  const nextUnread = previous.unread.filter(
+  const hostUnread = Array.isArray(snapshot.unreadSessionIds)
+    ? snapshot.unreadSessionIds
+    : previous.unread;
+  const nextUnread = hostUnread.filter(
     (id) => sessions[id] && !sessions[id].archived && !isBusy(sessions[id]),
   );
   const removedUnread = previous.unread.filter(
@@ -267,6 +270,8 @@ export function restoreHostSnapshot(
       : Math.max(0, nextSlots.indexOf(selected)),
     opened: nextOpened,
     unread: nextUnread,
+    needsAttentionCount: snapshot.needsAttentionCount ?? nextUnread.length,
+    ...(snapshot.attentionPrefs ? { attentionPrefs: snapshot.attentionPrefs } : {}),
   });
   notifyEvictedViews(evictedIds);
   if (snapshot.vcsSnapshots?.length || snapshot.forgeInboxes?.length) {
@@ -295,6 +300,33 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
       emitHostEvent("host.org.changed", {
         scope: data.scope === "agent" ? "agent" : "workspace",
         organization: data.organization,
+      });
+    }
+    return;
+  }
+  if (event.kind === "host.attention.changed") {
+    const data = event.payload as {
+      unreadSessionIds?: string[];
+      needsAttentionCount?: number;
+      attentionPrefs?: import("@/shared/host-rpc").AttentionPrefs;
+    };
+    if (data && typeof data === "object") {
+      store.setState((s) => {
+        const nextUnread = Array.isArray(data.unreadSessionIds)
+          ? data.unreadSessionIds
+          : s.unread;
+        const removed = s.unread.filter((id) => !nextUnread.includes(id));
+        if (removed.length > 0) {
+          clearUnreadIds(removed.map((id) => `agent:${id}`));
+        }
+        return {
+          unread: nextUnread,
+          needsAttentionCount:
+            typeof data.needsAttentionCount === "number"
+              ? data.needsAttentionCount
+              : nextUnread.length,
+          ...(data.attentionPrefs ? { attentionPrefs: data.attentionPrefs } : {}),
+        };
       });
     }
     return;
@@ -520,6 +552,10 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
     lastAssistantText: lastAssistant?.text,
     lastAssistantId: lastAssistant?.id,
     allowVoiceSpeak: event.kind === "session.patch",
+    reason:
+      event.kind === "session.patch"
+        ? ((event.payload as { reason?: string })?.reason)
+        : ((view as unknown as { reason?: string })?.reason),
   });
   let evictedIds: string[] = [];
   store.setState((s) => {

@@ -705,6 +705,8 @@ impl Host {
             misfire: "skip".into(),
             overlap: "skip".into(),
             max_runs: None,
+            execution_mode: "session".into(),
+            quiet_suppress: true,
         };
         let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;
         let mut changed = false;

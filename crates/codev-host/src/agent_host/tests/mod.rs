@@ -33,6 +33,8 @@ pub(super) fn attach_runtime(host: &Arc<Host>, sid: &str, wire: Wire) -> (Arc<Ru
     } else {
         super::coordinator::DriverRuntimeState::Acp(super::coordinator::AcpRuntimeState {
             permission_ids: Mutex::new(HashMap::new()),
+            elicitation_ids: Mutex::new(HashMap::new()),
+            pending_replay_prefix: Mutex::new(None),
             fs_approvals: Mutex::new(HashMap::new()),
             session_auto_write: AtomicBool::new(false),
             supports_prompt_steer: AtomicBool::new(false),

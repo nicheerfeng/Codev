@@ -378,6 +378,67 @@ impl Bridge {
     pub fn set_temp_dir(&self, dir: PathBuf) {
         *lock(&self.temp_dir) = Some(dir);
     }
+    /// Return `true` if the spawned runtime process currently has live child processes
+    /// (used to avoid reaping idle runtimes running background shell tasks).
+    pub fn has_active_descendants(&self) -> bool {
+        let Some(child_pid) = lock(&self.process).as_ref().map(|c| c.id()) else {
+            return false;
+        };
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+            use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+                TH32CS_SNAPPROCESS,
+            };
+            unsafe {
+                let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+                if snap == INVALID_HANDLE_VALUE {
+                    return false;
+                }
+                let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+                entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+                let mut found = false;
+                if Process32FirstW(snap, &mut entry) != 0 {
+                    loop {
+                        if entry.th32ParentProcessID == child_pid
+                            && entry.th32ProcessID != child_pid
+                        {
+                            found = true;
+                            break;
+                        }
+                        if Process32NextW(snap, &mut entry) == 0 {
+                            break;
+                        }
+                    }
+                }
+                CloseHandle(snap);
+                found
+            }
+        }
+        #[cfg(unix)]
+        {
+            let Ok(output) = std::process::Command::new("ps")
+                .args(["-A", "-o", "pid=,ppid="])
+                .output()
+            else {
+                return false;
+            };
+            let text = String::from_utf8_lossy(&output.stdout);
+            text.lines().any(|line| {
+                let mut parts = line.split_whitespace();
+                let Some(pid_s) = parts.next() else { return false };
+                let Some(ppid_s) = parts.next() else { return false };
+                ppid_s.parse::<u32>().ok() == Some(child_pid)
+                    && pid_s.parse::<u32>().ok() != Some(child_pid)
+            })
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            let _ = child_pid;
+            false
+        }
+    }
     pub fn weak(self: &Arc<Self>) -> Weak<Self> {
         Arc::downgrade(self)
     }

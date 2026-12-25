@@ -18,6 +18,12 @@ fn echo(item: &Value, id: String, steering: bool) -> Message {
         created_at: now_ms(),
         raw_kind: if steering { "pending_steer" } else { "pending_user_echo" }.into(),
         status: if steering { "steering" } else { "completed" }.into(),
+        optimistic_id: item
+            .get("optimisticId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
         ..Message::default()
     }
 }

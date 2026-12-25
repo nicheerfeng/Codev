@@ -6,6 +6,7 @@ mod config;
 mod fork;
 mod frames;
 mod fs_tools;
+pub(super) mod mcp;
 mod protocol;
 mod session;
 #[cfg(test)]

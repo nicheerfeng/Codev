@@ -505,10 +505,39 @@ pub fn sync(directory: &Path) -> Result<Value, String> {
         }
     }
     let synced_at = super::protocol::now();
+    let _ = classify_usage_purposes(&conn);
     let _ = codev_db::prune_expired_usage_records(&conn, synced_at as i64);
     Ok(
         json!({"updated": count, "files": scanned, "errors": errors, "syncedAt": synced_at}),
     )
+}
+
+fn classify_usage_purposes(conn: &Connection) -> Result<(), String> {
+    let sessions = metadata::sessions_on(conn)?;
+    let bot_sessions: std::collections::HashSet<String> = conn
+        .prepare("SELECT active_session_id FROM agent_actors")
+        .and_then(|mut stmt| {
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<_, _>>()
+        })
+        .unwrap_or_default();
+    let mut stmt = conn
+        .prepare_cached("UPDATE agent_usage_records SET purpose = ?1 WHERE session_id = ?2 OR session_id = ?3")
+        .map_err(|e| e.to_string())?;
+    for s in sessions {
+        let purpose = if s.subagent.is_some() {
+            "subagent"
+        } else if bot_sessions.contains(&s.id) {
+            "bot"
+        } else if s.title.starts_with('⏰') {
+            "cron"
+        } else {
+            continue;
+        };
+        let native_id = s.native_session_id.as_deref().unwrap_or("");
+        let _ = stmt.execute(params![purpose, s.id, native_id]);
+    }
+    Ok(())
 }
 
 pub fn query(directory: &Path, options: &Value) -> Result<Value, String> {
@@ -535,9 +564,9 @@ pub fn query(directory: &Path, options: &Value) -> Result<Value, String> {
     let args = params![start, end, source, model, provider];
     let sql = format!("SELECT COUNT(*),COALESCE(SUM(r.input),0),COALESCE(SUM(r.output),0),COALESCE(SUM(r.cache_read),0),COALESCE(SUM(r.cache_write),0),SUM({cost}),SUM(CASE WHEN {cost} IS NULL THEN 1 ELSE 0 END) {base} WHERE {where_clause}");
     let totals = conn.query_row(&sql, args, |r| Ok(json!({"requests":r.get::<_,i64>(0)?,"input":r.get::<_,i64>(1)?,"output":r.get::<_,i64>(2)?,"cacheRead":r.get::<_,i64>(3)?,"cacheWrite":r.get::<_,i64>(4)?,"cost":r.get::<_,Option<f64>>(5)?,"unpriced":r.get::<_,Option<i64>>(6)?.unwrap_or(0)}))).map_err(|e| e.to_string())?;
-    let sql = format!("SELECT r.timestamp,r.source,r.provider,r.model,r.input,r.output,r.cache_read,r.cache_write,{cost},r.duration_ms,r.first_token_ms {base} WHERE {where_clause} ORDER BY r.timestamp DESC LIMIT 50 OFFSET ?6");
+    let sql = format!("SELECT r.timestamp,r.source,r.provider,r.model,r.input,r.output,r.cache_read,r.cache_write,{cost},r.duration_ms,r.first_token_ms,r.purpose {base} WHERE {where_clause} ORDER BY r.timestamp DESC LIMIT 50 OFFSET ?6");
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![start,end,source,model,provider,page*50],|r|Ok(json!({"timestamp":r.get::<_,i64>(0)?,"source":r.get::<_,String>(1)?,"provider":r.get::<_,String>(2)?,"model":r.get::<_,String>(3)?,"input":r.get::<_,i64>(4)?,"output":r.get::<_,i64>(5)?,"cacheRead":r.get::<_,i64>(6)?,"cacheWrite":r.get::<_,i64>(7)?,"cost":r.get::<_,Option<f64>>(8)?,"durationMs":r.get::<_,Option<i64>>(9)?,"firstTokenMs":r.get::<_,Option<i64>>(10)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
+    let rows = stmt.query_map(params![start,end,source,model,provider,page*50],|r|Ok(json!({"timestamp":r.get::<_,i64>(0)?,"source":r.get::<_,String>(1)?,"provider":r.get::<_,String>(2)?,"model":r.get::<_,String>(3)?,"input":r.get::<_,i64>(4)?,"output":r.get::<_,i64>(5)?,"cacheRead":r.get::<_,i64>(6)?,"cacheWrite":r.get::<_,i64>(7)?,"cost":r.get::<_,Option<f64>>(8)?,"durationMs":r.get::<_,Option<i64>>(9)?,"firstTokenMs":r.get::<_,Option<i64>>(10)?,"purpose":r.get::<_,String>(11)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
     let interval = if options.get("interval").and_then(Value::as_str) == Some("hour") {
         3600i64
     } else {
@@ -559,12 +588,13 @@ pub fn query(directory: &Path, options: &Value) -> Result<Value, String> {
     };
     let providers = groups("r.provider")?;
     let models = groups("r.model")?;
+    let purposes = groups("r.purpose")?;
     let mut stmt = conn
         .prepare("SELECT DISTINCT model,provider,source FROM agent_usage_records ORDER BY model")
         .map_err(|e| e.to_string())?;
     let options = stmt.query_map([],|r|Ok(json!({"model":r.get::<_,String>(0)?,"provider":r.get::<_,String>(1)?,"source":r.get::<_,String>(2)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
     Ok(
-        json!({"totals":totals,"rows":rows,"points":points,"providers":providers,"models":models,"options":options,"prices":[]}),
+        json!({"totals":totals,"rows":rows,"points":points,"providers":providers,"models":models,"purposes":purposes,"options":options,"prices":[]}),
     )
 }
 

@@ -95,6 +95,10 @@ export function evictTranscriptSessionCaches(sessionIds: string[]): void {
   evictThumbCaches(sessionIds);
 }
 
+export function sendKeyOf(message: { id: string; optimisticId?: string }): string {
+  return message.optimisticId || message.id;
+}
+
 export function AgentTranscript({
   session,
   onOpenFile,
@@ -238,7 +242,9 @@ export function AgentTranscript({
       const block = blocks[index];
       return block?.kind === "process"
         ? block.id
-        : (block?.message.id ?? index);
+        : block
+          ? sendKeyOf(block.message)
+          : index;
     },
   });
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (

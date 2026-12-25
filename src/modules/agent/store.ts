@@ -197,6 +197,7 @@ export function focusAgentSession(id: string, open = true) {
   const sessionWsId = state.sessions[id]?.workspaceId;
   const sessionWs = state.workspaces.find((w) => w.id === sessionWsId);
   let evictedIds: string[] = [];
+  const wasUnread = state.unread.includes(id);
   useAgentStore.setState((s) => {
     const pruned = pruneViewsMap(
       s.views,
@@ -218,6 +219,11 @@ export function focusAgentSession(id: string, open = true) {
       unread: s.unread.filter((v) => v !== id),
     };
   });
+  if (wasUnread && state.connection === "connected") {
+    void state
+      .command(HOST_OPS.sessionMarkRead, { sessionIds: [id] })
+      .catch(() => {});
+  }
   notifyEvictedViews(evictedIds);
   const view = state.views[id];
   if (open && (state.selected !== id || !view)) {
@@ -241,6 +247,7 @@ export function disconnectDesktop() {
     sessions: {},
     views: {},
     unread: [],
+    needsAttentionCount: 0,
   });
 }
 
@@ -391,6 +398,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   quickHarnesses: ["pi", "acp:codex", "acp:antigravity"],
   projectHarnesses: {},
   unread: [],
+  needsAttentionCount: 0,
+  attentionPrefs: { level: "all", digestMinutes: 0 },
   initDesktop: () => {
     if (desktopInit) return desktopInit;
     desktopInit = (async () => {

@@ -387,8 +387,13 @@ impl Host {
         self.settle_run(child_id, outcome, None);
     }
 
-    /// Periodically reclaim idle subagent OS processes while keeping records intact.
+    /// Periodically reclaim idle subagent and non-subagent OS processes while
+    /// keeping session records intact and protecting active background children.
     pub(super) fn spawn_subagent_idle_reaper(self: &Arc<Self>) {
+        const GENERAL_IDLE_TTL_MS: u64 = 20 * 60 * 1000;
+        const MAX_WARM_IDLE_SESSIONS: usize = 6;
+        const MIN_IDLE_FOR_CAP_MS: u64 = 2 * 60 * 1000;
+
         let host = self.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(30));
@@ -398,28 +403,56 @@ impl Host {
                     _ = host.shutdown.notified() => break,
                     _ = interval.tick() => {
                         host.retry_receipts(None);
-                        let ttl_ms = u64::from(host.orchestration_settings().idle_ttl_secs).saturating_mul(1000);
-                        let cutoff = now_ms().saturating_sub(ttl_ms);
-                        let candidates: Vec<String> = {
+                        let now = now_ms();
+                        let subagent_ttl_ms = u64::from(host.orchestration_settings().idle_ttl_secs).saturating_mul(1000);
+                        let subagent_cutoff = now.saturating_sub(subagent_ttl_ms);
+                        let general_cutoff = now.saturating_sub(GENERAL_IDLE_TTL_MS);
+                        let cap_cutoff = now.saturating_sub(MIN_IDLE_FOR_CAP_MS);
+
+                        let (mut candidates, mut general_idle): (Vec<(String, Arc<Runtime>)>, Vec<(String, u64, Arc<Runtime>)>) =
+                            (Vec::new(), Vec::new());
+                        {
                             let runtimes = lock(&host.runtimes);
                             let state = lock(&host.state);
-                            runtimes
-                                .iter()
-                                .filter_map(|(id, rt)| {
-                                    let view = state.sessions.get(id)?;
-                                    view.binding.subagent.as_ref()?;
-                                    if view.busy() || !view.queue.is_empty() {
-                                        return None;
+                            for (id, rt) in runtimes.iter() {
+                                let Some(view) = state.sessions.get(id) else { continue };
+                                if view.busy()
+                                    || !view.queue.is_empty()
+                                    || !view.pending_requests.is_empty()
+                                    || host.orchestration.is_yielding(id)
+                                {
+                                    continue;
+                                }
+                                let last = rt.last_activity_ms.load(Ordering::Acquire);
+                                if view.binding.subagent.is_some() {
+                                    if last < subagent_cutoff {
+                                        candidates.push((id.clone(), Arc::clone(rt)));
                                     }
-                                    if rt.last_activity_ms.load(Ordering::Acquire) < cutoff {
-                                        Some(id.clone())
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .collect()
-                        };
-                        for id in candidates {
+                                } else if last < general_cutoff {
+                                    candidates.push((id.clone(), Arc::clone(rt)));
+                                } else {
+                                    general_idle.push((id.clone(), last, Arc::clone(rt)));
+                                }
+                            }
+                        }
+                        if general_idle.len() > MAX_WARM_IDLE_SESSIONS {
+                            general_idle.sort_by_key(|(_, last, _)| *last);
+                            let excess = general_idle.len() - MAX_WARM_IDLE_SESSIONS;
+                            for (id, last, rt) in general_idle.into_iter().take(excess) {
+                                if last < cap_cutoff {
+                                    candidates.push((id, rt));
+                                }
+                            }
+                        }
+                        for (id, rt) in candidates {
+                            let bridge = Arc::clone(&rt.bridge);
+                            let has_children = tokio::task::spawn_blocking(move || bridge.has_active_descendants())
+                                .await
+                                .unwrap_or(false);
+                            if has_children {
+                                rt.touch_activity();
+                                continue;
+                            }
                             let _ = host.stop_runtime_async(&id, false).await;
                         }
                     }

@@ -94,6 +94,7 @@ impl Host {
     }
     pub fn snapshot(&self) -> Value {
         let harnesses = self.harnesses();
+        let (unread_ids, needs_attention, attention_prefs) = self.attention_snapshot_fields();
         let state = lock(&self.state);
         json!({
             "protocolVersion": PROTOCOL_VERSION,
@@ -104,6 +105,9 @@ impl Host {
             "harnesses": harnesses,
             "vcsSnapshots": self.vcs.cached_snapshots(),
             "forgeInboxes": self.forge.all_cached(),
+            "unreadSessionIds": unread_ids,
+            "needsAttentionCount": needs_attention,
+            "attentionPrefs": attention_prefs,
         })
     }
 
@@ -115,6 +119,7 @@ impl Host {
         }
         let read_only = self.is_device_read_only(principal);
         let harnesses = self.harnesses().iter().map(remote_harness).collect::<Vec<_>>();
+        let (unread_ids, needs_attention, attention_prefs) = self.attention_snapshot_fields();
         let state = lock(&self.state);
         let sessions = state
             .sessions
@@ -143,6 +148,9 @@ impl Host {
             "sessions": sessions,
             "harnesses": harnesses,
             "vcsSnapshots": self.vcs.cached_snapshots(),
+            "unreadSessionIds": unread_ids,
+            "needsAttentionCount": needs_attention,
+            "attentionPrefs": attention_prefs,
             "forgeInboxes": self.forge.all_cached(),
         })
     }
@@ -773,6 +781,8 @@ impl Host {
                 older.retain(|m| {
                     !v.messages.iter().any(|live| {
                         live.id == m.id
+                            || (live.optimistic_id.is_some()
+                                && live.optimistic_id == m.optimistic_id)
                             || (live.source_event_id.is_some()
                                 && live.source_event_id == m.source_event_id)
                             || (live.source_event_id.is_none()

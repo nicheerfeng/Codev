@@ -1,0 +1,15 @@
+{
+  "name": "Codev",
+  "short_name": "Codev",
+  "start_url": "/mobile.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

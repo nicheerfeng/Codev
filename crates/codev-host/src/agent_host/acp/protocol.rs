@@ -559,8 +559,29 @@ pub(super) fn resolve_permission_auto_reply(
 
 pub(in crate::agent_host) fn merge_acp_usage_update(existing: &Value, update: &Value) -> Value {
     let mut map = existing.as_object().cloned().unwrap_or_default();
+    let prev_window = existing
+        .get("window")
+        .or_else(|| existing.get("size"))
+        .and_then(Value::as_u64)
+        .filter(|&w| w > 0);
+    let has_cost = update.get("cost").is_some_and(|c| !c.is_null());
     if let Some(obj) = update.as_object() {
         for (key, value) in obj {
+            if matches!(key.as_str(), "window" | "size") {
+                if let Some(new_w) = value.as_u64() {
+                    if new_w == 0 {
+                        continue;
+                    }
+                    // Ignore smaller mid-stream placeholder windows when `cost` is absent.
+                    if let Some(old_w) = prev_window {
+                        if !has_cost && new_w < old_w {
+                            continue;
+                        }
+                    }
+                } else {
+                    continue;
+                }
+            }
             map.insert(key.clone(), value.clone());
         }
     }
@@ -573,15 +594,11 @@ pub(in crate::agent_host) fn merge_acp_usage_update(existing: &Value, update: &V
                 .or_else(|| map.get("used"))
                 .and_then(Value::as_u64)
         });
-    let window = update
+    let window = map
         .get("window")
-        .or_else(|| update.get("size"))
+        .or_else(|| map.get("size"))
         .and_then(Value::as_u64)
-        .or_else(|| {
-            map.get("window")
-                .or_else(|| map.get("size"))
-                .and_then(Value::as_u64)
-        });
+        .filter(|&w| w > 0);
     if let Some(tokens) = tokens {
         map.insert("tokens".into(), json!(tokens));
         map.insert("used".into(), json!(tokens));
@@ -601,6 +618,92 @@ pub(in crate::agent_host) fn merge_acp_usage_update(existing: &Value, update: &V
         map.insert("percent".into(), json!(percent.clamp(0.0, 100.0)));
     }
     Value::Object(map)
+}
+
+/// Build a bounded conversation replay prefix when recovering a lost ACP session so
+/// history stays within 25% of context window (and 160 KB UTF-8 for Antigravity),
+/// dropping oldest turns strictly on `user` message boundaries.
+pub(super) fn build_bounded_acp_replay(
+    messages: &[Message],
+    context_window: Option<u64>,
+    is_antigravity: bool,
+) -> Option<String> {
+    const MAX_PART_CHARS: usize = 8_000;
+    const AGY_MAX_BYTES: usize = 160_000;
+    const DEFAULT_WINDOW_TOKENS: u64 = 128_000;
+
+    let window_tokens = context_window.filter(|&w| w > 0).unwrap_or(DEFAULT_WINDOW_TOKENS);
+    let max_chars = ((window_tokens / 4) * 4) as usize; // 25% window * ~4 chars/token
+    let max_bytes = if is_antigravity {
+        AGY_MAX_BYTES
+    } else {
+        max_chars.saturating_mul(2)
+    };
+
+    let relevant: Vec<(String, String)> = messages
+        .iter()
+        .filter(|m| m.kind == "message" && matches!(m.role.as_str(), "user" | "assistant"))
+        .filter_map(|m| {
+            let body = m.text.trim();
+            if body.is_empty() {
+                return None;
+            }
+            let clipped = if body.chars().count() > MAX_PART_CHARS {
+                let head_n = (MAX_PART_CHARS * 7) / 10;
+                let tail_n = MAX_PART_CHARS - head_n;
+                let head_end = body.char_indices().nth(head_n).map(|(i, _)| i).unwrap_or(body.len());
+                let total = body.chars().count();
+                let tail_start = body.char_indices().nth(total - tail_n).map(|(i, _)| i).unwrap_or(0);
+                format!("{}\n…[已省略]…\n{}", &body[..head_end], &body[tail_start..])
+            } else {
+                body.to_string()
+            };
+            Some((m.role.clone(), clipped))
+        })
+        .collect();
+    if relevant.is_empty() {
+        return None;
+    }
+
+    // Group into turns starting at each `user` message.
+    let mut turns: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for (role, body) in relevant {
+        let label = if role == "user" { "用户" } else { "助手" };
+        let line = format!("[{label}]\n{body}");
+        if role == "user" && !current.is_empty() {
+            turns.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push_str("\n\n");
+        }
+        current.push_str(&line);
+    }
+    if !current.is_empty() {
+        turns.push(current);
+    }
+
+    let mut kept: Vec<String> = Vec::new();
+    let mut chars_used = 0usize;
+    let mut bytes_used = 0usize;
+    for turn in turns.into_iter().rev() {
+        let t_chars = turn.chars().count() + 2;
+        let t_bytes = turn.len() + 2;
+        if !kept.is_empty() && (chars_used + t_chars > max_chars || bytes_used + t_bytes > max_bytes) {
+            break;
+        }
+        chars_used += t_chars;
+        bytes_used += t_bytes;
+        kept.push(turn);
+    }
+    kept.reverse();
+    if kept.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "<codev-session-recovery>\n以下为此前会话的关键上下文（原会话已失效，系统自动恢复）：\n\n{}\n</codev-session-recovery>",
+        kept.join("\n\n")
+    ))
 }
 
 pub(in crate::agent_host) fn merge_acp_prompt_usage(

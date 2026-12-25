@@ -300,6 +300,9 @@ pub struct Message {
     pub created_at: u64,
     pub raw_kind: String,
     pub source_event_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub optimistic_id: Option<String>,
 }
 
 impl Message {

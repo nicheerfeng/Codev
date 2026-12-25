@@ -456,3 +456,28 @@ fn settle_unfinished_turn_messages_clears_streaming_and_fails_running_tools() {
     assert!(view.messages[1].is_error);
     assert!(!view.messages[1].text.is_empty());
 }
+
+#[test]
+fn merge_acp_usage_update_guards_placeholder_windows_and_bounded_replay_keeps_user_boundaries() {
+    let existing = json!({ "tokens": 50_000, "window": 1_000_000, "size": 1_000_000 });
+    // Mid-stream smaller placeholder without cost must NOT shrink known window.
+    let mid = json!({ "used": 60_000, "size": 200_000 });
+    let merged = super::protocol::merge_acp_usage_update(&existing, &mid);
+    assert_eq!(merged["window"], 1_000_000);
+    assert_eq!(merged["used"], 60_000);
+    // Zero size ignored.
+    let zero = json!({ "used": 70_000, "size": 0 });
+    let merged_zero = super::protocol::merge_acp_usage_update(&existing, &zero);
+    assert_eq!(merged_zero["window"], 1_000_000);
+
+    let msgs = vec![
+        Message { kind: "message".into(), role: "user".into(), text: format!("turn1 {}", "a".repeat(90_000)), ..Message::default() },
+        Message { kind: "message".into(), role: "assistant".into(), text: "reply1".into(), ..Message::default() },
+        Message { kind: "message".into(), role: "user".into(), text: "turn2".into(), ..Message::default() },
+        Message { kind: "message".into(), role: "assistant".into(), text: "reply2".into(), ..Message::default() },
+    ];
+    let replay = super::protocol::build_bounded_acp_replay(&msgs, Some(4_000), true).unwrap();
+    assert!(!replay.contains("turn1"));
+    assert!(replay.contains("turn2"));
+    assert!(replay.contains("reply2"));
+}

@@ -36,6 +36,7 @@ impl Host {
                             "readTextFile": !is_antigravity && policy.read != "deny",
                             "writeTextFile": !is_antigravity && policy.write != "deny"
                         },
+                        "elicitation": { "form": true },
                         "terminal": false
                     }
                 }),
@@ -117,6 +118,13 @@ impl Host {
             };
         });
         let native = lock(&runtime.native_id).clone();
+        let data_dir = self.directory.clone();
+        let cwd_for_mcp = cwd.clone();
+        let mcp_servers = tokio::task::spawn_blocking(move || {
+            super::mcp::discover_acp_mcp_servers(&data_dir, &cwd_for_mcp)
+        })
+        .await
+        .unwrap_or_default();
         let was_fresh = native.is_none();
         let mut recovered = false;
         let response = if let Some(native) = native {
@@ -128,7 +136,7 @@ impl Host {
                     .bridge
                     .request(
                         "session/resume",
-                        json!({"sessionId":native,"cwd":cwd,"mcpServers":[]}),
+                        json!({"sessionId":native,"cwd":cwd,"mcpServers":mcp_servers}),
                         TIMEOUT,
                     )
                     .await;
@@ -161,7 +169,7 @@ impl Host {
                     .bridge
                     .request(
                         "session/load",
-                        json!({"sessionId":native,"cwd":cwd,"mcpServers":[]}),
+                        json!({"sessionId":native,"cwd":cwd,"mcpServers":mcp_servers}),
                         TIMEOUT,
                     )
                     .await;
@@ -181,13 +189,27 @@ impl Host {
                             && recoverable_missing_session(&error) =>
                     {
                         recovered = true;
+                        let prior_window = view
+                            .context
+                            .get("window")
+                            .or_else(|| view.context.get("size"))
+                            .and_then(Value::as_u64);
+                        if let Some(replay_prefix) = super::protocol::build_bounded_acp_replay(
+                            &view.messages,
+                            prior_window,
+                            is_antigravity,
+                        ) {
+                            if let Some(acp) = runtime.acp_state() {
+                                *lock(&acp.pending_replay_prefix) = Some(replay_prefix);
+                            }
+                        }
                         *lock(&runtime.native_id) = None;
                         self.update(id, Some(&runtime.instance), |v| {
                             v.messages.clear();
                         });
                         runtime
                             .bridge
-                            .request("session/new", json!({"cwd":cwd,"mcpServers":[]}), TIMEOUT)
+                            .request("session/new", json!({"cwd":cwd,"mcpServers":mcp_servers}), TIMEOUT)
                             .await
                             .map_err(|error| {
                                 with_auth_hint(
@@ -214,7 +236,7 @@ impl Host {
         } else {
             runtime
                 .bridge
-                .request("session/new", json!({"cwd":cwd,"mcpServers":[]}), TIMEOUT)
+                .request("session/new", json!({"cwd":cwd,"mcpServers":mcp_servers}), TIMEOUT)
                 .await
                 .map_err(|err| {
                     with_auth_hint(

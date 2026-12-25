@@ -128,6 +128,10 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
   const [selectedRoot, setSelectedRoot] = useState<string | null>(null);
   const workspaces = useAgentStore((s) => s.workspaces);
   const activeAgentWorkspaceId = useAgentStore((s) => s.workspaceId);
+  const agentAttention = useAgentStore((s) => s.needsAttentionCount);
+  const [notifPerm, setNotifPerm] = useState<string>(() =>
+    typeof Notification !== "undefined" ? Notification.permission : "unsupported",
+  );
   const snapshotsMap = useVcsStore((s) => s.snapshots);
   const totalUnread = useForgeStore((s) => s.totalForgeUnread);
   const botInbox = useBotStore((s) => s.inbox);
@@ -176,6 +180,7 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
               className={`rounded-md px-3 py-1.5 font-medium ${mobileTab === id ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50"}`}
             >
               {label}
+              {id === "agent" && agentAttention > 0 ? ` ${agentAttention}` : ""}
               {id === "forge" && totalUnread > 0 ? ` ${totalUnread}` : ""}
               {id === "bot" && botNeedsYou > 0 ? ` ${botNeedsYou}` : ""}
             </button>
@@ -218,6 +223,19 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
             {agentConnection !== "connected" && (
               <span className="text-[10px] text-amber-600">重连中…</span>
             )}
+            {notifPerm === "default" && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  void Notification.requestPermission()
+                    .then(setNotifPerm)
+                    .catch(() => {});
+                }}
+              >
+                开启通知
+              </Button>
+            )}
             <RemoteThemeButton />
           </div>
         </nav>
@@ -238,6 +256,11 @@ export function MobileAuthenticatedShell({ token }: { token: string }) {
                 >
                   <HugeiconsIcon icon={icon} size={17} />
                   <span className="max-w-full truncate">{label}</span>
+                  {id === "agent" && agentAttention > 0 && (
+                    <span className="absolute mb-7 ml-6 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">
+                      {agentAttention}
+                    </span>
+                  )}
                   {id === "forge" && totalUnread > 0 && (
                     <span className="absolute mb-7 ml-6 rounded-full bg-primary px-1 text-[9px] text-primary-foreground">
                       {totalUnread}

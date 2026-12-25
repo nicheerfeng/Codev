@@ -157,6 +157,10 @@ async fn dispatch(
             let tz = flag_value(rest, "--tz").unwrap_or_else(|| "local".into());
             let misfire = flag_value(rest, "--misfire").unwrap_or_else(|| "skip".into());
             let overlap = flag_value(rest, "--overlap").unwrap_or_else(|| "skip".into());
+            let execution_mode = flag_value(rest, "--mode")
+                .map(|m| if m == "isolated" { "isolated".into() } else { "session".into() })
+                .unwrap_or_else(|| "session".into());
+            let quiet_suppress = has_flag(rest, "--quiet");
             let max_runs = flag_value(rest, "--max-runs")
                 .map(|s| s.parse::<i64>().map_err(|_| bad("无效的 --max-runs")))
                 .transpose()?;
@@ -214,6 +218,8 @@ async fn dispatch(
                         misfire,
                         overlap,
                         max_runs,
+                        execution_mode,
+                        quiet_suppress,
                     },
                     created_by,
                 )

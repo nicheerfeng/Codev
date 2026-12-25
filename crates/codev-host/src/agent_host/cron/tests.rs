@@ -192,6 +192,8 @@ async fn cron_max_runs_with_overlap_skip_does_not_complete_prematurely() {
                 misfire: "skip".into(),
                 overlap: "skip".into(),
                 max_runs: Some(1),
+                execution_mode: "session".into(),
+                quiet_suppress: false,
             },
             sid.clone(),
         )
@@ -215,4 +217,16 @@ async fn cron_max_runs_with_overlap_skip_does_not_complete_prematurely() {
     assert_eq!(after.last_status.as_deref(), Some("skipped"));
 
     host.close_all();
+}
+
+#[test]
+fn cron_quiet_reply_and_iana_tz_work() {
+    assert!(scheduler::is_quiet_reply(""));
+    assert!(scheduler::is_quiet_reply("  (no output)  "));
+    assert!(scheduler::is_quiet_reply("HEARTBEAT_OK"));
+    assert!(!scheduler::is_quiet_reply("发现 1 个构建失败"));
+
+    let now = 1_700_000_000_000i64;
+    assert!(expr::compute_next_run("cron", "0 9 * * *", "Asia/Shanghai", now, true).unwrap().is_some());
+    assert!(expr::compute_next_run("cron", "0 9 * * *", "America/New_York", now, true).unwrap().is_some());
 }

@@ -159,7 +159,11 @@ async fn static_cache_headers(req: Request, next: Next) -> Response {
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("public, max-age=31536000, immutable"),
             );
-        } else if path.ends_with(".html") || path == "/" {
+        } else if path.ends_with(".html")
+            || path == "/"
+            || path == "/sw.js"
+            || path == "/manifest.webmanifest"
+        {
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
