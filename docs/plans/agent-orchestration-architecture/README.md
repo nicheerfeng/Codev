@@ -38,7 +38,7 @@ Actor        决定跨 Session 永生的稳定寻址身份（仅 Phase 3 引入�
 | --- | --- | --- | --- |
 | **Phase 1（已落地）** | [Phase 1：全 Harness 子代理与线程库 MVP](Phase1-unified-subagent-mvp.md)（[代码级设计](Phase1-code-level-design.md)） | `codev-host` 权威编排控制面（`max_depth` 默认 `2`、范围 `1–5`；`max_per_parent` 默认 `30`）、9 个 CLI 原语（含 `rename`）、`codev session` 工作区双开关（`list` + 受控整理 + 软归档 `delete`）、真归档正交化、`fork` 并存「分叉为子线程」（`adopted` 静默不唤醒）、`allowSubagentBrowser` 默认关、无限进化 → 「内置技能」总览页、`/v1/ws` 实时投影 | 不做留言板/Bot/记忆 |
 | **Phase 2（主体已落地）** | [Phase 2：多级派生、能力交集与跨主会话邮箱](Phase2-multihop-and-mailbox.md) | 多级派生（`max_depth` 可配 `1–5`）、`wait`/`mail ask` 的 `yielding` 让出并发槽位与 `WAIT_CYCLE_DETECTED` 环检测、`trace_id` 整树 `agent stop --tree` 级联取消、可靠跨主会话邮箱（`codev-db` 的 `agent_messages` 表：`IDEMPOTENCY_CONFLICT` 载荷冲突检测、`hop_count` 上限 5 的唤醒降级、崩溃恢复 `unknown`、`ask/reply` 超时 CAS）、跨工作区邮件开关默认关 | 未做 FIFO 公平唤醒队列与取消优先、能力集合交集权限模型、人类必审权限请求防绕过 |
-| **Phase 3（主骨架已落地）** | [Phase 3：项目长期运维 Bot、留言板与记忆](Phase3-project-bot-board-memory.md)（[Bot 管家体系交互与递进路线图](Phase3-bot-steward-architecture-roadmap.md)） | 跨 Session 永生的项目长期 Bot（`SOUL.md / MEMORY.md` + 容错轮换）、全局唯一总管家（上供/收菜）、悬浮 Bot 专属视图与多 `@` 单跳扇出、零唤醒共享白板与 Freedom 信息箱、单库 `codev-db` SQLite FTS5 记忆索引 | Bot 属 `Actor` 身份，严禁新增 `BotDriver`；不做自由网状群聊室与重型看板 |
+| **Phase 3（主骨架已落地）** | [Phase 3：项目长期运维 Bot、留言板与记忆](Phase3-project-bot-board-memory.md)（[Bot 管家体系交互与递进路线图](Phase3-bot-steward-architecture-roadmap.md) · [SOUL/MEMORY/项目地图与双层收菜反哺架构设计书](Phase3-soul-memory-project-map-harvest-architecture.md)） | 跨 Session 永生的项目长期 Bot（`SOUL.md / MEMORY.md` + 容错轮换）、全局唯一总管家（双层收菜/上供与定时反哺）、真源优先的 `PROJECT-MAP` 活地图与宿主记忆护栏、悬浮 Bot 专属视图与多 `@` 单跳扇出、零唤醒共享白板与 Freedom 信息箱、单库 `codev-db` SQLite FTS5 记忆索引 | Bot 属 `Actor` 身份，严禁新增 `BotDriver`；不做自由网状群聊室与重型看板 |
 
 ---
 

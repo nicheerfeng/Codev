@@ -15,7 +15,14 @@ import {
   SettingRow,
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
-import { AgentSettingsNavigation, AgentSettingsTabs, HARNESS_PANELS } from "./AgentSettingsNavigation";
+import {
+  AgentSettingsNavigation,
+  type AgentSettingsPanelId,
+  AgentSettingsTabs,
+  EVOLUTION_PANELS,
+  HARNESS_PANELS,
+} from "./AgentSettingsNavigation";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
 import { BuiltinSkillsPanel } from "./BuiltinSkillsPanel";
 import { CronSettingsCard } from "./CronSettingsCard";
@@ -70,7 +77,6 @@ type DocsInfo = {
 
 type HarnessTab = "general" | "models" | "skills" | "plugins";
 type GeneralTab = "prefs" | "voice";
-type EvolutionTab = "remote" | "browser" | "orchestration" | "skills" | "bot";
 
 const HARNESS_TABS: ReadonlyArray<readonly [HarnessTab, string]> = [
   ["models", "模型"],
@@ -84,32 +90,21 @@ const GENERAL_TABS: ReadonlyArray<readonly [GeneralTab, string]> = [
   ["voice", "语音"],
 ];
 
-const EVOLUTION_TABS: ReadonlyArray<readonly [EvolutionTab, string]> = [
-  ["remote", "远程连接"],
-  ["browser", "浏览器"],
-  ["orchestration", "子代理编排"],
-  ["skills", "内置技能"],
-  ["bot", "Bot 管家"],
-];
-
 export function AgentSettings({
   open,
   onClose,
   initialPanel = "pi",
-  initialEvolutionTab = "remote",
 }: {
   open: boolean;
   onClose: () => void;
-  initialPanel?: "pi" | "pi-rust" | "evolution";
-  initialEvolutionTab?: EvolutionTab;
+  initialPanel?: AgentSettingsPanelId;
 }) {
   const harnesses = useAgentStore((s) => s.harnesses);
   const quickHarnesses = useAgentStore((s) => s.quickHarnesses);
   const setQuickHarnesses = useAgentStore((s) => s.setQuickHarnesses);
-  const [panel, setPanel] = useState<string>(initialPanel);
+  const [panel, setPanel] = useState<AgentSettingsPanelId>(initialPanel);
   const [piTab, setPiTab] = useState<HarnessTab>("models");
   const [generalTab, setGeneralTab] = useState<GeneralTab>("prefs");
-  const [evolutionTab, setEvolutionTab] = useState<EvolutionTab>(initialEvolutionTab);
   const [acpTabs, setAcpTabs] = useState<Record<string, HarnessTab>>({});
   const [modelsOpened, setModelsOpened] = useState(initialPanel === "pi");
   const [modelsDirty, setModelsDirty] = useState(false);
@@ -221,15 +216,14 @@ export function AgentSettings({
   useEffect(() => {
     if (!open) return;
     setPanel(initialPanel);
-    setEvolutionTab(initialEvolutionTab);
     setSettingsError("");
     setDocsInfo(null);
     setDiagnoses({});
     void refresh();
     void loadDocs();
-  }, [open, initialPanel, initialEvolutionTab, refresh, loadDocs]);
+  }, [open, initialPanel, refresh, loadDocs]);
 
-  const inRemoteTab = open && panel === "evolution" && evolutionTab === "remote";
+  const inRemoteTab = open && panel === "remote";
 
   useEffect(() => {
     if (!open) return;
@@ -328,6 +322,7 @@ export function AgentSettings({
   };
 
   const isHarnessPanel = HARNESS_PANELS.some(({ id }) => id === panel);
+  const activeEvolutionPanel = EVOLUTION_PANELS.find(({ id }) => id === panel);
   const activeTab: HarnessTab =
     panel === "pi" ? piTab : (acpTabs[panel] ?? (panel === "pi-rust" ? "general" : "models"));
   const showPiModels = panel === "pi" && activeTab === "models";
@@ -350,8 +345,16 @@ export function AgentSettings({
         };
       case "general":
         return { title: "通用设置", subtitle: "" };
-      case "evolution":
-        return { title: "无限进化", subtitle: "博采众长，优而进之" };
+      case "bot":
+        return { title: "Bot 管家", subtitle: "全局助手、桌面悬浮球与自动交接" };
+      case "orchestration":
+        return { title: "子代理编排", subtitle: "多代理协同调度与任务派发" };
+      case "skills":
+        return { title: "内置技能", subtitle: "Codev 内置能力清单与状态总览" };
+      case "browser":
+        return { title: "浏览器", subtitle: "内嵌浏览器与页面交互能力" };
+      case "remote":
+        return { title: "远程连接", subtitle: "移动端配对、局域网服务与设备授权" };
       default:
         return { title: "Agent 设置", subtitle: "" };
     }
@@ -368,7 +371,7 @@ export function AgentSettings({
       <DialogContent draggable className="agent-settings-dialog sm:max-w-5xl">
         <DialogTitle className="sr-only">Agent 设置</DialogTitle>
         <DialogDescription className="sr-only">
-          配置代理、项目和工作区。
+          配置代理与无限进化能力。
         </DialogDescription>
         <div className="agent-settings-layout">
           <AgentSettingsNavigation
@@ -399,17 +402,16 @@ export function AgentSettings({
                 <AgentSettingsTabs title={headerInfo.title} tabs={GENERAL_TABS}
                   value={generalTab} onSelect={setGeneralTab} />
               )}
-              {panel === "evolution" && (
-                <AgentSettingsTabs
-                  title={headerInfo.title}
-                  tabs={EVOLUTION_TABS}
-                  value={evolutionTab}
-                  onSelect={setEvolutionTab}
-                />
-              )}
 
               <div className="flex min-w-0 items-center gap-2.5">
                 {isHarnessPanel && <HarnessIcon harnessId={panel} size={18} />}
+                {!isHarnessPanel && activeEvolutionPanel && panel !== "general" && (
+                  <HugeiconsIcon
+                    icon={activeEvolutionPanel.icon}
+                    size={18}
+                    className="shrink-0 text-muted-foreground"
+                  />
+                )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h1 className="truncate text-sm font-semibold text-foreground">
@@ -700,12 +702,12 @@ export function AgentSettings({
                   </div>
                 )}
 
-                {panel === "evolution" && evolutionTab === "browser" && <BrowserSettingsPanel />}
-                {panel === "evolution" && evolutionTab === "orchestration" && <OrchestrationSettingsPanel />}
-                {panel === "evolution" && evolutionTab === "skills" && (
-                  <BuiltinSkillsPanel onJumpTab={setEvolutionTab} />
+                {panel === "browser" && <BrowserSettingsPanel />}
+                {panel === "orchestration" && <OrchestrationSettingsPanel />}
+                {panel === "skills" && (
+                  <BuiltinSkillsPanel onJumpTab={setPanel} />
                 )}
-                {panel === "evolution" && evolutionTab === "bot" && (
+                {panel === "bot" && (
                   <BotSettingsPanel />
                 )}
                 {inRemoteTab && (

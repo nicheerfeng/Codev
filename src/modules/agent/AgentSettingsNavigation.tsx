@@ -1,7 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import Infinity01Icon from "@hugeicons/core-free-icons/Infinity01Icon";
+import BotIcon from "@hugeicons/core-free-icons/BotIcon";
+import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
+import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
+import Wifi01Icon from "@hugeicons/core-free-icons/Wifi01Icon";
+import WorkflowSquare01Icon from "@hugeicons/core-free-icons/WorkflowSquare01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type Diagnosis, verdictMeta } from "./AgentSettingsPanels";
 import { HarnessIcon } from "./HarnessIcon";
@@ -13,18 +17,26 @@ export const HARNESS_PANELS = [
   { id: "acp:antigravity", label: "Antigravity" },
 ] as const;
 
-const WORKSPACE_PANELS = [
+export const EVOLUTION_PANELS = [
   { id: "general", label: "通用", icon: Settings01Icon },
-  { id: "evolution", label: "无限进化", icon: Infinity01Icon },
+  { id: "bot", label: "Bot 管家", icon: BotIcon },
+  { id: "orchestration", label: "子代理编排", icon: WorkflowSquare01Icon },
+  { id: "skills", label: "内置技能", icon: SparklesIcon },
+  { id: "browser", label: "浏览器", icon: Globe02Icon },
+  { id: "remote", label: "远程连接", icon: Wifi01Icon },
 ] as const;
+
+export type AgentSettingsPanelId =
+  | (typeof HARNESS_PANELS)[number]["id"]
+  | (typeof EVOLUTION_PANELS)[number]["id"];
 
 export function AgentSettingsNavigation({ panel, diagnoses, remoteEnabled, onSelect }: {
   panel: string;
   diagnoses: Record<string, Diagnosis>;
   remoteEnabled: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: AgentSettingsPanelId) => void;
 }) {
-  const itemProps = (id: string) => ({
+  const itemProps = (id: AgentSettingsPanelId) => ({
     variant: panel === id ? "secondary" as const : "ghost" as const,
     className: cn(
       "w-full justify-start gap-2 px-2.5 text-xs",
@@ -52,12 +64,12 @@ export function AgentSettingsNavigation({ panel, diagnoses, remoteEnabled, onSel
         ))}
       </div>
       <div className="agent-settings-nav-section">
-        <span className="agent-settings-nav-label">工作区</span>
-        {WORKSPACE_PANELS.map(({ id, label, icon }) => (
+        <span className="agent-settings-nav-label">无限进化</span>
+        {EVOLUTION_PANELS.map(({ id, label, icon }) => (
           <Button key={id} size="sm" {...itemProps(id)}>
             <HugeiconsIcon icon={icon} size={15} />
             <span className="flex-1 truncate text-left">{label}</span>
-            {id === "evolution" && remoteEnabled && (
+            {id === "remote" && remoteEnabled && (
               <span title="远程连接已开启" className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
             )}
           </Button>

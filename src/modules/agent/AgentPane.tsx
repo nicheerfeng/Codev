@@ -30,6 +30,7 @@ import { AgentSidebar } from "./AgentSidebar";
 import { AgentTranscript } from "./AgentTranscript";
 import { AgentComposer } from "./AgentComposer";
 import { AgentSettings } from "./AgentSettings";
+import type { AgentSettingsPanelId } from "./AgentSettingsNavigation";
 import { UsageDialog } from "./UsageDialog";
 import {
   focusAgentSession,
@@ -165,8 +166,7 @@ export function AgentPane({
       ),
     ),
   );
-  const [settings, setSettings] = useState<"pi" | "pi-rust" | "evolution" | null>(null);
-  const [settingsEvolutionTab, setSettingsEvolutionTab] = useState<"remote" | "bot">("remote");
+  const [settings, setSettings] = useState<AgentSettingsPanelId | null>(null);
   const [usage, setUsage] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const pendingOpenBotSettings = useBotStore((s) => s.pendingOpenSettings);
@@ -178,8 +178,7 @@ export function AgentPane({
   }, [mobile]);
   useEffect(() => {
     if (mobile || !pendingOpenBotSettings) return;
-    setSettingsEvolutionTab("bot");
-    setSettings("evolution");
+    setSettings("bot");
     consumeOpenBotSettings();
   }, [mobile, pendingOpenBotSettings, consumeOpenBotSettings]);
   useEffect(() => {
@@ -954,10 +953,8 @@ export function AgentPane({
         <AgentSettings
           open
           initialPanel={settings}
-          initialEvolutionTab={settingsEvolutionTab}
           onClose={() => {
             setSettings(null);
-            setSettingsEvolutionTab("remote");
           }}
         />
       )}
