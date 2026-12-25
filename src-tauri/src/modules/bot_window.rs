@@ -1,5 +1,6 @@
 use crate::window_activation::show_main_window;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{
     menu::MenuBuilder, window::Color, Emitter, LogicalSize, Manager, PhysicalPosition,
     WebviewUrl, WebviewWindowBuilder,
@@ -19,6 +20,9 @@ const EXPANDED_LOGICAL_W: f64 = 760.0;
 const EXPANDED_LOGICAL_H: f64 = 620.0;
 const EDGE_MARGIN_LOGICAL: f64 = 24.0;
 const MONITOR_EDGE_PAD_PHYS: i32 = 8;
+/// Brief grace window right after expanding so initial focus transitions on Windows do not
+/// immediately collapse the newly opened workspace.
+const EXPAND_BLUR_GRACE: Duration = Duration::from_millis(350);
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +51,8 @@ fn normalize_orb_mood(mood: &str) -> String {
 struct BotFloatInner {
     orb_box_logical: f64,
     expanded: bool,
+    expanded_at: Option<Instant>,
+    /// User pin preference for the expanded workspace (default false; collapsed orb is always on top).
     always_on_top: bool,
     orb_status: BotOrbStatusPayload,
 }
@@ -56,9 +62,37 @@ impl Default for BotFloatInner {
         Self {
             orb_box_logical: DEFAULT_ORB_BOX_LOGICAL,
             expanded: false,
+            expanded_at: None,
             always_on_top: false,
             orb_status: BotOrbStatusPayload::default(),
         }
+    }
+}
+
+/// Effective OS-level always-on-top flag:
+/// - Collapsed orb: always `true` so the floating orb never gets buried behind the main window.
+/// - Expanded workspace: follows the user's pin toggle (`pinned`, default `false`).
+fn effective_always_on_top(expanded: bool, pinned: bool) -> bool {
+    if expanded {
+        pinned
+    } else {
+        true
+    }
+}
+
+/// Whether losing focus should auto-collapse the expanded workspace back to the floating orb.
+fn should_auto_collapse_on_blur(
+    expanded: bool,
+    pinned: bool,
+    expanded_at: Option<Instant>,
+    now: Instant,
+) -> bool {
+    if !expanded || pinned {
+        return false;
+    }
+    match expanded_at {
+        Some(ts) => now.saturating_duration_since(ts) >= EXPAND_BLUR_GRACE,
+        None => true,
     }
 }
 
@@ -98,7 +132,29 @@ fn set_expanded_flag(app: &tauri::AppHandle, expanded: bool) {
     if let Some(state) = app.try_state::<BotFloatState>() {
         if let Ok(mut guard) = state.inner.lock() {
             guard.expanded = expanded;
+            guard.expanded_at = if expanded { Some(Instant::now()) } else { None };
         }
+    }
+}
+
+fn try_claim_blur_auto_collapse(app: &tauri::AppHandle) -> bool {
+    let Some(state) = app.try_state::<BotFloatState>() else {
+        return false;
+    };
+    let Ok(mut guard) = state.inner.lock() else {
+        return false;
+    };
+    if should_auto_collapse_on_blur(
+        guard.expanded,
+        guard.always_on_top,
+        guard.expanded_at,
+        Instant::now(),
+    ) {
+        guard.expanded = false;
+        guard.expanded_at = None;
+        true
+    } else {
+        false
     }
 }
 
@@ -377,15 +433,17 @@ pub async fn open_bot_float_window(
     if let Some(top) = always_on_top {
         set_always_on_top_flag(&app, top);
     }
-    let is_top = current_always_on_top(&app);
+    let is_pinned = current_always_on_top(&app);
     let should_focus = focus.unwrap_or(false);
 
     if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
-        if !is_expanded(&app) {
-            resize_anchored_bottom_right(&window, box_size, box_size, false, is_top);
+        let expanded = is_expanded(&app);
+        let effective_top = effective_always_on_top(expanded, is_pinned);
+        if !expanded {
+            resize_anchored_bottom_right(&window, box_size, box_size, false, effective_top);
         } else {
             apply_transparent_frameless(&window, true);
-            let _ = apply_always_on_top(&window, is_top);
+            let _ = apply_always_on_top(&window, effective_top);
         }
         show_window_respecting_focus(&window, should_focus);
         emit_visibility(&app, true);
@@ -393,6 +451,7 @@ pub async fn open_bot_float_window(
     }
 
     set_expanded_flag(&app, false);
+    let initial_top = effective_always_on_top(false, is_pinned);
     let window = WebviewWindowBuilder::new(
         &app,
         BOT_WINDOW_LABEL,
@@ -404,7 +463,7 @@ pub async fn open_bot_float_window(
     .decorations(false)
     .transparent(true)
     .shadow(false)
-    .always_on_top(is_top)
+    .always_on_top(initial_top)
     .skip_taskbar(true)
     .focused(should_focus)
     .visible(false)
@@ -437,6 +496,9 @@ pub async fn open_bot_float_window(
                 serde_json::json!({ "x": pos.x, "y": pos.y }),
             );
         }
+        tauri::WindowEvent::Focused(false) if try_claim_blur_auto_collapse(&handle_for_event) => {
+            let _ = handle_for_event.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "collapse");
+        }
         _ => {}
     });
 
@@ -457,7 +519,8 @@ pub async fn open_bot_float_window(
                 let next = !current_always_on_top(&handle_for_menu);
                 set_always_on_top_flag(&handle_for_menu, next);
                 if let Some(w) = handle_for_menu.get_webview_window(BOT_WINDOW_LABEL) {
-                    let _ = apply_always_on_top(&w, next);
+                    let effective_top = effective_always_on_top(is_expanded(&handle_for_menu), next);
+                    let _ = apply_always_on_top(&w, effective_top);
                 }
                 let action = if next { "top_on" } else { "top_off" };
                 let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, action);
@@ -474,7 +537,7 @@ pub async fn open_bot_float_window(
         }
     });
 
-    let _ = apply_always_on_top(&window, is_top);
+    let _ = apply_always_on_top(&window, initial_top);
     show_window_respecting_focus(&window, should_focus);
     emit_visibility(&app, true);
     Ok(())
@@ -487,14 +550,14 @@ pub async fn set_bot_float_orb_size(app: tauri::AppHandle, orb_px: f64) -> Resul
     set_orb_box(&app, clamped);
     if !is_expanded(&app) {
         if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
-            let is_top = current_always_on_top(&app);
-            resize_anchored_bottom_right(&window, clamped, clamped, false, is_top);
+            let effective_top = effective_always_on_top(false, current_always_on_top(&app));
+            resize_anchored_bottom_right(&window, clamped, clamped, false, effective_top);
         }
     }
     Ok(())
 }
 
-/// 设置桌面悬浮窗是否始终置顶。
+/// 设置展开态 Bot 工作台是否始终置顶（收起态悬浮球始终置顶以防丢失）。
 #[tauri::command]
 pub async fn set_bot_float_always_on_top(
     app: tauri::AppHandle,
@@ -503,7 +566,8 @@ pub async fn set_bot_float_always_on_top(
     let changed = current_always_on_top(&app) != always_on_top;
     set_always_on_top_flag(&app, always_on_top);
     if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
-        apply_always_on_top(&window, always_on_top)?;
+        let effective_top = effective_always_on_top(is_expanded(&app), always_on_top);
+        apply_always_on_top(&window, effective_top)?;
     }
     if changed {
         let action = if always_on_top { "top_on" } else { "top_off" };
@@ -603,8 +667,14 @@ pub async fn set_bot_float_expanded(
     if !window.is_visible().unwrap_or(false) {
         let _ = window.show();
     }
-    let is_top = current_always_on_top(&app);
-    resize_anchored_bottom_right(&window, target_w_logical, target_h_logical, expanded, is_top);
+    let effective_top = effective_always_on_top(expanded, current_always_on_top(&app));
+    resize_anchored_bottom_right(
+        &window,
+        target_w_logical,
+        target_h_logical,
+        expanded,
+        effective_top,
+    );
     if expanded {
         let _ = window.show();
         let _ = window.set_focus();
@@ -652,11 +722,51 @@ pub async fn focus_session_in_main_from_bot(
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_orb_box, resolve_saved_position_in_monitors, BotFloatInner};
+    use super::{
+        clamp_orb_box, effective_always_on_top, resolve_saved_position_in_monitors,
+        should_auto_collapse_on_blur, BotFloatInner, EXPAND_BLUR_GRACE,
+    };
+    use std::time::{Duration, Instant};
 
     #[test]
     fn defaults_to_not_always_on_top() {
         assert!(!BotFloatInner::default().always_on_top);
+    }
+
+    #[test]
+    fn keeps_collapsed_orb_topmost_and_expanded_workspace_respecting_pin() {
+        assert!(effective_always_on_top(false, false));
+        assert!(effective_always_on_top(false, true));
+        assert!(!effective_always_on_top(true, false));
+        assert!(effective_always_on_top(true, true));
+    }
+
+    #[test]
+    fn auto_collapses_unpinned_expanded_workspace_on_blur_after_grace_window() {
+        let start = Instant::now();
+        // Collapsed orb never auto-collapses.
+        assert!(!should_auto_collapse_on_blur(false, false, None, start));
+        // Pinned expanded workspace stays open on blur.
+        assert!(!should_auto_collapse_on_blur(
+            true,
+            true,
+            Some(start),
+            start + EXPAND_BLUR_GRACE + Duration::from_millis(50)
+        ));
+        // Within grace window right after expanding -> ignored.
+        assert!(!should_auto_collapse_on_blur(
+            true,
+            false,
+            Some(start),
+            start + Duration::from_millis(100)
+        ));
+        // Past grace window & unpinned -> auto-collapse to floating orb.
+        assert!(should_auto_collapse_on_blur(
+            true,
+            false,
+            Some(start),
+            start + EXPAND_BLUR_GRACE
+        ));
     }
 
     #[test]

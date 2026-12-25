@@ -188,13 +188,16 @@ export function BotFloatApp() {
 
   const toggleExpanded = useCallback(
     (next: boolean) => {
-      setExpanded(next);
-      if (isTauri()) {
-        void setBotFloatExpanded(next, entrySize).catch((err) => {
-          console.error("[bot-float] set_bot_float_expanded failed:", err);
-          setExpanded(!next);
-        });
-      }
+      setExpanded((prev) => {
+        if (prev === next) return prev;
+        if (isTauri()) {
+          void setBotFloatExpanded(next, entrySize).catch((err) => {
+            console.error("[bot-float] set_bot_float_expanded failed:", err);
+            setExpanded(prev);
+          });
+        }
+        return next;
+      });
     },
     [entrySize],
   );
