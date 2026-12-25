@@ -349,6 +349,8 @@ export function AgentSettings({
         return { title: "Bot 管家", subtitle: "全局助手、桌面悬浮球与自动交接" };
       case "orchestration":
         return { title: "子代理编排", subtitle: "多代理协同调度与任务派发" };
+      case "cron":
+        return { title: "定时任务（cron）", subtitle: "系统内置与自定义定时任务管理" };
       case "skills":
         return { title: "内置技能", subtitle: "Codev 内置能力清单与状态总览" };
       case "browser":
@@ -669,28 +671,25 @@ export function AgentSettings({
                 )}
 
                 {panel === "general" && generalTab === "prefs" && (
-                  <div className="space-y-6">
-                    <section className="space-y-4">
-                      <SettingSectionHeader title="项目外观" />
-                      <SettingCard>
-                        <SettingRow
-                          htmlFor="agent-project-color-sync-switch"
-                          title="同步左侧工作区颜色"
-                          description="同名项目复用左侧文件夹配色"
-                          control={
-                            <Switch
-                              id="agent-project-color-sync-switch"
-                              checked={projectColorSyncEnabled}
-                              onCheckedChange={(checked) => {
-                                setAgentProjectColorSyncEnabled(checked);
-                              }}
-                            />
-                          }
-                        />
-                      </SettingCard>
-                    </section>
-                    <CronSettingsCard />
-                  </div>
+                  <section className="space-y-4">
+                    <SettingSectionHeader title="项目外观" />
+                    <SettingCard>
+                      <SettingRow
+                        htmlFor="agent-project-color-sync-switch"
+                        title="同步左侧工作区颜色"
+                        description="同名项目复用左侧文件夹配色"
+                        control={
+                          <Switch
+                            id="agent-project-color-sync-switch"
+                            checked={projectColorSyncEnabled}
+                            onCheckedChange={(checked) => {
+                              setAgentProjectColorSyncEnabled(checked);
+                            }}
+                          />
+                        }
+                      />
+                    </SettingCard>
+                  </section>
                 )}
 
                 {open && voiceOpened && (
@@ -704,6 +703,7 @@ export function AgentSettings({
 
                 {panel === "browser" && <BrowserSettingsPanel />}
                 {panel === "orchestration" && <OrchestrationSettingsPanel />}
+                {panel === "cron" && <CronSettingsCard />}
                 {panel === "skills" && (
                   <BuiltinSkillsPanel onJumpTab={setPanel} />
                 )}

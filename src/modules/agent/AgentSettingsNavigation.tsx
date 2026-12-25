@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import BotIcon from "@hugeicons/core-free-icons/BotIcon";
+import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon";
 import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
@@ -21,6 +22,7 @@ export const EVOLUTION_PANELS = [
   { id: "general", label: "通用", icon: Settings01Icon },
   { id: "bot", label: "Bot 管家", icon: BotIcon },
   { id: "orchestration", label: "子代理编排", icon: WorkflowSquare01Icon },
+  { id: "cron", label: "定时任务（cron）", icon: Clock01Icon },
   { id: "skills", label: "内置技能", icon: SparklesIcon },
   { id: "browser", label: "浏览器", icon: Globe02Icon },
   { id: "remote", label: "远程连接", icon: Wifi01Icon },
