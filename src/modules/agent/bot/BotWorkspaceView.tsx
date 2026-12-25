@@ -263,10 +263,10 @@ export function BotWorkspaceView({
         </Button>
         <div
           className="min-w-0 flex-1 truncate pl-0.5 text-[12.5px] font-medium"
-          title="Bot Home"
+          title={chief?.displayName ?? "总管家"}
           {...(mode === "float-window" ? { "data-tauri-drag-region": "" } : {})}
         >
-          Bot Home
+          {chief?.displayName ?? "总管家"}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {onToggleAlwaysOnTop && (

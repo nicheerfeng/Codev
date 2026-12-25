@@ -17,6 +17,7 @@ export const TAURI_EVENTS = {
   openTarget: "codev:open-target",
   openFile: "codev:open-file",
   botOrbStatus: "codev:bot-orb-status",
+  botOverlayData: "codev:bot-overlay-data",
   botFloatAction: "codev:bot-float-action",
   botFloatMoved: "codev:bot-float-moved",
   botTrayToggle: "codev:bot-tray-toggle",

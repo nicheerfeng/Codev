@@ -74,6 +74,7 @@ export interface BotOrbViewProps {
   mode: "float-window" | "preview";
   mood: BotOrbMood;
   needsYouCount: number;
+  botName?: string;
   alwaysOnTop?: boolean;
   orbSize?: number;
   petSize?: number;
@@ -83,18 +84,20 @@ export interface BotOrbViewProps {
   activePack?: BotAppearancePack;
   appearancePacks?: BotAppearancePack[];
   onOpen: () => void;
+  onOrbHoverChange?: (hovered: boolean) => void;
   title?: string;
 }
 
 /**
  * Zero-dependency Bot Orb view shared by the standalone `bot.html` float window
- * and the main window settings preview. In `float-window` mode, opening uses
- * double-click (380ms) or keyboard Enter/Space, matching the tooltip contract.
+ * and the main window settings preview. In `float-window` mode, native HTML
+ * `title` is omitted so hover hints render in the dedicated `bot-overlay` window.
  */
 export function BotOrbView({
   mode,
   mood,
   needsYouCount,
+  botName,
   alwaysOnTop = true,
   orbSize = 30,
   petSize = 44,
@@ -104,6 +107,7 @@ export function BotOrbView({
   activePack: activePackProp,
   appearancePacks = [],
   onOpen,
+  onOrbHoverChange,
   title,
 }: BotOrbViewProps) {
   const dragRef = useRef<{
@@ -146,18 +150,20 @@ export function BotOrbView({
       ? (Math.atan2(parallax.y, parallax.x) * 180) / Math.PI
       : undefined;
 
+  const displayName = botName?.trim() || "总管家";
   const label =
     title ??
     (needsYouCount > 0
-      ? `Bot 管家（${needsYouCount} 项待拍板）`
+      ? `${displayName} · ${needsYouCount} 项待拍板`
       : mood === "working"
-        ? "Bot 管家（运行中）"
-        : "Bot 管家");
+        ? `${displayName} · 运行中`
+        : displayName);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
     setPressed(true);
     if (mode === "preview") return;
+    onOrbHoverChange?.(false);
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -229,6 +235,7 @@ export function BotOrbView({
       event.preventDefault();
       event.stopPropagation();
       lastTapAtRef.current = 0;
+      onOrbHoverChange?.(false);
       if (isTauri()) {
         void popupBotOrbMenu(false, alwaysOnTop).catch(() => {});
       }
@@ -249,11 +256,7 @@ export function BotOrbView({
       data-bot-appearance={activePack ? activePack.kind : appearanceId}
       data-no-drag
       aria-label={label}
-      title={
-        mode === "float-window"
-          ? `${label}\n双击打开 · 按住拖动 · 右键菜单`
-          : `${label}\n双击或点击预览`
-      }
+      title={mode === "preview" ? `${label}\n双击或点击预览` : undefined}
       className={`${
         isFrameless
           ? "bot-pet-btn"
@@ -270,11 +273,15 @@ export function BotOrbView({
         dragRef.current = null;
       }}
       onKeyDown={handleKeyDown}
-      onPointerEnter={() => setHovered(true)}
+      onPointerEnter={() => {
+        setHovered(true);
+        onOrbHoverChange?.(true);
+      }}
       onPointerLeave={() => {
         setPressed(false);
         setHovered(false);
         setParallax({ x: 0, y: 0 });
+        onOrbHoverChange?.(false);
       }}
       onContextMenu={handleContextMenu}
       onClick={(event) => {

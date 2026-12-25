@@ -1,5 +1,6 @@
 import ReactDOM from "react-dom/client";
 import { BotFloatApp } from "./BotFloatApp";
+import { BotOverlayApp } from "./BotOverlayApp";
 
 document.documentElement.dataset.chrome = "borderless";
 document.documentElement.dataset.botFloat = "true";
@@ -10,6 +11,8 @@ window.addEventListener("contextmenu", (event) => {
   event.preventDefault();
 });
 
+const isOverlay = new URLSearchParams(window.location.search).get("mode") === "overlay";
+
 ReactDOM.createRoot(document.getElementById("bot-root") as HTMLElement).render(
-  <BotFloatApp />,
+  isOverlay ? <BotOverlayApp /> : <BotFloatApp />,
 );

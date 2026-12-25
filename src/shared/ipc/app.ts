@@ -151,9 +151,19 @@ export interface BotOrbStatusPayload {
   mood: "idle" | "working" | "alert";
   needsYouCount: number;
   unreadCount?: number;
+  chiefName?: string | null;
   previewId?: string | null;
   previewTitle?: string | null;
   previewText?: string | null;
+}
+
+export interface BotOverlayPayload {
+  kind: "hover" | "toast";
+  title: string;
+  text: string;
+  mood: "idle" | "working" | "alert";
+  statusText?: string | null;
+  placedBelow: boolean;
 }
 
 export function syncBotOrbStatus(
@@ -161,6 +171,7 @@ export function syncBotOrbStatus(
   needsYouCount: number,
   preview?: {
     unreadCount?: number;
+    chiefName?: string | null;
     previewId?: string | null;
     previewTitle?: string | null;
     previewText?: string | null;
@@ -170,14 +181,39 @@ export function syncBotOrbStatus(
     mood,
     needsYouCount,
     unreadCount: preview?.unreadCount,
+    chiefName: preview?.chiefName,
     previewId: preview?.previewId,
     previewTitle: preview?.previewTitle,
     previewText: preview?.previewText,
   });
 }
 
-export function setBotFloatToastVisible(visible: boolean): Promise<void> {
-  return invokeIpc<void>("set_bot_float_toast_visible", { visible });
+export function showBotOverlay(payload: {
+  kind: "hover" | "toast";
+  title: string;
+  text: string;
+  mood: "idle" | "working" | "alert";
+  statusText?: string | null;
+}): Promise<void> {
+  return invokeIpc<void>("show_bot_overlay", {
+    kind: payload.kind,
+    title: payload.title,
+    text: payload.text,
+    mood: payload.mood,
+    statusText: payload.statusText ?? null,
+  });
+}
+
+export function hideBotOverlay(): Promise<void> {
+  return invokeIpc<void>("hide_bot_overlay");
+}
+
+export function getBotOverlayData(): Promise<BotOverlayPayload | null> {
+  return invokeIpc<BotOverlayPayload | null>("get_bot_overlay_data");
+}
+
+export function openBotFromOverlay(): Promise<void> {
+  return invokeIpc<void>("open_bot_from_overlay");
 }
 
 export function getBotOrbStatus(): Promise<BotOrbStatusPayload> {

@@ -33,7 +33,7 @@ import {
   LIVING_SPRITE_PALETTES,
 } from "./appearance";
 import { BotOrb } from "./BotOrb";
-import { useBotStore } from "./store";
+import { CHIEF_BOT_ID, useBotStore } from "./store";
 import type { BotOrbMood } from "./types";
 
 const PREVIEW_MOODS: ReadonlyArray<readonly [BotOrbMood, string]> = [
@@ -53,6 +53,7 @@ type PromptKey =
 
 export function BotSettingsPanel() {
   const botConfig = useBotStore((s) => s.botConfig);
+  const chiefName = useBotStore((s) => s.bots[CHIEF_BOT_ID]?.displayName);
   const appearancePacks = useBotStore((s) => s.appearancePacks);
   const refreshAppearancePacks = useBotStore((s) => s.refreshAppearancePacks);
   const updateBotConfig = useBotStore((s) => s.updateBotConfig);
@@ -478,6 +479,7 @@ export function BotSettingsPanel() {
                   mode="preview"
                   mood={previewMood}
                   needsYouCount={previewMood === "alert" ? 1 : 0}
+                  botName={chiefName}
                   orbSize={botConfig.orbSize}
                   petSize={botConfig.petSize}
                   idleOpacity={botConfig.idleOpacity}

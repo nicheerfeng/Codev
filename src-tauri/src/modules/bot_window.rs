@@ -7,17 +7,20 @@ use tauri::{
 };
 
 const BOT_WINDOW_LABEL: &str = "bot-float";
+const BOT_OVERLAY_LABEL: &str = "bot-overlay";
 const BOT_VISIBILITY_EVENT: &str = "codev:bot-float-visibility";
 const BOT_ACTION_EVENT: &str = "codev:bot-float-action";
 const BOT_MOVED_EVENT: &str = "codev:bot-float-moved";
 const BOT_ORB_STATUS_EVENT: &str = "codev:bot-orb-status";
+const BOT_OVERLAY_DATA_EVENT: &str = "codev:bot-overlay-data";
 const BOT_OPEN_FILE_EVENT: &str = "codev:bot-open-file";
 const BOT_JUMP_SESSION_EVENT: &str = "codev:bot-jump-session";
 const OPEN_BOT_SETTINGS_EVENT: &str = "codev:open-bot-settings";
 
 const DEFAULT_ORB_BOX_LOGICAL: f64 = 54.0;
-const TOAST_STAGE_LOGICAL_W: f64 = 256.0;
-const TOAST_STAGE_EXTRA_H: f64 = 74.0;
+const OVERLAY_LOGICAL_W: f64 = 252.0;
+const OVERLAY_LOGICAL_H: f64 = 84.0;
+const OVERLAY_GAP_LOGICAL: f64 = 6.0;
 const EXPANDED_LOGICAL_W: f64 = 760.0;
 const EXPANDED_LOGICAL_H: f64 = 620.0;
 const EDGE_MARGIN_LOGICAL: f64 = 24.0;
@@ -33,6 +36,8 @@ pub struct BotOrbStatusPayload {
     pub needs_you_count: u32,
     pub unread_count: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub chief_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_title: Option<String>,
@@ -46,11 +51,24 @@ impl Default for BotOrbStatusPayload {
             mood: "idle".to_string(),
             needs_you_count: 0,
             unread_count: 0,
+            chief_name: None,
             preview_id: None,
             preview_title: None,
             preview_text: None,
         }
     }
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotOverlayPayload {
+    pub kind: String,
+    pub title: String,
+    pub text: String,
+    pub mood: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_text: Option<String>,
+    pub placed_below: bool,
 }
 
 fn normalize_orb_mood(mood: &str) -> String {
@@ -64,11 +82,11 @@ fn normalize_orb_mood(mood: &str) -> String {
 struct BotFloatInner {
     orb_box_logical: f64,
     expanded: bool,
-    toast_visible: bool,
     expanded_at: Option<Instant>,
     /// User pin preference for the expanded workspace (default false; collapsed orb is always on top).
     always_on_top: bool,
     orb_status: BotOrbStatusPayload,
+    overlay: Option<BotOverlayPayload>,
 }
 
 impl Default for BotFloatInner {
@@ -76,10 +94,10 @@ impl Default for BotFloatInner {
         Self {
             orb_box_logical: DEFAULT_ORB_BOX_LOGICAL,
             expanded: false,
-            toast_visible: false,
             expanded_at: None,
             always_on_top: false,
             orb_status: BotOrbStatusPayload::default(),
+            overlay: None,
         }
     }
 }
@@ -148,32 +166,56 @@ fn set_expanded_flag(app: &tauri::AppHandle, expanded: bool) {
         if let Ok(mut guard) = state.inner.lock() {
             guard.expanded = expanded;
             guard.expanded_at = if expanded { Some(Instant::now()) } else { None };
-            if expanded {
-                guard.toast_visible = false;
-            }
         }
     }
 }
 
-fn is_toast_visible(app: &tauri::AppHandle) -> bool {
-    app.try_state::<BotFloatState>()
-        .and_then(|s| s.inner.lock().ok().map(|v| v.toast_visible))
-        .unwrap_or(false)
+fn compute_overlay_position(
+    orb_pos: (i32, i32),
+    orb_size: (i32, i32),
+    overlay_size: (i32, i32),
+    monitor_work: (i32, i32, i32, i32),
+    gap_phys: i32,
+) -> (i32, i32, bool) {
+    let (ox, oy) = orb_pos;
+    let (ow, oh) = orb_size;
+    let (lw, lh) = overlay_size;
+    let (mx, my, mw, mh) = monitor_work;
+    let min_x = mx + MONITOR_EDGE_PAD_PHYS;
+    let max_x = (mx + mw - lw - MONITOR_EDGE_PAD_PHYS).max(min_x);
+    let min_y = my + MONITOR_EDGE_PAD_PHYS;
+    let max_y = (my + mh - lh - MONITOR_EDGE_PAD_PHYS).max(min_y);
+
+    // Align right edge with the orb's right edge, clamped inside work area.
+    let x = (ox + ow - lw).clamp(min_x, max_x);
+    let above_y = oy - lh - gap_phys;
+    if above_y >= min_y {
+        (x, above_y, false)
+    } else {
+        let below_y = (oy + oh + gap_phys).clamp(min_y, max_y);
+        (x, below_y, true)
+    }
 }
 
-fn set_toast_visible_flag(app: &tauri::AppHandle, visible: bool) {
+fn hide_overlay_internal(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<BotFloatState>() {
         if let Ok(mut guard) = state.inner.lock() {
-            guard.toast_visible = visible;
+            guard.overlay = None;
         }
+    }
+    if let Some(overlay) = app.get_webview_window(BOT_OVERLAY_LABEL) {
+        let _ = overlay.hide();
     }
 }
 
-fn collapsed_stage_size(orb_box: f64, toast_visible: bool) -> (f64, f64) {
-    if toast_visible {
-        (TOAST_STAGE_LOGICAL_W.max(orb_box), orb_box + TOAST_STAGE_EXTRA_H)
-    } else {
-        (orb_box, orb_box)
+fn close_overlay_internal(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<BotFloatState>() {
+        if let Ok(mut guard) = state.inner.lock() {
+            guard.overlay = None;
+        }
+    }
+    if let Some(overlay) = app.get_webview_window(BOT_OVERLAY_LABEL) {
+        let _ = overlay.close();
     }
 }
 
@@ -527,9 +569,11 @@ pub async fn open_bot_float_window(
     window.on_window_event(move |event| match event {
         tauri::WindowEvent::Destroyed => {
             set_expanded_flag(&handle_for_event, false);
+            close_overlay_internal(&handle_for_event);
             emit_visibility(&handle_for_event, false);
         }
         tauri::WindowEvent::Moved(pos) if !is_expanded(&handle_for_event) => {
+            hide_overlay_internal(&handle_for_event);
             let _ = handle_for_event.emit_to(
                 "main",
                 BOT_MOVED_EVENT,
@@ -591,28 +635,126 @@ pub async fn set_bot_float_orb_size(app: tauri::AppHandle, orb_px: f64) -> Resul
     if !is_expanded(&app) {
         if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
             let effective_top = effective_always_on_top(false, current_always_on_top(&app));
-            let (w, h) = collapsed_stage_size(clamped, is_toast_visible(&app));
-            resize_anchored_bottom_right(&window, w, h, false, effective_top);
+            resize_anchored_bottom_right(&window, clamped, clamped, false, effective_top);
         }
     }
     Ok(())
 }
 
-/// 在收起态临时展开/收起消息气泡空间（锚定右下角，保证悬浮球位置不动）。
+/// 在桌宠正上方显示独立轻量浮层窗（承载 hover 提示或消息气泡），桌宠主窗本身绝不 resize。
 #[tauri::command]
-pub async fn set_bot_float_toast_visible(
+pub async fn show_bot_overlay(
     app: tauri::AppHandle,
-    visible: bool,
+    kind: String,
+    title: String,
+    text: String,
+    mood: String,
+    status_text: Option<String>,
 ) -> Result<(), String> {
-    set_toast_visible_flag(&app, visible);
     if is_expanded(&app) {
+        hide_overlay_internal(&app);
         return Ok(());
     }
-    if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
-        let effective_top = effective_always_on_top(false, current_always_on_top(&app));
-        let (w, h) = collapsed_stage_size(current_orb_box(&app), visible);
-        resize_anchored_bottom_right(&window, w, h, false, effective_top);
+    let Some(orb_win) = app.get_webview_window(BOT_WINDOW_LABEL) else {
+        hide_overlay_internal(&app);
+        return Ok(());
+    };
+    let scale = orb_win.scale_factor().unwrap_or(1.0);
+    let orb_pos = orb_win.outer_position().unwrap_or(PhysicalPosition::new(0, 0));
+    let orb_size = orb_win.outer_size().unwrap_or(tauri::PhysicalSize::new(
+        (current_orb_box(&app) * scale).round() as u32,
+        (current_orb_box(&app) * scale).round() as u32,
+    ));
+    let work = orb_win
+        .current_monitor()
+        .or_else(|_| orb_win.primary_monitor())
+        .ok()
+        .flatten()
+        .map(|m| {
+            let w = m.work_area();
+            (w.position.x, w.position.y, w.size.width as i32, w.size.height as i32)
+        })
+        .unwrap_or((0, 0, 1920, 1040));
+
+    let overlay_w_phys = (OVERLAY_LOGICAL_W * scale).round() as i32;
+    let overlay_h_phys = (OVERLAY_LOGICAL_H * scale).round() as i32;
+    let gap_phys = (OVERLAY_GAP_LOGICAL * scale).round() as i32;
+    let (ox, oy, placed_below) = compute_overlay_position(
+        (orb_pos.x, orb_pos.y),
+        (orb_size.width as i32, orb_size.height as i32),
+        (overlay_w_phys, overlay_h_phys),
+        work,
+        gap_phys,
+    );
+
+    let overlay = match app.get_webview_window(BOT_OVERLAY_LABEL) {
+        Some(win) => win,
+        None => {
+            let win = WebviewWindowBuilder::new(
+                &app,
+                BOT_OVERLAY_LABEL,
+                WebviewUrl::App("bot.html?mode=overlay".into()),
+            )
+            .title("Codev Bot Overlay")
+            .inner_size(OVERLAY_LOGICAL_W, OVERLAY_LOGICAL_H)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .build()
+            .map_err(|e| e.to_string())?;
+            apply_transparent_frameless(&win, false);
+            win
+        }
+    };
+
+    let normalized_kind = if kind == "toast" { "toast" } else { "hover" }.to_string();
+    let click_through = normalized_kind == "hover";
+    let _ = overlay.set_ignore_cursor_events(click_through);
+    let _ = overlay.set_position(PhysicalPosition::new(ox, oy));
+    let _ = apply_always_on_top(&overlay, true);
+
+    let payload = BotOverlayPayload {
+        kind: normalized_kind,
+        title,
+        text,
+        mood: normalize_orb_mood(&mood),
+        status_text,
+        placed_below,
+    };
+    if let Some(state) = app.try_state::<BotFloatState>() {
+        if let Ok(mut guard) = state.inner.lock() {
+            guard.overlay = Some(payload.clone());
+        }
     }
+    let _ = app.emit_to(BOT_OVERLAY_LABEL, BOT_OVERLAY_DATA_EVENT, payload);
+    show_window_respecting_focus(&overlay, false);
+    Ok(())
+}
+
+/// 隐藏独立轻量浮层窗（保留窗口实例避免下次冷启动闪烁）。
+#[tauri::command]
+pub async fn hide_bot_overlay(app: tauri::AppHandle) -> Result<(), String> {
+    hide_overlay_internal(&app);
+    Ok(())
+}
+
+/// 读取当前浮层内容，供 `bot-overlay` 首次挂载时初始化。
+#[tauri::command]
+pub fn get_bot_overlay_data(app: tauri::AppHandle) -> Option<BotOverlayPayload> {
+    app.try_state::<BotFloatState>()
+        .and_then(|s| s.inner.lock().ok().and_then(|v| v.overlay.clone()))
+}
+
+/// 从消息气泡浮层点击展开 Bot 工作台。
+#[tauri::command]
+pub async fn open_bot_from_overlay(app: tauri::AppHandle) -> Result<(), String> {
+    hide_overlay_internal(&app);
+    let _ = app.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "expand");
     Ok(())
 }
 
@@ -643,6 +785,7 @@ pub async fn sync_bot_orb_status(
     mood: String,
     needs_you_count: u32,
     unread_count: Option<u32>,
+    chief_name: Option<String>,
     preview_id: Option<String>,
     preview_title: Option<String>,
     preview_text: Option<String>,
@@ -651,6 +794,9 @@ pub async fn sync_bot_orb_status(
         mood: normalize_orb_mood(&mood),
         needs_you_count,
         unread_count: unread_count.unwrap_or(needs_you_count),
+        chief_name: chief_name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
         preview_id,
         preview_title,
         preview_text,
@@ -718,6 +864,9 @@ pub async fn set_bot_float_expanded(
     expanded: bool,
     orb_px: Option<f64>,
 ) -> Result<(), String> {
+    if expanded {
+        hide_overlay_internal(&app);
+    }
     if let Some(px) = orb_px {
         set_orb_box(&app, clamp_orb_box(px));
     }
@@ -752,6 +901,7 @@ pub async fn set_bot_float_expanded(
 #[tauri::command]
 pub async fn close_bot_float_window(app: tauri::AppHandle) -> Result<(), String> {
     set_expanded_flag(&app, false);
+    close_overlay_internal(&app);
     if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
         window.close().map_err(|e| e.to_string())?;
     }
@@ -790,10 +940,31 @@ pub async fn focus_session_in_main_from_bot(
 #[cfg(test)]
 mod tests {
     use super::{
-        clamp_orb_box, effective_always_on_top, resolve_saved_position_in_monitors,
-        should_auto_collapse_on_blur, BotFloatInner, EXPAND_BLUR_GRACE,
+        clamp_orb_box, compute_overlay_position, effective_always_on_top,
+        resolve_saved_position_in_monitors, should_auto_collapse_on_blur, BotFloatInner,
+        EXPAND_BLUR_GRACE,
     };
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn places_overlay_above_orb_and_flips_below_near_top_edge() {
+        let work = (0, 0, 1920, 1040);
+        // Normal bottom-right orb -> overlay right-aligned above orb.
+        assert_eq!(
+            compute_overlay_position((1800, 900), (64, 64), (252, 84), work, 6),
+            (1612, 810, false)
+        );
+        // Orb near top edge -> overlay flips below orb.
+        assert_eq!(
+            compute_overlay_position((1800, 20), (64, 64), (252, 84), work, 6),
+            (1612, 90, true)
+        );
+        // Orb near left edge -> overlay clamps inside left margin.
+        assert_eq!(
+            compute_overlay_position((10, 500), (64, 64), (252, 84), work, 6),
+            (8, 410, false)
+        );
+    }
 
     #[test]
     fn defaults_to_not_always_on_top() {

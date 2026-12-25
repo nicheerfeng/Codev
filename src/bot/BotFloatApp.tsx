@@ -21,14 +21,18 @@ import {
   botAppearancesList,
   closeBotFloatWindow,
   getBotOrbStatus,
+  hideBotOverlay,
   isTauri,
   setBotFloatAlwaysOnTop,
   setBotFloatExpanded,
   setBotFloatOrbSize,
-  setBotFloatToastVisible,
+  showBotOverlay,
   type BotAppearancePack,
-  type BotOrbStatusPayload, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
-import { FloatOrb, type FloatOrbToast } from "./FloatOrb";
+  type BotOrbStatusPayload,
+  listenTauriEvent,
+  TAURI_EVENTS,
+} from "@/shared/ipc";
+import { FloatOrb } from "./FloatOrb";
 
 const THEME_STORAGE_KEY = STORAGE_KEYS.themeFastMode;
 
@@ -107,63 +111,119 @@ class BotFloatErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryS
   }
 }
 
+const HOVER_TOOLTIP_DELAY_MS = 280;
+
 export function BotFloatApp() {
   const [expanded, setExpanded] = useState(false);
   const [ui, setUi] = useState<BotOrbUiConfig>(() => readBotOrbUiConfig());
   const [status, setStatus] = useState<BotOrbStatusPayload>({ mood: "idle", needsYouCount: 0 });
   const [packs, setPacks] = useState<BotAppearancePack[]>([]);
-  const [activeToast, setActiveToast] = useState<FloatOrbToast | null>(null);
   const lastPreviewIdRef = useRef<string | null>(null);
+  const toastActiveRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
 
-  const dismissToast = useCallback(() => {
+  const chiefName = status.chiefName?.trim() || "总管家";
+  const badgeCount = Math.max(status.needsYouCount, status.unreadCount ?? 0);
+
+  const clearTimersAndOverlay = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
-    setActiveToast(null);
+    toastActiveRef.current = false;
     if (isTauri()) {
-      void setBotFloatToastVisible(false).catch(() => {});
+      void hideBotOverlay().catch(() => {});
     }
   }, []);
 
+  const handleOrbHoverChange = useCallback(
+    (hovered: boolean) => {
+      if (!hovered) {
+        if (hoverTimerRef.current !== null) {
+          window.clearTimeout(hoverTimerRef.current);
+          hoverTimerRef.current = null;
+        }
+        if (!toastActiveRef.current && isTauri()) {
+          void hideBotOverlay().catch(() => {});
+        }
+        return;
+      }
+      if (expanded || toastActiveRef.current || hoverTimerRef.current !== null) return;
+      hoverTimerRef.current = window.setTimeout(() => {
+        hoverTimerRef.current = null;
+        if (toastActiveRef.current || !isTauri()) return;
+        const statusText =
+          badgeCount > 0
+            ? ` · ${badgeCount} 项待拍板`
+            : status.mood === "working"
+              ? " · 运行中"
+              : null;
+        void showBotOverlay({
+          kind: "hover",
+          title: chiefName,
+          text: "双击打开 · 按住拖动 · 右键菜单",
+          mood: status.mood,
+          statusText,
+        }).catch(() => {});
+      }, HOVER_TOOLTIP_DELAY_MS);
+    },
+    [expanded, badgeCount, chiefName, status.mood],
+  );
+
   useEffect(() => {
     if (expanded) {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = null;
-      }
-      setActiveToast(null);
+      clearTimersAndOverlay();
       return;
     }
     const pid = status.previewId?.trim();
     const ptext = status.previewText?.trim();
     if (!pid || !ptext || pid === lastPreviewIdRef.current) return;
     lastPreviewIdRef.current = pid;
-    setActiveToast({
-      id: pid,
-      title: status.previewTitle?.trim() || "Bot 管家",
-      text: ptext,
-    });
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    toastActiveRef.current = true;
     if (isTauri()) {
-      void setBotFloatToastVisible(true).catch(() => {});
+      void showBotOverlay({
+        kind: "toast",
+        title: status.previewTitle?.trim() || chiefName,
+        text: ptext,
+        mood: status.mood,
+      }).catch(() => {});
     }
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       toastTimerRef.current = null;
-      setActiveToast(null);
+      toastActiveRef.current = false;
       if (isTauri()) {
-        void setBotFloatToastVisible(false).catch(() => {});
+        void hideBotOverlay().catch(() => {});
       }
     }, 6000);
-  }, [expanded, status.previewId, status.previewTitle, status.previewText]);
+  }, [
+    expanded,
+    clearTimersAndOverlay,
+    status.previewId,
+    status.previewTitle,
+    status.previewText,
+    status.mood,
+    chiefName,
+  ]);
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
       }
     };
   }, []);
@@ -295,11 +355,11 @@ export function BotFloatApp() {
   }, [toggleExpanded, updateUi]);
 
   if (!expanded) {
-    const badgeCount = Math.max(status.needsYouCount, status.unreadCount ?? 0);
     return (
       <FloatOrb
         mood={status.mood}
         needsYouCount={badgeCount}
+        botName={chiefName}
         alwaysOnTop={ui.alwaysOnTop}
         orbSize={ui.orbSize}
         petSize={ui.petSize}
@@ -307,10 +367,9 @@ export function BotFloatApp() {
         appearanceId={ui.appearanceId}
         spritePalette={ui.spritePalette}
         activePack={activePack}
-        toast={activeToast}
-        onDismissToast={dismissToast}
+        onOrbHoverChange={handleOrbHoverChange}
         onOpen={() => {
-          dismissToast();
+          clearTimersAndOverlay();
           toggleExpanded(true);
         }}
       />

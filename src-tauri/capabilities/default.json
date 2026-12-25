@@ -5,7 +5,8 @@
   "webviews": [
     "main",
     "settings",
-    "bot-float"
+    "bot-float",
+    "bot-overlay"
   ],
   "permissions": [
     "core:default",

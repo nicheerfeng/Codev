@@ -9,6 +9,7 @@ import {
 import { useAgentStore } from "../store";
 import { effectiveEntrySize } from "./appearance";
 import {
+  CHIEF_BOT_ID,
   computeBotMood,
   countNeedsYou,
   subscribeBotStorageSync,
@@ -41,6 +42,7 @@ export function useDesktopBotFloatLifecycle({
   const sessions = useAgentStore((s) => s.sessions);
   const views = useAgentStore((s) => s.views);
 
+  const chiefName = bots[CHIEF_BOT_ID]?.displayName?.trim() || "总管家";
   const needsYouCount = useMemo(() => countNeedsYou(inbox), [inbox]);
   const mood = useMemo(
     () => computeBotMood(Object.values(bots), sessions, views, inbox),
@@ -55,7 +57,7 @@ export function useDesktopBotFloatLifecycle({
       if (!best || item.createdAt > best.at) {
         best = {
           id: `inbox:${item.id}`,
-          title: item.botName || "Bot 管家",
+          title: item.botName || chiefName,
           text: item.title || item.summary,
           at: item.createdAt,
         };
@@ -82,7 +84,7 @@ export function useDesktopBotFloatLifecycle({
       }
     }
     return best;
-  }, [bots, inbox, views]);
+  }, [bots, inbox, views, chiefName]);
 
   const initialPreviewBaselineRef = useRef<string | null | undefined>(undefined);
   const unreadPreviewIdsRef = useRef<Set<string>>(new Set());
@@ -120,6 +122,8 @@ export function useDesktopBotFloatLifecycle({
   moodRef.current = mood;
   const needsYouRef = useRef(needsYouCount);
   needsYouRef.current = needsYouCount;
+  const chiefNameRef = useRef(chiefName);
+  chiefNameRef.current = chiefName;
   const onOpenFileRef = useRef(onOpenFile);
   onOpenFileRef.current = onOpenFile;
   const onFocusAgentDockRef = useRef(onFocusAgentDock);
@@ -148,7 +152,11 @@ export function useDesktopBotFloatLifecycle({
         y: floatPosRef.current?.y,
         focus: false,
       })
-        .then(() => syncBotOrbStatus(moodRef.current, needsYouRef.current))
+        .then(() =>
+          syncBotOrbStatus(moodRef.current, needsYouRef.current, {
+            chiefName: chiefNameRef.current,
+          }),
+        )
         .catch(() => {});
     } else {
       void closeBotFloatWindow().catch(() => {});
@@ -159,6 +167,7 @@ export function useDesktopBotFloatLifecycle({
     if (!isTauri() || !hydrated || !botConfig.enabled || !botConfig.orbVisible) return;
     void syncBotOrbStatus(mood, needsYouCount, {
       unreadCount,
+      chiefName,
       previewId: activePreview?.id ?? null,
       previewTitle: activePreview?.title ?? null,
       previewText: activePreview?.text ?? null,
@@ -170,6 +179,7 @@ export function useDesktopBotFloatLifecycle({
     mood,
     needsYouCount,
     unreadCount,
+    chiefName,
     activePreview,
   ]);
 
