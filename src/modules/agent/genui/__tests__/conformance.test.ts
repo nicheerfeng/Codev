@@ -27,7 +27,8 @@ type Dict = Record<string, unknown>;
 type Call = { description?: string; params: { properties?: Dict } };
 
 const FIXTURES_DIR = path.join(__dirname, "fixtures/1.0");
-const read = (...p: string[]) => fs.readFileSync(path.join(FIXTURES_DIR, ...p), "utf8");
+const read = (...p: string[]) =>
+  fs.readFileSync(path.join(FIXTURES_DIR, ...p), "utf8").replace(/\r\n/g, "\n");
 const dirs = (...p: string[]) =>
   fs
     .readdirSync(path.join(FIXTURES_DIR, ...p), { withFileTypes: true })
