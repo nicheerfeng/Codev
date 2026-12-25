@@ -376,3 +376,83 @@ fn strips_trailing_model_id_from_antigravity_display_names() {
     assert_eq!(text(view.model.as_ref().unwrap(), "name"), "Gemini 4 Hydrogen");
     assert_eq!(text(view.model.as_ref().unwrap(), "provider"), "魔方-gemini");
 }
+
+#[test]
+fn destructive_commands_block_auto_allow_and_never_escalate_to_allow_always() {
+    let allow_all = HostToolsPolicy {
+        permission: "allow_all".into(),
+        read: "allow".into(),
+        write: "allow".into(),
+        allow_outside_workspace: false,
+    };
+    let destructive = json!({
+        "toolCall": {
+            "title": "Run shell",
+            "rawInput": { "command": "git push --force origin main" }
+        },
+        "options": [
+            { "optionId": "once", "kind": "allow_once", "name": "Allow once" },
+            { "optionId": "reject", "kind": "reject_once", "name": "Reject" }
+        ]
+    });
+    assert!(super::protocol::is_destructive_command("rm -rf /tmp/foo"));
+    assert!(super::protocol::is_destructive_command("git reset --hard HEAD~1"));
+    assert!(super::protocol::is_destructive_command("git branch -D feat"));
+    assert!(!super::protocol::is_destructive_command("git status"));
+    assert_eq!(resolve_permission_auto_reply(&allow_all, &destructive), None);
+
+    // Must NOT auto-select `allow_always` when `allow_once` is missing.
+    let always_only = json!({
+        "toolCall": { "title": "Read file", "kind": "read" },
+        "options": [
+            { "optionId": "always", "kind": "allow_always", "name": "Always allow" },
+            { "optionId": "reject", "kind": "reject_once", "name": "Reject" }
+        ]
+    });
+    assert_eq!(resolve_permission_auto_reply(&allow_all, &always_only), None);
+}
+
+#[test]
+fn settle_unfinished_turn_messages_clears_streaming_and_fails_running_tools() {
+    let mut view = SessionView::new(SessionBinding {
+        id: "s-settle".into(),
+        workspace_id: "w1".into(),
+        harness_id: "pi".into(),
+        native_session_id: None,
+        native_session_path: None,
+        title: "t".into(),
+        title_is_placeholder: false,
+        pinned: false,
+        archived: false,
+        read_only: false,
+        imported: false,
+        temporary: false,
+        updated_at: 1,
+        preferences: SessionPreferences::default(),
+        subagent: None,
+    });
+    view.messages.push(Message {
+        id: "m1".into(),
+        kind: "message".into(),
+        role: "assistant".into(),
+        text: "partial".into(),
+        status: "streaming".into(),
+        streaming: true,
+        ..Message::default()
+    });
+    view.messages.push(Message {
+        id: "t1".into(),
+        kind: "toolCall".into(),
+        role: "tool".into(),
+        status: "in_progress".into(),
+        streaming: true,
+        ..Message::default()
+    });
+    settle_unfinished_turn_messages(&mut view, true);
+    assert!(!view.messages[0].streaming);
+    assert_eq!(view.messages[0].status, "error");
+    assert!(!view.messages[1].streaming);
+    assert_eq!(view.messages[1].status, "error");
+    assert!(view.messages[1].is_error);
+    assert!(!view.messages[1].text.is_empty());
+}

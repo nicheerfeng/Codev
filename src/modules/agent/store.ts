@@ -36,6 +36,10 @@ import {
 } from "./store/reminders";
 import type { AgentNoticeLevel, AgentState, Draft } from "./store/types";
 import {
+  guardUnexpectedMessageVanish,
+  setSessionResyncHandler,
+} from "./store/vanishGuard";
+import {
   canAcceptViewportSlot,
   MAX_AGENT_VIEWPORTS,
   MAX_WARM_BG_VIEWS,
@@ -48,10 +52,12 @@ import {
 export {
   canAcceptViewportSlot,
   flushPendingDraftSave,
+  guardUnexpectedMessageVanish,
   MAX_AGENT_VIEWPORTS,
   MAX_WARM_BG_VIEWS,
   mergeView,
   notifyAgent,
+  setSessionResyncHandler,
   shareMessage,
   syncSummaryIntoView,
   toSessionSummary,
@@ -249,13 +255,18 @@ export async function withInflightPrompt<T>(
 function establish(options: ConnectionOptions, mobile: boolean) {
   useAgentStore.setState({ mobile, error: "" });
   stopReady?.();
+  setSessionResyncHandler((sessionId) => {
+    const state = useAgentStore.getState();
+    if (state.selected === sessionId || state.slots.includes(sessionId)) {
+      void openSession(sessionId).catch(state.report);
+    }
+  });
   let initialReady = true;
   stopReady = agentClient.onReady(() => {
     const state = useAgentStore.getState();
     if (state.selected) void openSession(state.selected).catch(state.report);
     for (const id of new Set(state.slots)) {
-      if (!id || id === state.selected || !state.sessions[id]?.instanceId)
-        continue;
+      if (!id || id === state.selected || !state.sessions[id]) continue;
       void openSession(id).catch(state.report);
     }
     void agentClient

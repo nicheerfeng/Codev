@@ -346,16 +346,27 @@ impl Bridge {
                 unsafe {
                     libc::kill(-(pid as i32), libc::SIGTERM);
                 }
-                for _ in 0..3 {
+                let mut exited = false;
+                for _ in 0..10 {
                     if matches!(child.try_wait(), Ok(Some(_))) {
-                        self.fail_pending("代理已停止");
-                        return;
+                        exited = true;
+                        break;
                     }
-                    std::thread::sleep(Duration::from_millis(50));
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                if !exited {
+                    unsafe {
+                        libc::kill(-(pid as i32), libc::SIGKILL);
+                    }
+                    let _ = child.kill();
+                    let _ = child.wait();
                 }
             }
-            let _ = child.kill();
-            let _ = child.wait();
+            #[cfg(not(unix))]
+            {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
         }
         if let Some(dir) = lock(&self.temp_dir).take() {
             std::thread::spawn(move || {

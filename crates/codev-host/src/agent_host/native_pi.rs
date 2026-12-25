@@ -731,9 +731,7 @@ impl Host {
                 }
             }
             "agent_end" => {
-                for message in &mut v.messages {
-                    message.streaming = false;
-                }
+                settle_unfinished_turn_messages(v, false);
             }
             "session_info_changed" => {
                 if let Some(title) = frame
@@ -780,9 +778,11 @@ impl Host {
                 finished = !still_compacting && v.busy() && v.state != "starting";
                 if finished {
                     v.state = "idle".into();
-                    if frame["aborted"] == true {
+                    let aborted = frame["aborted"] == true;
+                    if aborted {
                         v.error = None;
                     }
+                    settle_unfinished_turn_messages(v, aborted);
                 }
                 if let Some(error) = frame["error"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
                     if frame["aborted"] != true {
@@ -872,6 +872,7 @@ impl Host {
         }
     }
     pub fn turn_finished(self: &Arc<Self>, id: &str, runtime: &Arc<Runtime>) {
+        self.orchestration.clear_inbound_hop(id);
         self.browser.finish(id, &runtime.instance);
         runtime.references.clear();
         let _ = self.persist(id);

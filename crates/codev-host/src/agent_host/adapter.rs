@@ -165,7 +165,10 @@ impl Host {
         }
         // An idle process does not emit a settle event for abort.
         if self.view(id)?.state == SessionPhase::Stopping.as_str() {
-            self.update(id, Some(&runtime.instance), |view| view.state = SessionPhase::Idle.as_str().into());
+            self.update(id, Some(&runtime.instance), |view| {
+                view.state = SessionPhase::Idle.as_str().into();
+                settle_unfinished_turn_messages(view, true);
+            });
         }
         Ok(())
     }
@@ -306,9 +309,7 @@ impl Host {
                         v.capabilities.supports_context_usage = true;
                     }
                 }
-                for m in &mut v.messages {
-                    m.streaming = false;
-                }
+                settle_unfinished_turn_messages(v, was_cancelled || reply.is_err());
             });
             match reply {
                 Ok(_) => self.turn_finished(id, runtime),

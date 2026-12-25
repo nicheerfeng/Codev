@@ -158,8 +158,10 @@ impl Host {
             actor_id: actor_id.to_string(),
         };
 
-        let actor = self
-            .list_bot_actors()?
+        let host_actors = Arc::clone(self);
+        let actor = tokio::task::spawn_blocking(move || host_actors.list_bot_actors())
+            .await
+            .map_err(|e| e.to_string())??
             .into_iter()
             .find(|a| a.id == actor_id)
             .ok_or("Bot 不存在")?;
@@ -234,10 +236,11 @@ impl Host {
                 .collect::<Vec<_>>()
         };
 
-        let open_inbox = self
-            .app_db
-            .with_conn(|conn| bot::list_inbox(conn, 100))
-            .unwrap_or_default()
+        let open_inbox = crate::agent_host::cli_bridge::with_db_async(&self.app_db, |conn| {
+            bot::list_inbox(conn, 100)
+        })
+        .await
+        .unwrap_or_default()
             .into_iter()
             .filter(|item| item.actor_id == actor.id && item.status == "open")
             .map(|item: FreedomInboxRow| InboxCustody {
@@ -484,8 +487,9 @@ impl Host {
             actor.workspace_id.clone()
         };
 
-        let updated = self.app_db.with_conn(|conn| {
-            let mut next = actor.clone();
+        let next_actor = actor.clone();
+        let updated = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+            let mut next = next_actor;
             next.workspace_id = next_ws_id;
             next.active_session_id = new_session_id.clone();
             next.preferred_harness = Some(harness_id.clone());
@@ -493,29 +497,36 @@ impl Host {
             next.updated_at = now_ms() as i64;
             bot::upsert_actor(conn, &next)?;
             Ok(next)
-        })?;
+        })
+        .await?;
 
         if let Err(err) = self.ensure_bot_home_files(&updated).await {
             log::warn!("[agent_host] bot.handoff ensure_bot_home_files failed: {err}");
         }
-        if old_session_id != new_session_id && !self.is_bound_bot_session(&old_session_id) {
+        let old_sid_check = old_session_id.clone();
+        let still_bound = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+            Ok(bot::find_actor_by_session(conn, &old_sid_check)?.is_some())
+        })
+        .await
+        .unwrap_or(false);
+        if old_session_id != updated.active_session_id && !still_bound {
             let _ = self.pin_session(&old_session_id, Some(false));
         }
-        if let Err(err) = self.pin_session(&new_session_id, Some(true)) {
+        if let Err(err) = self.pin_session(&updated.active_session_id, Some(true)) {
             log::warn!("[agent_host] bot.handoff pin_session failed: {err}");
         }
         if let Err(err) = self
-            .rename_session(&new_session_id, &updated.display_name, None, false)
+            .rename_session(&updated.active_session_id, &updated.display_name, None, false)
             .await
         {
             log::warn!("[agent_host] bot.handoff rename_session failed: {err}");
         }
         self.flush();
-        self.emit_bot_changed();
+        self.emit_bot_changed_async().await;
 
         if let Some(first_item) = first_migrated {
             let host = Arc::clone(self);
-            let target_sid = new_session_id.clone();
+            let target_sid = updated.active_session_id.clone();
             tokio::spawn(async move {
                 let cmd = super::super::protocol::Command {
                     request_id: format!("bot-handoff-queue-{}", new_id()),

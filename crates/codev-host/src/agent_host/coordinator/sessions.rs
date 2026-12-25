@@ -767,15 +767,18 @@ impl Host {
         self.update(id, None, |v| {
             if before.is_some()
                 || v.instance_id != previous_instance
-                || (v.revision != previous_revision && v.busy())
+                || v.revision != previous_revision
             {
                 let mut older = messages;
                 older.retain(|m| {
                     !v.messages.iter().any(|live| {
-                        live.source_event_id.is_none()
-                            && live.role == m.role
-                            && live.text == m.text
-                            && !m.text.is_empty()
+                        live.id == m.id
+                            || (live.source_event_id.is_some()
+                                && live.source_event_id == m.source_event_id)
+                            || (live.source_event_id.is_none()
+                                && live.role == m.role
+                                && live.text == m.text
+                                && !m.text.is_empty())
                     })
                 });
                 older.append(&mut v.messages);

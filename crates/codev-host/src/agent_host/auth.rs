@@ -136,6 +136,18 @@ impl Host {
         self.emit_devices_changed();
         Ok((device_id, token))
     }
+    pub fn issue_or_rotate_tailscale_device_token(&self, name: &str) -> Result<(String, String), String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 80 {
+            return Err("设备名称需在 1–80 个字符之间".into());
+        }
+        let token = secret();
+        let new_device_id = new_id();
+        let device_id =
+            lock(&self.store).upsert_tailscale_device(&new_device_id, trimmed, &hash(&token))?;
+        self.emit_devices_changed();
+        Ok((device_id, token))
+    }
     pub fn create_device_token(&self, name: &str) -> Result<Value, String> {
         let trimmed = name.trim();
         let (device_id, token) = self.issue_device_token(trimmed)?;

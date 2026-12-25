@@ -163,3 +163,56 @@ async fn bot_preset_schedules_default_paused_cannot_delete_and_alert_on_heartbea
 
     host.close_all();
 }
+
+#[tokio::test]
+async fn cron_max_runs_with_overlap_skip_does_not_complete_prematurely() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+    let ws = host.workspace(dir.path().to_str().unwrap()).unwrap();
+    let sid = host.create(&ws.id, "pi", "busy").unwrap();
+    {
+        let mut state = lock(&host.state);
+        if let Some(view) = state.sessions.get_mut(&sid) {
+            view.state = "working".into();
+        }
+    }
+
+    let now = now_ms() as i64;
+    let job = host
+        .create_cron_schedule(
+            "OneShotSkip".into(),
+            "ping".into(),
+            "every".into(),
+            "1m".into(),
+            "UTC".into(),
+            "session".into(),
+            sid.clone(),
+            Some(ws.id.clone()),
+            SchedulePolicy {
+                misfire: "skip".into(),
+                overlap: "skip".into(),
+                max_runs: Some(1),
+            },
+            sid.clone(),
+        )
+        .unwrap();
+    host.app_db
+        .with_conn(|conn| {
+            schedules::update_schedule_state(conn, &job.id, true, "active", Some(now - 1_000), now)
+        })
+        .unwrap();
+
+    let _ = host.process_due_cron_jobs(now).await;
+
+    let after = host
+        .app_db
+        .with_conn(|conn| schedules::get_schedule(conn, &job.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.run_count, 0);
+    assert!(after.enabled, "skipped run must not disable max_runs=1 job");
+    assert_eq!(after.status, "active");
+    assert_eq!(after.last_status.as_deref(), Some("skipped"));
+
+    host.close_all();
+}

@@ -412,21 +412,6 @@ export function AgentTranscript({
           return original ? { ...image, ...original } : null;
         }),
       );
-      if (idx >= 0) {
-        useAgentStore.setState((state) => {
-          const target = state.views[session.id];
-          if (!target) return state;
-          return {
-            views: {
-              ...state.views,
-              [session.id]: {
-                ...target,
-                messages: target.messages.slice(0, idx),
-              },
-            },
-          };
-        });
-      }
       store.setDraft(session.id, {
         text: attachments.body,
         sessionRefs: parsed.refs,

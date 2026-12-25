@@ -11,6 +11,22 @@ pub(super) struct BotCliEnvelope {
     pub(super) stdin_content: Option<String>,
 }
 
+pub(super) fn extract_stdin_content(args: &[String], raw: &str) -> Result<Option<String>, String> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(raw).map_err(|err| format!("stdin JSON 格式错误：{err}"))?;
+    let is_packet_json = args.iter().any(|arg| arg == "--packet-json");
+    if is_packet_json {
+        return Ok(Some(raw.trim().to_string()));
+    }
+    if let Some(content) = parsed.get("content").and_then(|v| v.as_str()) {
+        return Ok(Some(content.to_string()));
+    }
+    if parsed.is_object() || parsed.is_array() {
+        return Ok(Some(raw.trim().to_string()));
+    }
+    Ok(None)
+}
+
 /// Intercept `<codev> bot ...` when invoked inside a Bot agent runtime.
 pub fn run_bot_cli() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,21 +61,20 @@ pub fn run_bot_cli() {
     }
     let stdin_content = if rest.iter().any(|arg| arg == "--stdin-json") {
         let mut raw = String::new();
-        if let Err(err) = std::io::stdin().take(1024 * 1024).read_to_string(&mut raw) {
+        if let Err(err) = std::io::stdin()
+            .take(512 * 1024)
+            .read_to_string(&mut raw)
+        {
             eprintln!("Codev bot: 读取 stdin 失败：{err}");
             std::process::exit(1);
         }
-        let parsed: serde_json::Value = match serde_json::from_str(&raw) {
+        match extract_stdin_content(rest, &raw) {
             Ok(v) => v,
             Err(err) => {
-                eprintln!("Codev bot: stdin JSON 格式错误：{err}");
+                eprintln!("Codev bot: {err}");
                 std::process::exit(1);
             }
-        };
-        parsed
-            .get("content")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
+        }
     } else {
         None
     };
@@ -88,5 +103,32 @@ pub fn run_bot_cli() {
             eprintln!("Codev bot: {error}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_stdin_content;
+
+    #[test]
+    fn extract_stdin_content_handles_packet_json_and_content_envelope() {
+        let packet_args = vec!["report".to_string(), "--packet-json".to_string(), "--stdin-json".to_string()];
+        let packet_raw = r#"{"projectName":"Codev","window":{"from":"2026-01-01","to":"2026-01-02"}}"#;
+        assert_eq!(
+            extract_stdin_content(&packet_args, packet_raw).unwrap().as_deref(),
+            Some(packet_raw)
+        );
+
+        let board_args = vec!["board".to_string(), "post".to_string(), "--stdin-json".to_string()];
+        assert_eq!(
+            extract_stdin_content(&board_args, r#"{"content":"hello world"}"#).unwrap().as_deref(),
+            Some("hello world")
+        );
+
+        let raw_obj = r#"{"title":"t","items":[1,2]}"#;
+        assert_eq!(
+            extract_stdin_content(&board_args, raw_obj).unwrap().as_deref(),
+            Some(raw_obj)
+        );
     }
 }

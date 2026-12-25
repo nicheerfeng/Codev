@@ -972,6 +972,7 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
           ...baseSummary,
           revision: 3,
           state: "working",
+          pendingRequestCount: 0,
         },
       },
     });

@@ -3,11 +3,30 @@ use crate::agent_host::{protocol::{Message, SessionView}, session_refs};
 use serde_json::json;
 use std::sync::Arc;
 
+const RECEIPT_HEAD_CHARS: usize = 6_000;
+const RECEIPT_TAIL_CHARS: usize = 14_000;
+
 pub(super) fn clipped(text: &str) -> String {
-    match text.char_indices().nth(20_000) {
-        Some((end, _)) => format!("{}\n[已截断：仅显示前 20,000 字符]", &text[..end]),
-        None => text.to_owned(),
+    let total = text.chars().count();
+    if total <= RECEIPT_HEAD_CHARS + RECEIPT_TAIL_CHARS {
+        return text.to_owned();
     }
+    let head_end = text
+        .char_indices()
+        .nth(RECEIPT_HEAD_CHARS)
+        .map(|(i, _)| i)
+        .unwrap_or(text.len());
+    let tail_start = text
+        .char_indices()
+        .nth(total - RECEIPT_TAIL_CHARS)
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    let omitted = total.saturating_sub(RECEIPT_HEAD_CHARS + RECEIPT_TAIL_CHARS);
+    format!(
+        "{}\n…[已省略中间 {omitted} 字符]…\n{}",
+        &text[..head_end],
+        &text[tail_start..]
+    )
 }
 
 // The native transcript survives a runtime restart; message IDs and array offsets do not.
@@ -123,18 +142,73 @@ impl Host {
 
     fn try_receipt(self: &Arc<Self>, id: &str) {
         if !lock(&self.orchestration.delivering).insert(id.into()) { return; }
-        self.deliver_receipt(id);
-        lock(&self.orchestration.delivering).remove(id);
+        let host = Arc::clone(self);
+        let child_id = id.to_string();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                host.deliver_receipt_async(&child_id).await;
+                lock(&host.orchestration.delivering).remove(&child_id);
+            });
+        } else {
+            self.deliver_receipt_sync(id);
+            lock(&self.orchestration.delivering).remove(id);
+        }
     }
 
-    fn deliver_receipt(self: &Arc<Self>, id: &str) {
-        let Some(meta) = lock(&self.state).sessions.get(id).and_then(|v| v.binding.subagent.clone()) else { return };
-        let parent = &meta.origin_parent_session_id;
+    async fn deliver_receipt_async(self: &Arc<Self>, id: &str) {
+        let Some((parent, seq, name, outcome, body)) = self.prepare_receipt_payload(id) else {
+            return;
+        };
+        let parent_live = lock(&self.runtimes)
+            .get(&parent)
+            .is_some_and(|r| !r.closing.load(Ordering::Acquire));
+        if !parent_live {
+            let parent_exists_and_active = lock(&self.state)
+                .sessions
+                .get(&parent)
+                .is_some_and(|v| !v.binding.archived);
+            if !parent_exists_and_active {
+                return;
+            }
+            if let Err(err) = self.ensure_runtime(&parent).await {
+                log::warn!("唤醒父会话投递子代理回执失败 {id} -> {parent}: {err}");
+                return;
+            }
+        }
+        let text = format!("<codev-subagent-result sessionId=\"{id}\" name=\"{name}\" runSeq=\"{seq}\" outcome=\"{outcome}\">\n{body}\n</codev-subagent-result>");
+        match self.accept_prompt(&parent, json!({"text":text, "queue":true})) {
+            Ok(()) => self.acknowledge_run(id, seq),
+            Err(err) => log::warn!("子代理回执等待重试 {id}: {err}"),
+        }
+    }
+
+    fn deliver_receipt_sync(self: &Arc<Self>, id: &str) {
+        let Some((parent, seq, name, outcome, body)) = self.prepare_receipt_payload(id) else {
+            return;
+        };
+        if !lock(&self.runtimes)
+            .get(&parent)
+            .is_some_and(|r| !r.closing.load(Ordering::Acquire))
+        {
+            return;
+        }
+        let text = format!("<codev-subagent-result sessionId=\"{id}\" name=\"{name}\" runSeq=\"{seq}\" outcome=\"{outcome}\">\n{body}\n</codev-subagent-result>");
+        match self.accept_prompt(&parent, json!({"text":text, "queue":true})) {
+            Ok(()) => self.acknowledge_run(id, seq),
+            Err(err) => log::warn!("子代理回执等待重试 {id}: {err}"),
+        }
+    }
+
+    fn prepare_receipt_payload(&self, id: &str) -> Option<(String, u32, String, &'static str, String)> {
+        let meta = lock(&self.state).sessions.get(id).and_then(|v| v.binding.subagent.clone())?;
+        let parent = meta.origin_parent_session_id;
         let seq = meta.completed_seq;
         if meta.adopted || meta.promoted || seq <= meta.delivered_seq
-            || self.orchestration.is_parent_waiting(parent, id)
-            || !lock(&self.runtimes).get(parent).is_some_and(|r| !r.closing.load(Ordering::Acquire))
-            || !self.orchestration_settings().enabled { return; }
+            || self.orchestration.is_parent_waiting(&parent, id)
+            || !self.orchestration_settings().enabled
+        {
+            return None;
+        }
         let outcome = match meta.last_outcome.unwrap_or(RunOutcome::Interrupted) {
             RunOutcome::Completed => "completed",
             RunOutcome::Failed => "failed",
@@ -142,13 +216,8 @@ impl Host {
             RunOutcome::BudgetExceeded => "budget_exceeded",
             RunOutcome::Interrupted => "interrupted",
         };
-        let name = meta.agent_name;
         let body = meta.pending_summary.unwrap_or_else(|| "历史回执：请使用 agent read 查看记录".into());
-        let text = format!("<codev-subagent-result sessionId=\"{id}\" name=\"{name}\" runSeq=\"{seq}\" outcome=\"{outcome}\">\n{body}\n</codev-subagent-result>");
-        match self.accept_prompt(parent, json!({"text":text, "queue":true})) {
-            Ok(()) => self.acknowledge_run(id, seq),
-            Err(err) => log::warn!("子代理回执等待重试 {id}: {err}"),
-        }
+        Some((parent, seq, meta.agent_name, outcome, body))
     }
 }
 
@@ -158,7 +227,10 @@ fn isolates_turns_and_marks_truncation() {
     let rows = [msg("user", tagged(1,"a")), msg("assistant", "old".into()), msg("user", tagged(2,"b")), msg("user", "manual".into()), msg("assistant", "other".into())];
     assert_eq!(messages(&rows, Some(2)).map(|(_,s)| s).collect::<Vec<_>>(), ["b"]);
     assert_eq!(messages(&rows, Some(1)).count(), 2);
-    assert!(clipped(&"中".repeat(20001)).contains("已截断"));
+    let tail_text = format!("{}TAIL_MARKER", "中".repeat(20_005));
+    let out = clipped(&tail_text);
+    assert!(out.contains("已省略中间"));
+    assert!(out.ends_with("TAIL_MARKER"));
 
     let forked_rows = [
         msg("user", tagged(1, "parent-run")),

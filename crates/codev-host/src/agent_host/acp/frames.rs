@@ -41,13 +41,7 @@ impl Host {
                                     == 0
                         })
                         .unwrap_or(true);
-                    let call_id = text(update_peek, "toolCallId");
-                    let already_exists = self.view(id).is_ok_and(|v| {
-                        v.messages
-                            .iter()
-                            .any(|m| m.tool_call_id == call_id && (m.kind == "toolCall" || m.kind == "plan"))
-                    });
-                    if empty_content && already_exists {
+                    if empty_content {
                         return;
                     }
                 }

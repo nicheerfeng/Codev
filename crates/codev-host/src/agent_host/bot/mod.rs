@@ -583,6 +583,25 @@ impl Host {
         self.emit_event("bot.changed", self.bot_snapshot_value());
     }
 
+    pub(super) async fn list_bot_actors_async(self: &Arc<Self>) -> Result<Vec<BotActorRow>, String> {
+        let host = Arc::clone(self);
+        tokio::task::spawn_blocking(move || host.list_bot_actors())
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    pub(super) async fn bot_snapshot_value_async(self: &Arc<Self>) -> Value {
+        let host = Arc::clone(self);
+        tokio::task::spawn_blocking(move || host.bot_snapshot_value())
+            .await
+            .unwrap_or_else(|_| json!({ "config": self.bot_config(), "actors": [], "blackboard": [], "inbox": [], "humanMails": [] }))
+    }
+
+    pub(super) async fn emit_bot_changed_async(self: &Arc<Self>) {
+        let snapshot = self.bot_snapshot_value_async().await;
+        self.emit_event("bot.changed", snapshot);
+    }
+
     /// Automatically project pending permission/extension requests on bound Bot sessions into Freedom Inbox.
     pub(super) fn project_permission_to_inbox(
         &self,
@@ -650,7 +669,13 @@ impl Host {
         if !cfg.enabled {
             return Ok(());
         }
-        let Some(actor) = self.find_bot_actor_by_session(session_id) else {
+        let session_id_owned = session_id.to_string();
+        let Some(actor) = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+            bot::find_actor_by_session(conn, &session_id_owned)
+        })
+        .await
+        .ok()
+        .flatten() else {
             return Ok(());
         };
         let already_in_history = {

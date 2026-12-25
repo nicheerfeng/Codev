@@ -40,6 +40,7 @@ pub(super) struct Service {
     wait_edges: Mutex<HashMap<String, HashSet<String>>>,
     mail_waiters: Mutex<HashMap<String, Vec<Arc<Notify>>>>,
     unread_mail: Mutex<HashMap<String, u32>>,
+    active_inbound_hop: Mutex<HashMap<String, u32>>,
 }
 
 pub(super) struct WaitGuard<'a> {
@@ -280,10 +281,30 @@ impl Service {
         map.insert(key, response);
     }
 
+    pub(super) fn record_inbound_hop(&self, session_id: &str, hop: u32) {
+        let mut map = lock(&self.active_inbound_hop);
+        let entry = map.entry(session_id.to_string()).or_insert(0);
+        if hop > *entry {
+            *entry = hop;
+        }
+    }
+
+    pub(super) fn inbound_hop_for(&self, session_id: &str) -> u32 {
+        lock(&self.active_inbound_hop)
+            .get(session_id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(super) fn clear_inbound_hop(&self, session_id: &str) {
+        lock(&self.active_inbound_hop).remove(session_id);
+    }
+
     pub(super) fn clear_session(&self, session_id: &str) {
         lock(&self.parent_wait_targets).remove(session_id);
         lock(&self.yielding).remove(session_id);
         lock(&self.wait_edges).remove(session_id);
+        lock(&self.active_inbound_hop).remove(session_id);
         self.notify_settled(session_id);
     }
 }

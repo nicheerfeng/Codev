@@ -461,6 +461,7 @@ export function BotChatPanel({
         </div>
       ) : activeView ? (
         <AgentTranscript
+          key={activeView.id}
           session={activeView}
           compact
           onOpenFile={onOpenFile}
@@ -489,6 +490,7 @@ export function BotChatPanel({
 
       {activeBot && activeView && connection === "connected" ? (
         <AgentComposer
+          key={activeView.id}
           session={activeView}
           compact
           botMentions={botMentionOptions}

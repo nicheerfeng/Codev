@@ -11,9 +11,15 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use codev_db::schedules::{self, SchedulePolicy};
+use codev_db::{
+    bot::{self, BotActorRow},
+    schedules::{self, SchedulePolicy, ScheduleRow},
+};
 use serde_json::{json, Value};
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::SocketAddr,
+    sync::{atomic::Ordering, Arc},
+};
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
 
@@ -23,20 +29,81 @@ pub(in crate::agent_host) fn routes() -> Router<Arc<Host>> {
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 }
 
+struct CronCaller {
+    session_id: String,
+    workspace_id: Option<String>,
+    read_only: bool,
+}
+
 fn authorize_caller(
     host: &Host,
     peer: SocketAddr,
     headers: &HeaderMap,
-) -> Result<(String, Option<String>), (StatusCode, String)> {
+) -> Result<CronCaller, (StatusCode, String)> {
     let caller = authorize_loopback_caller(host, peer, headers)?;
     if !host.cron_settings().enabled {
         return Err(forbidden("定时任务（Cron）已在设置中关闭"));
     }
-    let ws = lock(&host.state)
+    let read_only = caller.runtime.device_read_only.load(Ordering::Acquire);
+    let workspace_id = lock(&host.state)
         .sessions
         .get(&caller.session_id)
         .map(|v| v.binding.workspace_id.clone());
-    Ok((caller.session_id, ws))
+    Ok(CronCaller {
+        session_id: caller.session_id,
+        workspace_id,
+        read_only,
+    })
+}
+
+fn ensure_schedule_access(
+    row: &ScheduleRow,
+    caller: &CronCaller,
+    caller_actor: Option<&BotActorRow>,
+    is_chief: bool,
+    is_delete: bool,
+) -> Result<(), (StatusCode, String)> {
+    if is_delete && crate::agent_host::bot::is_protected_preset_creator(&row.created_by) {
+        return Err(forbidden(
+            "该定时任务为 Bot 系统预设任务，不可删除；如暂不需要请点击暂停关闭",
+        ));
+    }
+    if is_chief {
+        return Ok(());
+    }
+    let owns_preset = crate::agent_host::bot::is_protected_preset_creator(&row.created_by)
+        && row.target_kind == "bot"
+        && caller_actor.is_some_and(|a| a.id == row.target_id);
+    if crate::agent_host::bot::is_protected_preset_creator(&row.created_by) && !owns_preset {
+        return Err(forbidden("无权操作其他 Bot 的系统预设任务"));
+    }
+    let allowed = match row.target_kind.as_str() {
+        "session" => row.target_id == caller.session_id,
+        "bot" => caller_actor.is_some_and(|a| a.id == row.target_id),
+        "inbox" => row.workspace_id.as_deref() == caller.workspace_id.as_deref(),
+        _ => false,
+    };
+    if !allowed {
+        return Err(forbidden("无权操作其他会话或 Bot 的定时任务"));
+    }
+    Ok(())
+}
+
+async fn load_and_authorize_schedule(
+    host: &Arc<Host>,
+    id: &str,
+    caller: &CronCaller,
+    caller_actor: Option<&BotActorRow>,
+    is_chief: bool,
+    is_delete: bool,
+) -> Result<ScheduleRow, (StatusCode, String)> {
+    let id_owned = id.to_owned();
+    let row = with_db_async(&host.app_db, move |conn| schedules::get_schedule(conn, &id_owned))
+        .await
+        .map_err(bad)?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "定时任务不存在".into()))?;
+    ensure_schedule_access(&row, caller, caller_actor, is_chief, is_delete)?;
+    Ok(row)
 }
 
 async fn dispatch(
@@ -45,12 +112,21 @@ async fn dispatch(
     headers: HeaderMap,
     Json(body): Json<CronCliEnvelope>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let (session_id, workspace_id) = authorize_caller(&host, peer, &headers)?;
-    let caller_actor = host.find_bot_actor_by_session(&session_id);
+    let caller = authorize_caller(&host, peer, &headers)?;
+    let session_id = caller.session_id.clone();
+    let caller_actor = with_db_async(&host.app_db, move |conn| {
+        bot::find_actor_by_session(conn, &session_id)
+    })
+    .await
+    .map_err(bad)?;
     let is_chief = caller_actor.as_ref().is_some_and(|a| a.role == "chief");
     let args = &body.args;
     let cmd = args.first().map(String::as_str).unwrap_or("list");
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
+
+    if matches!(cmd, "add" | "pause" | "resume" | "run" | "delete") && caller.read_only {
+        return Err(forbidden("当前只读设备会话禁止修改定时任务"));
+    }
 
     match cmd {
         "list" => {
@@ -99,8 +175,8 @@ async fn dispatch(
             let target_id = match target_kind.as_str() {
                 "inbox" => "human".to_string(),
                 "session" => {
-                    let tid = requested_target_id.unwrap_or_else(|| session_id.clone());
-                    if tid != session_id && !is_chief {
+                    let tid = requested_target_id.unwrap_or_else(|| caller.session_id.clone());
+                    if tid != caller.session_id && !is_chief {
                         return Err(forbidden("仅可向当前会话创建定时任务（总管家除外）"));
                     }
                     tid
@@ -121,9 +197,11 @@ async fn dispatch(
             let created_by = caller_actor
                 .as_ref()
                 .map(|a| a.id.clone())
-                .unwrap_or_else(|| session_id.clone());
-            let row = host
-                .create_cron_schedule(
+                .unwrap_or_else(|| caller.session_id.clone());
+            let workspace_id = caller.workspace_id.clone();
+            let host_clone = Arc::clone(&host);
+            let row = tokio::task::spawn_blocking(move || {
+                host_clone.create_cron_schedule(
                     title,
                     payload,
                     schedule_kind,
@@ -139,30 +217,58 @@ async fn dispatch(
                     },
                     created_by,
                 )
-                .map_err(bad)?;
+            })
+            .await
+            .map_err(|e| bad(e.to_string()))?
+            .map_err(bad)?;
             Ok(Json(json!({ "job": row })))
         }
         "pause" => {
             let id = rest.first().ok_or_else(|| bad("缺少任务 ID"))?;
-            if !host.pause_cron_schedule(id).map_err(bad)? {
-                return Err(bad("定时任务不存在"));
+            load_and_authorize_schedule(&host, id, &caller, caller_actor.as_ref(), is_chief, false)
+                .await?;
+            let id_owned = id.to_owned();
+            let host_clone = Arc::clone(&host);
+            let ok = tokio::task::spawn_blocking(move || host_clone.pause_cron_schedule(&id_owned))
+                .await
+                .map_err(|e| bad(e.to_string()))?
+                .map_err(bad)?;
+            if !ok {
+                return Err((StatusCode::NOT_FOUND, "定时任务不存在".into()));
             }
             Ok(Json(json!({ "ok": true, "id": id, "status": "paused" })))
         }
         "resume" => {
             let id = rest.first().ok_or_else(|| bad("缺少任务 ID"))?;
-            let row = host.resume_cron_schedule(id).map_err(bad)?;
+            load_and_authorize_schedule(&host, id, &caller, caller_actor.as_ref(), is_chief, false)
+                .await?;
+            let id_owned = id.to_owned();
+            let host_clone = Arc::clone(&host);
+            let row = tokio::task::spawn_blocking(move || host_clone.resume_cron_schedule(&id_owned))
+                .await
+                .map_err(|e| bad(e.to_string()))?
+                .map_err(bad)?;
             Ok(Json(json!({ "job": row })))
         }
         "run" => {
             let id = rest.first().ok_or_else(|| bad("缺少任务 ID"))?;
+            load_and_authorize_schedule(&host, id, &caller, caller_actor.as_ref(), is_chief, false)
+                .await?;
             host.trigger_cron_now(id).await.map_err(bad)?;
             Ok(Json(json!({ "ok": true, "id": id })))
         }
         "delete" => {
             let id = rest.first().ok_or_else(|| bad("缺少任务 ID"))?;
-            if !host.delete_cron_schedule(id).map_err(bad)? {
-                return Err(bad("定时任务不存在"));
+            load_and_authorize_schedule(&host, id, &caller, caller_actor.as_ref(), is_chief, true)
+                .await?;
+            let id_owned = id.to_owned();
+            let host_clone = Arc::clone(&host);
+            let ok = tokio::task::spawn_blocking(move || host_clone.delete_cron_schedule(&id_owned))
+                .await
+                .map_err(|e| bad(e.to_string()))?
+                .map_err(bad)?;
+            if !ok {
+                return Err((StatusCode::NOT_FOUND, "定时任务不存在".into()));
             }
             Ok(Json(json!({ "ok": true, "id": id })))
         }

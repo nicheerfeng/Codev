@@ -162,6 +162,7 @@ export type SessionSummary = {
   revision?: number;
   state: string;
   error?: string | null;
+  pendingRequestCount?: number;
   preview?: string;
 };
 
@@ -301,7 +302,14 @@ export type HostEvent = {
 
 export type Frame =
   | { type: "snapshot" | "resync"; snapshot: HostSnapshot }
-  | { type: "event"; event: HostEvent };
+  | { type: "event"; event: HostEvent }
+  | {
+      type: "replay_ready";
+      protocolVersion: number;
+      serverId: string;
+      sequence: number;
+    }
+  | { type: "resync_required"; sequence: number };
 
 export const isBusy = (session?: SessionSummary) =>
   !!session &&

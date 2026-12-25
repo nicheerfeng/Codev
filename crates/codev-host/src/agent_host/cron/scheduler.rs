@@ -116,24 +116,26 @@ impl Host {
             return;
         }
 
-        // Advance next_run_at before async dispatch to prevent duplicate firing on crash.
-        let projected_count = job.run_count.saturating_add(1);
-        let reached_max = policy.max_runs.is_some_and(|m| projected_count >= m);
-        let (final_next, final_enabled, final_status) = if next_run.is_none() || reached_max {
-            (None, Some(false), Some("completed"))
-        } else {
-            (next_run, None, None)
-        };
+        // Advance next_run_at before async dispatch to prevent duplicate firing on crash,
+        // without prematurely marking max_runs as completed before delivery succeeds.
         let job_id = job.id.clone();
-        let job_enabled = final_enabled.unwrap_or(job.enabled);
-        let job_status = final_status.unwrap_or(&job.status).to_owned();
+        let pre_enabled = if next_run.is_none() {
+            false
+        } else {
+            job.enabled
+        };
+        let pre_status = if next_run.is_none() {
+            "completed".to_owned()
+        } else {
+            job.status.clone()
+        };
         let _ = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
             schedules::update_schedule_state(
                 conn,
                 &job_id,
-                job_enabled,
-                &job_status,
-                final_next,
+                pre_enabled,
+                &pre_status,
+                next_run,
                 now,
             )
         })
@@ -144,11 +146,22 @@ impl Host {
             let err_msg = error.as_deref().unwrap_or("未知错误");
             self.emit_heartbeat_offline_alert(job, err_msg).await;
         }
+        let increment = status != "skipped";
+        let next_count = if increment {
+            job.run_count.saturating_add(1)
+        } else {
+            job.run_count
+        };
+        let reached_max = policy.max_runs.is_some_and(|m| next_count >= m);
+        let (final_next, final_enabled, final_status) = if next_run.is_none() || reached_max {
+            (None, Some(false), Some("completed"))
+        } else {
+            (next_run, None, None)
+        };
         let job_id = job.id.clone();
         let st_clone = status.clone();
         let sum_clone = summary.clone();
         let err_clone = error.clone();
-        let increment = status != "skipped";
         let _ = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
             schedules::record_schedule_run(
                 conn,

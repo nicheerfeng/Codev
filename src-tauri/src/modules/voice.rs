@@ -321,10 +321,14 @@ fn fail_stream(app: &AppHandle, stream_id: u64, kind: &'static str, error: Strin
 
 #[tauri::command]
 pub async fn voice_asr_start(app: AppHandle, scope: VoiceScope, audio: Vec<u8>) -> Result<u64, String> {
-    let config = enabled_scope(scope)?;
-    if !config.asr.enabled { return Err("请先启用语音输入".into()); }
-    let wav = wav_16k(&audio)?;
-    let language = if config.asr.language == "en" { "en" } else if config.asr.language == "auto" { "auto" } else { "zh" };
+    let (key, language, encoded) = tauri::async_runtime::spawn_blocking(move || -> Result<(String, &'static str, String), String> {
+        let config = enabled_scope(scope)?;
+        if !config.asr.enabled { return Err("请先启用语音输入".into()); }
+        let wav = wav_16k(&audio)?;
+        let language = if config.asr.language == "en" { "en" } else if config.asr.language == "auto" { "auto" } else { "zh" };
+        let encoded = codev_host::util::base64_encode(&wav);
+        Ok((config.key, language, encoded))
+    }).await.map_err(|e| e.to_string())??;
     let payload = serde_json::json!({
         "model": ASR_MODEL,
         "stream": true,
@@ -332,13 +336,12 @@ pub async fn voice_asr_start(app: AppHandle, scope: VoiceScope, audio: Vec<u8>) 
             "role": "user",
             "content": [{
                 "type": "input_audio",
-                "input_audio": { "data": format!("data:audio/wav;base64,{}", codev_host::util::base64_encode(&wav)) }
+                "input_audio": { "data": format!("data:audio/wav;base64,{encoded}") }
             }]
         }],
         "asr_options": { "language": language }
     });
     let stream_id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-    let key = config.key;
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = post_stream(app.clone(), stream_id, "asr", key, payload) { fail_stream(&app, stream_id, "asr", error); }
     });
@@ -347,11 +350,14 @@ pub async fn voice_asr_start(app: AppHandle, scope: VoiceScope, audio: Vec<u8>) 
 
 #[tauri::command]
 pub async fn voice_tts_start(app: AppHandle, scope: VoiceScope, text: String) -> Result<u64, String> {
-    let config = enabled_scope(scope)?;
-    if !config.tts.enabled { return Err("请先启用语音播放".into()); }
-    let text = text.trim();
-    if text.is_empty() { return Err("没有可朗读的文本".into()); }
-    let voice = if config.tts.voice.trim().is_empty() { DEFAULT_VOICE } else { config.tts.voice.trim() };
+    let (key, voice, text) = tauri::async_runtime::spawn_blocking(move || -> Result<(String, String, String), String> {
+        let config = enabled_scope(scope)?;
+        if !config.tts.enabled { return Err("请先启用语音播放".into()); }
+        let text = text.trim().to_string();
+        if text.is_empty() { return Err("没有可朗读的文本".into()); }
+        let voice = if config.tts.voice.trim().is_empty() { DEFAULT_VOICE.to_string() } else { config.tts.voice.trim().to_string() };
+        Ok((config.key, voice, text))
+    }).await.map_err(|e| e.to_string())??;
     let payload = serde_json::json!({
         "model": TTS_MODEL,
         "stream": true,
@@ -359,7 +365,6 @@ pub async fn voice_tts_start(app: AppHandle, scope: VoiceScope, text: String) ->
         "audio": { "format": "pcm16", "voice": voice }
     });
     let stream_id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
-    let key = config.key;
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = post_stream(app.clone(), stream_id, "tts", key, payload) { fail_stream(&app, stream_id, "tts", error); }
     });

@@ -25,7 +25,7 @@ impl Host {
         let payload = &command.payload;
 
         match op {
-            "bot.snapshot" => Ok(self.bot_snapshot_value()),
+            "bot.snapshot" => Ok(self.bot_snapshot_value_async().await),
             "bot.config.set" => {
                 self.require_device_write(principal)?;
                 let mut cfg = self.bot_config();
@@ -68,11 +68,18 @@ impl Host {
                     prompts_changed = true;
                 }
                 let next_cfg: BotHostConfig = cfg;
-                self.set_bot_config(&next_cfg)?;
-                if prompts_changed {
-                    let _ = self.sync_preset_schedule_payloads();
-                }
-                self.emit_bot_changed();
+                let host = Arc::clone(self);
+                let cfg_clone = next_cfg.clone();
+                tokio::task::spawn_blocking(move || -> Result<(), String> {
+                    host.set_bot_config(&cfg_clone)?;
+                    if prompts_changed {
+                        let _ = host.sync_preset_schedule_payloads();
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                self.emit_bot_changed_async().await;
                 Ok(json!(next_cfg))
             }
             "bot.actor.config.set" => {
@@ -81,38 +88,46 @@ impl Host {
                 if actor_id.is_empty() {
                     return Err("缺少 actorId".into());
                 }
-                let (updated, next_actor_cfg, heartbeat_changed) = self.app_db.with_conn(|conn| {
-                    let mut actor = bot::list_actors(conn)?
-                        .into_iter()
-                        .find(|a| a.id == actor_id)
-                        .ok_or("Bot 不存在")?;
-                    let mut actor_cfg = actor.parsed_config();
-                    let mut hb_changed = false;
-                    if let Some(raw_hb) = payload.get("heartbeatIntervalMins") {
-                        hb_changed = true;
-                        actor_cfg.heartbeat_interval_mins = if raw_hb.is_null() {
-                            None
-                        } else {
-                            raw_hb
-                                .as_u64()
-                                .and_then(|v| u32::try_from(v.min(1440)).ok())
-                                .filter(|&v| v > 0)
-                                .map(|v| v.clamp(5, 1440))
-                        };
+                let raw_hb = payload.get("heartbeatIntervalMins").cloned();
+                let host = Arc::clone(self);
+                let updated = tokio::task::spawn_blocking(move || -> Result<BotActorRow, String> {
+                    let (updated, next_actor_cfg, heartbeat_changed) =
+                        host.app_db.with_conn(|conn| {
+                            let mut actor = bot::list_actors(conn)?
+                                .into_iter()
+                                .find(|a| a.id == actor_id)
+                                .ok_or("Bot 不存在")?;
+                            let mut actor_cfg = actor.parsed_config();
+                            let mut hb_changed = false;
+                            if let Some(ref raw_hb) = raw_hb {
+                                hb_changed = true;
+                                actor_cfg.heartbeat_interval_mins = if raw_hb.is_null() {
+                                    None
+                                } else {
+                                    raw_hb
+                                        .as_u64()
+                                        .and_then(|v| u32::try_from(v.min(1440)).ok())
+                                        .filter(|&v| v > 0)
+                                        .map(|v| v.clamp(5, 1440))
+                                };
+                            }
+                            actor.config_json =
+                                serde_json::to_string(&actor_cfg).map_err(|e| e.to_string())?;
+                            actor.updated_at = now_ms() as i64;
+                            bot::upsert_actor(conn, &actor)?;
+                            Ok((actor, actor_cfg, hb_changed))
+                        })?;
+                    if heartbeat_changed {
+                        host.sync_bot_heartbeat_schedule(
+                            &updated,
+                            next_actor_cfg.heartbeat_interval_mins,
+                        )?;
                     }
-                    actor.config_json =
-                        serde_json::to_string(&actor_cfg).map_err(|e| e.to_string())?;
-                    actor.updated_at = now_ms() as i64;
-                    bot::upsert_actor(conn, &actor)?;
-                    Ok((actor, actor_cfg, hb_changed))
-                })?;
-                if heartbeat_changed {
-                    self.sync_bot_heartbeat_schedule(
-                        &updated,
-                        next_actor_cfg.heartbeat_interval_mins,
-                    )?;
-                }
-                self.emit_bot_changed();
+                    Ok(updated)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                self.emit_bot_changed_async().await;
                 Ok(json!(updated))
             }
             "bot.bind" => {
@@ -146,57 +161,67 @@ impl Host {
                 let requested_name = text(payload, "displayName");
                 let requested_avatar = text(payload, "avatar");
                 let ts = now_ms() as i64;
-                let actor = self.app_db.with_conn(|conn| {
+                let base_dir = self.directory.clone();
+                let role_q = role.clone();
+                let ws_id_q = workspace_id.clone();
+                let session_id_q = session_id.clone();
+                let actor_id_q = actor_id.clone();
+                let ws_title_q = ws_title.clone();
+                let ws_cwd_q = ws_cwd.clone();
+                let session_harness_q = session_harness.clone();
+                let req_name_q = requested_name.clone();
+                let req_avatar_q = requested_avatar.clone();
+                let actor = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
                     let existing = bot::list_actors(conn)?
                         .into_iter()
-                        .find(|a| a.id == actor_id);
+                        .find(|a| a.id == actor_id_q);
                     let home = crate::agent_host::metadata::display_path(&default_home_dir(
-                        &self.directory,
-                        &role,
-                        &ws_cwd,
+                        &base_dir,
+                        &role_q,
+                        &ws_cwd_q,
                     ));
                     let next = match existing {
                         Some(mut prev) => {
-                            if prev.active_session_id != session_id {
+                            if prev.active_session_id != session_id_q {
                                 prev.rotation_epoch = prev.rotation_epoch.saturating_add(1);
                             }
-                            prev.workspace_id = workspace_id.clone();
-                            prev.active_session_id = session_id.clone();
+                            prev.workspace_id = ws_id_q;
+                            prev.active_session_id = session_id_q;
                             prev.home_dir = home;
-                            if !requested_name.trim().is_empty() {
-                                prev.display_name = requested_name.trim().to_string();
+                            if !req_name_q.trim().is_empty() {
+                                prev.display_name = req_name_q.trim().to_string();
                                 prev.custom_name = true;
                             } else if !prev.custom_name {
-                                prev.display_name = default_bot_name(&role, &ws_title);
+                                prev.display_name = default_bot_name(&role_q, &ws_title_q);
                             }
-                            if !requested_avatar.is_empty() {
-                                prev.avatar = requested_avatar.clone();
+                            if !req_avatar_q.is_empty() {
+                                prev.avatar = req_avatar_q;
                             }
-                            prev.preferred_harness = Some(session_harness.clone());
+                            prev.preferred_harness = Some(session_harness_q);
                             prev.updated_at = ts;
                             prev
                         }
                         None => BotActorRow {
-                            id: actor_id.clone(),
-                            role: role.clone(),
-                            workspace_id: workspace_id.clone(),
-                            display_name: if !requested_name.trim().is_empty() {
-                                requested_name.trim().to_string()
+                            id: actor_id_q,
+                            role: role_q.clone(),
+                            workspace_id: ws_id_q,
+                            display_name: if !req_name_q.trim().is_empty() {
+                                req_name_q.trim().to_string()
                             } else {
-                                default_bot_name(&role, &ws_title)
+                                default_bot_name(&role_q, &ws_title_q)
                             },
-                            custom_name: !requested_name.trim().is_empty()
-                                && requested_name.trim() != default_bot_name(&role, &ws_title),
-                            avatar: if !requested_avatar.is_empty() {
-                                requested_avatar.clone()
-                            } else if role == "chief" {
+                            custom_name: !req_name_q.trim().is_empty()
+                                && req_name_q.trim() != default_bot_name(&role_q, &ws_title_q),
+                            avatar: if !req_avatar_q.is_empty() {
+                                req_avatar_q
+                            } else if role_q == "chief" {
                                 "orbit".into()
                             } else {
                                 "beacon".into()
                             },
                             home_dir: home,
-                            active_session_id: session_id.clone(),
-                            preferred_harness: Some(session_harness.clone()),
+                            active_session_id: session_id_q,
+                            preferred_harness: Some(session_harness_q),
                             preferred_model: None,
                             rotation_epoch: 1,
                             config_json: "{}".into(),
@@ -206,11 +231,17 @@ impl Host {
                     };
                     bot::upsert_actor(conn, &next)?;
                     Ok(next)
-                })?;
+                })
+                .await?;
                 if let Err(err) = self.ensure_bot_home_files(&actor).await {
                     log::warn!("[agent_host] bot.bind ensure_bot_home_files failed: {err}");
                 }
-                if let Err(err) = self.ensure_bot_preset_schedules(&actor) {
+                let host_sched = Arc::clone(self);
+                let actor_sched = actor.clone();
+                if let Err(err) = tokio::task::spawn_blocking(move || host_sched.ensure_bot_preset_schedules(&actor_sched))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+                {
                     log::warn!("[agent_host] bot.bind ensure_bot_preset_schedules failed: {err}");
                 }
                 if let Err(err) = self.pin_session(&session_id, Some(true)) {
@@ -222,7 +253,7 @@ impl Host {
                 {
                     log::warn!("[agent_host] bot.bind rename_session failed: {err}");
                 }
-                self.emit_bot_changed();
+                self.emit_bot_changed_async().await;
                 Ok(json!(actor))
             }
             "bot.unbind" => {
@@ -231,10 +262,17 @@ impl Host {
                 if actor_id.is_empty() {
                     return Err("缺少 actorId".into());
                 }
-                self.app_db.with_conn(|conn| bot::delete_actor(conn, &actor_id))?;
-                let _ = self.force_delete_cron_schedule(&super::heartbeat_schedule_id(&actor_id));
-                let _ = self.force_delete_cron_schedule(&super::distill_schedule_id(&actor_id));
-                self.emit_bot_changed();
+                let host = Arc::clone(self);
+                let actor_id_q = actor_id.clone();
+                tokio::task::spawn_blocking(move || -> Result<(), String> {
+                    host.app_db.with_conn(|conn| bot::delete_actor(conn, &actor_id_q))?;
+                    let _ = host.force_delete_cron_schedule(&super::heartbeat_schedule_id(&actor_id_q));
+                    let _ = host.force_delete_cron_schedule(&super::distill_schedule_id(&actor_id_q));
+                    Ok(())
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                self.emit_bot_changed_async().await;
                 Ok(json!({ "unbound": true, "actorId": actor_id }))
             }
             "bot.rename" => {
@@ -246,7 +284,7 @@ impl Host {
                     .unwrap_or(false);
                 let raw_name = text(payload, "displayName");
                 let ws_title = {
-                    let actors = self.list_bot_actors()?;
+                    let actors = self.list_bot_actors_async().await?;
                     let actor = actors
                         .iter()
                         .find(|a| a.id == actor_id)
@@ -258,10 +296,11 @@ impl Host {
                         .map(|w| w.title.clone())
                         .unwrap_or_default()
                 };
-                let updated = self.app_db.with_conn(|conn| {
+                let actor_id_q = actor_id.clone();
+                let updated = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
                     let mut actor = bot::list_actors(conn)?
                         .into_iter()
-                        .find(|a| a.id == actor_id)
+                        .find(|a| a.id == actor_id_q)
                         .ok_or("Bot 不存在")?;
                     if reset_default {
                         actor.display_name = default_bot_name(&actor.role, &ws_title);
@@ -277,11 +316,12 @@ impl Host {
                     actor.updated_at = now_ms() as i64;
                     bot::upsert_actor(conn, &actor)?;
                     Ok(actor)
-                })?;
+                })
+                .await?;
                 let _ = self
                     .rename_session(&updated.active_session_id, &updated.display_name, None, false)
                     .await;
-                self.emit_bot_changed();
+                self.emit_bot_changed_async().await;
                 Ok(json!(updated))
             }
             "bot.avatar.set" => {
@@ -291,7 +331,7 @@ impl Host {
                 if actor_id.is_empty() || avatar.is_empty() {
                     return Err("缺少 actorId 或 avatar".into());
                 }
-                let updated = self.app_db.with_conn(|conn| {
+                let updated = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
                     let mut actor = bot::list_actors(conn)?
                         .into_iter()
                         .find(|a| a.id == actor_id)
@@ -300,8 +340,9 @@ impl Host {
                     actor.updated_at = now_ms() as i64;
                     bot::upsert_actor(conn, &actor)?;
                     Ok(actor)
-                })?;
-                self.emit_bot_changed();
+                })
+                .await?;
+                self.emit_bot_changed_async().await;
                 Ok(json!(updated))
             }
             "bot.handoff" | "bot.rotate" => {
@@ -330,7 +371,8 @@ impl Host {
             "bot.files.ensure" => {
                 let actor_id = text(payload, "actorId");
                 let actor = self
-                    .list_bot_actors()?
+                    .list_bot_actors_async()
+                    .await?
                     .into_iter()
                     .find(|a| a.id == actor_id)
                     .ok_or("Bot 不存在")?;
@@ -430,12 +472,19 @@ impl Host {
                         created_at,
                         updated_at: created_at,
                     };
-                    let saved_row = match lock(&self.store).with_conn(|conn| {
-                        match codev_db::mailbox::insert_mail_idempotent(conn, &mail_row)? {
+                let host_mail = Arc::clone(self);
+                let mail_row_q = mail_row.clone();
+                let saved_res = tokio::task::spawn_blocking(move || {
+                    lock(&host_mail.store).with_conn(|conn| {
+                        match codev_db::mailbox::insert_mail_idempotent(conn, &mail_row_q)? {
                             codev_db::mailbox::InsertMailResult::Inserted(r)
                             | codev_db::mailbox::InsertMailResult::Deduplicated(r) => Ok(r),
                         }
-                    }) {
+                    })
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+                let saved_row = match saved_res {
                         Ok(r) => r,
                         Err(err) => {
                             results[idx] = Some(json!({
@@ -487,7 +536,7 @@ impl Host {
                     results[idx] = Some(item);
                 }
                 self.refresh_unread_mail_cache();
-                self.emit_bot_changed();
+                self.emit_bot_changed_async().await;
                 let results: Vec<Value> = results.into_iter().flatten().collect();
                 Ok(json!({
                     "fanoutId": fanout_id,
@@ -515,7 +564,7 @@ impl Host {
                     let a = text(payload, "authorActorId");
                     if a.is_empty() { "human".into() } else { a }
                 };
-                let actors = self.list_bot_actors().unwrap_or_default();
+                let actors = self.list_bot_actors_async().await.unwrap_or_default();
                 let author_name = if author_id == "human" {
                     "人类".into()
                 } else {
@@ -530,9 +579,12 @@ impl Host {
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 let row = make_blackboard_row(author_id, author_name, ws_id, kind, content.trim().into());
-                self.app_db
-                    .with_conn(|conn| bot::insert_blackboard(conn, &row))?;
-                self.emit_bot_changed();
+                let row_clone = row.clone();
+                crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    bot::insert_blackboard(conn, &row_clone)
+                })
+                .await?;
+                self.emit_bot_changed_async().await;
                 Ok(json!(row))
             }
             "bot.board.flag" => {
@@ -551,9 +603,11 @@ impl Host {
                     }
                 };
                 let is_priv = actor_id == "human" || actor_id == CHIEF_ACTOR_ID;
-                self.app_db
-                    .with_conn(|conn| bot::flag_blackboard(conn, &entry_id, &actor_id, is_priv, &reason))?;
-                self.emit_bot_changed();
+                crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    bot::flag_blackboard(conn, &entry_id, &actor_id, is_priv, &reason)
+                })
+                .await?;
+                self.emit_bot_changed_async().await;
                 Ok(json!({ "ok": true }))
             }
             "bot.board.govern" => {
@@ -568,9 +622,11 @@ impl Host {
                     return Err("仅总管家或人类可执行白板清理与治理操作".into());
                 }
                 let resolved_by = if actor_id == "human" { "人类" } else { "总管家" };
-                self.app_db
-                    .with_conn(|conn| bot::govern_blackboard(conn, &entry_id, &action, resolved_by))?;
-                self.emit_bot_changed();
+                crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    bot::govern_blackboard(conn, &entry_id, &action, resolved_by)
+                })
+                .await?;
+                self.emit_bot_changed_async().await;
                 Ok(json!({ "ok": true }))
             }
             "bot.inbox.post" => {
@@ -583,7 +639,7 @@ impl Host {
                     let a = text(payload, "actorId");
                     if a.is_empty() { CHIEF_ACTOR_ID.into() } else { a }
                 };
-                let actors = self.list_bot_actors().unwrap_or_default();
+                let actors = self.list_bot_actors_async().await.unwrap_or_default();
                 let actor_name = actors
                     .iter()
                     .find(|a| a.id == actor_id)
@@ -618,10 +674,11 @@ impl Host {
                     created_at: now_ms() as i64,
                     resolved_at: None,
                 };
-                let saved = self
-                    .app_db
-                    .with_conn(|conn| bot::insert_or_coalesce_inbox(conn, &row))?;
-                self.emit_bot_changed();
+                let saved = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    bot::insert_or_coalesce_inbox(conn, &row)
+                })
+                .await?;
+                self.emit_bot_changed_async().await;
                 Ok(inbox_row_to_json(saved))
             }
             "bot.inbox.answer" => {
@@ -631,38 +688,42 @@ impl Host {
                 if item_id.is_empty() || answer.trim().is_empty() {
                     return Err("缺少 itemId 或回复内容".into());
                 }
-                let resolved = self
-                    .app_db
-                    .with_conn(|conn| bot::resolve_inbox_item(conn, &item_id, "answered", Some(answer.trim())))?
-                    .ok_or("信息箱条目不存在")?;
-                // Forward approval answer to live runtime if linked to a pending request.
+                let item_id_q = item_id.clone();
+                let existing = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    codev_db::inbox::get_inbox_item(conn, &item_id_q)
+                })
+                .await?
+                .ok_or("信息箱条目不存在")?;
+                if existing.status != "open" {
+                    return Err("CONFLICT_STALE: 该信息箱条目已处理或已过期".into());
+                }
+                // Verify live pending request BEFORE marking DB resolved so stale approvals return conflict.
                 if let (Some(session_id), Some(req_id)) =
-                    (resolved.session_id.as_deref(), resolved.request_id.as_deref())
+                    (existing.session_id.as_deref(), existing.request_id.as_deref())
                 {
                     let pending = self
                         .view(session_id)
                         .ok()
-                        .and_then(|v| v.pending_requests.into_iter().find(|p| p.id == req_id));
-                    let respond_payload = if let Some(pending) = pending.as_ref() {
-                        super::build_pending_answer_payload(pending, req_id, &answer)
-                    } else {
-                        let approved = !answer.contains("拒绝")
-                            && !answer.contains("取消")
-                            && !answer.eq_ignore_ascii_case("deny")
-                            && !answer.eq_ignore_ascii_case("reject")
-                            && !answer.eq_ignore_ascii_case("cancel");
-                        let opt = if approved { "allow_once" } else { "reject_once" };
-                        json!({ "id": req_id, "optionId": opt, "confirmed": approved })
-                    };
-                    if let Err(err) = self
-                        .adapter_respond_pending(session_id, &respond_payload)
-                        .await
-                    {
-                        log::warn!(
-                            "[agent_host] bot.inbox.answer forward failed ({session_id}/{req_id}): {err}"
-                        );
-                    }
-                } else if resolved.kind == "decision" {
+                        .and_then(|v| v.pending_requests.into_iter().find(|p| p.id == req_id))
+                        .ok_or("CONFLICT_STALE: 实时审批请求已过期或已在其他端处理")?;
+                    let respond_payload =
+                        super::build_pending_answer_payload(&pending, req_id, &answer);
+                    self.adapter_respond_pending(session_id, &respond_payload)
+                        .await?;
+                }
+                let item_id_cas = item_id.clone();
+                let answer_trimmed = answer.trim().to_string();
+                let resolved = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    codev_db::inbox::resolve_inbox_item_cas(
+                        conn,
+                        &item_id_cas,
+                        "answered",
+                        Some(&answer_trimmed),
+                    )
+                })
+                .await?
+                .ok_or("CONFLICT_STALE: 该信息箱条目已被并发处理")?;
+                if resolved.request_id.is_none() && resolved.kind == "decision" {
                     if let Some(session_id) = resolved.session_id.as_deref() {
                         let _ = self
                             .dispatch(
@@ -680,17 +741,18 @@ impl Host {
                             .await;
                     }
                 }
-                self.emit_bot_changed();
+                self.emit_bot_changed_async().await;
                 Ok(inbox_row_to_json(resolved))
             }
             "bot.inbox.dismiss" => {
                 self.require_device_write(principal)?;
                 let item_id = text(payload, "itemId");
-                let resolved = self
-                    .app_db
-                    .with_conn(|conn| bot::resolve_inbox_item(conn, &item_id, "dismissed", None))?
-                    .ok_or("信息箱条目不存在")?;
-                self.emit_bot_changed();
+                let resolved = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    bot::resolve_inbox_item(conn, &item_id, "dismissed", None)
+                })
+                .await?
+                .ok_or("信息箱条目不存在")?;
+                self.emit_bot_changed_async().await;
                 Ok(inbox_row_to_json(resolved))
             }
             "bot.doc_snapshot.list" => {
@@ -710,7 +772,8 @@ impl Host {
                 self.require_device_write(principal)?;
                 let actor_id = text(payload, "actorId");
                 let actor = self
-                    .list_bot_actors()?
+                    .list_bot_actors_async()
+                    .await?
                     .into_iter()
                     .find(|a| a.id == actor_id)
                     .ok_or("Bot 不存在")?;
@@ -729,7 +792,8 @@ impl Host {
                     return Err("缺少 actorId 或 snapshotId".into());
                 }
                 let actor = self
-                    .list_bot_actors()?
+                    .list_bot_actors_async()
+                    .await?
                     .into_iter()
                     .find(|a| a.id == actor_id)
                     .ok_or("Bot 不存在")?;
@@ -762,25 +826,28 @@ impl Host {
                     .get("limit")
                     .and_then(Value::as_u64)
                     .unwrap_or(30) as usize;
-                let rows = self.app_db.with_conn(|conn| {
+                let rows = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
                     bot_knowledge::list_harvest_packets(conn, status.as_deref(), limit)
-                })?;
+                })
+                .await?;
                 Ok(json!({ "packets": rows }))
             }
             "bot.digest" => {
                 self.require_device_write(principal)?;
-                let actors = self.list_bot_actors().unwrap_or_default();
+                let actors = self.list_bot_actors_async().await.unwrap_or_default();
                 let project_count = actors.iter().filter(|a| a.role == "project").count();
-                let entries = self
-                    .app_db
-                    .with_conn(|conn| bot::list_blackboard(conn, 200))
-                    .unwrap_or_default();
+                let entries = crate::agent_host::cli_bridge::with_db_async(&self.app_db, |conn| {
+                    bot::list_blackboard(conn, 200)
+                })
+                .await
+                .unwrap_or_default();
                 let active_count = entries.iter().filter(|e| e.status == "active").count();
                 let flagged_count = entries.iter().filter(|e| e.status == "flagged").count();
-                let pending_packets = self
-                    .app_db
-                    .with_conn(|conn| bot_knowledge::list_harvest_packets(conn, Some("pending"), 50))
-                    .unwrap_or_default();
+                let pending_packets = crate::agent_host::cli_bridge::with_db_async(&self.app_db, |conn| {
+                    bot_knowledge::list_harvest_packets(conn, Some("pending"), 50)
+                })
+                .await
+                .unwrap_or_default();
                 let pending_packet_count = pending_packets.len();
                 let chief_name = actors
                     .iter()
@@ -814,10 +881,11 @@ impl Host {
                     created_at: now_ms() as i64,
                     resolved_at: None,
                 };
-                let saved = self
-                    .app_db
-                    .with_conn(|conn| bot::insert_or_coalesce_inbox(conn, &row))?;
-                self.emit_bot_changed();
+                let saved = crate::agent_host::cli_bridge::with_db_async(&self.app_db, move |conn| {
+                    bot::insert_or_coalesce_inbox(conn, &row)
+                })
+                .await?;
+                self.emit_bot_changed_async().await;
                 Ok(inbox_row_to_json(saved))
             }
             _ => Err(format!("不支持的 Bot 操作：{op}")),

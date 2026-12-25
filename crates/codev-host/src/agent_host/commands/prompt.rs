@@ -165,9 +165,7 @@ impl Host {
                 host.update(&id, Some(&runtime.instance), |v| {
                     if !error.ends_with("响应超时") && !error.contains("长时间无响应") {
                         v.state = SessionPhase::Idle.as_str().into();
-                        for m in &mut v.messages {
-                            m.streaming = false;
-                        }
+                        settle_unfinished_turn_messages(v, true);
                     }
                     v.error = Some(error.clone());
                 });

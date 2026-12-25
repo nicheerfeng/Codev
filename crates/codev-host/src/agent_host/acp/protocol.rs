@@ -346,26 +346,13 @@ fn permission_option_id(option: &Value) -> String {
 
 fn pick_permission_option(options: &[Value], allow: bool) -> Option<String> {
     if allow {
-        for target_kind in ["allow_once", "allow_always"] {
-            if let Some(opt) = options.iter().find(|item| {
-                text(item, "kind") == target_kind && !permission_option_id(item).is_empty()
-            }) {
-                return Some(permission_option_id(opt));
-            }
-        }
         if let Some(opt) = options.iter().find(|item| {
-            let id = permission_option_id(item);
-            let kind = text(item, "kind").to_ascii_lowercase();
-            let name = text(item, "name").to_ascii_lowercase();
-            !id.is_empty()
-                && (kind.starts_with("allow")
-                    || id.to_ascii_lowercase().starts_with("allow")
-                    || name.contains("allow")
-                    || name.contains("允许")
-                    || name.contains("批准"))
+            text(item, "kind") == "allow_once" && !permission_option_id(item).is_empty()
         }) {
             return Some(permission_option_id(opt));
         }
+        // Fail safe: never auto-escalate to `allow_always` or arbitrary options when
+        // no single-use `allow_once` option is offered.
         return options
             .iter()
             .find(|item| {
@@ -373,11 +360,16 @@ fn pick_permission_option(options: &[Value], allow: bool) -> Option<String> {
                 let kind = text(item, "kind").to_ascii_lowercase();
                 let name = text(item, "name").to_ascii_lowercase();
                 !id.is_empty()
-                    && !kind.starts_with("reject")
-                    && !id.eq_ignore_ascii_case("reject")
-                    && !id.eq_ignore_ascii_case("deny")
-                    && !name.contains("deny")
-                    && !name.contains("拒绝")
+                    && kind != "allow_always"
+                    && !id.to_ascii_lowercase().contains("always")
+                    && !name.contains("always")
+                    && !name.contains("始终")
+                    && !name.contains("总是")
+                    && (kind == "allow_session"
+                        || id.eq_ignore_ascii_case("allow")
+                        || id.eq_ignore_ascii_case("allow_once")
+                        || name.contains("allow once")
+                        || name.contains("允许一次"))
             })
             .map(permission_option_id);
     }
@@ -466,6 +458,77 @@ fn is_read_only_permission_tool(tool: &Value) -> bool {
     })
 }
 
+pub fn is_destructive_command(cmd: &str) -> bool {
+    let lower = cmd.to_ascii_lowercase();
+    let tokens = [
+        "rm -rf",
+        "rm -fr",
+        "rm --recursive --force",
+        "rm --force --recursive",
+        "git reset --hard",
+        "git clean -f",
+        "git clean -fd",
+        "git clean -fx",
+        "git clean -df",
+        "git clean -xf",
+        "git push --force",
+        "git push -f",
+        "git push --force-with-lease",
+        "git branch -d",
+        "sudo ",
+        "dd of=",
+        "mkfs",
+        "shred ",
+        "rimraf ",
+        "del /s /q",
+        "rd /s /q",
+        "rmdir /s /q",
+    ];
+    if tokens.iter().any(|pat| {
+        if *pat == "git branch -d" {
+            cmd.contains("git branch -D")
+        } else {
+            lower.contains(pat)
+        }
+    }) {
+        return true;
+    }
+    if lower.contains("find ") && lower.contains(" -delete") {
+        return true;
+    }
+    if lower.contains("remove-item") && lower.contains("-recurse") && lower.contains("-force") {
+        return true;
+    }
+    if lower
+        .split(|c: char| matches!(c, ';' | '&' | '|' | '\n'))
+        .any(|seg| seg.trim_start().starts_with("format "))
+    {
+        return true;
+    }
+    false
+}
+
+fn permission_command_text(params: &Value) -> String {
+    let Some(tool) = params.get("toolCall") else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    let title = text(tool, "title");
+    if !title.is_empty() {
+        parts.push(title);
+    }
+    if let Some(raw) = tool.get("rawInput").and_then(Value::as_object) {
+        for key in ["command", "commandLine", "command_line", "cmd", "script"] {
+            if let Some(s) = raw.get(key).and_then(Value::as_str) {
+                if !s.is_empty() {
+                    parts.push(s.to_string());
+                }
+            }
+        }
+    }
+    parts.join("\n")
+}
+
 pub(super) fn resolve_permission_auto_reply(
     policy: &HostToolsPolicy,
     params: &Value,
@@ -484,6 +547,9 @@ pub(super) fn resolve_permission_auto_reply(
         "deny" => Some(false),
         _ => None,
     }?;
+    if allow && is_destructive_command(&permission_command_text(params)) {
+        return None;
+    }
     match pick_permission_option(options, allow) {
         Some(option_id) => Some(json!({ "outcome": "selected", "optionId": option_id })),
         None if !allow => Some(json!({ "outcome": "cancelled" })),
