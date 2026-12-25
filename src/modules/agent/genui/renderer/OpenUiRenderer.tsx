@@ -3,6 +3,7 @@ import React, {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,6 +11,9 @@ import React, {
   type ComponentType,
   type ReactNode,
 } from "react";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 import {
   createRendererRuntime,
   parseStructuredRules,
@@ -240,7 +244,7 @@ function RuntimeView({
   const getSnapshot = useCallback(() => versionRef.current, []);
   useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     runtime.mount();
     return () => {
       runtime.unmount();
@@ -248,8 +252,9 @@ function RuntimeView({
   }, [runtime]);
 
   const { view, tree } = runtime.render(response, isStreaming);
+  const initialDeclarations = runtime.getParseResult()?.stateDeclarations;
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     runtime.commit();
     onTreeChange?.(tree);
   }, [runtime, response, isStreaming, tree, onTreeChange]);
@@ -277,13 +282,23 @@ function RuntimeView({
     () => ({
       view,
       library,
+      initialDeclarations,
       renderNode,
       setRenderError,
       reportError,
       formValidation,
       triggerAction,
     }),
-    [view, library, renderNode, setRenderError, reportError, formValidation, triggerAction],
+    [
+      view,
+      library,
+      initialDeclarations,
+      renderNode,
+      setRenderError,
+      reportError,
+      formValidation,
+      triggerAction,
+    ],
   );
 
   if (!tree.root) return null;

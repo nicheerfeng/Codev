@@ -5,6 +5,14 @@
 
 普通解释与代码片段仍使用标准 Markdown；只有当「结构化视图 / 可视化 / 交互控件 / 自由绘制」能明显提升信息密度或体验时才使用 ```openui。
 
+## 使用约束与快速自检
+
+- **禁止**为了验证画图语法而在项目里新建临时测试文件或运行 `vitest` / 单测。
+- 若需快速自检语法，直接把 ```openui 代码块通过 stdin 或文件路径交给零依赖 CLI：
+  `codev ui check`（读取 stdin）或 `codev ui check <file>`（毫秒级校验括号/引号/入口/组件名/`@`函数/位置参数误用）。
+- **优先使用内置声明式图表**（`BarChart`、`LineChart`、`PieChart`、`ScatterChart`）；仅在需要自由动画或自定义交互画布时使用 `Canvas`。
+- **保持聊天紧凑比例**：不要堆叠多余外层卡片，`Canvas` 推荐 `height` 为 `180–260`。
+
 ## 语法核心规则（OpenUI Lang 1.0）
 
 1. **一行一绑定**：`identifier = Expression`；`root = Col(...)` 必须放在**第一行**，便于流式率先渲染骨架。
@@ -54,6 +62,8 @@
 - `BarChart(labels: string[], series: Series[], title?: string, stacked?: boolean, horizontal?: boolean)` — 纯 SVG 柱状图（支持分组、堆叠、横向）
 - `LineChart(labels: string[], series: Series[], title?: string, area?: boolean, showDots?: boolean)` — 纯 SVG 折线图（支持面积填充与数据点）
 - `PieChart(items: Slice[], title?: string, donut?: boolean)` — 纯 SVG 饼图 / 环形图
+- `ScatterSeries(name: string, points: any[], color?: string)` — 散点图数据序列（points 支持 [[x, y], [x, y, label]] 或 [{x, y, label?}]）
+- `ScatterChart(series: ScatterSeries[], xLabel?: string, yLabel?: string, title?: string)` — 纯 SVG 散点图（多类别着色、自动坐标轴、原生悬停 tooltip）
 
 ### 交互与表单（Controls & Forms）
 
@@ -70,20 +80,21 @@
 ### 自由绘制画布（Drawing）
 
 - `Svg(viewBox: string, markup: string, label?: string, height?: number)` — 安全内联 SVG 画布（自动剥离 script/foreignObject/on*/javascript:）
-- `Canvas(html: string, height?: number, title?: string, data?: object)` — 沙箱 HTML/CSS/JS/Canvas iframe（支持在线 https 资源与 $var data 实时 postMessage；流式期间显示占位）
+- `Canvas(html: string, height?: number, title?: string, data?: object)` — 沙箱 HTML/CSS/JS/Canvas iframe（支持在线 https 资源、完整数组/对象 data + window.__CODEV_DATA__ + postMessage 与运行报错提示；流式期间显示占位）
 
 ## 自由画布 `Canvas` 通信说明
 
 - `Canvas(html, height?, title?, data?)` 运行在 `sandbox="allow-scripts"` 独立 iframe 中（无 `allow-same-origin`、不可访问宿主与 `http://127.0.0.1`），支持加载 `https://` 在线脚本/样式/字体/图片与 `fetch("https://...")`。
+- **完整 JSON 数据注入**：`data` 支持嵌套对象与数组（如散点数组 `pts`，上限 512 KB）；首帧脚本可**同步读取 `window.__CODEV_DATA__`**，后续 `$var` 变更通过 `postMessage` 下发 `{ type: "codev-genui-canvas-data", data: { ... }, ... }`（不重载 iframe）。
+- **主题同步与报错提示**：主题变化会下发 `{ type: "codev-genui-canvas-scheme", scheme: "light" | "dark" }` 且 `<html>` 初始已挂 `dark` 类；未捕获的 JS 异常会在画布底部直接展示红色错误条。
 - **流式保护**：代码块未闭合时显示占位提示，闭合后一次性挂载 iframe。
-- **实时参数联动**：传入 `data: { freq: $freq, amp: $amp }` 时，宿主会通过 `postMessage` 下发 `{ type: "codev-genui-canvas-data", data: { ... }, freq: ..., amp: ... }`；主题变化会下发 `{ type: "codev-genui-canvas-scheme", scheme: "light" | "dark" }`。
 
 ## 精选示例
 
-### 1. 交互式筛选 KPI + 图表
+### 1. 交互式筛选 KPI + 柱状图
 
 ```openui
-root = Col([header, filterBar, kpis, chart], "md")
+root = Col([header, filterBar, kpis, chart], "sm")
 $region = "全部"
 header = Heading("季度销售看板", 2)
 filterBar = FormControl("区域筛选", Select("region", [SelectItem("全部", "全部"), SelectItem("华东", "华东"), SelectItem("华南", "华南")], null, null, $region))
@@ -93,7 +104,17 @@ kpis = Grid([Metric("记录数", @Count(filtered)), Metric("总计", @Sum(filter
 chart = BarChart(filtered.q, [Series("销售额", filtered.v)], "区域趋势")
 ```
 
-### 2. 表单校验 + 回传助手
+### 2. 多类别散点图（内置 `ScatterChart`）
+
+```openui
+root = Col([Heading("Iris 花瓣分布示例", 3), chart], "sm")
+s1 = ScatterSeries("setosa", [[1.4, 0.2, "S1"], [1.5, 0.2, "S2"], [1.3, 0.2, "S3"], [1.7, 0.4, "S4"]])
+s2 = ScatterSeries("versicolor", [[4.7, 1.4, "V1"], [4.5, 1.5, "V2"], [4.9, 1.5, "V3"], [4.0, 1.3, "V4"]])
+s3 = ScatterSeries("virginica", [[6.0, 2.5, "G1"], [5.1, 1.9, "G2"], [5.9, 2.1, "G3"], [5.6, 1.8, "G4"]])
+chart = ScatterChart([s1, s2, s3], "花瓣长 (cm)", "花瓣宽 (cm)", "类别聚类散点")
+```
+
+### 3. 表单校验 + 回传助手
 
 ```openui
 root = Card([Heading("创建发布检查单", 3), form])
@@ -102,12 +123,12 @@ nameField = FormControl("版本号", Input("version", "例如 v1.4.0", "text", {
 envField = FormControl("目标环境", Select("env", [SelectItem("staging", "预发"), SelectItem("prod", "生产")], null, {required: true}))
 ```
 
-### 3. Slider 联动自由 HTML/Canvas 动画
+### 4. Slider 联动自由 HTML/Canvas 动画
 
 ```openui
 root = Col([title, freqCtrl, canvas], "sm")
 $freq = 3
 title = Heading("正弦波实时演示", 3)
 freqCtrl = FormControl("频率", Slider("freq", 1, 10, 0.5, $freq))
-canvas = Canvas("<canvas id=\"c\" width=\"560\" height=\"160\" style=\"width:100%;height:160px;display:block\"></canvas><script>const c=document.getElementById('c'),g=c.getContext('2d');let f=3,t=0;addEventListener('message',e=>{if(e.data&&e.data.type==='codev-genui-canvas-data'&&typeof e.data.freq==='number')f=e.data.freq});function loop(){g.clearRect(0,0,c.width,c.height);g.strokeStyle='#3b82f6';g.lineWidth=2.5;g.beginPath();for(let x=0;x<c.width;x++){const y=80+Math.sin(x*0.02*f+t)*52;x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();t+=0.06;requestAnimationFrame(loop)}loop();</script>", 164, "正弦波", {freq: $freq})
+canvas = Canvas("<canvas id='c' width='560' height='160' style='width:100%;height:160px;display:block'></canvas><script>const c=document.getElementById('c'),g=c.getContext('2d');let f=(window.__CODEV_DATA__&&window.__CODEV_DATA__.freq)||3,t=0;addEventListener('message',e=>{if(e.data&&e.data.type==='codev-genui-canvas-data'&&typeof e.data.freq==='number')f=e.data.freq});function loop(){g.clearRect(0,0,c.width,c.height);g.strokeStyle='#3b82f6';g.lineWidth=2.5;g.beginPath();for(let x=0;x<c.width;x++){const y=80+Math.sin(x*0.02*f+t)*52;x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();t+=0.06;requestAnimationFrame(loop)}loop();</script>", 164, "正弦波", {freq: $freq})
 ```

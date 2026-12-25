@@ -4,6 +4,8 @@ import {
   BarChartComponent,
   LineChartComponent,
   PieChartComponent,
+  ScatterChartComponent,
+  ScatterSeriesComponent,
   SeriesComponent,
   SliceComponent,
 } from "./charts";
@@ -62,9 +64,11 @@ const COMPONENT_RENDERERS: Record<string, OpenUiComponentRenderer<any>> = {
   Table: TableComponent,
   Series: SeriesComponent,
   Slice: SliceComponent,
+  ScatterSeries: ScatterSeriesComponent,
   BarChart: BarChartComponent,
   LineChart: LineChartComponent,
   PieChart: PieChartComponent,
+  ScatterChart: ScatterChartComponent,
   Form: FormComponent,
   FormControl: FormControlComponent,
   Button: ButtonComponent,
@@ -103,4 +107,4 @@ export {
   GENUI_GROUP_LABELS,
   GENUI_ROOT,
 } from "./spec";
-export { buildCanvasSrcDoc, CANVAS_CSP, sanitizeSvgMarkup } from "./drawing";
+export { buildCanvasSrcDoc, CANVAS_CSP, sanitizeCanvasData, sanitizeSvgMarkup } from "./drawing";
