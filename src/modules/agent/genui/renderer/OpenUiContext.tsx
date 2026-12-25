@@ -1,5 +1,6 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import {
+  isReactiveAssign,
   resolveStateField,
   type ActionPlan,
   type Library,
@@ -24,6 +25,7 @@ export interface OpenUiContextValue {
   view: RendererView;
   library: Library<any, any>;
   formName?: string;
+  initialDeclarations?: Record<string, unknown>;
   renderNode: (value: unknown) => ReactNode;
   setRenderError: (owner: object, failure: RenderFailure | null) => void;
   reportError: (error: OpenUIError) => void;
@@ -47,8 +49,15 @@ export function useOpenUiFormScope(formName: string): OpenUiContextValue {
 }
 
 export function useOpenUiField(name: string, propValue: unknown) {
-  const { view, formName } = useOpenUi();
-  return resolveStateField(
+  const { view, formName, initialDeclarations } = useOpenUi();
+  // Subscribe directly to the store so bound controls always re-render when
+  // defaults hydrate or state mutates, even when React.memo skips outer nodes.
+  useSyncExternalStore(
+    view.store.subscribe,
+    view.store.getSnapshot,
+    view.store.getSnapshot,
+  );
+  const field = resolveStateField(
     name,
     propValue,
     view.store,
@@ -56,4 +65,14 @@ export function useOpenUiField(name: string, propValue: unknown) {
     (fieldName) => view.getFieldValue(formName, fieldName),
     (fieldName, next) => view.setFieldValue(formName, undefined, fieldName, next),
   );
+  if (
+    field.isReactive &&
+    field.value === undefined &&
+    isReactiveAssign(propValue) &&
+    initialDeclarations &&
+    Object.prototype.hasOwnProperty.call(initialDeclarations, propValue.target)
+  ) {
+    return { ...field, value: initialDeclarations[propValue.target] };
+  }
+  return field;
 }

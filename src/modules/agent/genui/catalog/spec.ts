@@ -245,6 +245,27 @@ export const GENUI_COMPONENT_SPECS: readonly SpecComponentDef[] = [
       { name: "donut", type: "boolean", optional: true },
     ],
   },
+  {
+    name: "ScatterSeries",
+    group: "charts",
+    description: "散点图数据序列（points 支持 [[x, y], [x, y, label]] 或 [{x, y, label?}]）",
+    props: [
+      { name: "name", type: "string" },
+      { name: "points", type: "any[]" },
+      { name: "color", type: "string", optional: true },
+    ],
+  },
+  {
+    name: "ScatterChart",
+    group: "charts",
+    description: "纯 SVG 散点图（多类别着色、自动坐标轴、原生悬停 tooltip）",
+    props: [
+      { name: "series", type: "ScatterSeries[]" },
+      { name: "xLabel", type: "string", optional: true },
+      { name: "yLabel", type: "string", optional: true },
+      { name: "title", type: "string", optional: true },
+    ],
+  },
 
   // ── Controls & Forms ──
   {
@@ -358,7 +379,7 @@ export const GENUI_COMPONENT_SPECS: readonly SpecComponentDef[] = [
   {
     name: "Canvas",
     group: "drawing",
-    description: "沙箱 HTML/CSS/JS/Canvas iframe（支持在线 https 资源与 $var data 实时 postMessage；流式期间显示占位）",
+    description: "沙箱 HTML/CSS/JS/Canvas iframe（支持在线 https 资源、完整数组/对象 data + window.__CODEV_DATA__ + postMessage 与运行报错提示；流式期间显示占位）",
     props: [
       { name: "html", type: "string" },
       { name: "height", type: "number", optional: true },

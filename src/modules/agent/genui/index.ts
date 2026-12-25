@@ -6,6 +6,7 @@ export {
   GENUI_CUSTOM_ACTIONS,
   GENUI_GROUP_LABELS,
   GENUI_ROOT,
+  sanitizeCanvasData,
   sanitizeSvgMarkup,
 } from "./catalog";
 export { GenUiHostProvider, useGenUiHost, type GenUiHostHandlers } from "./renderer/HostContext";

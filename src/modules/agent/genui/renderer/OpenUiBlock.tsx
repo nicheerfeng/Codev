@@ -142,11 +142,11 @@ export function OpenUiBlock({ code, isIncomplete }: OpenUiBlockProps) {
   return (
     <div
       data-genui-block="openui"
-      className="my-2 overflow-hidden rounded-xl border border-border/70 bg-card/60"
+      className="my-1.5 max-w-3xl overflow-hidden rounded-lg border border-border/70 bg-card/60"
     >
-      <div className="flex items-center gap-2 border-b border-border/50 bg-muted/30 px-3 py-1.5">
+      <div className="flex items-center gap-2 border-b border-border/50 bg-muted/30 px-2.5 py-1">
         <span
-          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+          className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
             isIncomplete
               ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
               : failedWithoutRoot
@@ -162,10 +162,10 @@ export function OpenUiBlock({ code, isIncomplete }: OpenUiBlockProps) {
               type="button"
               variant="ghost"
               size="xs"
-              className="h-6 gap-1 px-2 text-[11px]"
+              className="h-5 gap-1 px-1.5 text-[10px]"
               onClick={() => setViewMode((m) => (m === "preview" ? "source" : "preview"))}
             >
-              <HugeiconsIcon icon={showingSource ? EyeIcon : CodeIcon} size={12} />
+              <HugeiconsIcon icon={showingSource ? EyeIcon : CodeIcon} size={11} />
               <span>{showingSource ? "预览" : "源码"}</span>
             </Button>
           )}
@@ -173,7 +173,7 @@ export function OpenUiBlock({ code, isIncomplete }: OpenUiBlockProps) {
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="h-6 w-6"
+            className="h-5 w-5"
             title={copied ? "已复制" : "复制源码"}
             aria-label={copied ? "已复制" : "复制源码"}
             onClick={() => {
@@ -184,7 +184,7 @@ export function OpenUiBlock({ code, isIncomplete }: OpenUiBlockProps) {
           >
             <HugeiconsIcon
               icon={copied ? Tick02Icon : Copy01Icon}
-              size={12}
+              size={11}
               className={copied ? "text-emerald-500" : undefined}
             />
           </Button>
@@ -193,9 +193,9 @@ export function OpenUiBlock({ code, isIncomplete }: OpenUiBlockProps) {
 
       {/* Keep renderer mounted while viewing source only when needed for error detection. */}
       {showingSource ? (
-        <div className="space-y-2 p-3">
+        <div className="space-y-1.5 p-2.5">
           {failedWithoutRoot && effectiveErrors.length > 0 && (
-            <details className="rounded-md border border-border/60 bg-background/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+            <details className="rounded-md border border-border/60 bg-background/50 px-2.5 py-1.5 text-[10px] text-muted-foreground">
               <summary className="cursor-pointer select-none">
                 无法渲染交互视图（{effectiveErrors.length} 条提示），已自动展示源码
               </summary>
@@ -209,12 +209,12 @@ export function OpenUiBlock({ code, isIncomplete }: OpenUiBlockProps) {
               </ul>
             </details>
           )}
-          <pre className="reader-scrollbar max-h-96 overflow-auto rounded-lg border border-border/50 bg-background/60 p-3 font-mono text-[11px] leading-relaxed text-foreground/90">
+          <pre className="reader-scrollbar max-h-80 overflow-auto rounded-md border border-border/50 bg-background/60 p-2.5 font-mono text-[11px] leading-relaxed text-foreground/90">
             <code>{code}</code>
           </pre>
         </div>
       ) : (
-        <div className="p-3">
+        <div className="p-2.5">
           <OpenUiRenderer
             response={code}
             library={codevUiLibrary}
@@ -224,7 +224,7 @@ export function OpenUiBlock({ code, isIncomplete }: OpenUiBlockProps) {
             onTreeChange={handleTreeChange}
           />
           {isIncomplete && !hasRoot && (
-            <div className="py-3 text-center text-[11px] text-muted-foreground">
+            <div className="py-2 text-center text-[11px] text-muted-foreground">
               正在解析布局结构…
             </div>
           )}

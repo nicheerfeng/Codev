@@ -113,6 +113,7 @@ export function createRendererRuntime(options: RendererOptions): RendererRuntime
   let settled = { revision: null as string | null, names: new Set<string>() };
   let runtimeErrors: OpenUIError[] = [];
   let last: Frame | null = null;
+  let currentDeclarations: Record<string, unknown> | undefined;
   // The latest render's output pair, and the one the last commit acted on.
   type Out = { view: RendererView; tree: RendererTree };
   let lastOut: Out | null = null;
@@ -207,11 +208,18 @@ export function createRendererRuntime(options: RendererOptions): RendererRuntime
     const parsed = memo.parsed([bundle.program, bundle.error, isStreaming], () =>
       parse(parser, bundle, isStreaming),
     );
+    currentDeclarations = parsed.result?.stateDeclarations;
     // Switching to or from no provider builds a new manager, as react-lang does.
     const provider = options.toolProvider?.() != null ? toolProvider : null;
     const queryManager = memo.queryManager([provider], () => createQueryManager(provider));
     const evaluationContext = memo.context([queryManager], (): EvaluationContext => ({
-      getState: (name: string) => unwrapFieldValue(store.get(name)),
+      getState: (name: string) => {
+        const snap = store.getSnapshot();
+        if (Object.prototype.hasOwnProperty.call(snap, name)) {
+          return unwrapFieldValue(snap[name]);
+        }
+        return currentDeclarations?.[name];
+      },
       resolveRef: (name: string) => {
         const mutResult = queryManager.getMutationResult(name);
         if (mutResult) return mutResult;

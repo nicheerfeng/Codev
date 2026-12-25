@@ -12,12 +12,12 @@ export const HeadingComponent: OpenUiComponentRenderer<{
   const text = props.text == null ? "" : String(props.text);
   const cls =
     lvl === 1
-      ? "text-base font-semibold tracking-tight text-foreground"
+      ? "text-sm font-semibold tracking-tight text-foreground"
       : lvl === 2
-        ? "text-sm font-semibold tracking-tight text-foreground"
+        ? "text-[13px] font-semibold tracking-tight text-foreground"
         : lvl === 3
-          ? "text-[13px] font-medium text-foreground"
-          : "text-xs font-medium text-muted-foreground";
+          ? "text-xs font-medium text-foreground"
+          : "text-[11px] font-medium text-muted-foreground";
   if (lvl === 1) return <h1 className={cls}>{text}</h1>;
   if (lvl === 2) return <h2 className={cls}>{text}</h2>;
   if (lvl === 3) return <h3 className={cls}>{text}</h3>;
@@ -33,9 +33,9 @@ const TEXT_TONE_CLS: Record<string, string> = {
 };
 
 const TEXT_SIZE_CLS: Record<string, string> = {
-  xs: "text-[11px]",
-  sm: "text-xs",
-  base: "text-sm",
+  xs: "text-[10px]",
+  sm: "text-[11px]",
+  base: "text-xs",
 };
 
 export const TextComponent: OpenUiComponentRenderer<{
@@ -68,16 +68,16 @@ export const MetricComponent: OpenUiComponentRenderer<{
         : "text-muted-foreground";
   const prefix = props.trend === "up" ? "↑ " : props.trend === "down" ? "↓ " : "";
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/60 bg-background/50 px-3 py-2.5">
-      <span className="truncate text-[11px] text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-background/50 px-2.5 py-1.5">
+      <span className="truncate text-[10px] text-muted-foreground">
         {props.label == null ? "" : String(props.label)}
       </span>
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="text-lg font-semibold tabular-nums tracking-tight text-foreground">
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        <span className="text-base font-semibold tabular-nums tracking-tight text-foreground">
           {props.value == null ? "—" : String(props.value)}
         </span>
         {props.delta && (
-          <span className={cn("text-[11px] font-medium tabular-nums", trendCls)}>
+          <span className={cn("text-[10px] font-medium tabular-nums", trendCls)}>
             {prefix}
             {String(props.delta)}
           </span>
@@ -94,7 +94,11 @@ export const BadgeComponent: OpenUiComponentRenderer<{
   const v = props.variant;
   const variant =
     v === "secondary" || v === "outline" || v === "destructive" ? v : "default";
-  return <UiBadge variant={variant}>{props.label == null ? "" : String(props.label)}</UiBadge>;
+  return (
+    <UiBadge variant={variant} className="h-4 px-1.5 text-[10px]">
+      {props.label == null ? "" : String(props.label)}
+    </UiBadge>
+  );
 };
 
 const CALLOUT_TONE_CLS: Record<string, string> = {
@@ -112,15 +116,15 @@ export const CalloutComponent: OpenUiComponentRenderer<{
   <Alert
     variant={props.tone === "danger" ? "destructive" : "default"}
     className={cn(
-      "rounded-lg px-3 py-2.5 text-xs",
+      "rounded-md px-2.5 py-1.5 text-[11px]",
       CALLOUT_TONE_CLS[props.tone ?? "info"] ?? CALLOUT_TONE_CLS.info,
     )}
   >
-    <AlertTitle className="text-xs font-medium">
+    <AlertTitle className="text-[11px] font-medium">
       {props.title == null ? "" : String(props.title)}
     </AlertTitle>
     {props.content && (
-      <AlertDescription className="text-[11px] leading-relaxed whitespace-pre-wrap">
+      <AlertDescription className="text-[10px] leading-relaxed whitespace-pre-wrap">
         {String(props.content)}
       </AlertDescription>
     )}
@@ -136,12 +140,12 @@ export const ProgressComponent: OpenUiComponentRenderer<{
   const rawVal = Number(props.value) || 0;
   const pct = Math.max(0, Math.min(100, (rawVal / max) * 100));
   return (
-    <div className="flex w-full flex-col gap-1">
-      <div className="flex items-center justify-between text-[11px]">
+    <div className="flex w-full flex-col gap-0.5">
+      <div className="flex items-center justify-between text-[10px]">
         <span className="text-muted-foreground">{props.label ?? ""}</span>
         <span className="font-mono tabular-nums text-foreground">{Math.round(pct)}%</span>
       </div>
-      <UiProgress value={pct} className="h-2" />
+      <UiProgress value={pct} className="h-1.5" />
     </div>
   );
 };
@@ -156,10 +160,10 @@ export const TableComponent: OpenUiComponentRenderer<{
   if (columns.length === 0 && rows.length === 0) return null;
 
   return (
-    <div className="w-full overflow-x-auto rounded-lg border border-border/60 bg-background/40">
-      <table className="w-full border-collapse text-left text-xs">
+    <div className="w-full overflow-x-auto rounded-md border border-border/60 bg-background/40">
+      <table className="w-full border-collapse text-left text-[11px]">
         {props.caption && (
-          <caption className="border-b border-border/50 px-3 py-1.5 text-left text-[11px] text-muted-foreground">
+          <caption className="border-b border-border/50 px-2.5 py-1 text-left text-[10px] text-muted-foreground">
             {String(props.caption)}
           </caption>
         )}
@@ -167,7 +171,7 @@ export const TableComponent: OpenUiComponentRenderer<{
           <thead>
             <tr className="border-b border-border/60 bg-muted/40">
               {columns.map((col, idx) => (
-                <th key={idx} className="px-3 py-2 font-medium whitespace-nowrap text-foreground">
+                <th key={idx} className="px-2.5 py-1.5 font-medium whitespace-nowrap text-foreground">
                   {col}
                 </th>
               ))}
@@ -187,7 +191,7 @@ export const TableComponent: OpenUiComponentRenderer<{
                 className="border-b border-border/40 last:border-b-0 hover:bg-muted/25"
               >
                 {cells.map((cell, cIdx) => (
-                  <td key={cIdx} className="px-3 py-1.5 text-foreground/90 tabular-nums">
+                  <td key={cIdx} className="px-2.5 py-1 text-foreground/90 tabular-nums">
                     {cell == null ? "—" : String(cell)}
                   </td>
                 ))}

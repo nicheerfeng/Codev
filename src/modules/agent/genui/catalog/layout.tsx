@@ -22,10 +22,10 @@ import type { OpenUiComponentRenderer } from "../renderer/OpenUiRenderer";
 
 const GAP_CLS: Record<string, string> = {
   none: "gap-0",
-  xs: "gap-1.5",
-  sm: "gap-2.5",
-  md: "gap-3.5",
-  lg: "gap-5",
+  xs: "gap-1",
+  sm: "gap-1.5",
+  md: "gap-2",
+  lg: "gap-3",
 };
 
 const ALIGN_CLS: Record<string, string> = {
@@ -39,7 +39,7 @@ export const ColComponent: OpenUiComponentRenderer<{
   children?: unknown;
   gap?: string;
 }> = ({ props, renderNode }) => (
-  <div className={cn("flex w-full flex-col", GAP_CLS[props.gap ?? "sm"] ?? "gap-2.5")}>
+  <div className={cn("flex w-full flex-col", GAP_CLS[props.gap ?? "sm"] ?? "gap-1.5")}>
     {renderNode(props.children)}
   </div>
 );
@@ -53,7 +53,7 @@ export const RowComponent: OpenUiComponentRenderer<{
   <div
     className={cn(
       "flex w-full flex-row",
-      GAP_CLS[props.gap ?? "sm"] ?? "gap-2.5",
+      GAP_CLS[props.gap ?? "sm"] ?? "gap-1.5",
       ALIGN_CLS[props.align ?? "center"] ?? "items-center",
       props.wrap ? "flex-wrap" : "flex-wrap sm:flex-nowrap",
     )}
@@ -70,7 +70,7 @@ export const GridComponent: OpenUiComponentRenderer<{
   const cols = Math.max(1, Math.min(6, Math.round(Number(props.cols) || 2)));
   return (
     <div
-      className={cn("grid w-full", GAP_CLS[props.gap ?? "sm"] ?? "gap-2.5")}
+      className={cn("grid w-full", GAP_CLS[props.gap ?? "sm"] ?? "gap-1.5")}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {renderNode(props.children)}
@@ -83,16 +83,19 @@ export const CardComponent: OpenUiComponentRenderer<{
   title?: string;
   subtitle?: string;
 }> = ({ props, renderNode }) => (
-  <UiCard size="sm" className="w-full rounded-xl border border-border/70 bg-card/70 shadow-xs ring-0">
+  <UiCard
+    size="sm"
+    className="w-full gap-1.5 rounded-lg border border-border/60 bg-card/65 py-2 shadow-none ring-0"
+  >
     {(props.title || props.subtitle) && (
-      <CardHeader className="pb-2">
-        {props.title && <CardTitle className="text-sm font-semibold">{props.title}</CardTitle>}
+      <CardHeader className="gap-0.5 px-2.5 pb-0.5">
+        {props.title && <CardTitle className="text-xs font-semibold">{props.title}</CardTitle>}
         {props.subtitle && (
-          <CardDescription className="text-xs">{props.subtitle}</CardDescription>
+          <CardDescription className="text-[11px]">{props.subtitle}</CardDescription>
         )}
       </CardHeader>
     )}
-    <CardContent className="flex flex-col gap-2.5">{renderNode(props.children)}</CardContent>
+    <CardContent className="flex flex-col gap-1.5 px-2.5">{renderNode(props.children)}</CardContent>
   </UiCard>
 );
 
@@ -129,16 +132,16 @@ export const TabsComponent: OpenUiComponentRenderer<{
       : fallback;
 
   return (
-    <UiTabs defaultValue={defaultValue} className="w-full gap-2">
-      <TabsList className="h-8 max-w-full overflow-x-auto">
+    <UiTabs defaultValue={defaultValue} className="w-full gap-1.5">
+      <TabsList className="h-7 max-w-full overflow-x-auto">
         {tabs.map((tab) => (
-          <TabsTrigger key={tab.value} value={tab.value} className="px-2.5 text-xs">
+          <TabsTrigger key={tab.value} value={tab.value} className="px-2 text-[11px]">
             {tab.label}
           </TabsTrigger>
         ))}
       </TabsList>
       {tabs.map((tab) => (
-        <TabsContent key={tab.value} value={tab.value} className="flex flex-col gap-2.5 pt-1">
+        <TabsContent key={tab.value} value={tab.value} className="flex flex-col gap-1.5 pt-0.5">
           {renderNode(tab.children)}
         </TabsContent>
       ))}
@@ -156,18 +159,18 @@ export const CollapsibleComponent: OpenUiComponentRenderer<{
     <UiCollapsible
       open={open}
       onOpenChange={setOpen}
-      className="w-full overflow-hidden rounded-lg border border-border/60 bg-background/40"
+      className="w-full overflow-hidden rounded-md border border-border/60 bg-background/40"
     >
-      <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted/40">
+      <CollapsibleTrigger className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground transition-colors hover:bg-muted/40">
         <HugeiconsIcon
           icon={open ? ArrowDown01Icon : ArrowRight01Icon}
-          size={14}
+          size={13}
           className="shrink-0 text-muted-foreground"
         />
         <span className="truncate">{props.title ?? "展开详情"}</span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="border-t border-border/50 px-3 py-2.5">
-        <div className="flex flex-col gap-2">{renderNode(props.children)}</div>
+      <CollapsibleContent className="border-t border-border/50 px-2.5 py-2">
+        <div className="flex flex-col gap-1.5">{renderNode(props.children)}</div>
       </CollapsibleContent>
     </UiCollapsible>
   );

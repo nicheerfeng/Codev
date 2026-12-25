@@ -31,14 +31,14 @@ export const FormComponent: OpenUiComponentRenderer<{
   return (
     <OpenUiContext.Provider value={scopedCtx}>
       <form
-        className="flex w-full flex-col gap-3"
+        className="flex w-full flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
         }}
       >
-        <div className="flex flex-col gap-2.5">{renderNode(props.fields)}</div>
+        <div className="flex flex-col gap-1.5">{renderNode(props.fields)}</div>
         {props.submitButton != null && (
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {renderNode(props.submitButton)}
           </div>
         )}
@@ -52,10 +52,10 @@ export const FormControlComponent: OpenUiComponentRenderer<{
   input?: unknown;
   hint?: string;
 }> = ({ props, renderNode }) => (
-  <div className="flex w-full flex-col gap-1">
-    {props.label && <Label className="text-xs text-foreground">{props.label}</Label>}
+  <div className="flex w-full flex-col gap-0.5">
+    {props.label && <Label className="text-[11px] text-foreground">{props.label}</Label>}
     {renderNode(props.input)}
-    {props.hint && <span className="text-[11px] text-muted-foreground">{props.hint}</span>}
+    {props.hint && <span className="text-[10px] text-muted-foreground">{props.hint}</span>}
   </div>
 );
 
@@ -75,7 +75,7 @@ export const ButtonComponent: OpenUiComponentRenderer<{
       size="sm"
       variant={variant}
       disabled={view.isStreaming}
-      className="h-7 rounded-lg px-3 text-xs"
+      className="h-[26px] rounded-md px-2.5 text-[11px]"
       onClick={() => triggerAction(label, formName, props.action)}
     >
       {label}
@@ -114,7 +114,7 @@ export const InputComponent: OpenUiComponentRenderer<{
         value={value}
         disabled={view.isStreaming}
         aria-invalid={Boolean(error)}
-        className="h-8 rounded-lg text-xs"
+        className="h-7 rounded-md text-[11px]"
         onChange={(e) => {
           const next = props.type === "number" ? e.target.value : e.target.value;
           formValidation.clearFieldError(formName, name);
@@ -179,12 +179,12 @@ export const SelectComponent: OpenUiComponentRenderer<{
           else view.setFieldValue(formName, "select", name, next);
         }}
       >
-        <SelectTrigger className="h-8 w-full rounded-lg text-xs">
+        <SelectTrigger className="h-7 w-full rounded-md text-[11px]">
           <SelectValue placeholder={props.placeholder ?? "请选择"} />
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => (
-            <UiSelectItem key={item.value} value={item.value} className="text-xs">
+            <UiSelectItem key={item.value} value={item.value} className="text-[11px]">
               {item.label}
             </UiSelectItem>
           ))}
@@ -243,7 +243,7 @@ export const SwitchComponent: OpenUiComponentRenderer<{
   const checked = Boolean(field.value);
 
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-foreground">
       <UiSwitch
         size="sm"
         checked={checked}
@@ -269,7 +269,7 @@ export const CheckboxComponent: OpenUiComponentRenderer<{
   const checked = Boolean(field.value);
 
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-foreground">
       <UiCheckbox
         checked={checked}
         disabled={view.isStreaming}
