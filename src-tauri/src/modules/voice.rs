@@ -21,11 +21,25 @@ pub enum VoiceScope {
     Codex,
 }
 
+fn default_asr_provider() -> String {
+    "mimo".into()
+}
+
+fn normalize_asr_provider(value: &str) -> String {
+    if value == "gemini_live" {
+        "gemini_live".into()
+    } else {
+        "mimo".into()
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AsrConfig {
     pub language: String,
     pub enabled: bool,
+    #[serde(default = "default_asr_provider")]
+    pub provider: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -44,6 +58,8 @@ pub struct VoiceScopeConfig {
     pub tts: TtsConfig,
     #[serde(skip)]
     pub key: String,
+    #[serde(skip)]
+    pub gemini_key: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -56,6 +72,10 @@ struct VoiceFile {
     pi_key: Vec<u8>,
     #[serde(default, rename = "codexKey")]
     codex_key: Vec<u8>,
+    #[serde(default, rename = "piGeminiKey")]
+    pi_gemini_key: Vec<u8>,
+    #[serde(default, rename = "codexGeminiKey")]
+    codex_gemini_key: Vec<u8>,
 }
 
 #[derive(Clone, Serialize)]
@@ -65,6 +85,7 @@ pub struct VoiceScopeView {
     pub asr: AsrConfig,
     pub tts: TtsConfig,
     pub has_key: bool,
+    pub has_gemini_key: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -82,6 +103,7 @@ pub struct VoiceConfigInput {
     pub asr: AsrConfig,
     pub tts: TtsConfig,
     pub key: Option<String>,
+    pub gemini_key: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -101,7 +123,7 @@ pub struct VoiceState {
 }
 
 fn default_asr() -> AsrConfig {
-    AsrConfig { language: "zh".into(), enabled: false }
+    AsrConfig { language: "zh".into(), enabled: false, provider: default_asr_provider() }
 }
 
 fn default_tts() -> TtsConfig {
@@ -109,11 +131,25 @@ fn default_tts() -> TtsConfig {
 }
 
 fn default_scope() -> VoiceScopeConfig {
-    VoiceScopeConfig { enabled: false, asr: default_asr(), tts: default_tts(), key: String::new() }
+    VoiceScopeConfig {
+        enabled: false,
+        asr: default_asr(),
+        tts: default_tts(),
+        key: String::new(),
+        gemini_key: String::new(),
+    }
 }
 
 fn default_file() -> VoiceFile {
-    VoiceFile { version: 3, pi: default_scope(), codex: default_scope(), pi_key: Vec::new(), codex_key: Vec::new() }
+    VoiceFile {
+        version: 3,
+        pi: default_scope(),
+        codex: default_scope(),
+        pi_key: Vec::new(),
+        codex_key: Vec::new(),
+        pi_gemini_key: Vec::new(),
+        codex_gemini_key: Vec::new(),
+    }
 }
 
 fn config_path() -> Result<PathBuf, String> {
@@ -178,6 +214,10 @@ fn read_file() -> Result<VoiceFile, String> {
     let mut file: VoiceFile = serde_json::from_value(raw).unwrap_or_else(|_| default_file());
     file.pi.key = decrypt_key(&file.pi_key).unwrap_or_default();
     file.codex.key = decrypt_key(&file.codex_key).unwrap_or_default();
+    file.pi.gemini_key = decrypt_key(&file.pi_gemini_key).unwrap_or_default();
+    file.codex.gemini_key = decrypt_key(&file.codex_gemini_key).unwrap_or_default();
+    file.pi.asr.provider = normalize_asr_provider(&file.pi.asr.provider);
+    file.codex.asr.provider = normalize_asr_provider(&file.codex.asr.provider);
     if file.pi.tts.voice.trim().is_empty() { file.pi.tts.voice = DEFAULT_VOICE.into(); }
     if file.codex.tts.voice.trim().is_empty() { file.codex.tts.voice = DEFAULT_VOICE.into(); }
     if file.pi.tts.mode != "auto" { file.pi.tts.mode = "manual".into(); }
@@ -191,8 +231,12 @@ fn write_file(file: &VoiceFile) -> Result<(), String> {
     let mut stored = file.clone();
     stored.pi_key = if stored.pi.key.trim().is_empty() { Vec::new() } else { encrypt_key(stored.pi.key.trim())? };
     stored.codex_key = if stored.codex.key.trim().is_empty() { Vec::new() } else { encrypt_key(stored.codex.key.trim())? };
+    stored.pi_gemini_key = if stored.pi.gemini_key.trim().is_empty() { Vec::new() } else { encrypt_key(stored.pi.gemini_key.trim())? };
+    stored.codex_gemini_key = if stored.codex.gemini_key.trim().is_empty() { Vec::new() } else { encrypt_key(stored.codex.gemini_key.trim())? };
     stored.pi.key.clear();
     stored.codex.key.clear();
+    stored.pi.gemini_key.clear();
+    stored.codex.gemini_key.clear();
     std::fs::write(path, serde_json::to_vec_pretty(&stored).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())
 }
@@ -206,7 +250,13 @@ fn scope_mut(file: &mut VoiceFile, scope: VoiceScope) -> &mut VoiceScopeConfig {
 }
 
 fn view_scope(scope: &VoiceScopeConfig) -> VoiceScopeView {
-    VoiceScopeView { enabled: scope.enabled, asr: scope.asr.clone(), tts: scope.tts.clone(), has_key: !scope.key.trim().is_empty() }
+    VoiceScopeView {
+        enabled: scope.enabled,
+        asr: scope.asr.clone(),
+        tts: scope.tts.clone(),
+        has_key: !scope.key.trim().is_empty(),
+        has_gemini_key: !scope.gemini_key.trim().is_empty(),
+    }
 }
 
 fn config_view(file: &VoiceFile) -> VoiceConfigView {
@@ -230,18 +280,28 @@ pub fn voice_config_read_secret(scope: VoiceScope, state: State<'_, VoiceState>)
 }
 
 #[tauri::command]
+pub fn voice_config_read_gemini_secret(scope: VoiceScope, state: State<'_, VoiceState>) -> Result<String, String> {
+    let _guard = state.lock.lock().map_err(|_| "语音配置正忙")?;
+    Ok(scope_ref(&read_file()?, scope).gemini_key.clone())
+}
+
+#[tauri::command]
 pub fn voice_config_save(scope: VoiceScope, input: VoiceConfigInput, state: State<'_, VoiceState>) -> Result<VoiceConfigView, String> {
     let _guard = state.lock.lock().map_err(|_| "语音配置正忙")?;
     let mut file = read_file()?;
     let target = scope_mut(&mut file, scope);
     target.enabled = input.enabled;
     target.asr = input.asr;
+    target.asr.provider = normalize_asr_provider(&target.asr.provider);
     target.tts = input.tts;
     if target.asr.language.trim().is_empty() { target.asr.language = "zh".into(); }
     if target.tts.voice.trim().is_empty() { target.tts.voice = DEFAULT_VOICE.into(); }
     if target.tts.mode != "auto" { target.tts.mode = "manual".into(); }
     if let Some(key) = input.key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty()) {
         target.key = key;
+    }
+    if let Some(gemini_key) = input.gemini_key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty()) {
+        target.gemini_key = gemini_key;
     }
     write_file(&file)?;
     Ok(config_view(&file))
@@ -253,6 +313,7 @@ pub fn voice_config_copy_to_codex(state: State<'_, VoiceState>) -> Result<VoiceC
     let mut file = read_file()?;
     file.codex = file.pi.clone();
     file.codex_key = file.pi_key.clone();
+    file.codex_gemini_key = file.pi_gemini_key.clone();
     write_file(&file)?;
     Ok(config_view(&file))
 }
@@ -322,8 +383,14 @@ fn fail_stream(app: &AppHandle, stream_id: u64, kind: &'static str, error: Strin
 #[tauri::command]
 pub async fn voice_asr_start(app: AppHandle, scope: VoiceScope, audio: Vec<u8>) -> Result<u64, String> {
     let (key, language, encoded) = tauri::async_runtime::spawn_blocking(move || -> Result<(String, &'static str, String), String> {
-        let config = enabled_scope(scope)?;
+        let file = read_file()?;
+        let config = scope_ref(&file, scope).clone();
+        if !config.enabled { return Err("请先启用语音功能".into()); }
         if !config.asr.enabled { return Err("请先启用语音输入".into()); }
+        if config.asr.provider == "gemini_live" {
+            return Err("当前语音输入已切换为 Gemini Live，请直接通过实时通道使用".into());
+        }
+        if config.key.trim().is_empty() { return Err("请先填写小米 API Key".into()); }
         let wav = wav_16k(&audio)?;
         let language = if config.asr.language == "en" { "en" } else if config.asr.language == "auto" { "auto" } else { "zh" };
         let encoded = codev_host::util::base64_encode(&wav);
@@ -428,4 +495,41 @@ fn wav_16k(input: &[u8]) -> Result<Vec<u8>, String> {
     wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
     wav.extend(pcm);
     Ok(wav)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_asr_provider_defaults_to_mimo() {
+        assert_eq!(normalize_asr_provider(""), "mimo");
+        assert_eq!(normalize_asr_provider("mimo"), "mimo");
+        assert_eq!(normalize_asr_provider("unknown"), "mimo");
+        assert_eq!(normalize_asr_provider("gemini_live"), "gemini_live");
+    }
+
+    #[test]
+    fn legacy_v3_voice_file_deserializes_with_defaults() {
+        let json = r#"{
+            "version": 3,
+            "pi": {
+                "enabled": true,
+                "asr": { "language": "zh", "enabled": true },
+                "tts": { "voice": "mimo_default", "mode": "manual", "enabled": false }
+            },
+            "codex": {
+                "enabled": false,
+                "asr": { "language": "zh", "enabled": false },
+                "tts": { "voice": "mimo_default", "mode": "manual", "enabled": false }
+            },
+            "piKey": [],
+            "codexKey": []
+        }"#;
+        let file: VoiceFile = serde_json::from_str(json).expect("legacy v3 json should parse");
+        assert_eq!(file.pi.asr.provider, "mimo");
+        assert_eq!(file.codex.asr.provider, "mimo");
+        assert!(file.pi_gemini_key.is_empty());
+        assert!(file.codex_gemini_key.is_empty());
+    }
 }

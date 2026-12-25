@@ -1330,11 +1330,13 @@ export function AgentComposer({
           {!mobile && (
             <VoiceInputButton
               disabled={!connected || session.readOnly}
-              onText={(text) => {
+              onText={(text, isStart = true) => {
                 const current =
                   useAgentStore.getState().drafts[session.id]?.text ?? "";
+                const sep =
+                  isStart && current && !/\s$/.test(current) ? " " : "";
                 update({
-                  text: `${current}${current && !/\s$/.test(current) ? " " : ""}${text}`,
+                  text: `${current}${sep}${text}`,
                 });
                 input.current?.focus();
               }}

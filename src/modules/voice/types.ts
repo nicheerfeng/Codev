@@ -2,9 +2,12 @@ export type VoiceScope = "pi" | "codex";
 
 export type VoiceMode = "manual" | "auto";
 
+export type AsrProvider = "mimo" | "gemini_live";
+
 export type AsrConfig = {
   language: "zh" | "en" | "auto";
   enabled: boolean;
+  provider?: AsrProvider;
 };
 
 export type TtsConfig = {
@@ -18,6 +21,7 @@ export type VoiceScopeView = {
   asr: AsrConfig;
   tts: TtsConfig;
   hasKey: boolean;
+  hasGeminiKey?: boolean;
 };
 
 export type VoiceConfigView = {
@@ -31,6 +35,7 @@ export type VoiceConfigInput = {
   asr: AsrConfig;
   tts: TtsConfig;
   key?: string;
+  geminiKey?: string;
 };
 
 export type VoiceStreamEvent = {
@@ -53,3 +58,14 @@ export const VOICE_OPTIONS = [
   ["Milo", "Milo"],
   ["Dean", "Dean"],
 ] as const;
+
+export function resolveAsrProvider(config: Pick<VoiceScopeView, "asr"> | null | undefined): AsrProvider {
+  return config?.asr.provider === "gemini_live" ? "gemini_live" : "mimo";
+}
+
+export function isAsrReady(config: VoiceScopeView | null | undefined): boolean {
+  if (!config?.enabled || !config.asr.enabled) return false;
+  return resolveAsrProvider(config) === "gemini_live"
+    ? Boolean(config.hasGeminiKey)
+    : Boolean(config.hasKey);
+}

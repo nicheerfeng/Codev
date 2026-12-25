@@ -120,6 +120,7 @@ export {
   voiceAsrStart,
   voiceConfigCopyToCodex,
   voiceConfigList,
+  voiceConfigReadGeminiSecret,
   voiceConfigReadSecret,
   voiceConfigSave,
   voiceTtsStart,

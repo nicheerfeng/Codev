@@ -1,6 +1,7 @@
 import {
   voiceAsrStart,
   voiceConfigList,
+  voiceConfigReadGeminiSecret,
   voiceConfigReadSecret,
   voiceConfigSave,
   voiceTtsStart, listenTauriEvent, type UnlistenFn, TAURI_EVENTS } from "@/shared/ipc";
@@ -19,6 +20,10 @@ export function listVoiceConfig(): Promise<VoiceConfigView> {
 
 export function readVoiceSecret(scope: VoiceScope): Promise<string> {
   return voiceConfigReadSecret(scope);
+}
+
+export function readVoiceGeminiSecret(scope: VoiceScope): Promise<string> {
+  return voiceConfigReadGeminiSecret(scope);
 }
 
 export function saveVoiceConfig(

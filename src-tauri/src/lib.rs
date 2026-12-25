@@ -890,6 +890,7 @@ pub fn run() {
             agent_host::codev_install_stamp,
             voice::voice_config_list,
             voice::voice_config_read_secret,
+            voice::voice_config_read_gemini_secret,
             voice::voice_config_save,
             voice::voice_config_copy_to_codex,
             voice::voice_asr_start,

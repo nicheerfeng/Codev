@@ -8,6 +8,10 @@ export function voiceConfigReadSecret(scope: string): Promise<string> {
   return invokeIpc<string>("voice_config_read_secret", { scope });
 }
 
+export function voiceConfigReadGeminiSecret(scope: string): Promise<string> {
+  return invokeIpc<string>("voice_config_read_gemini_secret", { scope });
+}
+
 export function voiceConfigSave<T>(scope: string, input: unknown): Promise<T> {
   return invokeIpc<T>("voice_config_save", { scope, input });
 }
