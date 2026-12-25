@@ -93,9 +93,10 @@ export interface BotAppearancePack {
   id: string;
   displayName: string;
   description?: string;
-  kind: "image" | "sprite";
+  kind: "image" | "sprite" | "widget";
   source: "managed" | "codex";
   assetPath: string;
+  htmlContent?: string;
   spriteVersion?: number;
   cols?: number;
   rows?: number;
@@ -149,13 +150,34 @@ export function setBotFloatAlwaysOnTop(alwaysOnTop: boolean): Promise<void> {
 export interface BotOrbStatusPayload {
   mood: "idle" | "working" | "alert";
   needsYouCount: number;
+  unreadCount?: number;
+  previewId?: string | null;
+  previewTitle?: string | null;
+  previewText?: string | null;
 }
 
 export function syncBotOrbStatus(
   mood: "idle" | "working" | "alert",
   needsYouCount: number,
+  preview?: {
+    unreadCount?: number;
+    previewId?: string | null;
+    previewTitle?: string | null;
+    previewText?: string | null;
+  },
 ): Promise<void> {
-  return invokeIpc<void>("sync_bot_orb_status", { mood, needsYouCount });
+  return invokeIpc<void>("sync_bot_orb_status", {
+    mood,
+    needsYouCount,
+    unreadCount: preview?.unreadCount,
+    previewId: preview?.previewId,
+    previewTitle: preview?.previewTitle,
+    previewText: preview?.previewText,
+  });
+}
+
+export function setBotFloatToastVisible(visible: boolean): Promise<void> {
+  return invokeIpc<void>("set_bot_float_toast_visible", { visible });
 }
 
 export function getBotOrbStatus(): Promise<BotOrbStatusPayload> {

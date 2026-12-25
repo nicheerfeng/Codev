@@ -3,7 +3,10 @@ export type BotOrbMood = "idle" | "working" | "alert";
 export type BuiltinAppearanceId =
   | "builtin:living-sprite"
   | "builtin:stellar-core"
-  | "builtin:minimal-dot";
+  | "builtin:quantum-dots"
+  | "builtin:daoge";
+
+export type LivingSpritePaletteId = "sky" | "peach" | "mint" | "aurora";
 
 export interface BuiltinAppearancePreset {
   id: BuiltinAppearanceId;
@@ -11,10 +14,25 @@ export interface BuiltinAppearancePreset {
   description: string;
 }
 
+export interface LivingSpritePalette {
+  id: LivingSpritePaletteId;
+  label: string;
+  swatch: string;
+  bodyHi: string;
+  bodyMid: string;
+  bodyLo: string;
+  stroke: string;
+  eye: string;
+  eyeRing: string;
+  cheek: string;
+  mouth: string;
+}
+
 export interface BotOrbUiConfig {
   orbVisible: boolean;
   alwaysOnTop: boolean;
   appearanceId: string;
+  spritePalette?: LivingSpritePaletteId;
   orbSize: number;
   petSize: number;
   idleOpacity: number;

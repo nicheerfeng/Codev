@@ -71,7 +71,12 @@ export function SpritePetRenderer({
   const spriteVersion = pack.spriteVersion ?? 1;
   const rows = Math.max(1, pack.rows ?? (spriteVersion >= 2 ? 11 : 9));
   const fps = Math.max(1, Math.min(24, pack.fps ?? 8));
-  const src = convertFileSrc(pack.assetPath);
+  const src =
+    pack.assetPath.startsWith("/") ||
+    pack.assetPath.startsWith("http://") ||
+    pack.assetPath.startsWith("https://")
+      ? pack.assetPath
+      : convertFileSrc(pack.assetPath);
   const cacheKey = `${src}:${cols}x${rows}`;
 
   const [frame, setFrame] = useState(0);

@@ -45,6 +45,7 @@ export interface BotUiConfig {
   orbVisible: boolean;
   alwaysOnTop: boolean;
   appearanceId: string;
+  spritePalette?: "sky" | "peach" | "mint" | "aurora";
   orbSize: number;
   petSize: number;
   idleOpacity: number;

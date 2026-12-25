@@ -131,6 +131,16 @@ impl Host {
                 content: super::bot::CHIEF_REFLECT_GUIDE.into(),
             },
             BuiltinSkillInfo {
+                id: "codev-bot-skin".into(),
+                name: "Bot 可编程动态皮肤（HTML/Canvas 沙箱）".into(),
+                cli_command: "skin.html".into(),
+                status: if self.bot_config().enabled { "enabled" } else { "disabled" }.into(),
+                summary: "无需生图，由 Agent 直接编写自包含 skin.html（SVG/Canvas/WebGL）放入 bot-appearances 目录，安全沙箱实时渲染并响应 Bot 状态。".into(),
+                path: skill_path("codev-bot-skin"),
+                settings_tab: Some("bot".into()),
+                content: super::bot::BOT_SKIN_GUIDE.into(),
+            },
+            BuiltinSkillInfo {
                 id: "codev-cron".into(),
                 name: "定时任务（Cron）".into(),
                 cli_command: "codev cron".into(),

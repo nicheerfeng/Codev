@@ -863,6 +863,7 @@ pub fn run() {
             modules::bot_window::popup_bot_orb_menu,
             modules::bot_window::set_bot_float_expanded,
             modules::bot_window::set_bot_float_orb_size,
+            modules::bot_window::set_bot_float_toast_visible,
             modules::bot_window::set_bot_float_always_on_top,
             modules::bot_window::sync_bot_orb_status,
             modules::bot_window::get_bot_orb_status,

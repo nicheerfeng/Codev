@@ -1,5 +1,11 @@
 import type { BotAppearancePack } from "@/shared/ipc";
-import type { BotOrbMood, BuiltinAppearanceId, BuiltinAppearancePreset } from "./types";
+import type {
+  BotOrbMood,
+  BuiltinAppearanceId,
+  BuiltinAppearancePreset,
+  LivingSpritePalette,
+  LivingSpritePaletteId,
+} from "./types";
 
 export type { BotAppearancePack };
 
@@ -7,19 +13,101 @@ export const BUILTIN_APPEARANCES: BuiltinAppearancePreset[] = [
   {
     id: "builtin:living-sprite",
     label: "灵动精灵",
-    description: "拟态小精灵，随机眨眼、视线追鼠标与果冻回弹",
+    description: "拟态小精灵，随机眨眼、视线追鼠标、果冻回弹，支持多套清透换肤",
   },
   {
     id: "builtin:stellar-core",
     label: "星核",
-    description: "极简双轨星核细线，低存在感",
+    description: "全息科技能量核与双层扫描光轨",
   },
   {
-    id: "builtin:minimal-dot",
-    label: "极简微点",
-    description: "仅保留单核呼吸微点与细描边",
+    id: "builtin:quantum-dots",
+    label: "量子点阵",
+    description: "Codex Dots 风格发光点阵，待机潮汐呼吸、运行矩阵穿梭",
+  },
+  {
+    id: "builtin:daoge",
+    label: "刀哥",
+    description: "内置花园猫桌宠（开箱即用，零频闪）",
   },
 ];
+
+export const LIVING_SPRITE_PALETTES: LivingSpritePalette[] = [
+  {
+    id: "sky",
+    label: "晴空冰蓝",
+    swatch: "#7dd3fc",
+    bodyHi: "#f0f9ff",
+    bodyMid: "#bae6fd",
+    bodyLo: "#60a5fa",
+    stroke: "rgba(56, 189, 248, 0.55)",
+    eye: "#172554",
+    eyeRing: "#38bdf8",
+    cheek: "rgba(251, 113, 133, 0.45)",
+    mouth: "#1e3a8a",
+  },
+  {
+    id: "peach",
+    label: "蜜桃奶油",
+    swatch: "#fda4af",
+    bodyHi: "#fff7ed",
+    bodyMid: "#fed7aa",
+    bodyLo: "#fb923c",
+    stroke: "rgba(251, 146, 60, 0.5)",
+    eye: "#431407",
+    eyeRing: "#fb7185",
+    cheek: "rgba(244, 63, 94, 0.38)",
+    mouth: "#7c2d12",
+  },
+  {
+    id: "mint",
+    label: "薄荷青柠",
+    swatch: "#6ee7b7",
+    bodyHi: "#ecfdf5",
+    bodyMid: "#a7f3d0",
+    bodyLo: "#34d399",
+    stroke: "rgba(16, 185, 129, 0.5)",
+    eye: "#064e3b",
+    eyeRing: "#10b981",
+    cheek: "rgba(251, 146, 60, 0.38)",
+    mouth: "#065f46",
+  },
+  {
+    id: "aurora",
+    label: "极光紫晶",
+    swatch: "#c4b5fd",
+    bodyHi: "#f5f3ff",
+    bodyMid: "#ddd6fe",
+    bodyLo: "#8b5cf6",
+    stroke: "rgba(167, 139, 250, 0.58)",
+    eye: "#2e1065",
+    eyeRing: "#a78bfa",
+    cheek: "rgba(244, 114, 182, 0.45)",
+    mouth: "#4c1d95",
+  },
+];
+
+export const DEFAULT_SPRITE_PALETTE: LivingSpritePaletteId = "sky";
+
+export function resolveLivingSpritePalette(id?: string): LivingSpritePalette {
+  return (
+    LIVING_SPRITE_PALETTES.find((p) => p.id === id) ?? LIVING_SPRITE_PALETTES[0]
+  );
+}
+
+export const BUILTIN_DAOGE_PACK: BotAppearancePack = {
+  id: "builtin:daoge",
+  displayName: "刀哥",
+  description: "内置花园猫桌宠",
+  kind: "sprite",
+  source: "managed",
+  assetPath: "/bot-pets/daoge.webp",
+  spriteVersion: 1,
+  cols: 8,
+  rows: 9,
+  fps: 8,
+  pixelated: false,
+};
 
 export const DEFAULT_APPEARANCE_ID: BuiltinAppearanceId = "builtin:stellar-core";
 
@@ -27,14 +115,11 @@ export function isBuiltinAppearance(id: string): id is BuiltinAppearanceId {
   return (
     id === "builtin:living-sprite" ||
     id === "builtin:stellar-core" ||
-    id === "builtin:minimal-dot"
+    id === "builtin:quantum-dots" ||
+    id === "builtin:daoge"
   );
 }
 
-/**
- * Default occupied frame counts per row for standard Codex Pets 8-column sheets
- * (used immediately before offscreen canvas alpha scan finishes to prevent initial flicker).
- */
 const CODEX_DEFAULT_ROW_FRAMES = [6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8] as const;
 
 export function resolveRowFrameCount(
@@ -52,16 +137,10 @@ export function resolveRowFrameCount(
   return safeCols;
 }
 
-/**
- * Resolve Codex Pets v1/v2 sprite sheet row from Bot state machine.
- * Rows 0–8 follow the standard 9-state layout:
- * 0 idle, 1 run right, 2 run left, 3 waving, 4 jump, 5 failed, 6 waiting, 7 running, 8 review.
- * Rows 9–10 (v2) hold optional clockwise look-direction frames.
- */
 export function resolveSpriteRow(
   mood: BotOrbMood,
   hovered: boolean,
-  spriteVersion = 2,
+  spriteVersion = 1,
   pointerActive = false,
 ): number {
   if (mood === "alert") return 6;
@@ -89,11 +168,14 @@ export function effectiveEntrySize(
   petSize: number,
   packs: BotAppearancePack[],
 ): number {
+  if (appearanceId === "builtin:daoge") return petSize;
   if (appearanceId === "builtin:living-sprite") {
-    return Math.max(38, orbSize + 10);
+    return Math.max(40, orbSize + 10);
   }
   if (isBuiltinAppearance(appearanceId)) return orbSize;
   const pack = packs.find((p) => p.id === appearanceId);
   if (!pack) return orbSize;
-  return pack.kind === "image" ? Math.max(32, orbSize) : petSize;
+  if (pack.kind === "sprite") return petSize;
+  if (pack.kind === "widget") return Math.max(40, orbSize + 10);
+  return Math.max(32, orbSize);
 }

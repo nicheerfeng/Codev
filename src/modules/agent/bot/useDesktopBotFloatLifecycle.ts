@@ -47,6 +47,60 @@ export function useDesktopBotFloatLifecycle({
     [bots, sessions, views, inbox],
   );
 
+  // Track the latest Bot message / open Freedom Inbox item for real-time orb toast push.
+  const latestPreview = useMemo(() => {
+    let best: { id: string; title: string; text: string; at: number } | null = null;
+    for (const item of inbox) {
+      if (item.status !== "open") continue;
+      if (!best || item.createdAt > best.at) {
+        best = {
+          id: `inbox:${item.id}`,
+          title: item.botName || "Bot 管家",
+          text: item.title || item.summary,
+          at: item.createdAt,
+        };
+      }
+    }
+    for (const bot of Object.values(bots)) {
+      const view = views[bot.sessionId];
+      if (!view?.messages?.length) continue;
+      for (let i = view.messages.length - 1; i >= 0; i--) {
+        const msg = view.messages[i];
+        if (msg.role !== "assistant" || msg.streaming) continue;
+        const text = msg.text.trim();
+        if (!text) continue;
+        const at = msg.createdAt || 0;
+        if (!best || at > best.at) {
+          best = {
+            id: `msg:${bot.id}:${msg.id}`,
+            title: bot.displayName,
+            text: text.slice(0, 140),
+            at,
+          };
+        }
+        break;
+      }
+    }
+    return best;
+  }, [bots, inbox, views]);
+
+  const initialPreviewBaselineRef = useRef<string | null | undefined>(undefined);
+  const unreadPreviewIdsRef = useRef<Set<string>>(new Set());
+  const activePreview = useMemo(() => {
+    if (!hydrated) return null;
+    if (initialPreviewBaselineRef.current === undefined) {
+      // Seed baseline on hydration so historical messages do not fire a stale toast on startup.
+      initialPreviewBaselineRef.current = latestPreview?.id ?? null;
+      return null;
+    }
+    if (!latestPreview || latestPreview.id === initialPreviewBaselineRef.current) {
+      return null;
+    }
+    unreadPreviewIdsRef.current.add(latestPreview.id);
+    return latestPreview;
+  }, [hydrated, latestPreview]);
+  const unreadCount = Math.max(needsYouCount, unreadPreviewIdsRef.current.size);
+
   const activeEntrySize = useMemo(
     () =>
       effectiveEntrySize(
@@ -103,8 +157,21 @@ export function useDesktopBotFloatLifecycle({
 
   useEffect(() => {
     if (!isTauri() || !hydrated || !botConfig.enabled || !botConfig.orbVisible) return;
-    void syncBotOrbStatus(mood, needsYouCount).catch(() => {});
-  }, [hydrated, botConfig.enabled, botConfig.orbVisible, mood, needsYouCount]);
+    void syncBotOrbStatus(mood, needsYouCount, {
+      unreadCount,
+      previewId: activePreview?.id ?? null,
+      previewTitle: activePreview?.title ?? null,
+      previewText: activePreview?.text ?? null,
+    }).catch(() => {});
+  }, [
+    hydrated,
+    botConfig.enabled,
+    botConfig.orbVisible,
+    mood,
+    needsYouCount,
+    unreadCount,
+    activePreview,
+  ]);
 
   useEffect(() => {
     if (!isTauri() || !hydrated || !botConfig.enabled || !botConfig.orbVisible) return;

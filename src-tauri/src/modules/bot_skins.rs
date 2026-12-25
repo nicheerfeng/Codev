@@ -6,6 +6,7 @@ use tauri::Manager;
 const APPEARANCES_DIR: &str = "bot-appearances";
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_SPRITE_BYTES: u64 = 25 * 1024 * 1024;
+const MAX_WIDGET_HTML_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,12 +15,13 @@ pub struct BotAppearancePack {
     pub display_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// "image" (L2 PNG/WebP/GIF/JPG/SVG, always framed as circular button)
-    /// or "sprite" (L3 Codex Pets sprite sheet)
+    /// "image" (L2 circular image), "sprite" (L3 Codex sprite sheet), or "widget" (L4 sandboxed skin.html)
     pub kind: String,
     /// "managed" (<appData>/bot-appearances) or "codex" (~/.codex/pets read-only)
     pub source: String,
     pub asset_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html_content: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sprite_version: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -30,6 +32,15 @@ pub struct BotAppearancePack {
     pub fps: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pixelated: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetPackManifest {
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -259,6 +270,49 @@ fn load_image_pack(dir: &Path) -> Option<BotAppearancePack> {
         kind: "image".to_string(),
         source: "managed".to_string(),
         asset_path: asset.to_string_lossy().into_owned(),
+        html_content: None,
+        sprite_version: None,
+        cols: None,
+        rows: None,
+        fps: None,
+        pixelated: None,
+    })
+}
+
+fn load_widget_pack(dir: &Path, folder_id: String) -> Option<BotAppearancePack> {
+    let html_path = dir.join("skin.html");
+    let meta = std::fs::metadata(&html_path).ok()?;
+    if meta.len() == 0 || meta.len() > MAX_WIDGET_HTML_BYTES {
+        return None;
+    }
+    let html = std::fs::read_to_string(&html_path).ok()?;
+    if html.trim().is_empty() {
+        return None;
+    }
+    let manifest: Option<WidgetPackManifest> = dir
+        .join("pack.json")
+        .is_file()
+        .then(|| std::fs::read_to_string(dir.join("pack.json")).ok())
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let display_name = normalize_display_name(
+        manifest
+            .as_ref()
+            .and_then(|m| m.display_name.as_deref())
+            .unwrap_or(&folder_id),
+        &folder_id,
+    );
+    let description = manifest
+        .and_then(|m| m.description)
+        .or_else(|| Some("可编程动态皮肤（skin.html 沙箱）".to_string()));
+    Some(BotAppearancePack {
+        id: folder_id,
+        display_name,
+        description,
+        kind: "widget".to_string(),
+        source: "managed".to_string(),
+        asset_path: html_path.to_string_lossy().into_owned(),
+        html_content: Some(html),
         sprite_version: None,
         cols: None,
         rows: None,
@@ -361,6 +415,7 @@ fn load_codex_pet_pack(
         kind: "sprite".to_string(),
         source: source.to_string(),
         asset_path: asset.to_string_lossy().into_owned(),
+        html_content: None,
         sprite_version: Some(version),
         cols: Some(cols),
         rows: Some(rows),
@@ -380,7 +435,11 @@ fn scan_managed_dir(root: &Path) -> Vec<BotAppearancePack> {
             continue;
         }
         let folder_id = entry.file_name().to_string_lossy().into_owned();
-        if path.join("pack.json").is_file() {
+        if path.join("skin.html").is_file() {
+            if let Some(pack) = load_widget_pack(&path, folder_id) {
+                packs.push(pack);
+            }
+        } else if path.join("pack.json").is_file() {
             if let Some(mut pack) = load_image_pack(&path) {
                 pack.id = folder_id;
                 packs.push(pack);
@@ -509,6 +568,7 @@ pub async fn bot_appearance_import_image(
             kind: "image".to_string(),
             source: "managed".to_string(),
             asset_path: dest_asset.to_string_lossy().into_owned(),
+            html_content: None,
             sprite_version: None,
             cols: None,
             rows: None,

@@ -16,6 +16,8 @@ const BOT_JUMP_SESSION_EVENT: &str = "codev:bot-jump-session";
 const OPEN_BOT_SETTINGS_EVENT: &str = "codev:open-bot-settings";
 
 const DEFAULT_ORB_BOX_LOGICAL: f64 = 54.0;
+const TOAST_STAGE_LOGICAL_W: f64 = 256.0;
+const TOAST_STAGE_EXTRA_H: f64 = 74.0;
 const EXPANDED_LOGICAL_W: f64 = 760.0;
 const EXPANDED_LOGICAL_H: f64 = 620.0;
 const EDGE_MARGIN_LOGICAL: f64 = 24.0;
@@ -29,6 +31,13 @@ const EXPAND_BLUR_GRACE: Duration = Duration::from_millis(350);
 pub struct BotOrbStatusPayload {
     pub mood: String,
     pub needs_you_count: u32,
+    pub unread_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_text: Option<String>,
 }
 
 impl Default for BotOrbStatusPayload {
@@ -36,6 +45,10 @@ impl Default for BotOrbStatusPayload {
         Self {
             mood: "idle".to_string(),
             needs_you_count: 0,
+            unread_count: 0,
+            preview_id: None,
+            preview_title: None,
+            preview_text: None,
         }
     }
 }
@@ -51,6 +64,7 @@ fn normalize_orb_mood(mood: &str) -> String {
 struct BotFloatInner {
     orb_box_logical: f64,
     expanded: bool,
+    toast_visible: bool,
     expanded_at: Option<Instant>,
     /// User pin preference for the expanded workspace (default false; collapsed orb is always on top).
     always_on_top: bool,
@@ -62,6 +76,7 @@ impl Default for BotFloatInner {
         Self {
             orb_box_logical: DEFAULT_ORB_BOX_LOGICAL,
             expanded: false,
+            toast_visible: false,
             expanded_at: None,
             always_on_top: false,
             orb_status: BotOrbStatusPayload::default(),
@@ -133,7 +148,32 @@ fn set_expanded_flag(app: &tauri::AppHandle, expanded: bool) {
         if let Ok(mut guard) = state.inner.lock() {
             guard.expanded = expanded;
             guard.expanded_at = if expanded { Some(Instant::now()) } else { None };
+            if expanded {
+                guard.toast_visible = false;
+            }
         }
+    }
+}
+
+fn is_toast_visible(app: &tauri::AppHandle) -> bool {
+    app.try_state::<BotFloatState>()
+        .and_then(|s| s.inner.lock().ok().map(|v| v.toast_visible))
+        .unwrap_or(false)
+}
+
+fn set_toast_visible_flag(app: &tauri::AppHandle, visible: bool) {
+    if let Some(state) = app.try_state::<BotFloatState>() {
+        if let Ok(mut guard) = state.inner.lock() {
+            guard.toast_visible = visible;
+        }
+    }
+}
+
+fn collapsed_stage_size(orb_box: f64, toast_visible: bool) -> (f64, f64) {
+    if toast_visible {
+        (TOAST_STAGE_LOGICAL_W.max(orb_box), orb_box + TOAST_STAGE_EXTRA_H)
+    } else {
+        (orb_box, orb_box)
     }
 }
 
@@ -551,8 +591,27 @@ pub async fn set_bot_float_orb_size(app: tauri::AppHandle, orb_px: f64) -> Resul
     if !is_expanded(&app) {
         if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
             let effective_top = effective_always_on_top(false, current_always_on_top(&app));
-            resize_anchored_bottom_right(&window, clamped, clamped, false, effective_top);
+            let (w, h) = collapsed_stage_size(clamped, is_toast_visible(&app));
+            resize_anchored_bottom_right(&window, w, h, false, effective_top);
         }
+    }
+    Ok(())
+}
+
+/// 在收起态临时展开/收起消息气泡空间（锚定右下角，保证悬浮球位置不动）。
+#[tauri::command]
+pub async fn set_bot_float_toast_visible(
+    app: tauri::AppHandle,
+    visible: bool,
+) -> Result<(), String> {
+    set_toast_visible_flag(&app, visible);
+    if is_expanded(&app) {
+        return Ok(());
+    }
+    if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
+        let effective_top = effective_always_on_top(false, current_always_on_top(&app));
+        let (w, h) = collapsed_stage_size(current_orb_box(&app), visible);
+        resize_anchored_bottom_right(&window, w, h, false, effective_top);
     }
     Ok(())
 }
@@ -577,16 +636,24 @@ pub async fn set_bot_float_always_on_top(
     Ok(())
 }
 
-/// 从主窗口推送精简的悬浮球状态标量（mood 与待拍板计数），让收起态无需建立第二条 WS。
+/// 从主窗口推送精简的悬浮球状态标量与可选消息预览气泡，让收起态无需建立第二条 WS。
 #[tauri::command]
 pub async fn sync_bot_orb_status(
     app: tauri::AppHandle,
     mood: String,
     needs_you_count: u32,
+    unread_count: Option<u32>,
+    preview_id: Option<String>,
+    preview_title: Option<String>,
+    preview_text: Option<String>,
 ) -> Result<(), String> {
     let payload = BotOrbStatusPayload {
         mood: normalize_orb_mood(&mood),
         needs_you_count,
+        unread_count: unread_count.unwrap_or(needs_you_count),
+        preview_id,
+        preview_title,
+        preview_text,
     };
     if let Some(state) = app.try_state::<BotFloatState>() {
         if let Ok(mut guard) = state.inner.lock() {

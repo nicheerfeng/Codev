@@ -35,6 +35,7 @@ pub(super) const GUIDE: &str = include_str!("SKILL.md");
 pub(super) const HANDOFF_GUIDE: &str = include_str!("HANDOFF_SKILL.md");
 pub(super) const DISTILL_GUIDE: &str = include_str!("skills/DISTILL_SKILL.md");
 pub(super) const CHIEF_REFLECT_GUIDE: &str = include_str!("skills/CHIEF_REFLECT_SKILL.md");
+pub(super) const BOT_SKIN_GUIDE: &str = include_str!("skills/BOT_SKIN_SKILL.md");
 pub(super) const PREFERENCE_KEY: &str = "botSteward";
 const PENDING_HANDOFFS_PREF_KEY: &str = "botPendingHandoffs";
 pub const CHIEF_ACTOR_ID: &str = "bot:chief";

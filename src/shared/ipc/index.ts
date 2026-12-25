@@ -59,6 +59,7 @@ export {
   setBotFloatAlwaysOnTop,
   setBotFloatExpanded,
   setBotFloatOrbSize,
+  setBotFloatToastVisible,
   setWindowMaterial,
   syncBotOrbStatus,
 } from "./app";

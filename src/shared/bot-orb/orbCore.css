@@ -482,7 +482,181 @@ html:not(.dark) .bot-living-cheek {
 
 @media (prefers-reduced-motion: reduce) {
   .bot-living-svg,
-  .bot-living-spark {
+  .bot-living-spark,
+  .bot-qdots-dot {
     animation: none !important;
   }
+}
+
+/* Upgraded holographic stellar-core styling */
+.bot-orb-btn.is-stellar-tech {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.48);
+  background:
+    radial-gradient(
+      circle at calc(44% + var(--orb-px) * 18%) calc(36% + var(--orb-py) * 18%),
+      #1e3a5f 0%,
+      #0f1e36 58%,
+      #091020 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.32),
+    inset 0 0 10px rgba(56, 189, 248, 0.22);
+}
+
+.bot-orb-btn.is-stellar-tech.is-working {
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.58);
+}
+
+.bot-orb-btn.is-stellar-tech.is-alert {
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+html:not(.dark) .bot-orb-btn.is-stellar-tech {
+  color: #0284c7;
+  border-color: rgba(2, 132, 199, 0.35);
+  background:
+    radial-gradient(
+      circle at calc(44% + var(--orb-px) * 18%) calc(36% + var(--orb-py) * 18%),
+      #f0f9ff 0%,
+      #dbeafe 62%,
+      #bfdbfe 100%
+    );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Quantum Dots (Codex Dots style) */
+@keyframes bot-qdots-pulse {
+  0%, 100% {
+    opacity: 0.28;
+    transform: scale(0.76);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.bot-qdots-svg {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.bot-qdots-shell {
+  fill: rgba(15, 23, 42, 0.84);
+  stroke: rgba(56, 189, 248, 0.42);
+  stroke-width: 1.15;
+}
+
+html:not(.dark) .bot-qdots-shell {
+  fill: rgba(248, 250, 252, 0.94);
+  stroke: rgba(2, 132, 199, 0.32);
+}
+
+.bot-qdots-dot {
+  fill: #7dd3fc;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bot-qdots-pulse 2.2s ease-in-out infinite;
+}
+
+html:not(.dark) .bot-qdots-dot {
+  fill: #0284c7;
+}
+
+.bot-qdots-svg.is-working .bot-qdots-dot {
+  fill: #34d399;
+  animation-duration: 0.9s;
+}
+
+.bot-qdots-svg.is-alert .bot-qdots-dot {
+  fill: #fbbf24;
+  animation-duration: 1.25s;
+}
+
+/* Floating real-time message toast bubble above the collapsed orb */
+.bot-float-toast-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: 100vw;
+  height: 100vh;
+  padding: 6px;
+  box-sizing: border-box;
+  gap: 6px;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+.bot-float-toast-bubble {
+  pointer-events: auto;
+  max-width: 236px;
+  min-width: 140px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f1f5f9;
+  padding: 7px 10px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.bot-float-toast-bubble:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  transform: translateY(-1px);
+}
+
+html:not(.dark) .bot-float-toast-bubble {
+  background: rgba(255, 255, 255, 0.95);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+.bot-float-toast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #7dd3fc;
+}
+
+html:not(.dark) .bot-float-toast-head {
+  color: #0284c7;
+}
+
+.bot-float-toast-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.bot-float-toast-close:hover {
+  opacity: 1;
+}
+
+.bot-float-toast-text {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  opacity: 0.92;
 }

@@ -8,58 +8,64 @@ import {
 } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { convertFileSrc, isTauri, popupBotOrbMenu, type BotAppearancePack } from "@/shared/ipc";
-import { DEFAULT_APPEARANCE_ID, isBuiltinAppearance } from "./appearance";
+import {
+  BUILTIN_DAOGE_PACK,
+  DEFAULT_APPEARANCE_ID,
+  isBuiltinAppearance,
+} from "./appearance";
 import { LivingSpriteRenderer } from "./LivingSpriteRenderer";
+import { QuantumDotsRenderer } from "./QuantumDotsRenderer";
 import { SpritePetRenderer } from "./SpritePetRenderer";
-import type { BotOrbMood } from "./types";
+import type { BotOrbMood, LivingSpritePaletteId } from "./types";
+import { WidgetSkinRenderer } from "./WidgetSkinRenderer";
 import "./orbCore.css";
 
 export const BOT_ORB_DOUBLE_CLICK_MS = 380;
 const DRAG_THRESHOLD_PX = 4;
 
-function BuiltinGlyph({
-  appearanceId,
-  glyphSize,
-}: {
-  appearanceId: string;
-  glyphSize: number;
-}) {
+/** Upgraded holographic tech stellar-core SVG glyph */
+function StellarCoreGlyph({ glyphSize }: { glyphSize: number }) {
   return (
     <svg
       width={glyphSize}
       height={glyphSize}
-      viewBox="0 0 24 24"
+      viewBox="0 0 28 28"
       className="bot-orb-glyph"
       aria-hidden="true"
     >
-      {appearanceId === "builtin:minimal-dot" ? (
-        <circle cx="12" cy="12" r="2.6" fill="currentColor" />
-      ) : (
-        <>
-          <ellipse
-            cx="12"
-            cy="12"
-            rx="8.4"
-            ry="3.1"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.2"
-            transform="rotate(-28 12 12)"
-          />
-          <ellipse
-            cx="12"
-            cy="12"
-            rx="8.4"
-            ry="3.1"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.05"
-            strokeOpacity="0.52"
-            transform="rotate(32 12 12)"
-          />
-          <circle cx="12" cy="12" r="1.95" fill="currentColor" />
-        </>
-      )}
+      <defs>
+        <radialGradient id="bot-stellar-core-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#e0f2fe" />
+          <stop offset="55%" stopColor="#38bdf8" />
+          <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="14" cy="14" r="7.5" fill="url(#bot-stellar-core-glow)" opacity="0.45" />
+      <ellipse
+        cx="14"
+        cy="14"
+        rx="10.2"
+        ry="3.9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeDasharray="18 6 4 6"
+        transform="rotate(-30 14 14)"
+      />
+      <ellipse
+        cx="14"
+        cy="14"
+        rx="10.2"
+        ry="3.9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.05"
+        strokeOpacity="0.62"
+        transform="rotate(34 14 14)"
+      />
+      <circle cx="14" cy="14" r="2.7" fill="currentColor" />
+      <circle cx="13.2" cy="13.1" r="0.9" fill="#ffffff" opacity="0.95" />
+      <circle cx="22.8" cy="9.5" r="1.15" fill="currentColor" opacity="0.9" />
     </svg>
   );
 }
@@ -73,6 +79,7 @@ export interface BotOrbViewProps {
   petSize?: number;
   idleOpacity?: number;
   appearanceId?: string;
+  spritePalette?: LivingSpritePaletteId;
   activePack?: BotAppearancePack;
   appearancePacks?: BotAppearancePack[];
   onOpen: () => void;
@@ -93,6 +100,7 @@ export function BotOrbView({
   petSize = 44,
   idleOpacity = 0.88,
   appearanceId = DEFAULT_APPEARANCE_ID,
+  spritePalette,
   activePack: activePackProp,
   appearancePacks = [],
   onOpen,
@@ -111,21 +119,28 @@ export function BotOrbView({
   const [pressed, setPressed] = useState(false);
 
   const activePack =
-    activePackProp ??
-    (isBuiltinAppearance(appearanceId)
-      ? undefined
-      : appearancePacks.find((p) => p.id === appearanceId));
+    appearanceId === "builtin:daoge"
+      ? BUILTIN_DAOGE_PACK
+      : activePackProp ??
+        (isBuiltinAppearance(appearanceId)
+          ? undefined
+          : appearancePacks.find((p) => p.id === appearanceId));
   const isLivingSprite = !activePack && appearanceId === "builtin:living-sprite";
+  const isQuantumDots = !activePack && appearanceId === "builtin:quantum-dots";
+  const isWidgetSkin = activePack?.kind === "widget" && Boolean(activePack.htmlContent);
   const isSpritePet = activePack?.kind === "sprite";
   const isImageAvatar = activePack?.kind === "image";
+  const isFrameless = isSpritePet || isLivingSprite || isQuantumDots || isWidgetSkin;
   const renderSize = isSpritePet
     ? petSize
-    : isLivingSprite
-      ? Math.max(38, orbSize + 10)
-      : isImageAvatar
-        ? Math.max(32, orbSize)
-        : orbSize;
-  const glyphSize = Math.max(12, Math.round(orbSize * 0.54));
+    : isLivingSprite || isWidgetSkin
+      ? Math.max(40, orbSize + 10)
+      : isQuantumDots
+        ? Math.max(32, orbSize + 2)
+        : isImageAvatar
+          ? Math.max(32, orbSize)
+          : orbSize;
+  const glyphSize = Math.max(16, Math.round(orbSize * 0.66));
   const pointerAngleDeg =
     hovered && Math.hypot(parallax.x, parallax.y) > 0.25
       ? (Math.atan2(parallax.y, parallax.x) * 180) / Math.PI
@@ -240,11 +255,11 @@ export function BotOrbView({
           : `${label}\n双击或点击预览`
       }
       className={`${
-        isSpritePet || isLivingSprite
+        isFrameless
           ? "bot-pet-btn"
           : isImageAvatar
             ? "bot-orb-btn is-image-avatar"
-            : "bot-orb-btn"
+            : "bot-orb-btn is-stellar-tech"
       } is-${mood}`}
       style={style}
       onPointerDown={handlePointerDown}
@@ -269,7 +284,7 @@ export function BotOrbView({
         }
       }}
     >
-      {!isSpritePet && !isLivingSprite && (
+      {!isFrameless && (
         <svg className="bot-orb-ring" viewBox="0 0 40 40" aria-hidden="true">
           <circle
             cx="20"
@@ -277,7 +292,7 @@ export function BotOrbView({
             r="18.2"
             fill="none"
             stroke="currentColor"
-            strokeOpacity="0.34"
+            strokeOpacity="0.28"
             strokeWidth="1.2"
           />
           <circle
@@ -286,18 +301,18 @@ export function BotOrbView({
             r="18.2"
             fill="none"
             stroke="currentColor"
-            strokeOpacity={mood === "idle" ? "0.82" : "0.98"}
-            strokeWidth="1.45"
+            strokeOpacity={mood === "idle" ? "0.9" : "1"}
+            strokeWidth="1.6"
             strokeLinecap="round"
-            strokeDasharray={mood === "working" ? "24 90" : "22 92"}
+            strokeDasharray={mood === "working" ? "26 88" : "20 34 10 50"}
           />
         </svg>
       )}
 
-      {!activePack && !isLivingSprite && (
+      {!activePack && !isLivingSprite && !isQuantumDots && (
         <>
           <span className="bot-orb-sheen" aria-hidden="true" />
-          <BuiltinGlyph appearanceId={appearanceId} glyphSize={glyphSize} />
+          <StellarCoreGlyph glyphSize={glyphSize} />
         </>
       )}
 
@@ -308,6 +323,21 @@ export function BotOrbView({
           pressed={pressed}
           size={renderSize}
           parallax={parallax}
+          paletteId={spritePalette}
+        />
+      )}
+
+      {isQuantumDots && <QuantumDotsRenderer mood={mood} size={renderSize} />}
+
+      {isWidgetSkin && activePack?.htmlContent && (
+        <WidgetSkinRenderer
+          htmlContent={activePack.htmlContent}
+          mood={mood}
+          hovered={hovered}
+          pressed={pressed}
+          needsYouCount={needsYouCount}
+          parallax={parallax}
+          size={renderSize}
         />
       )}
 

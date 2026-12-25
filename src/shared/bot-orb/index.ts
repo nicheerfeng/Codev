@@ -1,9 +1,13 @@
 export {
   type BotAppearancePack,
   BUILTIN_APPEARANCES,
+  BUILTIN_DAOGE_PACK,
   DEFAULT_APPEARANCE_ID,
+  DEFAULT_SPRITE_PALETTE,
   effectiveEntrySize,
   isBuiltinAppearance,
+  LIVING_SPRITE_PALETTES,
+  resolveLivingSpritePalette,
   resolveRowFrameCount,
   resolveSpriteCol,
   resolveSpriteRow,
@@ -14,6 +18,8 @@ export {
   type BotOrbViewProps,
 } from "./BotOrbView";
 export { LivingSpriteRenderer } from "./LivingSpriteRenderer";
+export { QuantumDotsRenderer } from "./QuantumDotsRenderer";
+export { WidgetSkinRenderer } from "./WidgetSkinRenderer";
 export {
   BOT_UI_SCHEMA_VERSION,
   BOT_UI_STORAGE_KEY,
@@ -32,4 +38,6 @@ export type {
   BotOrbUiConfig,
   BuiltinAppearanceId,
   BuiltinAppearancePreset,
+  LivingSpritePalette,
+  LivingSpritePaletteId,
 } from "./types";

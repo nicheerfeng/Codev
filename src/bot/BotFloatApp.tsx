@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -24,9 +25,10 @@ import {
   setBotFloatAlwaysOnTop,
   setBotFloatExpanded,
   setBotFloatOrbSize,
+  setBotFloatToastVisible,
   type BotAppearancePack,
   type BotOrbStatusPayload, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
-import { FloatOrb } from "./FloatOrb";
+import { FloatOrb, type FloatOrbToast } from "./FloatOrb";
 
 const THEME_STORAGE_KEY = STORAGE_KEYS.themeFastMode;
 
@@ -110,6 +112,61 @@ export function BotFloatApp() {
   const [ui, setUi] = useState<BotOrbUiConfig>(() => readBotOrbUiConfig());
   const [status, setStatus] = useState<BotOrbStatusPayload>({ mood: "idle", needsYouCount: 0 });
   const [packs, setPacks] = useState<BotAppearancePack[]>([]);
+  const [activeToast, setActiveToast] = useState<FloatOrbToast | null>(null);
+  const lastPreviewIdRef = useRef<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setActiveToast(null);
+    if (isTauri()) {
+      void setBotFloatToastVisible(false).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    if (expanded) {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setActiveToast(null);
+      return;
+    }
+    const pid = status.previewId?.trim();
+    const ptext = status.previewText?.trim();
+    if (!pid || !ptext || pid === lastPreviewIdRef.current) return;
+    lastPreviewIdRef.current = pid;
+    setActiveToast({
+      id: pid,
+      title: status.previewTitle?.trim() || "Bot 管家",
+      text: ptext,
+    });
+    if (isTauri()) {
+      void setBotFloatToastVisible(true).catch(() => {});
+    }
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setActiveToast(null);
+      if (isTauri()) {
+        void setBotFloatToastVisible(false).catch(() => {});
+      }
+    }, 6000);
+  }, [expanded, status.previewId, status.previewTitle, status.previewText]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const updateUi = useCallback((patch: Partial<BotOrbUiConfig>) => {
     setUi((cur) => ({ ...cur, ...patch }));
@@ -238,17 +295,24 @@ export function BotFloatApp() {
   }, [toggleExpanded, updateUi]);
 
   if (!expanded) {
+    const badgeCount = Math.max(status.needsYouCount, status.unreadCount ?? 0);
     return (
       <FloatOrb
         mood={status.mood}
-        needsYouCount={status.needsYouCount}
+        needsYouCount={badgeCount}
         alwaysOnTop={ui.alwaysOnTop}
         orbSize={ui.orbSize}
         petSize={ui.petSize}
         idleOpacity={ui.idleOpacity}
         appearanceId={ui.appearanceId}
+        spritePalette={ui.spritePalette}
         activePack={activePack}
-        onOpen={() => toggleExpanded(true)}
+        toast={activeToast}
+        onDismissToast={dismissToast}
+        onOpen={() => {
+          dismissToast();
+          toggleExpanded(true);
+        }}
       />
     );
   }

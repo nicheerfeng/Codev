@@ -1,6 +1,10 @@
 import { STORAGE_KEYS } from "@/lib/clientStorage";
-import { DEFAULT_APPEARANCE_ID } from "./appearance";
-import type { BotOrbUiConfig } from "./types";
+import {
+  DEFAULT_APPEARANCE_ID,
+  DEFAULT_SPRITE_PALETTE,
+  LIVING_SPRITE_PALETTES,
+} from "./appearance";
+import type { BotOrbUiConfig, LivingSpritePaletteId } from "./types";
 
 export const BOT_UI_STORAGE_KEY = STORAGE_KEYS.botUi;
 /**
@@ -13,6 +17,7 @@ export const DEFAULT_BOT_ORB_UI_CONFIG: BotOrbUiConfig = {
   orbVisible: true,
   alwaysOnTop: false,
   appearanceId: DEFAULT_APPEARANCE_ID,
+  spritePalette: DEFAULT_SPRITE_PALETTE,
   orbSize: 30,
   petSize: 44,
   idleOpacity: 0.88,
@@ -44,13 +49,23 @@ export function normalizeBotOrbUiConfig(
   ui: Partial<BotOrbUiConfig> | undefined,
   fallback: BotOrbUiConfig = DEFAULT_BOT_ORB_UI_CONFIG,
 ): BotOrbUiConfig {
+  const rawAppearance =
+    typeof ui?.appearanceId === "string" && ui.appearanceId.trim()
+      ? ui.appearanceId.trim()
+      : fallback.appearanceId;
+  // Migrate removed `builtin:minimal-dot` cleanly to the upgraded holographic stellar-core.
+  const appearanceId =
+    rawAppearance === "builtin:minimal-dot" ? DEFAULT_APPEARANCE_ID : rawAppearance;
+  const spritePalette: LivingSpritePaletteId = LIVING_SPRITE_PALETTES.some(
+    (p) => p.id === ui?.spritePalette,
+  )
+    ? (ui?.spritePalette as LivingSpritePaletteId)
+    : (fallback.spritePalette ?? DEFAULT_SPRITE_PALETTE);
   return {
     orbVisible: typeof ui?.orbVisible === "boolean" ? ui.orbVisible : fallback.orbVisible,
     alwaysOnTop: typeof ui?.alwaysOnTop === "boolean" ? ui.alwaysOnTop : fallback.alwaysOnTop,
-    appearanceId:
-      typeof ui?.appearanceId === "string" && ui.appearanceId.trim()
-        ? ui.appearanceId.trim()
-        : fallback.appearanceId,
+    appearanceId,
+    spritePalette,
     orbSize: clampOrbSize(ui?.orbSize, fallback.orbSize),
     petSize: clampPetSize(ui?.petSize, fallback.petSize),
     idleOpacity: clampIdleOpacity(ui?.idleOpacity, fallback.idleOpacity),

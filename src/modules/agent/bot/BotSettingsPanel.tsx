@@ -27,8 +27,10 @@ import {
 } from "@/shared/ui-primitives";
 import {
   BUILTIN_APPEARANCES,
+  DEFAULT_SPRITE_PALETTE,
   effectiveEntrySize,
   isBuiltinAppearance,
+  LIVING_SPRITE_PALETTES,
 } from "./appearance";
 import { BotOrb } from "./BotOrb";
 import { useBotStore } from "./store";
@@ -312,9 +314,11 @@ export function BotSettingsPanel() {
                   <span className="rounded bg-muted px-1 text-[9px] leading-3.5 text-muted-foreground">
                     {pack.source === "codex"
                       ? "Codex"
-                      : pack.kind === "sprite"
-                        ? "桌宠"
-                        : "图片"}
+                      : pack.kind === "widget"
+                        ? "代码皮肤"
+                        : pack.kind === "sprite"
+                          ? "桌宠"
+                          : "图片"}
                   </span>
                   {pack.source === "managed" && (
                     <button
@@ -330,6 +334,34 @@ export function BotSettingsPanel() {
               );
             })}
           </div>
+          {botConfig.appearanceId === "builtin:living-sprite" && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10.5px] text-muted-foreground">精灵配色：</span>
+              {LIVING_SPRITE_PALETTES.map((p) => {
+                const active =
+                  (botConfig.spritePalette ?? DEFAULT_SPRITE_PALETTE) === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => updateBotConfig({ spritePalette: p.id })}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] transition-colors ${
+                      active
+                        ? "border-primary/60 bg-accent text-foreground font-medium"
+                        : "border-border/70 bg-background/40 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 rounded-full border border-black/15"
+                      style={{ backgroundColor: p.swatch }}
+                    />
+                    <span>{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </SettingRow>
 
         <SettingRow
@@ -449,6 +481,7 @@ export function BotSettingsPanel() {
                   petSize={botConfig.petSize}
                   idleOpacity={botConfig.idleOpacity}
                   appearanceId={botConfig.appearanceId}
+                  spritePalette={botConfig.spritePalette}
                   appearancePacks={appearancePacks}
                   onOpen={() => {}}
                 />

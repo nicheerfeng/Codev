@@ -65,9 +65,14 @@ describe("shared bot-orb helpers", () => {
     ];
     expect(effectiveEntrySize(DEFAULT_APPEARANCE_ID, 30, 48, packs)).toBe(30);
     expect(effectiveEntrySize("builtin:living-sprite", 30, 48, packs)).toBe(40);
+    expect(effectiveEntrySize("builtin:daoge", 30, 48, packs)).toBe(48);
+    expect(effectiveEntrySize("builtin:quantum-dots", 30, 48, packs)).toBe(30);
     expect(effectiveEntrySize("img:1", 28, 48, packs)).toBe(32);
     expect(effectiveEntrySize("pet:1", 30, 52, packs)).toBe(52);
     expect(effectiveEntrySize("missing", 30, 52, packs)).toBe(30);
+    expect(normalizeBotOrbUiConfig({ appearanceId: "builtin:minimal-dot" }).appearanceId).toBe(
+      DEFAULT_APPEARANCE_ID,
+    );
   });
 
   it("migrates legacy unversioned alwaysOnTop=true to false while preserving v2 pin", () => {

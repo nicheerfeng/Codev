@@ -60,6 +60,7 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
   orbVisible: true,
   alwaysOnTop: false,
   appearanceId: DEFAULT_APPEARANCE_ID,
+  spritePalette: "sky",
   orbSize: 30,
   petSize: 44,
   idleOpacity: 0.88,
