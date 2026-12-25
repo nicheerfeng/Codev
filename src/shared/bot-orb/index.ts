@@ -4,6 +4,7 @@ export {
   DEFAULT_APPEARANCE_ID,
   effectiveEntrySize,
   isBuiltinAppearance,
+  resolveRowFrameCount,
   resolveSpriteCol,
   resolveSpriteRow,
 } from "./appearance";
@@ -12,6 +13,7 @@ export {
   BotOrbView,
   type BotOrbViewProps,
 } from "./BotOrbView";
+export { LivingSpriteRenderer } from "./LivingSpriteRenderer";
 export {
   BOT_UI_SCHEMA_VERSION,
   BOT_UI_STORAGE_KEY,

@@ -9,6 +9,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { convertFileSrc, isTauri, popupBotOrbMenu, type BotAppearancePack } from "@/shared/ipc";
 import { DEFAULT_APPEARANCE_ID, isBuiltinAppearance } from "./appearance";
+import { LivingSpriteRenderer } from "./LivingSpriteRenderer";
 import { SpritePetRenderer } from "./SpritePetRenderer";
 import type { BotOrbMood } from "./types";
 import "./orbCore.css";
@@ -107,19 +108,23 @@ export function BotOrbView({
   const lastTapAtRef = useRef(0);
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
 
   const activePack =
     activePackProp ??
     (isBuiltinAppearance(appearanceId)
       ? undefined
       : appearancePacks.find((p) => p.id === appearanceId));
+  const isLivingSprite = !activePack && appearanceId === "builtin:living-sprite";
   const isSpritePet = activePack?.kind === "sprite";
   const isImageAvatar = activePack?.kind === "image";
   const renderSize = isSpritePet
     ? petSize
-    : isImageAvatar
-      ? Math.max(32, orbSize)
-      : orbSize;
+    : isLivingSprite
+      ? Math.max(38, orbSize + 10)
+      : isImageAvatar
+        ? Math.max(32, orbSize)
+        : orbSize;
   const glyphSize = Math.max(12, Math.round(orbSize * 0.54));
   const pointerAngleDeg =
     hovered && Math.hypot(parallax.x, parallax.y) > 0.25
@@ -135,7 +140,9 @@ export function BotOrbView({
         : "Bot 管家");
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || mode === "preview") return;
+    if (event.button !== 0) return;
+    setPressed(true);
+    if (mode === "preview") return;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -176,6 +183,7 @@ export function BotOrbView({
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    setPressed(false);
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -231,17 +239,25 @@ export function BotOrbView({
           ? `${label}\n双击打开 · 按住拖动 · 右键菜单`
           : `${label}\n双击或点击预览`
       }
-      className={`${isSpritePet ? "bot-pet-btn" : isImageAvatar ? "bot-orb-btn is-image-avatar" : "bot-orb-btn"} is-${mood}`}
+      className={`${
+        isSpritePet || isLivingSprite
+          ? "bot-pet-btn"
+          : isImageAvatar
+            ? "bot-orb-btn is-image-avatar"
+            : "bot-orb-btn"
+      } is-${mood}`}
       style={style}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => {
+        setPressed(false);
         dragRef.current = null;
       }}
       onKeyDown={handleKeyDown}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => {
+        setPressed(false);
         setHovered(false);
         setParallax({ x: 0, y: 0 });
       }}
@@ -253,7 +269,7 @@ export function BotOrbView({
         }
       }}
     >
-      {!isSpritePet && (
+      {!isSpritePet && !isLivingSprite && (
         <svg className="bot-orb-ring" viewBox="0 0 40 40" aria-hidden="true">
           <circle
             cx="20"
@@ -278,11 +294,21 @@ export function BotOrbView({
         </svg>
       )}
 
-      {!activePack && (
+      {!activePack && !isLivingSprite && (
         <>
           <span className="bot-orb-sheen" aria-hidden="true" />
           <BuiltinGlyph appearanceId={appearanceId} glyphSize={glyphSize} />
         </>
+      )}
+
+      {isLivingSprite && (
+        <LivingSpriteRenderer
+          mood={mood}
+          hovered={hovered}
+          pressed={pressed}
+          size={renderSize}
+          parallax={parallax}
+        />
       )}
 
       {isImageAvatar && activePack && (

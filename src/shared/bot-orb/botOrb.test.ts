@@ -11,6 +11,7 @@ import {
   isBuiltinAppearance,
   migratePersistedBotUi,
   normalizeBotOrbUiConfig,
+  resolveRowFrameCount,
   resolveSpriteCol,
   resolveSpriteRow,
 } from "./index";
@@ -63,6 +64,7 @@ describe("shared bot-orb helpers", () => {
       { id: "pet:1", kind: "sprite" as const, displayName: "Cat", assetPath: "/cat.png", source: "codex" as const },
     ];
     expect(effectiveEntrySize(DEFAULT_APPEARANCE_ID, 30, 48, packs)).toBe(30);
+    expect(effectiveEntrySize("builtin:living-sprite", 30, 48, packs)).toBe(40);
     expect(effectiveEntrySize("img:1", 28, 48, packs)).toBe(32);
     expect(effectiveEntrySize("pet:1", 30, 52, packs)).toBe(52);
     expect(effectiveEntrySize("missing", 30, 52, packs)).toBe(30);
@@ -80,5 +82,13 @@ describe("shared bot-orb helpers", () => {
     });
     expect(v2Pinned.migrated).toBe(false);
     expect(v2Pinned.ui.alwaysOnTop).toBe(true);
+  });
+
+  it("resolves non-empty row frame counts for Codex sprite sheets without flicker", () => {
+    expect(resolveRowFrameCount(0, 8)).toBe(6);
+    expect(resolveRowFrameCount(3, 8)).toBe(4);
+    expect(resolveRowFrameCount(1, 8)).toBe(8);
+    expect(resolveRowFrameCount(0, 8, [5, 8, 8])).toBe(5);
+    expect(isBuiltinAppearance("builtin:living-sprite")).toBe(true);
   });
 });

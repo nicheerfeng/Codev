@@ -267,6 +267,49 @@ fn load_image_pack(dir: &Path) -> Option<BotAppearancePack> {
     })
 }
 
+fn infer_sprite_version_and_rows(
+    manifest_version: Option<u32>,
+    manifest_rows: Option<u32>,
+    cols: u32,
+    dims: Option<(u32, u32)>,
+) -> (u32, u32) {
+    if let Some(rows) = manifest_rows {
+        let clamped_rows = rows.clamp(1, 16);
+        let version = manifest_version
+            .unwrap_or(if clamped_rows >= 11 { 2 } else { 1 })
+            .clamp(1, 2);
+        return (version, clamped_rows);
+    }
+    if let Some(version) = manifest_version {
+        let clamped_v = version.clamp(1, 2);
+        let rows = if clamped_v >= 2 { 11 } else { 9 };
+        return (clamped_v, rows);
+    }
+    // Codex Pets v1 sheets are 8×9 (1536×1872, h/w ≈ 1.22); v2 sheets are 8×11 (1536×2288, h/w ≈ 1.49).
+    if let Some((w, h)) = dims {
+        if w > 0 && cols == 8 {
+            let ratio = h as f64 / w as f64;
+            if ratio >= 1.35 {
+                return (2, 11);
+            }
+            return (1, 9);
+        }
+    }
+    (1, 9)
+}
+
+fn read_asset_header_dims(asset: &Path) -> Option<(u32, u32)> {
+    let ext = asset
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mut file = std::fs::File::open(asset).ok()?;
+    let mut buf = [0u8; 64];
+    let n = std::io::Read::read(&mut file, &mut buf).ok()?;
+    inspect_image_header(&buf[..n], &ext).ok().flatten()
+}
+
 fn load_codex_pet_pack(
     dir: &Path,
     source: &str,
@@ -290,10 +333,14 @@ fn load_codex_pet_pack(
         .and_then(|s| s.to_str())
         .unwrap_or("pet")
         .to_string();
-    let version = manifest.sprite_version_number.unwrap_or(2).clamp(1, 2);
     let cols = manifest.cols.unwrap_or(8).clamp(1, 16);
-    let default_rows = if version >= 2 { 11 } else { 9 };
-    let rows = manifest.rows.unwrap_or(default_rows).clamp(1, 16);
+    let dims = read_asset_header_dims(&asset);
+    let (version, rows) = infer_sprite_version_and_rows(
+        manifest.sprite_version_number,
+        manifest.rows,
+        cols,
+        dims,
+    );
     let fps = manifest.fps.unwrap_or(8).clamp(2, 16);
     let id = id_override.unwrap_or_else(|| {
         let base = manifest.id.unwrap_or_else(|| folder_name.clone());
@@ -519,10 +566,13 @@ pub async fn bot_appearance_import_pet_dir(
         }
         let sheet_bytes = std::fs::read(&src_sheet).map_err(|e| e.to_string())?;
         let dims = inspect_image_header(&sheet_bytes, &ext)?;
-        let version = parsed.sprite_version_number.unwrap_or(2).clamp(1, 2);
         let cols = parsed.cols.unwrap_or(8).clamp(1, 16);
-        let default_rows = if version >= 2 { 11 } else { 9 };
-        let rows = parsed.rows.unwrap_or(default_rows).clamp(1, 16);
+        let (_version, rows) = infer_sprite_version_and_rows(
+            parsed.sprite_version_number,
+            parsed.rows,
+            cols,
+            dims,
+        );
         if let Some(d) = dims {
             validate_sprite_dimensions(d, cols, rows)?;
         }
@@ -610,6 +660,10 @@ mod tests {
         assert_eq!(pack.cols, Some(8));
         assert_eq!(pack.rows, Some(11));
         assert_eq!(pack.sprite_version, Some(2));
+
+        // Infer v1 (9 rows) vs v2 (11 rows) from image aspect ratio when manifest omits version/rows.
+        assert_eq!(infer_sprite_version_and_rows(None, None, 8, Some((1536, 1872))), (1, 9));
+        assert_eq!(infer_sprite_version_and_rows(None, None, 8, Some((1536, 2288))), (2, 11));
     }
 
     #[test]

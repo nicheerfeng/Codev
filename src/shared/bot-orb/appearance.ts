@@ -5,8 +5,13 @@ export type { BotAppearancePack };
 
 export const BUILTIN_APPEARANCES: BuiltinAppearancePreset[] = [
   {
+    id: "builtin:living-sprite",
+    label: "灵动精灵",
+    description: "拟态小精灵，随机眨眼、视线追鼠标与果冻回弹",
+  },
+  {
     id: "builtin:stellar-core",
-    label: "星核（默认）",
+    label: "星核",
     description: "极简双轨星核细线，低存在感",
   },
   {
@@ -19,7 +24,32 @@ export const BUILTIN_APPEARANCES: BuiltinAppearancePreset[] = [
 export const DEFAULT_APPEARANCE_ID: BuiltinAppearanceId = "builtin:stellar-core";
 
 export function isBuiltinAppearance(id: string): id is BuiltinAppearanceId {
-  return id === "builtin:stellar-core" || id === "builtin:minimal-dot";
+  return (
+    id === "builtin:living-sprite" ||
+    id === "builtin:stellar-core" ||
+    id === "builtin:minimal-dot"
+  );
+}
+
+/**
+ * Default occupied frame counts per row for standard Codex Pets 8-column sheets
+ * (used immediately before offscreen canvas alpha scan finishes to prevent initial flicker).
+ */
+const CODEX_DEFAULT_ROW_FRAMES = [6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8] as const;
+
+export function resolveRowFrameCount(
+  row: number,
+  cols: number,
+  detectedCounts?: readonly number[],
+): number {
+  const safeCols = Math.max(1, cols);
+  if (detectedCounts && row >= 0 && row < detectedCounts.length) {
+    return Math.max(1, Math.min(safeCols, detectedCounts[row]));
+  }
+  if (safeCols === 8 && row >= 0 && row < CODEX_DEFAULT_ROW_FRAMES.length) {
+    return CODEX_DEFAULT_ROW_FRAMES[row];
+  }
+  return safeCols;
 }
 
 /**
@@ -59,6 +89,9 @@ export function effectiveEntrySize(
   petSize: number,
   packs: BotAppearancePack[],
 ): number {
+  if (appearanceId === "builtin:living-sprite") {
+    return Math.max(38, orbSize + 10);
+  }
   if (isBuiltinAppearance(appearanceId)) return orbSize;
   const pack = packs.find((p) => p.id === appearanceId);
   if (!pack) return orbSize;

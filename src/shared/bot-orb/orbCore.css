@@ -306,3 +306,183 @@ html:not(.dark) .bot-orb-badge {
   color: #b45309;
   border-color: rgba(217, 119, 6, 0.5);
 }
+
+/* Built-in living programmatic SVG mascot */
+@keyframes bot-living-breathe {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-1.8px);
+  }
+}
+
+@keyframes bot-living-work-hop {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.4px);
+  }
+}
+
+@keyframes bot-living-alert-hop {
+  0%, 72%, 100% {
+    transform: translateY(0px);
+  }
+  82% {
+    transform: translateY(-3.2px);
+  }
+  91% {
+    transform: translateY(-0.4px);
+  }
+}
+
+@keyframes bot-living-sparkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+.bot-living-svg {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.28));
+}
+
+.bot-living-svg.is-idle {
+  animation: bot-living-breathe 3.4s ease-in-out infinite;
+}
+
+.bot-living-svg.is-working {
+  animation: bot-living-work-hop 1.15s ease-in-out infinite;
+}
+
+.bot-living-svg.is-alert {
+  animation: bot-living-alert-hop 2.4s ease-in-out infinite;
+}
+
+.bot-living-stop-hi {
+  stop-color: #46536b;
+}
+
+.bot-living-stop-mid {
+  stop-color: #283040;
+}
+
+.bot-living-stop-lo {
+  stop-color: #161b24;
+}
+
+.bot-living-svg.is-working .bot-living-stop-hi {
+  stop-color: #3d755c;
+}
+
+.bot-living-svg.is-working .bot-living-stop-mid {
+  stop-color: #234739;
+}
+
+.bot-living-svg.is-alert .bot-living-stop-hi {
+  stop-color: #8a5d29;
+}
+
+.bot-living-svg.is-alert .bot-living-stop-mid {
+  stop-color: #4f3518;
+}
+
+.bot-living-stroke {
+  stroke: rgba(255, 255, 255, 0.26);
+  stroke-width: 1.15;
+}
+
+.bot-living-eye {
+  fill: #e8f1fb;
+}
+
+.bot-living-mouth {
+  stroke: rgba(232, 241, 251, 0.88);
+}
+
+.bot-living-mouth-fill {
+  fill: rgba(253, 224, 171, 0.92);
+}
+
+.bot-living-cheek {
+  fill: rgba(244, 154, 174, 0.34);
+}
+
+.bot-living-spark {
+  fill: var(--status-working, #6aab8b);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bot-living-sparkle 1.4s ease-in-out infinite;
+}
+
+.bot-living-spark-b {
+  animation-delay: 0.7s;
+}
+
+html:not(.dark) .bot-living-svg {
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
+}
+
+html:not(.dark) .bot-living-stop-hi {
+  stop-color: #ffffff;
+}
+
+html:not(.dark) .bot-living-stop-mid {
+  stop-color: #edf2f8;
+}
+
+html:not(.dark) .bot-living-stop-lo {
+  stop-color: #d6e0ec;
+}
+
+html:not(.dark) .bot-living-svg.is-working .bot-living-stop-hi {
+  stop-color: #ecfdf5;
+}
+
+html:not(.dark) .bot-living-svg.is-working .bot-living-stop-mid {
+  stop-color: #d1fae5;
+}
+
+html:not(.dark) .bot-living-svg.is-alert .bot-living-stop-hi {
+  stop-color: #fffbeb;
+}
+
+html:not(.dark) .bot-living-svg.is-alert .bot-living-stop-mid {
+  stop-color: #fde68a;
+}
+
+html:not(.dark) .bot-living-stroke {
+  stroke: rgba(30, 41, 59, 0.22);
+}
+
+html:not(.dark) .bot-living-eye {
+  fill: #1e293b;
+}
+
+html:not(.dark) .bot-living-mouth {
+  stroke: rgba(30, 41, 59, 0.82);
+}
+
+html:not(.dark) .bot-living-mouth-fill {
+  fill: #b45309;
+}
+
+html:not(.dark) .bot-living-cheek {
+  fill: rgba(244, 114, 152, 0.32);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-living-svg,
+  .bot-living-spark {
+    animation: none !important;
+  }
+}

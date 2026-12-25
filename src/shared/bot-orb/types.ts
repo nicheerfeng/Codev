@@ -1,6 +1,9 @@
 export type BotOrbMood = "idle" | "working" | "alert";
 
-export type BuiltinAppearanceId = "builtin:stellar-core" | "builtin:minimal-dot";
+export type BuiltinAppearanceId =
+  | "builtin:living-sprite"
+  | "builtin:stellar-core"
+  | "builtin:minimal-dot";
 
 export interface BuiltinAppearancePreset {
   id: BuiltinAppearanceId;
