@@ -483,7 +483,8 @@ html:not(.dark) .bot-living-cheek {
 @media (prefers-reduced-motion: reduce) {
   .bot-living-svg,
   .bot-living-spark,
-  .bot-qdots-dot {
+  .bot-qdots-node,
+  .bot-qdots-orbit {
     animation: none !important;
   }
 }
@@ -527,11 +528,11 @@ html:not(.dark) .bot-orb-btn.is-stellar-tech {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
-/* Quantum Dots (Codex Dots style) */
+/* Quantum Dots (Squircle optical-prism Codex Dots) */
 @keyframes bot-qdots-pulse {
   0%, 100% {
-    opacity: 0.28;
-    transform: scale(0.76);
+    opacity: 0.34;
+    transform: scale(0.78);
   }
   50% {
     opacity: 1;
@@ -543,37 +544,33 @@ html:not(.dark) .bot-orb-btn.is-stellar-tech {
   display: block;
   overflow: visible;
   pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.32));
 }
 
-.bot-qdots-shell {
-  fill: rgba(15, 23, 42, 0.84);
-  stroke: rgba(56, 189, 248, 0.42);
-  stroke-width: 1.15;
+.bot-qdots-orbit {
+  transform-origin: 22px 22px;
+  animation: bot-orb-orbit-sweep 14s linear infinite;
 }
 
-html:not(.dark) .bot-qdots-shell {
-  fill: rgba(248, 250, 252, 0.94);
-  stroke: rgba(2, 132, 199, 0.32);
+.bot-qdots-svg.is-working .bot-qdots-orbit {
+  animation-duration: 2.6s;
 }
 
-.bot-qdots-dot {
-  fill: #7dd3fc;
+.bot-qdots-svg.is-alert .bot-qdots-orbit {
+  animation-duration: 5.5s;
+}
+
+.bot-qdots-node {
   transform-box: fill-box;
   transform-origin: center;
   animation: bot-qdots-pulse 2.2s ease-in-out infinite;
 }
 
-html:not(.dark) .bot-qdots-dot {
-  fill: #0284c7;
+.bot-qdots-svg.is-working .bot-qdots-node {
+  animation-duration: 0.88s;
 }
 
-.bot-qdots-svg.is-working .bot-qdots-dot {
-  fill: #34d399;
-  animation-duration: 0.9s;
-}
-
-.bot-qdots-svg.is-alert .bot-qdots-dot {
-  fill: #fbbf24;
+.bot-qdots-svg.is-alert .bot-qdots-node {
   animation-duration: 1.25s;
 }
 

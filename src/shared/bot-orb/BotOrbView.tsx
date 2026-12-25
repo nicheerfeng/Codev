@@ -327,7 +327,14 @@ export function BotOrbView({
         />
       )}
 
-      {isQuantumDots && <QuantumDotsRenderer mood={mood} size={renderSize} />}
+      {isQuantumDots && (
+        <QuantumDotsRenderer
+          mood={mood}
+          size={renderSize}
+          paletteId={spritePalette}
+          parallax={parallax}
+        />
+      )}
 
       {isWidgetSkin && activePack?.htmlContent && (
         <WidgetSkinRenderer

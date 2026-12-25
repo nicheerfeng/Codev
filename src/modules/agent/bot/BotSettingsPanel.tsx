@@ -334,9 +334,10 @@ export function BotSettingsPanel() {
               );
             })}
           </div>
-          {botConfig.appearanceId === "builtin:living-sprite" && (
+          {(botConfig.appearanceId === "builtin:living-sprite" ||
+            botConfig.appearanceId === "builtin:quantum-dots") && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-[10.5px] text-muted-foreground">精灵配色：</span>
+              <span className="text-[10.5px] text-muted-foreground">配色主题：</span>
               {LIVING_SPRITE_PALETTES.map((p) => {
                 const active =
                   (botConfig.spritePalette ?? DEFAULT_SPRITE_PALETTE) === p.id;
