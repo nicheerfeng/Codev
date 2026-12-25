@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { STORAGE_KEYS } from "@/lib/clientStorage";
-import { normalizeBotOrbUiConfig } from "@/shared/bot-orb";
+import {
+  BOT_UI_SCHEMA_VERSION,
+  migratePersistedBotUi,
+} from "@/shared/bot-orb";
 import { agentClient, HOST_OPS, onHostEvent } from "@/shared/host-rpc";
 import { botAppearancesList, isTauri, type BotAppearancePack } from "@/shared/ipc";
 import type { Workspace } from "../types";
@@ -75,6 +78,7 @@ function canUseLocalStorage(): boolean {
 }
 
 interface PersistedUi {
+  uiSchemaVersion?: number;
   ui: BotUiConfig;
   floatPos: BotFloatPosition | null;
   activeBotId: string | null;
@@ -83,6 +87,7 @@ interface PersistedUi {
 
 function readUiState(): PersistedUi {
   const fallback: PersistedUi = {
+    uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
     ui: {
       orbVisible: DEFAULT_BOT_CONFIG.orbVisible,
       alwaysOnTop: DEFAULT_BOT_CONFIG.alwaysOnTop,
@@ -102,8 +107,10 @@ function readUiState(): PersistedUi {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedUi>;
     const fp = parsed.floatPos;
-    return {
-      ui: normalizeBotOrbUiConfig(parsed.ui, fallback.ui),
+    const { ui, migrated } = migratePersistedBotUi(parsed, fallback.ui);
+    const result: PersistedUi = {
+      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
+      ui,
       floatPos:
         fp &&
         typeof fp.x === "number" &&
@@ -123,6 +130,10 @@ function readUiState(): PersistedUi {
           ? parsed.activeTab
           : "chat",
     };
+    if (migrated) {
+      window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(result));
+    }
+    return result;
   } catch {
     return fallback;
   }
@@ -132,6 +143,7 @@ function writeUiState(state: BotStoreState) {
   if (!canUseLocalStorage()) return;
   try {
     const payload: PersistedUi = {
+      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
       ui: {
         orbVisible: state.botConfig.orbVisible,
         alwaysOnTop: state.botConfig.alwaysOnTop,

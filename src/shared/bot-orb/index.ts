@@ -13,11 +13,13 @@ export {
   type BotOrbViewProps,
 } from "./BotOrbView";
 export {
+  BOT_UI_SCHEMA_VERSION,
   BOT_UI_STORAGE_KEY,
   clampIdleOpacity,
   clampOrbSize,
   clampPetSize,
   DEFAULT_BOT_ORB_UI_CONFIG,
+  migratePersistedBotUi,
   normalizeBotOrbUiConfig,
   readBotOrbUiConfig,
   writeBotOrbUiPatch,

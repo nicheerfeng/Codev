@@ -3,6 +3,11 @@ import { DEFAULT_APPEARANCE_ID } from "./appearance";
 import type { BotOrbUiConfig } from "./types";
 
 export const BOT_UI_STORAGE_KEY = STORAGE_KEYS.botUi;
+/**
+ * Bump when changing persisted UI defaults so legacy profiles migrate once.
+ * v2: migrate legacy `alwaysOnTop: true` default to `false` (explicit user pin on v2 is preserved).
+ */
+export const BOT_UI_SCHEMA_VERSION = 2;
 
 export const DEFAULT_BOT_ORB_UI_CONFIG: BotOrbUiConfig = {
   orbVisible: true,
@@ -56,6 +61,21 @@ export function normalizeBotOrbUiConfig(
   };
 }
 
+export function migratePersistedBotUi(
+  parsed: { ui?: Partial<BotOrbUiConfig>; uiSchemaVersion?: number } | null | undefined,
+  fallback: BotOrbUiConfig = DEFAULT_BOT_ORB_UI_CONFIG,
+): { ui: BotOrbUiConfig; migrated: boolean } {
+  const version = typeof parsed?.uiSchemaVersion === "number" ? parsed.uiSchemaVersion : 1;
+  const normalized = normalizeBotOrbUiConfig(parsed?.ui, fallback);
+  if (version < BOT_UI_SCHEMA_VERSION) {
+    return {
+      ui: { ...normalized, alwaysOnTop: false },
+      migrated: true,
+    };
+  }
+  return { ui: normalized, migrated: false };
+}
+
 export function readBotOrbUiConfig(
   fallback: BotOrbUiConfig = DEFAULT_BOT_ORB_UI_CONFIG,
 ): BotOrbUiConfig {
@@ -65,8 +85,18 @@ export function readBotOrbUiConfig(
     }
     const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { ui?: Partial<BotOrbUiConfig> };
-    return normalizeBotOrbUiConfig(parsed.ui, fallback);
+    const parsed = JSON.parse(raw) as {
+      ui?: Partial<BotOrbUiConfig>;
+      uiSchemaVersion?: number;
+    };
+    const { ui, migrated } = migratePersistedBotUi(parsed, fallback);
+    if (migrated) {
+      window.localStorage.setItem(
+        BOT_UI_STORAGE_KEY,
+        JSON.stringify({ ...parsed, uiSchemaVersion: BOT_UI_SCHEMA_VERSION, ui }),
+      );
+    }
+    return ui;
   } catch {
     return fallback;
   }
@@ -78,8 +108,14 @@ export function writeBotOrbUiPatch(patch: Partial<BotOrbUiConfig>): void {
       return;
     }
     const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as { ui?: Record<string, unknown> }) : {};
-    const next = { ...parsed, ui: { ...(parsed.ui ?? {}), ...patch } };
+    const parsed = raw
+      ? (JSON.parse(raw) as { ui?: Record<string, unknown>; uiSchemaVersion?: number })
+      : {};
+    const next = {
+      ...parsed,
+      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
+      ui: { ...(parsed.ui ?? {}), ...patch },
+    };
     window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(next));
   } catch {
     /* ignore quota / restricted storage errors */

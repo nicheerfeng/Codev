@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BOT_ORB_DOUBLE_CLICK_MS,
+  BOT_UI_SCHEMA_VERSION,
   clampIdleOpacity,
   clampOrbSize,
   clampPetSize,
@@ -8,6 +9,7 @@ import {
   DEFAULT_BOT_ORB_UI_CONFIG,
   effectiveEntrySize,
   isBuiltinAppearance,
+  migratePersistedBotUi,
   normalizeBotOrbUiConfig,
   resolveSpriteCol,
   resolveSpriteRow,
@@ -64,5 +66,19 @@ describe("shared bot-orb helpers", () => {
     expect(effectiveEntrySize("img:1", 28, 48, packs)).toBe(32);
     expect(effectiveEntrySize("pet:1", 30, 52, packs)).toBe(52);
     expect(effectiveEntrySize("missing", 30, 52, packs)).toBe(30);
+  });
+
+  it("migrates legacy unversioned alwaysOnTop=true to false while preserving v2 pin", () => {
+    const legacy = migratePersistedBotUi({ ui: { alwaysOnTop: true, orbSize: 36 } });
+    expect(legacy.migrated).toBe(true);
+    expect(legacy.ui.alwaysOnTop).toBe(false);
+    expect(legacy.ui.orbSize).toBe(36);
+
+    const v2Pinned = migratePersistedBotUi({
+      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
+      ui: { alwaysOnTop: true },
+    });
+    expect(v2Pinned.migrated).toBe(false);
+    expect(v2Pinned.ui.alwaysOnTop).toBe(true);
   });
 });
