@@ -1,4 +1,6 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import ReactDOM from "react-dom/client";
+import { isTauri } from "@/shared/ipc";
 import { BotFloatApp } from "./BotFloatApp";
 import { BotOverlayApp } from "./BotOverlayApp";
 
@@ -11,7 +13,7 @@ window.addEventListener("contextmenu", (event) => {
   event.preventDefault();
 });
 
-const isOverlay = new URLSearchParams(window.location.search).get("mode") === "overlay";
+const isOverlay = isTauri() && getCurrentWindow().label === "bot-overlay";
 
 ReactDOM.createRoot(document.getElementById("bot-root") as HTMLElement).render(
   isOverlay ? <BotOverlayApp /> : <BotFloatApp />,

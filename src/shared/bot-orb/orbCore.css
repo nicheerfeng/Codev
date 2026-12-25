@@ -70,7 +70,7 @@ html[data-bot-float="true"] #bot-root {
   border: 1px solid rgba(255, 255, 255, 0.26);
   outline: none;
   padding: 0;
-  cursor: pointer;
+  cursor: default;
   touch-action: none;
   display: inline-flex;
   align-items: center;
@@ -230,7 +230,7 @@ html:not(.dark) .bot-orb-btn {
   outline: none;
   padding: 0;
   background: transparent;
-  cursor: pointer;
+  cursor: default;
   touch-action: none;
   display: inline-flex;
   align-items: center;

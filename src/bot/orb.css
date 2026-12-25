@@ -1,4 +1,4 @@
-/* Minimal standalone stylesheet for the collapsed `bot-float` shell (zero Tailwind/globals bloat). */
+/* Minimal standalone stylesheet for `bot-float` & `bot-overlay` (zero Tailwind/globals bloat). */
 html[data-bot-float="true"],
 html[data-bot-float="true"] body,
 html[data-bot-float="true"] #bot-root {
@@ -28,212 +28,95 @@ html:not(.dark) .bot-float-loading {
   background: #f8fafc;
 }
 
-/* Independent `bot-overlay` window stage (hover tooltip + message toast) */
-@keyframes bot-toast-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+@keyframes bot-overlay-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .bot-overlay-stage {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   width: 100vw;
   height: 100vh;
-  padding: 4px 6px;
+  padding: 2px 6px;
   box-sizing: border-box;
-  background: transparent;
   overflow: hidden;
   user-select: none;
 }
 
-.bot-overlay-stage.is-above {
-  justify-content: flex-end;
-}
+.bot-overlay-stage.is-above { justify-content: flex-end; }
+.bot-overlay-stage.is-below { justify-content: flex-start; }
 
-.bot-overlay-stage.is-below {
-  justify-content: flex-start;
-}
-
-/* Unified Codev hover tooltip matching GlobalTitleTooltip ([data-slot="tooltip-content"]) */
+/* Codev unified hover tooltip matching GlobalTitleTooltip ([data-slot="tooltip-content"]) */
 .bot-float-hover-tooltip {
   max-width: 100%;
-  padding: 6px 10px;
+  padding: 5px 10px;
   border-radius: 8px;
-  background: #15181a;
-  color: #f8fbfc;
-  font: 11px/1.45 "Inter Variable", system-ui, -apple-system, sans-serif;
-  text-align: left;
+  background: #18181b;
+  color: #fafafa;
+  font: 11px/1.4 "Inter Variable", system-ui, -apple-system, sans-serif;
+  text-align: center;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
-  animation: bot-toast-enter 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: bot-overlay-in 120ms ease-out both;
 }
 
 html.dark .bot-float-hover-tooltip {
-  background: #f4f6f8;
-  color: #15181a;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  background: #27272a;
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.bot-float-hover-title {
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.bot-float-hover-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.bot-float-hover-status { font-weight: 400; opacity: 0.72; }
+.bot-float-hover-hint { margin-top: 1px; font-size: 10.5px; opacity: 0.72; }
 
-.bot-float-hover-status {
-  font-weight: 400;
-  opacity: 0.72;
-}
-
-.bot-float-hover-hint {
-  margin-top: 1px;
-  font-size: 10.5px;
-  opacity: 0.72;
-}
-
+/* Codev matte frosted toast bubble */
 .bot-float-toast-bubble {
   pointer-events: auto;
   width: 100%;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: rgba(26, 28, 32, 0.92);
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(26, 28, 32, 0.94);
   color: #eceef0;
-  padding: 8px 10px 9px;
-  text-align: left;
   cursor: pointer;
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.38),
-    0 1px 2px rgba(0, 0, 0, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  animation: bot-toast-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
-}
-
-.bot-float-toast-bubble.is-alert {
-  border-color: rgba(217, 149, 66, 0.34);
-}
-
-.bot-float-toast-bubble.is-working {
-  border-color: rgba(106, 171, 139, 0.32);
-}
-
-.bot-float-toast-bubble:hover {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(32, 35, 40, 0.96);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  animation: bot-overlay-in 160ms ease-out both;
 }
 
 html:not(.dark) .bot-float-toast-bubble {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.95);
   color: #181a1e;
-  border-color: rgba(15, 23, 42, 0.11);
-  box-shadow:
-    0 8px 24px rgba(15, 23, 42, 0.12),
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
 }
 
-html:not(.dark) .bot-float-toast-bubble:hover {
-  border-color: rgba(15, 23, 42, 0.2);
-  background: rgba(255, 255, 255, 0.98);
-}
-
-.bot-float-toast-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.bot-float-toast-title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1;
-}
-
-.bot-float-toast-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  background: #8ec2e2;
-  box-shadow: 0 0 6px rgba(142, 194, 226, 0.55);
-}
-
-.bot-float-toast-dot.is-working {
-  background: #6aab8b;
-  box-shadow: 0 0 6px rgba(106, 171, 139, 0.6);
-}
-
-.bot-float-toast-dot.is-alert {
-  background: #d99542;
-  box-shadow: 0 0 6px rgba(217, 149, 66, 0.65);
-}
-
-.bot-float-toast-title {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: rgba(236, 238, 240, 0.88);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-html:not(.dark) .bot-float-toast-title {
-  color: rgba(24, 26, 30, 0.86);
-}
+.bot-float-toast-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.bot-float-toast-title-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.bot-float-toast-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; background: #8ec2e2; }
+.bot-float-toast-dot.is-working { background: #6aab8b; }
+.bot-float-toast-dot.is-alert { background: #d99542; }
+.bot-float-toast-title { font-size: 10.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .bot-float-toast-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
   border: 0;
-  border-radius: 5px;
   background: transparent;
-  color: rgba(236, 238, 240, 0.55);
+  color: inherit;
+  opacity: 0.55;
   cursor: pointer;
-  padding: 0;
+  padding: 0 3px;
   font-size: 12px;
   line-height: 1;
-  flex-shrink: 0;
-  transition: background-color 120ms ease, color 120ms ease;
 }
-
-.bot-float-toast-close:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(236, 238, 240, 0.92);
-}
-
-html:not(.dark) .bot-float-toast-close {
-  color: rgba(24, 26, 30, 0.45);
-}
-
-html:not(.dark) .bot-float-toast-close:hover {
-  background: rgba(15, 23, 42, 0.06);
-  color: rgba(24, 26, 30, 0.88);
-}
+.bot-float-toast-close:hover { opacity: 1; }
 
 .bot-float-toast-text {
-  margin-top: 4px;
-  font-size: 11.5px;
-  line-height: 1.44;
-  color: rgba(236, 238, 240, 0.78);
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.42;
+  opacity: 0.82;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -241,13 +124,7 @@ html:not(.dark) .bot-float-toast-close:hover {
   word-break: break-word;
 }
 
-html:not(.dark) .bot-float-toast-text {
-  color: rgba(24, 26, 30, 0.74);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .bot-float-toast-bubble,
-  .bot-float-hover-tooltip {
-    animation: none;
-  }
+  .bot-float-hover-tooltip { animation: none; }
 }

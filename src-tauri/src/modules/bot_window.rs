@@ -20,7 +20,8 @@ const OPEN_BOT_SETTINGS_EVENT: &str = "codev:open-bot-settings";
 const DEFAULT_ORB_BOX_LOGICAL: f64 = 54.0;
 const OVERLAY_LOGICAL_W: f64 = 252.0;
 const OVERLAY_LOGICAL_H: f64 = 84.0;
-const OVERLAY_GAP_LOGICAL: f64 = 6.0;
+/// Negative gap offsets the 12px transparent margin inside `orb_box` so the overlay sits ~4px from the orb.
+const OVERLAY_GAP_LOGICAL: f64 = -8.0;
 const EXPANDED_LOGICAL_W: f64 = 760.0;
 const EXPANDED_LOGICAL_H: f64 = 620.0;
 const EDGE_MARGIN_LOGICAL: f64 = 24.0;
@@ -186,8 +187,8 @@ fn compute_overlay_position(
     let min_y = my + MONITOR_EDGE_PAD_PHYS;
     let max_y = (my + mh - lh - MONITOR_EDGE_PAD_PHYS).max(min_y);
 
-    // Align right edge with the orb's right edge, clamped inside work area.
-    let x = (ox + ow - lw).clamp(min_x, max_x);
+    // Center horizontally above the orb, clamped inside monitor work area.
+    let x = (ox + ow / 2 - lw / 2).clamp(min_x, max_x);
     let above_y = oy - lh - gap_phys;
     if above_y >= min_y {
         (x, above_y, false)
@@ -693,7 +694,7 @@ pub async fn show_bot_overlay(
             let win = WebviewWindowBuilder::new(
                 &app,
                 BOT_OVERLAY_LABEL,
-                WebviewUrl::App("bot.html?mode=overlay".into()),
+                WebviewUrl::App("bot.html".into()),
             )
             .title("Codev Bot Overlay")
             .inner_size(OVERLAY_LOGICAL_W, OVERLAY_LOGICAL_H)
@@ -949,20 +950,20 @@ mod tests {
     #[test]
     fn places_overlay_above_orb_and_flips_below_near_top_edge() {
         let work = (0, 0, 1920, 1040);
-        // Normal bottom-right orb -> overlay right-aligned above orb.
+        // Normal center-ish orb -> overlay horizontally centered above orb.
         assert_eq!(
-            compute_overlay_position((1800, 900), (64, 64), (252, 84), work, 6),
-            (1612, 810, false)
+            compute_overlay_position((1000, 900), (64, 64), (252, 84), work, -8),
+            (906, 824, false)
         );
         // Orb near top edge -> overlay flips below orb.
         assert_eq!(
-            compute_overlay_position((1800, 20), (64, 64), (252, 84), work, 6),
-            (1612, 90, true)
+            compute_overlay_position((1000, 20), (64, 64), (252, 84), work, -8),
+            (906, 76, true)
         );
         // Orb near left edge -> overlay clamps inside left margin.
         assert_eq!(
-            compute_overlay_position((10, 500), (64, 64), (252, 84), work, 6),
-            (8, 410, false)
+            compute_overlay_position((10, 500), (64, 64), (252, 84), work, -8),
+            (8, 424, false)
         );
     }
 
