@@ -985,6 +985,8 @@ export function AgentTranscript({
                               onFork={onFork}
                               onEditToComposer={handleEditToComposer}
                               onOpenDiff={onOpenDiff}
+                              onOpenFile={openPath}
+                              sessionReadOnly={session.readOnly}
                               sessionBusy={turnRunning}
                             />
                           </div>

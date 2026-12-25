@@ -22,7 +22,9 @@ import {
 } from "@/modules/voice";
 import { HOST_OPS } from "@/shared/host-rpc";
 import { writeClipboardText } from "@/shared/ui-primitives";
+import { toast } from "sonner";
 import { AgentMarkdown } from "./AgentMarkdown";
+import type { GenUiHostHandlers } from "./genui";
 import {
   base64ImageSrc,
   createThumbnailBase64,
@@ -243,6 +245,8 @@ export const Message = memo(function Message({
   onFork,
   onEditToComposer,
   onOpenDiff,
+  onOpenFile,
+  sessionReadOnly,
 }: {
   message: AgentMessage;
   sessionId?: string;
@@ -255,8 +259,42 @@ export const Message = memo(function Message({
   onFork?: (entryId: string) => void;
   onEditToComposer?: (text: string) => void;
   onOpenDiff?: (path: string, diff: string) => void;
+  onOpenFile?: (path: string) => void;
+  sessionReadOnly?: boolean;
 }) {
   const voice = useVoiceOutput();
+  const genUiHost = useMemo<GenUiHostHandlers | undefined>(() => {
+    if (message.role !== "assistant") return undefined;
+    return {
+      sessionId,
+      onOpenFile,
+      onToAssistant: (msg, context) => {
+        if (!sessionId) {
+          toast.info("当前视图无关联会话，无法发送交互指令");
+          return;
+        }
+        const trimmed = msg.trim() || "请处理此交互操作";
+        const text =
+          context != null &&
+          (typeof context !== "object" || Object.keys(context as object).length > 0)
+            ? `${trimmed}\n\n\`\`\`json\n${JSON.stringify(context, null, 2)}\n\`\`\``
+            : trimmed;
+        const store = useAgentStore.getState();
+        if (!sessionReadOnly && !sessionBusy) {
+          void store
+            .command(HOST_OPS.sessionPrompt, { text }, sessionId)
+            .catch(store.report);
+        } else {
+          store.setDraft(sessionId, { text });
+          toast.info(
+            sessionReadOnly
+              ? "只读会话：已将操作内容填入输入框"
+              : "会话忙：已将操作内容填入输入框，完成后可发送",
+          );
+        }
+      },
+    };
+  }, [message.role, sessionId, onOpenFile, sessionReadOnly, sessionBusy]);
   const parsedRun = useMemo(() =>
     message.kind === "toolCall" || message.kind === "toolResult" ? parseSubagentRun(message) : null,
     [message],
@@ -519,7 +557,7 @@ export const Message = memo(function Message({
           {user ? (
             resolved.text
           ) : (
-            <AgentMarkdown isAnimating={message.streaming} withImages>
+            <AgentMarkdown isAnimating={message.streaming} withImages genUiHost={genUiHost}>
               {resolved.text}
             </AgentMarkdown>
           )}
