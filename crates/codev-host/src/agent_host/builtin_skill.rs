@@ -52,17 +52,17 @@ impl Host {
         let session_status = if orch.workspace_session_read || orch.workspace_session_manage {
             "enabled"
         } else {
-            "on_demand"
+            "disabled"
         };
         let browser_status = if orch.allow_subagent_browser {
             "enabled"
         } else {
-            "on_demand"
+            "disabled"
         };
         vec![
             BuiltinSkillInfo {
                 id: "codev-agent".into(),
-                name: "子代理编排".into(),
+                name: "智能体编排".into(),
                 cli_command: "codev agent".into(),
                 status: if orch.enabled { "enabled" } else { "disabled" }.into(),
                 summary: "跨 Harness 派发（支持 --fork 继承上下文）、续聊、重命名、停止、归档子代理，默认异步完成回执唤醒。".into(),

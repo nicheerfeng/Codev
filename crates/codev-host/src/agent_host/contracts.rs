@@ -260,6 +260,7 @@ pub const HOST_OPS: &[(&str, &str)] = &[
     ("cronPause", "cron.pause"),
     ("cronResume", "cron.resume"),
     ("cronRun", "cron.run"),
+    ("cronUpdate", "cron.update"),
     ("cronDelete", "cron.delete"),
     // Cross-Device Attention & Unread Control Plane
     ("sessionMarkRead", "session.mark_read"),

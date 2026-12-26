@@ -135,15 +135,16 @@ export function BotOrbView({
   const isSpritePet = activePack?.kind === "sprite";
   const isImageAvatar = activePack?.kind === "image";
   const isFrameless = isSpritePet || isLivingSprite || isQuantumDots || isWidgetSkin;
-  const renderSize = isSpritePet
-    ? petSize
-    : isLivingSprite || isWidgetSkin
-      ? Math.max(40, orbSize + 10)
-      : isQuantumDots
-        ? Math.max(32, orbSize + 2)
-        : isImageAvatar
-          ? Math.max(32, orbSize)
-          : orbSize;
+  const renderSize =
+    isSpritePet || appearanceId === "builtin:daoge"
+      ? petSize
+      : isLivingSprite || isWidgetSkin
+        ? Math.max(40, orbSize + 10)
+        : isQuantumDots
+          ? Math.max(32, orbSize + 2)
+          : isImageAvatar
+            ? Math.max(32, orbSize)
+            : orbSize;
   const glyphSize = Math.max(16, Math.round(orbSize * 0.66));
   const pointerAngleDeg =
     hovered && Math.hypot(parallax.x, parallax.y) > 0.25

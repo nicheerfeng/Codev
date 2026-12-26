@@ -22,31 +22,68 @@
   height: 16px !important;
 }
 
-
-/* 全局设置界面（主设置窗口 + Agent 设置弹窗）统一采用注意力优先的克制风格 */
+/* 全局设置界面（主设置窗口 + Agent 设置弹窗）统一采用注意力优先的克制风格。
+ * 保持非 layered 以覆盖 Tailwind v4 @layer utilities 中的 shadcn 默认尺寸与圆角，无需 !important。
+ * 注意：不要在 [data-slot="input"] 上设置 padding，以免覆盖 SettingSecretInput 的 pr-8 或 SettingNumberInput 的 px-2。
+ */
 :is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-variant="default"] {
-  background-color: color-mix(in srgb, var(--foreground) 10%, var(--background)) !important;
-  color: var(--foreground) !important;
-  border: 1px solid color-mix(in srgb, var(--foreground) 24%, transparent) !important;
-  box-shadow: none !important;
+  background-color: color-mix(in srgb, var(--foreground) 10%, var(--background));
+  color: var(--foreground);
+  border: 1px solid color-mix(in srgb, var(--foreground) 24%, transparent);
+  box-shadow: none;
 }
 :is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-variant="default"]:hover {
-  background-color: color-mix(in srgb, var(--foreground) 16%, var(--background)) !important;
+  background-color: color-mix(in srgb, var(--foreground) 16%, var(--background));
 }
-:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="select-trigger"] {
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-size="default"] {
   height: 28px;
   border-radius: 6px;
-  padding: 0 9px;
+  padding-inline: 11px;
   font-size: 12px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: var(--background);
+}
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-size="sm"] {
+  height: 26px;
+  border-radius: 6px;
+  padding-inline: 9px;
+  font-size: 11px;
+}
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-size="xs"] {
+  height: 24px;
+  border-radius: 5px;
+  padding-inline: 8px;
+  font-size: 11px;
+}
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-size="icon-sm"] {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-size="icon-xs"] {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
 }
 :is(.agent-settings-dialog, .codev-settings-surface) [data-slot="input"] {
   height: 28px;
   border-radius: 6px;
-  padding: 3px 9px;
   font-size: 12px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: var(--background);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  background-color: var(--background);
 }
-
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="select-trigger"] {
+  height: 28px;
+  border-radius: 6px;
+  padding-inline: 9px;
+  font-size: 11px;
+  border-color: color-mix(in srgb, var(--border) 55%, transparent);
+  background-color: var(--background);
+}
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="select-trigger"] svg {
+  width: 13px;
+  height: 13px;
+}
+:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="textarea"] {
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+}

@@ -1440,7 +1440,11 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
         // Disabled tailscale_sso returns 403 Forbidden.
-        host.save_remote_config(&RemoteConfig::default()).unwrap();
+        host.save_remote_config(&RemoteConfig {
+            tailscale_sso: false,
+            ..RemoteConfig::default()
+        })
+        .unwrap();
         let resp = tailscale_sso(
             State(host.clone()),
             ts_peer,

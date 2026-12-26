@@ -230,3 +230,79 @@ fn cron_quiet_reply_and_iana_tz_work() {
     assert!(expr::compute_next_run("cron", "0 9 * * *", "Asia/Shanghai", now, true).unwrap().is_some());
     assert!(expr::compute_next_run("cron", "0 9 * * *", "America/New_York", now, true).unwrap().is_some());
 }
+
+#[test]
+fn update_cron_schedule_locks_builtin_title_and_validates_expr() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path().join("host"), dir.path().join("web")).unwrap();
+    let ws = host.workspace(dir.path().to_str().unwrap()).unwrap();
+    let sid = host.create(&ws.id, "pi", "cron-edit").unwrap();
+
+    let custom = host
+        .create_cron_schedule(
+            "OldTitle".into(),
+            "old body".into(),
+            "cron".into(),
+            "0 9 * * *".into(),
+            "UTC".into(),
+            "session".into(),
+            sid.clone(),
+            Some(ws.id.clone()),
+            SchedulePolicy::default(),
+            "human".into(),
+        )
+        .unwrap();
+
+    let updated = host
+        .update_cron_schedule(
+            &custom.id,
+            Some("NewTitle"),
+            Some("every"),
+            Some("15m"),
+            Some("new body"),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.title, "NewTitle");
+    assert_eq!(updated.schedule_kind, "every");
+    assert_eq!(updated.schedule_expr, "15m");
+    assert_eq!(updated.payload, "new body");
+    assert!(updated.next_run_at.is_some());
+
+    // Invalid expression must error without mutating stored schedule.
+    assert!(host
+        .update_cron_schedule(&custom.id, None, Some("cron"), Some("invalid"), None)
+        .is_err());
+
+    let builtin = host
+        .create_cron_schedule(
+            "总管家 心跳自检".into(),
+            "old hb".into(),
+            "every".into(),
+            "30m".into(),
+            "UTC".into(),
+            "bot".into(),
+            "bot:chief".into(),
+            None,
+            SchedulePolicy::default(),
+            crate::agent_host::bot::PRESET_HEARTBEAT_CREATOR.into(),
+        )
+        .unwrap();
+
+    let updated_builtin = host
+        .update_cron_schedule(
+            &builtin.id,
+            Some("ShouldStayLocked"),
+            Some("cron"),
+            Some("0 6 * * *"),
+            Some("new hb"),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated_builtin.title, "总管家 心跳自检");
+    assert_eq!(updated_builtin.schedule_kind, "cron");
+    assert_eq!(updated_builtin.schedule_expr, "0 6 * * *");
+    assert_eq!(updated_builtin.payload, "new hb");
+
+    host.close_all();
+}

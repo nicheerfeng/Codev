@@ -615,6 +615,10 @@ pub async fn open_bot_float_window(
                 snap_to_primary_bottom_right(&handle_for_menu);
                 let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, "reset_pos");
             }
+            "bot-orb:hide_orb" => {
+                let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "hide_orb");
+                let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, "hide_orb");
+            }
             "bot-orb:open_settings" => {
                 show_main_and_emit_settings(&handle_for_menu);
             }
@@ -851,6 +855,8 @@ pub async fn popup_bot_orb_menu(
             if is_top { "✓ 始终置顶" } else { "始终置顶" },
         )
         .text("bot-orb:reset_pos", "重置位置")
+        .text("bot-orb:hide_orb", "隐藏桌面悬浮窗（移至顶栏）")
+        .separator()
         .text("bot-orb:open_settings", "Bot 管家设置…")
         .build()
         .map_err(|e| e.to_string())?;

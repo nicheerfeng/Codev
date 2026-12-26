@@ -1,13 +1,18 @@
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SettingSegmentedControl } from "@/shared/ui-primitives";
+import {
+  SettingSegmentedControl,
+  SettingsSidebarNav,
+  type SettingsSidebarNavSection,
+} from "@/shared/ui-primitives";
 import BotIcon from "@hugeicons/core-free-icons/BotIcon";
 import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon";
-import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
+import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
 import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
+import VolumeHighIcon from "@hugeicons/core-free-icons/VolumeHighIcon";
 import Wifi01Icon from "@hugeicons/core-free-icons/Wifi01Icon";
 import WorkflowSquare01Icon from "@hugeicons/core-free-icons/WorkflowSquare01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { useMemo, type HTMLAttributes } from "react";
 import { type Diagnosis, verdictMeta } from "./AgentSettingsPanels";
 import { HarnessIcon } from "./HarnessIcon";
 
@@ -20,14 +25,15 @@ export const HARNESS_PANELS = [
 
 export const CAPABILITY_PANELS = [
   { id: "bot", label: "Bot 管家", icon: BotIcon },
-  { id: "orchestration", label: "子代理编排", icon: WorkflowSquare01Icon },
+  { id: "orchestration", label: "智能体编排", icon: WorkflowSquare01Icon },
   { id: "cron", label: "定时任务", icon: Clock01Icon },
   { id: "skills", label: "内置技能", icon: SparklesIcon },
 ] as const;
 
 export const WORKSPACE_PANELS = [
-  { id: "general", label: "通用", icon: Settings01Icon },
+  { id: "voice", label: "语音", icon: VolumeHighIcon },
   { id: "remote", label: "远程连接", icon: Wifi01Icon },
+  { id: "general", label: "环境感知（+Web）", icon: Globe02Icon },
 ] as const;
 
 export const EVOLUTION_PANELS = [
@@ -43,73 +49,78 @@ export function AgentSettingsNavigation({
   panel,
   diagnoses,
   remoteEnabled,
+  voiceEnabled = false,
   onSelect,
 }: {
   panel: string;
   diagnoses: Record<string, Diagnosis>;
   remoteEnabled: boolean;
+  voiceEnabled?: boolean;
   onSelect: (id: AgentSettingsPanelId) => void;
 }) {
-  const itemProps = (id: AgentSettingsPanelId) => ({
-    variant: panel === id ? ("secondary" as const) : ("ghost" as const),
-    className: cn(
-      "w-full justify-start gap-2 px-2.5 text-xs",
-      panel === id ? "font-medium text-foreground" : "text-muted-foreground",
-    ),
-    onClick: () => onSelect(id),
-  });
-
-  return (
-    <nav className="agent-settings-nav reader-scrollbar" aria-label="Agent 设置导航">
-      <div className="agent-settings-brand" data-dialog-drag-handle="">
-        <h2>Agent 设置</h2>
-      </div>
-
-      <div className="agent-settings-nav-section">
-        <span className="agent-settings-nav-label">代理</span>
-        {HARNESS_PANELS.map(({ id, label }) => (
-          <Button key={id} size="sm" {...itemProps(id)}>
-            <HarnessIcon harnessId={id} size={15} />
-            <span className="flex-1 truncate text-left">{label}</span>
-            {diagnoses[id] && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  verdictMeta(diagnoses[id]).dot,
-                )}
-              />
-            )}
-          </Button>
-        ))}
-      </div>
-
-      <div className="agent-settings-nav-section">
-        <span className="agent-settings-nav-label">能力与编排</span>
-        {CAPABILITY_PANELS.map(({ id, label, icon }) => (
-          <Button key={id} size="sm" {...itemProps(id)}>
-            <HugeiconsIcon icon={icon} size={15} />
-            <span className="flex-1 truncate text-left">{label}</span>
-          </Button>
-        ))}
-      </div>
-
-      <div className="agent-settings-nav-section">
-        <span className="agent-settings-nav-label">工作区与连接</span>
-        {WORKSPACE_PANELS.map(({ id, label, icon }) => (
-          <Button key={id} size="sm" {...itemProps(id)}>
-            <HugeiconsIcon icon={icon} size={15} />
-            <span className="flex-1 truncate text-left">{label}</span>
-            {id === "remote" && remoteEnabled && (
+  const sections = useMemo<SettingsSidebarNavSection[]>(
+    () => [
+      {
+        label: "智能体",
+        items: HARNESS_PANELS.map(({ id, label }) => ({
+          id,
+          label,
+          icon: <HarnessIcon harnessId={id} size={15} />,
+          trailing: diagnoses[id] ? (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                verdictMeta(diagnoses[id]).dot,
+              )}
+            />
+          ) : undefined,
+        })),
+      },
+      {
+        label: "智能体增强",
+        items: CAPABILITY_PANELS.map(({ id, label, icon }) => ({
+          id,
+          label,
+          icon: <HugeiconsIcon icon={icon} size={15} />,
+        })),
+      },
+      {
+        label: "智能体连接",
+        items: WORKSPACE_PANELS.map(({ id, label, icon }) => ({
+          id,
+          label,
+          icon: <HugeiconsIcon icon={icon} size={15} />,
+          trailing:
+            id === "remote" && remoteEnabled ? (
               <span
                 title="远程连接已开启"
                 className="size-1.5 shrink-0 rounded-full bg-emerald-500"
               />
-            )}
-          </Button>
-        ))}
-      </div>
-    </nav>
+            ) : id === "voice" && voiceEnabled ? (
+              <span
+                title="语音已启用"
+                className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+              />
+            ) : undefined,
+        })),
+      },
+    ],
+    [diagnoses, remoteEnabled, voiceEnabled],
+  );
+
+  return (
+    <SettingsSidebarNav
+      title="Agent 设置"
+      ariaLabel="Agent 设置导航"
+      sections={sections}
+      activeId={panel}
+      onSelect={(id) => onSelect(id as AgentSettingsPanelId)}
+      className="agent-settings-nav reader-scrollbar"
+      headerProps={
+        { "data-dialog-drag-handle": "" } as HTMLAttributes<HTMLDivElement>
+      }
+    />
   );
 }
 

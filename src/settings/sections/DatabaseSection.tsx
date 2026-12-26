@@ -15,6 +15,7 @@ import {
   type DbTableSummary,
 } from "@/shared/ipc";
 import {
+  SettingNote,
   SettingSegmentedControl,
   writeClipboardText,
 } from "@/shared/ui-primitives";
@@ -253,13 +254,14 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
       </div>
 
       {overviewError && (
-        <div className="rounded-xl border border-destructive/35 bg-destructive/8 px-3.5 py-2.5 text-[11px] text-destructive select-text">
+        <SettingNote tone="destructive" role="alert" className="select-text">
           {overviewError}
-        </div>
+        </SettingNote>
       )}
 
       {tables.length > 0 && (
         <div
+          data-frost="setting"
           className={cn(
             "grid overflow-hidden rounded-xl border border-border/45 bg-card/45",
             isSingle ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2",

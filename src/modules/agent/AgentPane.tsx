@@ -12,9 +12,11 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { isTauri } from "@/shared/ipc";
-import { subscribeBotStorageSync, useBotStore } from "./bot/store";
+import { BotWorkspaceView } from "./bot/BotWorkspaceView";
+import { countNeedsYou, subscribeBotStorageSync, useBotStore } from "./bot/store";
 import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
+import BotIcon from "@hugeicons/core-free-icons/BotIcon";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import SidebarRight01Icon from "@hugeicons/core-free-icons/SidebarRight01Icon";
 import Maximize01Icon from "@hugeicons/core-free-icons/Maximize01Icon";
@@ -23,6 +25,18 @@ import Analytics01Icon from "@hugeicons/core-free-icons/Analytics01Icon";
 import GridViewIcon from "@hugeicons/core-free-icons/GridViewIcon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ViewportCount, ViewportSlotActions } from "@/components/ViewportCount";
 import { ResizableViewportGrid } from "@/components/ResizableViewportGrid";
@@ -168,10 +182,17 @@ export function AgentPane({
   );
   const [settings, setSettings] = useState<AgentSettingsPanelId | null>(null);
   const [usage, setUsage] = useState(false);
+  const [botDialogOpen, setBotDialogOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const botEnabled = useBotStore((s) => s.botConfig.enabled);
+  const botOrbVisible = useBotStore((s) => s.botConfig.orbVisible);
+  const botNeedsYouCount = useBotStore((s) => countNeedsYou(s.inbox));
   const pendingOpenBotSettings = useBotStore((s) => s.pendingOpenSettings);
   const consumeOpenBotSettings = useBotStore((s) => s.consumeOpenSettings);
   const syncWorkspaceTitles = useBotStore((s) => s.syncWorkspaceTitles);
+  useEffect(() => {
+    if (!botEnabled || botOrbVisible) setBotDialogOpen(false);
+  }, [botEnabled, botOrbVisible]);
   useEffect(() => {
     if (mobile || isTauri()) return;
     return subscribeBotStorageSync();
@@ -502,6 +523,44 @@ export function AgentPane({
             minusLabel="减少视口"
             plusLabel="增加视口"
           />
+        )}
+        {!mobile && botEnabled && !botOrbVisible && (
+          <ContextMenu>
+            <ContextMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="relative"
+                title={
+                  botNeedsYouCount > 0
+                    ? `Bot 管家（${botNeedsYouCount} 项待拍板）`
+                    : "Bot 管家"
+                }
+                aria-label="Bot 管家"
+                onClick={() => setBotDialogOpen(true)}
+              >
+                <HugeiconsIcon icon={BotIcon} size={16} />
+                {botNeedsYouCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-500"
+                  />
+                )}
+              </Button>
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <ContextMenuItem
+                onSelect={() => {
+                  useBotStore.getState().updateBotConfig({ orbVisible: true });
+                }}
+              >
+                显示桌面悬浮窗
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => setSettings("bot")}>
+                Bot 管家设置…
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
         )}
         {!mobile && (
           <Button
@@ -949,6 +1008,33 @@ export function AgentPane({
           </>
         )}
       </div>
+      {!mobile && botEnabled && !botOrbVisible && (
+        <Dialog open={botDialogOpen} onOpenChange={setBotDialogOpen}>
+          <DialogContent
+            draggable
+            showCloseButton={false}
+            className="h-[min(640px,84dvh)] w-[min(820px,calc(100vw-2rem))] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-none"
+          >
+            <DialogTitle className="sr-only">Bot 管家</DialogTitle>
+            <DialogDescription className="sr-only">
+              Bot 管家工作台
+            </DialogDescription>
+            <BotWorkspaceView
+              mode="dialog"
+              onClose={() => setBotDialogOpen(false)}
+              onOpenSettings={() => {
+                setBotDialogOpen(false);
+                setSettings("bot");
+              }}
+              onOpenFile={onOpenFile}
+              onJumpToSession={(sessionId) => {
+                setBotDialogOpen(false);
+                void useAgentStore.getState().select(sessionId).catch(report);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {!mobile && settings && (
         <AgentSettings
           open

@@ -1,12 +1,14 @@
 import { GlobalTitleTooltip } from "@/components/GlobalTitleTooltip";
 import { WindowControls } from "@/components/WindowControls";
-import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
-import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/modules/settings";
 import { isTauri } from "@/shared/ipc";
+import {
+  SettingsSidebarNav,
+  type SettingsSidebarNavSection,
+} from "@/shared/ui-primitives";
 import CodeIcon from "@hugeicons/core-free-icons/CodeIcon";
 import Database01Icon from "@hugeicons/core-free-icons/Database01Icon";
 import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
@@ -18,8 +20,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
+  type HTMLAttributes,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { DatabaseSection } from "./sections/DatabaseSection";
@@ -131,64 +135,49 @@ export function SettingsApp() {
     void getCurrentWindow().startDragging().catch(() => {});
   };
 
-  const navItemProps = (id: SettingsPanelId) => ({
-    variant: panel === id ? ("secondary" as const) : ("ghost" as const),
-    className: cn(
-      "w-full justify-start gap-2 px-2.5 text-xs",
-      panel === id ? "font-medium text-foreground" : "text-muted-foreground",
-    ),
-    onClick: () => scrollToPanel(id),
-  });
+  const navSections = useMemo<SettingsSidebarNavSection[]>(
+    () => [
+      {
+        label: "偏好",
+        items: PREFERENCE_PANELS.map(({ id, labelKey, icon }) => ({
+          id,
+          label: labelKey === "Git" ? "Git" : t(labelKey),
+          icon: <HugeiconsIcon icon={icon} size={15} />,
+        })),
+      },
+      {
+        label: "扩展与系统",
+        items: SYSTEM_PANELS.map(({ id, labelKey, icon }) => ({
+          id,
+          label: t(labelKey),
+          icon: <HugeiconsIcon icon={icon} size={15} />,
+        })),
+      },
+    ],
+    [t],
+  );
 
   return (
     <div className="codev-settings-surface flex h-screen flex-col overflow-hidden bg-background text-foreground select-none">
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <nav
-          aria-label={t("Settings")}
-          className="flex w-[176px] shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-border/50 bg-muted/20 px-2.5 pt-3 pb-3.5"
-        >
-          <div
-            data-tauri-drag-region
-            onPointerDown={handleWindowDrag}
-            className={cn(
-              "cursor-grab border-b border-border/45 px-2 pb-2.5 active:cursor-grabbing",
-              IS_MAC ? "pt-5" : "pt-0.5",
-            )}
-          >
-            <h2
-              data-tauri-drag-region
-              className="text-[13px] font-semibold tracking-tight text-foreground"
-            >
-              {t("Settings")}
-            </h2>
-          </div>
-
-          <div className="flex flex-col gap-0.5">
-            <span className="px-2 pt-0.5 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground">
-              偏好
-            </span>
-            {PREFERENCE_PANELS.map(({ id, labelKey, icon }) => (
-              <Button key={id} size="sm" {...navItemProps(id)}>
-                <HugeiconsIcon icon={icon} size={15} />
-                <span className="flex-1 truncate text-left">
-                  {labelKey === "Git" ? "Git" : t(labelKey)}
-                </span>
-              </Button>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-0.5">
-            <span className="px-2 pt-0.5 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground">
-              扩展与系统
-            </span>
-            {SYSTEM_PANELS.map(({ id, labelKey, icon }) => (
-              <Button key={id} size="sm" {...navItemProps(id)}>
-                <HugeiconsIcon icon={icon} size={15} />
-                <span className="flex-1 truncate text-left">{t(labelKey)}</span>
-              </Button>
-            ))}
-          </div>
-        </nav>
+        <SettingsSidebarNav
+          title={t("Settings")}
+          ariaLabel={t("Settings")}
+          sections={navSections}
+          activeId={panel}
+          onSelect={(id) => scrollToPanel(id as SettingsPanelId)}
+          headerProps={
+            {
+              "data-tauri-drag-region": true,
+              onPointerDown: handleWindowDrag,
+            } as HTMLAttributes<HTMLDivElement>
+          }
+          headerClassName={
+            IS_MAC
+              ? "h-auto cursor-grab pt-5 pb-2.5 active:cursor-grabbing"
+              : "cursor-grab active:cursor-grabbing"
+          }
+        />
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           <header

@@ -107,7 +107,7 @@ export function VersionChannelCard(props: {
             <Button
               size="xs"
               variant="outline"
-              className="h-7 rounded-md border-border/50 px-2.5 text-[11px] font-normal text-muted-foreground hover:text-foreground"
+              className="border-border/50 font-normal text-muted-foreground hover:text-foreground"
               onClick={() => void openExternalUrl(props.repoUrl)}
             >
               {t("Repository")}
@@ -115,7 +115,7 @@ export function VersionChannelCard(props: {
             <Button
               size="xs"
               variant="outline"
-              className="h-7 rounded-md border-border/50 px-2.5 text-[11px] font-normal text-muted-foreground hover:text-foreground"
+              className="border-border/50 font-normal text-muted-foreground hover:text-foreground"
               onClick={() => void openExternalUrl(props.channel.releaseUrl)}
             >
               Release
@@ -124,7 +124,7 @@ export function VersionChannelCard(props: {
             <Button
               size="xs"
               variant="outline"
-              className="h-7 rounded-md border-border/55 px-2.5 text-[11px] font-normal"
+              className="border-border/55 font-normal"
               disabled={props.channel.checking}
               onClick={props.onCheck}
             >
@@ -143,7 +143,7 @@ export function VersionChannelCard(props: {
               {releaseTitle}
             </span>
             {published ? (
-              <span className="shrink-0 font-mono text-[10px] text-muted-foreground/60">
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground/60">
                 {published}
               </span>
             ) : null}

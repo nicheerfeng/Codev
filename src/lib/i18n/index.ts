@@ -456,7 +456,7 @@ const ZH: Record<string, string> = {
   "List models": "可用模型",
   "Back to parent": "返回父会话",
   "Subagent of": "子代理 · 隶属于",
-  "Enable subagent orchestration": "启用子代理编排",
+  "Enable subagent orchestration": "启用智能体编排",
   "Allow spawning subagents via codev agent (off by default, zero prompt tokens)":
     "允许通过 codev agent 派生子代理（默认关闭，零提示词开销）",
   "Max concurrent subagents": "最大并发子代理数",
@@ -474,6 +474,7 @@ const ZH: Record<string, string> = {
   "Subagent records are never auto-deleted; archive or promote them explicitly from the sidebar.":
     "子代理记录不会自动删除，可在侧边栏手动归档、提升或由人类确认删除。",
   "Workspace session access": "工作区线程库权限",
+  "Custom orchestration": "自定义代理编排",
   "Allow reading workspace threads": "允许读取工作区线程",
   "Search and read same-workspace history (including archived)":
     "可检索并读取同工作区历史（含归档）",
@@ -550,7 +551,7 @@ const ZH: Record<string, string> = {
   "Per session": "单会话",
   "Depth": "层级",
   "Reclaim": "回收",
-  "Allow subagent browser control": "允许子代理控制浏览器",
+  "Allow subagent browser control": "编排智能体控制浏览器",
   "Allow subagents to share the built-in browser":
     "允许子代理共享使用内置浏览器",
   "Allow cross-workspace mailbox": "允许跨工作区邮箱",

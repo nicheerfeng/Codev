@@ -243,7 +243,17 @@ export function BotFloatApp() {
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    const unlistenUiSync = isTauri()
+      ? listenTauriEvent<Partial<BotOrbUiConfig>>(TAURI_EVENTS.botUiSync, (event) => {
+          if (event.payload && typeof event.payload === "object") {
+            setUi((cur) => ({ ...cur, ...event.payload }));
+          }
+        })
+      : null;
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      if (unlistenUiSync) void unlistenUiSync.then((fn) => fn());
+    };
   }, []);
 
   useEffect(() => {
@@ -344,6 +354,9 @@ export function BotFloatApp() {
           break;
         case "top_off":
           updateUi({ alwaysOnTop: false });
+          break;
+        case "hide_orb":
+          updateUi({ orbVisible: false });
           break;
         default:
           break;

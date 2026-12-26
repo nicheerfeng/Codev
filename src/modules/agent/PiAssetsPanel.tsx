@@ -1,42 +1,29 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { confirmDialog } from "@/lib/confirmDialog";
-import { HugeiconsIcon } from "@hugeicons/react";
-import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
-import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
-import {
-  RECOMMENDED_PI_PLUGINS,
-  isRecommendedPluginInstalled,
-} from "./recommendedPlugins";
+import { confirmDialog } from "@/lib/confirmDialog";
+import { HOST_OPS } from "@/shared/host-rpc";
 import {
   SettingCard,
   SettingNote,
   SettingRow,
   SettingSectionHeader,
+  SettingSegmentedControl,
 } from "@/shared/ui-primitives";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type AgentAssetItem,
+  AssetListCard,
+  groupAssetsBySource,
+} from "./assetListShared";
+import {
+  isRecommendedPluginInstalled,
+  RECOMMENDED_PI_PLUGINS,
+} from "./recommendedPlugins";
 import { useAgentStore } from "./store";
-import { HOST_OPS } from "@/shared/host-rpc";
-
-type Asset = { name: string; path: string; source: string };
-
-function formatSourceLabel(source: string): string {
-  return source === "共享" ? "多Agent共享" : source;
-}
-
-function groupBySource(items: Asset[]): Array<[string, Asset[]]> {
-  const map = new Map<string, Asset[]>();
-  for (const item of items) {
-    const key = formatSourceLabel(item.source || "其他");
-    const group = map.get(key);
-    if (group) group.push(item);
-    else map.set(key, [item]);
-  }
-  return Array.from(map.entries());
-}
 
 export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
-  const [items, setItems] = useState<Asset[]>([]);
+  const [items, setItems] = useState<AgentAssetItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"installed" | "recommended">("installed");
@@ -46,7 +33,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     try {
       const result = await useAgentStore
         .getState()
-        .command<{ items: Asset[] }>(HOST_OPS.piAssetsList, { kind });
+        .command<{ items: AgentAssetItem[] }>(HOST_OPS.piAssetsList, { kind });
       setItems(result.items);
       setError("");
     } catch (value) {
@@ -80,7 +67,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     }
   };
 
-  const groups = useMemo(() => groupBySource(items), [items]);
+  const groups = useMemo(() => groupAssetsBySource(items), [items]);
   const activeSkillSource =
     groups.some(([source]) => source === skillSource)
       ? skillSource
@@ -98,36 +85,26 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
         actions={
           <>
             {kind === "skills" && groups.length > 1 && (
-              <div className="inline-flex items-center rounded-lg border border-border/75 bg-muted/40 p-0.5">
-                {groups.map(([source]) => (
-                  <Button
-                    key={source}
-                    size="xs"
-                    variant={activeSkillSource === source ? "secondary" : "ghost"}
-                    onClick={() => setSkillSource(source)}
-                  >
-                    {source}
-                  </Button>
-                ))}
-              </div>
+              <SettingSegmentedControl
+                ariaLabel="技能来源"
+                value={activeSkillSource}
+                onChange={setSkillSource}
+                options={groups.map(([source]) => ({
+                  value: source,
+                  label: source,
+                }))}
+              />
             )}
             {kind === "plugins" && (
-              <div className="inline-flex items-center rounded-lg border border-border/75 bg-muted/40 p-0.5">
-                <Button
-                  size="xs"
-                  variant={tab === "installed" ? "secondary" : "ghost"}
-                  onClick={() => setTab("installed")}
-                >
-                  已安装
-                </Button>
-                <Button
-                  size="xs"
-                  variant={tab === "recommended" ? "secondary" : "ghost"}
-                  onClick={() => setTab("recommended")}
-                >
-                  推荐安装
-                </Button>
-              </div>
+              <SettingSegmentedControl<"installed" | "recommended">
+                ariaLabel="插件视图"
+                value={tab}
+                onChange={setTab}
+                options={[
+                  { value: "installed", label: "已安装" },
+                  { value: "recommended", label: "推荐安装" },
+                ]}
+              />
             )}
             <Button
               size="icon-sm"
@@ -183,66 +160,12 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
         <>
           {!items.length && !busy && <SettingNote>暂无{title}</SettingNote>}
           {kind === "skills" ? (
-            visibleItems.length > 0 && (
-              <SettingCard>
-                {visibleItems.map((item) => (
-                  <SettingRow
-                    key={`${item.source}:${item.path}:${item.name}`}
-                    title={item.name}
-                    info={item.path || undefined}
-                    control={
-                      item.path && (
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          title="打开位置"
-                          aria-label={`打开 ${item.name} 位置`}
-                          className="text-muted-foreground/75 hover:text-foreground"
-                          onClick={() =>
-                            void revealItemInDir(item.path).catch(
-                              useAgentStore.getState().report,
-                            )
-                          }
-                        >
-                          <HugeiconsIcon icon={Folder01Icon} size={14} />
-                        </Button>
-                      )
-                    }
-                  />
-                ))}
-              </SettingCard>
-            )
+            visibleItems.length > 0 && <AssetListCard items={visibleItems} />
           ) : (
             groups.map(([source, groupItems]) => (
               <div key={source} className="space-y-2">
                 <SettingSectionHeader title={source} />
-                <SettingCard>
-                  {groupItems.map((item) => (
-                    <SettingRow
-                      key={`${item.source}:${item.path}:${item.name}`}
-                      title={item.name}
-                      info={item.path || undefined}
-                      control={
-                        item.path && (
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            title="打开位置"
-                            aria-label={`打开 ${item.name} 位置`}
-                            className="text-muted-foreground/75 hover:text-foreground"
-                            onClick={() =>
-                              void revealItemInDir(item.path).catch(
-                                useAgentStore.getState().report,
-                              )
-                            }
-                          >
-                            <HugeiconsIcon icon={Folder01Icon} size={14} />
-                          </Button>
-                        )
-                      }
-                    />
-                  ))}
-                </SettingCard>
+                <AssetListCard items={groupItems} />
               </div>
             ))
           )}

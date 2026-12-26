@@ -6,4 +6,7 @@ export {
   useVoiceOutput,
 } from "./output";
 export { VoiceInputButton } from "./VoiceInputButton";
-export { VoiceSettingsPanel } from "./VoiceSettingsPanel";
+export {
+  VoiceSettingsPanel,
+  type VoiceSettingsHandle,
+} from "./VoiceSettingsPanel";

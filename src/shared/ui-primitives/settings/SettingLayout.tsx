@@ -3,19 +3,16 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { SettingCountBadge } from "./SettingBadges";
+
+const INSET_DIVIDERS =
+  "[&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:top-0 [&>*+*]:before:right-3.5 [&>*+*]:before:left-3.5 [&>*+*]:before:h-px [&>*+*]:before:bg-border/35 [&>*+*]:before:content-['']";
 
 /**
  * 标题右侧的极弱圆框小问号：支持悬停预览与点击固定查看说明。
@@ -115,7 +112,8 @@ export function SettingCard({
     <div
       data-frost="setting"
       className={cn(
-        "overflow-hidden rounded-xl border border-border/45 bg-card/45 [&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:top-0 [&>*+*]:before:right-3.5 [&>*+*]:before:left-3.5 [&>*+*]:before:h-px [&>*+*]:before:bg-border/35 [&>*+*]:before:content-['']",
+        "overflow-hidden rounded-xl border border-border/45 bg-card/45",
+        INSET_DIVIDERS,
         className,
       )}
     >
@@ -126,7 +124,6 @@ export function SettingCard({
 
 /**
  * 卡片内单行设置项：统一紧凑行高与标题字号，支持子项缩进（`indented`）、问号说明与底部展开区。
- * `variant="surface"` 用于独立卡片式设置行（兼容旧用法）。
  */
 export function SettingRow({
   title,
@@ -136,7 +133,6 @@ export function SettingRow({
   control,
   children,
   indented = false,
-  variant = "card",
   className,
 }: {
   title: ReactNode;
@@ -146,39 +142,8 @@ export function SettingRow({
   control?: ReactNode;
   children?: ReactNode;
   indented?: boolean;
-  variant?: "card" | "surface";
   className?: string;
 }) {
-  if (variant === "surface") {
-    const LabelTag = htmlFor ? "label" : "span";
-    return (
-      <div
-        data-frost="setting"
-        className={cn(
-          "flex min-h-[42px] items-center justify-between gap-3 rounded-xl border border-border/45 bg-card/45 px-3.5 py-2",
-          className,
-        )}
-      >
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex items-center gap-1.5">
-            <LabelTag
-              {...(htmlFor ? { htmlFor } : {})}
-              className={cn("text-[12.5px] font-medium", htmlFor && "cursor-pointer")}
-            >
-              {title}
-            </LabelTag>
-            {info ? <SettingInfoHint content={info} /> : null}
-          </div>
-          {description ? (
-            <span className="text-[10px] leading-snug text-muted-foreground">
-              {description}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center">{control ?? children}</div>
-      </div>
-    );
-  }
   const LabelTag = htmlFor ? "label" : "div";
   return (
     <div
@@ -283,11 +248,7 @@ export function SettingSectionHeader({
         <div className="flex items-center gap-1.5">
           <h3 className="text-[13px] font-medium text-foreground/90">{title}</h3>
           {info ? <SettingInfoHint content={info} /> : null}
-          {count !== undefined && (
-            <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-border/70 bg-muted/50 px-1.5 text-[10px] font-medium text-muted-foreground">
-              {count}
-            </span>
-          )}
+          {count !== undefined && <SettingCountBadge count={count} />}
         </div>
         {description && (
           <p className="mt-0.5 text-[11px] text-muted-foreground">{description}</p>
@@ -302,145 +263,16 @@ export function SettingSectionHeader({
   );
 }
 
-export type SettingSegmentOption<T extends string> = {
-  value: T;
-  label: ReactNode;
-  icon?: ReactNode;
-  title?: string;
-};
-
-/**
- * 统一分段选择器：外层微弱轨道，内部选中项无边框，仅靠柔和底色与字重区分状态。
- */
-export function SettingSegmentedControl<T extends string>({
-  options,
-  value,
-  onChange,
-  role,
-  ariaLabel,
-  className,
-}: {
-  options: ReadonlyArray<SettingSegmentOption<T>>;
-  value: T;
-  onChange: (value: T) => void;
-  role?: "tablist";
-  ariaLabel?: string;
-  className?: string;
-}) {
-  const isTablist = role === "tablist";
-  return (
-    <div
-      role={role}
-      aria-label={ariaLabel}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border/50 bg-muted/40 p-0.5",
-        className,
-      )}
-    >
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role={isTablist ? "tab" : undefined}
-            aria-selected={isTablist ? selected : undefined}
-            aria-pressed={isTablist ? undefined : selected}
-            title={option.title}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              "inline-flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] transition-colors",
-              selected
-                ? "bg-accent font-medium text-accent-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
-            )}
-          >
-            {option.icon}
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-export type SettingSelectOption<T extends string = string> = {
-  value: T;
-  label: ReactNode;
-};
-
-const SETTING_SELECT_WIDTHS = {
-  default: "w-24",
-  medium: "w-32",
-  wide: "w-52",
-} as const;
-
-/**
- * 统一设置下拉选择器：全局锁定一致高度与宽度档位，消除不同设置页下拉框参差不齐。
- */
-export function SettingSelect<T extends string = string>({
-  value,
-  onValueChange,
-  options,
-  width = "default",
-  disabled,
-  ariaLabel,
-  placeholder,
-  className,
-}: {
-  value: T;
-  onValueChange: (value: T) => void;
-  options: ReadonlyArray<SettingSelectOption<T>>;
-  width?: keyof typeof SETTING_SELECT_WIDTHS;
-  disabled?: boolean;
-  ariaLabel?: string;
-  placeholder?: string;
-  className?: string;
-}) {
-  return (
-    <Select
-      value={value}
-      disabled={disabled}
-      onValueChange={(next) => onValueChange(next as T)}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={ariaLabel}
-        className={cn(
-          "h-7 rounded-md border-border/50 text-[11px]",
-          SETTING_SELECT_WIDTHS[width],
-          className,
-        )}
-      >
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent align="end">
-        {options.map((option) => (
-          <SelectItem
-            key={option.value}
-            value={option.value}
-            className="text-[11px]"
-          >
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-const INSET_DIVIDERS =
-  "[&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:top-0 [&>*+*]:before:right-3.5 [&>*+*]:before:left-3.5 [&>*+*]:before:h-px [&>*+*]:before:bg-border/35 [&>*+*]:before:content-['']";
-
 /**
  * 独立折叠卡片（手风琴）：与 `SettingCard` 共用同一外框材质，展开后子项直接平铺在卡内，不再套内层卡片。
  * - `variant="rows"`（默认）：直接放置 `SettingRow` 或平铺分区块，自动带内缩细分隔线。
- * - `variant="content"`：放置自定义内容区（如提示词列表），仅保留顶部分隔线与内边距。
+ * - `variant="content"`：放置自定义内容区（如提示词列表 / SKILL.md），仅保留顶部分隔线与内边距。
  */
 export function SettingDisclosure({
   title,
   info,
   summary,
+  headerActions,
   defaultOpen = false,
   open: controlledOpen,
   onOpenChange,
@@ -452,6 +284,7 @@ export function SettingDisclosure({
   title: ReactNode;
   info?: ReactNode;
   summary?: ReactNode;
+  headerActions?: ReactNode | ((open: boolean) => ReactNode);
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -467,6 +300,8 @@ export function SettingDisclosure({
     if (controlledOpen === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
+  const resolvedActions =
+    typeof headerActions === "function" ? headerActions(open) : headerActions;
 
   return (
     <div
@@ -476,105 +311,43 @@ export function SettingDisclosure({
         className,
       )}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={toggle}
-        className="flex min-h-[42px] w-full items-center gap-2 px-3.5 py-2 text-left text-[12.5px] transition-colors hover:bg-accent/30"
-      >
-        <HugeiconsIcon
-          icon={open ? ArrowDown01Icon : ArrowRight01Icon}
-          size={13}
-          className="shrink-0 text-muted-foreground"
-        />
-        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-          <span className="truncate">{title}</span>
-          {info ? <SettingInfoHint content={info} /> : null}
-        </span>
-        {summary !== undefined && summary !== null && summary !== "" ? (
-          <span className="ml-auto shrink-0 truncate pl-3 text-[11px] text-muted-foreground">
-            {summary}
+      <div className="flex min-h-[42px] w-full items-center transition-colors hover:bg-accent/30">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={toggle}
+          className={cn(
+            "flex min-h-[42px] min-w-0 flex-1 items-center gap-2 py-2 pl-3.5 text-left text-[12.5px]",
+            resolvedActions ? "pr-2" : "pr-3.5",
+          )}
+        >
+          <HugeiconsIcon
+            icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+            size={13}
+            className="shrink-0 text-muted-foreground"
+          />
+          <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+            {title}
+            {info ? <SettingInfoHint content={info} /> : null}
           </span>
+          {summary !== undefined && summary !== null && summary !== "" ? (
+            <span className="ml-auto flex shrink-0 items-center gap-2 truncate pl-3 text-[11px] text-muted-foreground">
+              {summary}
+            </span>
+          ) : null}
+        </button>
+        {resolvedActions ? (
+          <div className="flex shrink-0 items-center pr-2.5">
+            {resolvedActions}
+          </div>
         ) : null}
-      </button>
+      </div>
       {open && (
         <div
           className={cn(
             "border-t border-border/35",
             variant === "rows" ? INSET_DIVIDERS : "px-3.5 py-2.5",
             bodyClassName,
-          )}
-        >
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * 卡片内嵌折叠行（用于 `SettingCard` 内部的“高级选项”）：展开后子行以缩进方式平铺，不再套内层圆角边框。
- */
-export function SettingInlineDisclosure({
-  title,
-  summary,
-  expandLabel = "展开",
-  collapseLabel = "收起",
-  defaultOpen = false,
-  open: controlledOpen,
-  onOpenChange,
-  className,
-  children,
-}: {
-  title: ReactNode;
-  summary?: ReactNode;
-  expandLabel?: ReactNode;
-  collapseLabel?: ReactNode;
-  defaultOpen?: boolean;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  className?: string;
-  children: ReactNode;
-}) {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
-  const open = controlledOpen ?? uncontrolledOpen;
-  const toggle = () => {
-    const next = !open;
-    if (controlledOpen === undefined) setUncontrolledOpen(next);
-    onOpenChange?.(next);
-  };
-
-  return (
-    <div className={cn("flex flex-col", className)}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={toggle}
-        className="flex min-h-[42px] w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors hover:bg-accent/25"
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[12.5px] font-medium text-foreground">
-            {title}
-          </span>
-          {summary ? (
-            <span className="truncate text-[11px] text-muted-foreground">
-              {summary}
-            </span>
-          ) : null}
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
-          <span>{open ? collapseLabel : expandLabel}</span>
-          <HugeiconsIcon
-            icon={open ? ArrowDown01Icon : ArrowRight01Icon}
-            size={12}
-          />
-        </span>
-      </button>
-      {open && (
-        <div
-          className={cn(
-            "border-t border-border/30 bg-muted/15",
-            INSET_DIVIDERS,
           )}
         >
           {children}

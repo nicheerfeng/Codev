@@ -20,7 +20,7 @@ pub struct RemoteConfig {
     pub port: u16,
     #[serde(default = "default_bind_mode")]
     pub bind_mode: String,
-    #[serde(default)]
+    #[serde(default = "default_tailscale_sso")]
     pub tailscale_sso: bool,
 }
 
@@ -32,13 +32,17 @@ fn default_bind_mode() -> String {
     BIND_MODE_TAILSCALE.to_string()
 }
 
+fn default_tailscale_sso() -> bool {
+    true
+}
+
 impl Default for RemoteConfig {
     fn default() -> Self {
         Self {
             auto_start: false,
             port: DEFAULT_REMOTE_PORT,
             bind_mode: BIND_MODE_TAILSCALE.to_string(),
-            tailscale_sso: false,
+            tailscale_sso: true,
         }
     }
 }

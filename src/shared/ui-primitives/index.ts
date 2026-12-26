@@ -1,18 +1,32 @@
 export { copyToClipboard, writeClipboardText } from "./clipboard";
 export { COMPACT_CONTENT, COMPACT_ITEM } from "./menuItemClass";
 export {
+  SettingBadge,
+  type SettingBadgeTone,
+  SettingCountBadge,
+} from "./settings/SettingBadges";
+export {
+  SettingNumberInput,
+  SettingSecretInput,
+  SettingSegmentedControl,
+  type SettingSegmentOption,
+  SettingSelect,
+  type SettingSelectOption,
+  SettingSlider,
+} from "./settings/SettingControls";
+export {
   SettingCard,
   SettingDisclosure,
   SettingInfoHint,
-  SettingInlineDisclosure,
   SettingNote,
   SettingRow,
   SettingSectionHeader,
-  SettingSegmentedControl,
-  SettingSelect,
-  type SettingSegmentOption,
-  type SettingSelectOption,
-} from "./SettingPrimitives";
+} from "./settings/SettingLayout";
+export {
+  SettingsSidebarNav,
+  type SettingsSidebarNavItem,
+  type SettingsSidebarNavSection,
+} from "./settings/SettingsSidebarNav";
 export {
   type PointerReorderHandlers,
   type PointerReorderOptions,

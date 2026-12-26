@@ -380,6 +380,7 @@ export const HOST_OPS = {
   cronPause: "cron.pause",
   cronResume: "cron.resume",
   cronRun: "cron.run",
+  cronUpdate: "cron.update",
   cronDelete: "cron.delete",
   sessionMarkRead: "session.mark_read",
   hostAttentionPrefsGet: "host.attention_prefs.get",

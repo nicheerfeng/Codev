@@ -736,7 +736,7 @@ async fn remote_config_persists_across_host_reopen_and_resets_via_command() {
                         "autoStart": true,
                         "port": 7444,
                         "bindMode": "all",
-                        "tailscaleSso": true,
+                        "tailscaleSso": false,
                     }),
                 },
             )
@@ -745,7 +745,7 @@ async fn remote_config_persists_across_host_reopen_and_resets_via_command() {
         assert_eq!(status["autoStart"], true);
         assert_eq!(status["configuredPort"], 7444);
         assert_eq!(status["bindMode"], "all");
-        assert_eq!(status["tailscaleSso"], true);
+        assert_eq!(status["tailscaleSso"], false);
     }
 
     // Reopen Host against the same sqlite directory and verify config persists.
@@ -754,7 +754,7 @@ async fn remote_config_persists_across_host_reopen_and_resets_via_command() {
     assert!(loaded.auto_start);
     assert_eq!(loaded.port, 7444);
     assert_eq!(loaded.bind_mode, "all");
-    assert!(loaded.tailscale_sso);
+    assert!(!loaded.tailscale_sso);
 
     // Reset restores defaults.
     let reset_status = reopened
@@ -774,7 +774,7 @@ async fn remote_config_persists_across_host_reopen_and_resets_via_command() {
     assert_eq!(reset_status["autoStart"], false);
     assert_eq!(reset_status["configuredPort"], 7331);
     assert_eq!(reset_status["bindMode"], "tailscale");
-    assert_eq!(reset_status["tailscaleSso"], false);
+    assert_eq!(reset_status["tailscaleSso"], true);
 }
 
 #[tokio::test]

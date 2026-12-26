@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import {
   closeBotFloatWindow,
+  emitTauriEventTo,
   isTauri,
   openBotFloatWindow,
   setBotFloatAlwaysOnTop,
@@ -152,16 +153,54 @@ export function useDesktopBotFloatLifecycle({
         y: floatPosRef.current?.y,
         focus: false,
       })
-        .then(() =>
-          syncBotOrbStatus(moodRef.current, needsYouRef.current, {
-            chiefName: chiefNameRef.current,
-          }),
-        )
+        .then(() => {
+          const cur = useBotStore.getState().botConfig;
+          return Promise.all([
+            syncBotOrbStatus(moodRef.current, needsYouRef.current, {
+              chiefName: chiefNameRef.current,
+            }),
+            emitTauriEventTo("bot-float", TAURI_EVENTS.botUiSync, {
+              orbVisible: cur.orbVisible,
+              alwaysOnTop: cur.alwaysOnTop,
+              appearanceId: cur.appearanceId,
+              spritePalette: cur.spritePalette,
+              orbSize: cur.orbSize,
+              petSize: cur.petSize,
+              idleOpacity: cur.idleOpacity,
+              includeCodexPets: cur.includeCodexPets,
+            }),
+          ]);
+        })
         .catch(() => {});
     } else {
       void closeBotFloatWindow().catch(() => {});
     }
   }, [hydrated, botConfig.enabled, botConfig.orbVisible]);
+
+  useEffect(() => {
+    if (!isTauri() || !hydrated || !botConfig.enabled || !botConfig.orbVisible) return;
+    void emitTauriEventTo("bot-float", TAURI_EVENTS.botUiSync, {
+      orbVisible: botConfig.orbVisible,
+      alwaysOnTop: botConfig.alwaysOnTop,
+      appearanceId: botConfig.appearanceId,
+      spritePalette: botConfig.spritePalette,
+      orbSize: botConfig.orbSize,
+      petSize: botConfig.petSize,
+      idleOpacity: botConfig.idleOpacity,
+      includeCodexPets: botConfig.includeCodexPets,
+    }).catch(() => {});
+  }, [
+    hydrated,
+    botConfig.enabled,
+    botConfig.orbVisible,
+    botConfig.alwaysOnTop,
+    botConfig.appearanceId,
+    botConfig.spritePalette,
+    botConfig.orbSize,
+    botConfig.petSize,
+    botConfig.idleOpacity,
+    botConfig.includeCodexPets,
+  ]);
 
   useEffect(() => {
     if (!isTauri() || !hydrated || !botConfig.enabled || !botConfig.orbVisible) return;
@@ -227,6 +266,10 @@ export function useDesktopBotFloatLifecycle({
       } else if (event.payload === "top_off") {
         if (useBotStore.getState().botConfig.alwaysOnTop) {
           useBotStore.getState().updateBotConfig({ alwaysOnTop: false });
+        }
+      } else if (event.payload === "hide_orb") {
+        if (useBotStore.getState().botConfig.orbVisible) {
+          useBotStore.getState().updateBotConfig({ orbVisible: false });
         }
       }
     });

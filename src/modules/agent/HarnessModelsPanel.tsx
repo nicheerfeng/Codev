@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { HugeiconsIcon } from "@hugeicons/react";
-import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
-import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
-import DragDropVerticalIcon from "@hugeicons/core-free-icons/DragDropVerticalIcon";
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
-import ViewIcon from "@hugeicons/core-free-icons/ViewIcon";
-import ViewOffIcon from "@hugeicons/core-free-icons/ViewOffIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -21,9 +16,12 @@ import {
 import { cn } from "@/lib/utils";
 import {
   SettingNote,
+  SettingSecretInput,
   SettingSectionHeader,
   usePointerReorder,
 } from "@/shared/ui-primitives";
+import { ModelDiscoveryPicker } from "./ModelDiscoveryPicker";
+import { ProviderCardItem } from "./ProviderCardItem";
 import {
   getProviderOrderStorageKey,
   hitTestProviderItem,
@@ -348,55 +346,43 @@ export function HarnessModelsPanel({
         <fieldset disabled={busy} className="space-y-3.5">
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="space-y-1">
-              <span className="block text-[10px] text-muted-foreground">
+              <span className="block text-[11px] text-muted-foreground">
                 名称
               </span>
               <Input
                 id="agent-resource-name"
                 required
                 placeholder="例如：中转站 / 公司网关"
-                className="h-7 text-[11px]"
+                className="px-2.5 text-[11px]"
                 value={fields.name}
                 onChange={(e) => setFields({ name: e.target.value })}
               />
             </label>
             <div className="space-y-1">
-              <span className="block text-[10px] text-muted-foreground">
+              <span className="block text-[11px] text-muted-foreground">
                 API Key
               </span>
-              <div className="relative">
-                <Input
-                  id="agent-resource-key"
-                  type={showKey ? "text" : "password"}
-                  autoComplete="off"
-                  required={needsKey}
-                  className="h-7 pr-8 font-mono text-[11px]"
-                  placeholder={fields.hasKey && !needsKey ? "已存储，留空保留原密钥" : "输入 API Key"}
-                  value={draft.apiKey}
-                  onChange={(e) => updateConnection(fields.baseUrl, e.target.value)}
-                />
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground/70 hover:bg-transparent hover:text-foreground"
-                  aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
-                  title={showKey ? "隐藏 API Key" : "显示 API Key"}
-                  onClick={() => setShowKey((prev) => !prev)}
-                >
-                  <HugeiconsIcon icon={showKey ? ViewOffIcon : ViewIcon} size={13} />
-                </Button>
-              </div>
+              <SettingSecretInput
+                id="agent-resource-key"
+                toggleLabel="API Key"
+                required={needsKey}
+                placeholder={fields.hasKey && !needsKey ? "已存储，留空保留原密钥" : "输入 API Key"}
+                value={draft.apiKey}
+                show={showKey}
+                onToggleShow={() => setShowKey((prev) => !prev)}
+                className="pl-2.5"
+                onChange={(value) => updateConnection(fields.baseUrl, value)}
+              />
             </div>
             <label className="space-y-1 sm:col-span-2">
-              <span className="block text-[10px] text-muted-foreground">
+              <span className="block text-[11px] text-muted-foreground">
                 Base URL
               </span>
               <Input
                 id="agent-resource-baseurl"
                 required
                 type="url"
-                className="h-7 font-mono text-[11px]"
+                className="px-2.5 font-mono text-[11px]"
                 value={fields.baseUrl}
                 placeholder={codex ? "https://example.com/v1" : "https://example.com"}
                 onChange={(e) => updateConnection(e.target.value, draft.apiKey)}
@@ -488,60 +474,18 @@ export function HarnessModelsPanel({
               </Button>
             </div>
 
-            {!!suggestions.length && (() => {
-              const query = discoverQuery.trim().toLowerCase();
-              const filteredSuggestions = query
-                ? suggestions.filter((name) => name.toLowerCase().includes(query))
-                : suggestions;
-              return (
-                <div className="space-y-2 rounded-lg border border-border/45 bg-muted/20 p-2.5">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      aria-label="搜索模型 ID"
-                      value={discoverQuery}
-                      placeholder="搜索模型 ID…"
-                      className="h-7 flex-1 font-mono text-[11px]"
-                      onChange={(e) => setDiscoverQuery(e.target.value)}
-                    />
-                    <span className="shrink-0 text-[10px] text-muted-foreground/70">
-                      可选 {filteredSuggestions.length}
-                    </span>
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label="关闭候选模型"
-                      title="关闭"
-                      onClick={() => {
-                        setDiscovered([]);
-                        setDiscoverQuery("");
-                      }}
-                    >
-                      <HugeiconsIcon icon={Cancel01Icon} size={12} />
-                    </Button>
-                  </div>
-                  {filteredSuggestions.length === 0 ? (
-                    <p className="text-[11px] text-muted-foreground/70">
-                      没有匹配的未添加模型
-                    </p>
-                  ) : (
-                    <div className="reader-scrollbar flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-                      {filteredSuggestions.map((name) => (
-                        <button
-                          type="button"
-                          key={name}
-                          onClick={() => addModel(name)}
-                          className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/60 px-2 py-0.5 font-mono text-[10.5px] text-foreground/90 transition-colors hover:border-primary/50 hover:bg-accent"
-                        >
-                          <span className="text-muted-foreground">+</span>
-                          <span>{name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+            {!!suggestions.length && (
+              <ModelDiscoveryPicker
+                query={discoverQuery}
+                onQueryChange={setDiscoverQuery}
+                models={suggestions}
+                onAdd={addModel}
+                onClose={() => {
+                  setDiscovered([]);
+                  setDiscoverQuery("");
+                }}
+              />
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-3">
@@ -687,92 +631,42 @@ export function HarnessModelsPanel({
           const editable = resource.kind !== "official";
 
           return (
-            <li
+            <ProviderCardItem
               key={orderId}
-              data-provider-id={orderId}
-              className={cn(
-                "relative overflow-hidden rounded-xl border transition-colors",
-                editing
-                  ? "border-border/75 bg-card/55"
-                  : "border-border/45 bg-card/35 hover:border-border/70",
-                isDragging && "opacity-50 border-border/80",
-                dropBefore && "border-t-2 border-t-primary/70",
-                dropAfter && "border-b-2 border-b-primary/70",
-              )}
-            >
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5">
-                <button
-                  type="button"
-                  aria-label={`拖拽排序 ${resource.name}`}
-                  title="按住拖拽排序"
-                  className="flex size-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/35 transition-colors hover:bg-muted/40 hover:text-muted-foreground/80 active:cursor-grabbing touch-none"
-                  {...getItemProps(orderId)}
-                >
-                  <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />
-                </button>
-                <button
-                  type="button"
-                  disabled={!editable || busy}
-                  aria-expanded={editable ? editing : undefined}
-                  className={cn(
-                    "flex min-w-0 flex-1 items-center gap-2.5 text-left",
-                    !editable && "cursor-default",
-                  )}
-                  onClick={() => {
-                    if (editable) void openEditor(editing ? null : resource);
-                  }}
-                >
-                  {editable ? (
-                    <HugeiconsIcon
-                      icon={editing ? ArrowDown01Icon : ArrowRight01Icon}
-                      size={14}
-                      className="shrink-0 text-muted-foreground/70"
-                    />
-                  ) : (
-                    <span className="inline-block size-3.5 shrink-0" aria-hidden="true" />
-                  )}
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    {current && (
-                      <span
-                        aria-label={codex ? "使用中" : "新线程默认"}
-                        title={codex ? "使用中" : "新线程默认"}
-                        className="size-1.5 shrink-0 rounded-full bg-emerald-500/80"
-                      />
-                    )}
-                    <span className="max-w-[180px] shrink-0 truncate text-[13px] font-medium text-foreground/90">
-                      {resource.name}
-                    </span>
-                    {resource.kind === "official" && (
-                      <span className="shrink-0 text-[10px] text-muted-foreground/60">
-                        官方登录
-                      </span>
-                    )}
-                    {resource.kind === "native" && (
-                      <span className="shrink-0 text-[10px] text-muted-foreground/60">
-                        原生配置
-                      </span>
-                    )}
-                    {resource.baseUrl && (
-                      <span
-                        title={resource.baseUrl}
-                        className="min-w-0 max-w-[260px] truncate font-mono text-[10.5px] text-muted-foreground/55"
-                      >
-                        {resource.baseUrl}
-                      </span>
-                    )}
-                    {resource.models.length > 0 && (
-                      <span
-                        title={`${resource.models.length} 个模型`}
-                        aria-label={`${resource.models.length} 个模型`}
-                        className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border border-border/50 bg-muted/40 px-1 text-[10px] font-medium tabular-nums text-muted-foreground/80"
-                      >
-                        {resource.models.length}
-                      </span>
-                    )}
-                  </div>
-                </button>
-
-                <div className="flex shrink-0 items-center gap-1.5">
+              orderId={orderId}
+              name={resource.name}
+              baseUrl={resource.baseUrl}
+              modelCount={resource.models.length}
+              expanded={editing}
+              expandable={editable}
+              disabled={busy}
+              isDragging={isDragging}
+              dropBefore={dropBefore}
+              dropAfter={dropAfter}
+              dragHandleProps={getItemProps(orderId)}
+              onToggleExpand={() => void openEditor(editing ? null : resource)}
+              leadingDot={
+                current ? (
+                  <span
+                    aria-label={codex ? "使用中" : "新线程默认"}
+                    title={codex ? "使用中" : "新线程默认"}
+                    className="size-1.5 shrink-0 rounded-full bg-emerald-500/80"
+                  />
+                ) : undefined
+              }
+              titleMeta={
+                resource.kind === "official" ? (
+                  <span className="shrink-0 text-[11px] text-muted-foreground/60">
+                    官方登录
+                  </span>
+                ) : resource.kind === "native" ? (
+                  <span className="shrink-0 text-[11px] text-muted-foreground/60">
+                    原生配置
+                  </span>
+                ) : undefined
+              }
+              actions={
+                <>
                   {!current && (
                     <Button size="xs" variant="outline" disabled={busy} onClick={() => void activateResource(resource)}>
                       使用
@@ -820,11 +714,12 @@ export function HarnessModelsPanel({
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
-                </div>
-              </div>
+                </>
+              }
+            >
               {renderNotice(resource.id)}
               {editing && renderEditor()}
-            </li>
+            </ProviderCardItem>
           );
         })}
       </ul>

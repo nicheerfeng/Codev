@@ -1,40 +1,73 @@
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 import {
-  SettingCard,
-  SettingRow,
-  SettingSectionHeader,
-} from "@/shared/ui-primitives";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { SettingCard, SettingRow } from "@/shared/ui-primitives";
+import { useState } from "react";
 import { useAgentStore } from "./store";
 
-export function BrowserSettingsPanel() {
+/** 嵌入式「启用浏览器协作」设置行，使用说明收进轻量弹窗。 */
+export function BrowserSettingsRow() {
   const enabled = useAgentStore((s) => s.browserEnabled);
   const setEnabled = useAgentStore((s) => s.setBrowserEnabled);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   return (
-    <section id="agent-general-browser" className="space-y-2.5">
-      <SettingSectionHeader title="浏览器协作" />
-      <SettingCard>
-        <SettingRow
-          htmlFor="agent-browser-switch"
-          title="启用浏览器协作"
-          info="显示浏览器协作入口，开启不自动授权"
-          control={
+    <>
+      <SettingRow
+        htmlFor="agent-browser-switch"
+        title="启用浏览器协作"
+        control={
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => setGuideOpen(true)}
+            >
+              说明
+            </Button>
             <Switch
               id="agent-browser-switch"
               checked={enabled}
               onCheckedChange={setEnabled}
             />
-          }
-        />
-        <div className="px-3.5 py-2.5">
-          <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-muted-foreground/80">
-            <li>点击输入框 🌐 或网页工具栏「交给 Agent」指定页面</li>
-            <li>点击「指给 Agent」选择页面元素，加入消息草稿</li>
+          </div>
+        }
+      />
+
+      <Dialog open={guideOpen} onOpenChange={setGuideOpen}>
+        <DialogContent draggable className="sm:max-w-md">
+          <DialogTitle
+            data-dialog-drag-handle=""
+            className="cursor-grab text-[13px] font-semibold select-none active:cursor-grabbing"
+          >
+            浏览器协作说明
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            内嵌浏览器协作入口与使用方式
+          </DialogDescription>
+          <ol className="list-decimal space-y-2 pl-4 text-[11.5px] leading-relaxed text-muted-foreground">
+            <li>点击输入框 🌐 或网页工具栏「交给 Agent」指定当前页面</li>
+            <li>点击「指给 Agent」点选页面元素，自动加入消息草稿</li>
             <li>需登录或手动操作时点「我来操作」，完成后点「继续任务」</li>
             <li>点「结束」撤销授权并保留网页；关闭开关不影响已接入会话</li>
           </ol>
-        </div>
-      </SettingCard>
-    </section>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+export function BrowserSettingsPanel() {
+  return (
+    <SettingCard>
+      <BrowserSettingsRow />
+    </SettingCard>
   );
 }

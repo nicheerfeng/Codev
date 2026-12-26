@@ -1,39 +1,52 @@
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { agentClient, HOST_OPS, type BuiltinSkillInfo } from "@/shared/host-rpc";
-import { writeClipboardText } from "@/shared/ui-primitives";
+import {
+  SettingCard,
+  SettingNote,
+  SettingSegmentedControl,
+  writeClipboardText,
+} from "@/shared/ui-primitives";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useAgentStore } from "./store";
 
-function statusMeta(status: string): { label: string; cls: string } {
-  switch (status) {
-    case "enabled":
-      return {
-        label: "已开启",
-        cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-      };
-    case "on_demand":
-      return {
-        label: "按需可用",
-        cls: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
-      };
-    default:
-      return {
-        label: "已关闭",
-        cls: "bg-muted text-muted-foreground",
-      };
+type SkillGroup = "bot" | "orchestration" | "system";
+
+function groupForSkill(id: string): SkillGroup {
+  if (
+    id.startsWith("codev-bot") ||
+    id === "codev-handoff" ||
+    id === "codev-chief-reflect"
+  ) {
+    return "bot";
   }
+  if (id === "codev-agent" || id === "session") {
+    return "orchestration";
+  }
+  return "system";
 }
 
-export function BuiltinSkillsPanel({
-  onJumpTab,
-}: {
-  onJumpTab: (tab: "browser" | "orchestration" | "bot") => void;
-}) {
+function displaySkillName(skill: BuiltinSkillInfo): string {
+  return skill.id === "codev-agent" ? "智能体编排" : skill.name;
+}
+
+function isSkillEnabled(
+  skill: BuiltinSkillInfo,
+  browserEnabled: boolean,
+): boolean {
+  if (skill.id === "codev-web") return browserEnabled;
+  return skill.status === "enabled";
+}
+
+export function BuiltinSkillsPanel() {
+  const browserEnabled = useAgentStore((s) => s.browserEnabled);
   const [skills, setSkills] = useState<BuiltinSkillInfo[]>([]);
-  const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const [group, setGroup] = useState<SkillGroup>("bot");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [error, setError] = useState<string>("");
 
   useEffect(() => {
@@ -53,80 +66,69 @@ export function BuiltinSkillsPanel({
     };
   }, []);
 
+  const visibleSkills = useMemo(
+    () => skills.filter((skill) => groupForSkill(skill.id) === group),
+    [skills, group],
+  );
+
   return (
     <section className="space-y-3">
       {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-        >
+        <SettingNote tone="destructive" role="alert">
           {error}
-        </div>
+        </SettingNote>
       )}
-      <div className="space-y-3">
-        {skills.map((skill) => {
-          const meta = statusMeta(skill.status);
-          const expanded = expandedIds.includes(skill.id);
-          return (
-            <div
-              key={skill.id}
-              className={`overflow-hidden rounded-xl border transition-colors ${
-                expanded
-                  ? "border-border bg-muted/25"
-                  : "border-border/70 bg-muted/15 hover:border-border"
-              }`}
-            >
-              <button
-                type="button"
-                aria-expanded={expanded}
-                className="flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:bg-accent/35"
-                onClick={() =>
-                  setExpandedIds((prev) =>
-                    prev.includes(skill.id)
-                      ? prev.filter((id) => id !== skill.id)
-                      : [...prev, skill.id],
-                  )
-                }
-              >
-                <HugeiconsIcon
-                  icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
-                  size={15}
-                  className="mt-0.5 shrink-0 text-muted-foreground"
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium text-foreground">
-                      {skill.name}
+
+      <SettingSegmentedControl<SkillGroup>
+        ariaLabel="内置技能分组"
+        value={group}
+        onChange={(next) => {
+          setGroup(next);
+          setExpandedId(null);
+        }}
+        options={[
+          { value: "bot", label: "Bot 管家" },
+          { value: "orchestration", label: "智能体编排" },
+          { value: "system", label: "系统能力" },
+        ]}
+      />
+
+      {visibleSkills.length === 0 ? (
+        !error && <SettingNote>暂无内置技能</SettingNote>
+      ) : (
+        <SettingCard>
+          {visibleSkills.map((skill) => {
+            const expanded = expandedId === skill.id;
+            const enabled = isSkillEnabled(skill, browserEnabled);
+            return (
+              <div key={skill.id}>
+                <div className="flex min-h-[40px] items-center gap-2 px-3.5 py-1.5 transition-colors hover:bg-accent/25">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => setExpandedId(expanded ? null : skill.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  >
+                    <HugeiconsIcon
+                      icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
+                      size={12}
+                      className="shrink-0 text-muted-foreground/70"
+                    />
+                    <span className="truncate text-[12px] font-medium text-foreground">
+                      {displaySkillName(skill)}
                     </span>
-                    <code className="rounded bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <code className="shrink-0 rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                       {skill.cliCommand}
                     </code>
-                    <span
-                      className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] ${meta.cls}`}
-                    >
-                      {meta.label}
-                    </span>
-                  </div>
-                  {skill.summary && (
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      {skill.summary.replace(/[。.]+$/, "")}
-                    </p>
-                  )}
-                </div>
-              </button>
+                  </button>
 
-              {expanded && (
-                <div className="space-y-2.5 border-t border-border/50 bg-background/40 px-4 py-3.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <code className="min-w-0 flex-1 break-all text-[10px] text-muted-foreground">
-                      {skill.path}
-                    </code>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    {expanded && skill.path && (
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
-                        className="h-6 px-2 text-[11px]"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-foreground"
                         onClick={() => {
                           void writeClipboardText(skill.path)
                             .then(() => toast.success("已复制路径"))
@@ -135,36 +137,46 @@ export function BuiltinSkillsPanel({
                       >
                         复制路径
                       </Button>
-                      {skill.settingsTab && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={() => {
-                            if (
-                              skill.settingsTab === "browser" ||
-                              skill.settingsTab === "orchestration" ||
-                              skill.settingsTab === "bot"
-                            ) {
-                              onJumpTab(skill.settingsTab);
-                            }
-                          }}
-                        >
-                          前往配置
-                        </Button>
+                    )}
+                    <span
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 text-[11px]",
+                        enabled
+                          ? "text-foreground/75"
+                          : "text-muted-foreground/60",
                       )}
-                    </div>
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "size-1.5 shrink-0 rounded-full",
+                          enabled
+                            ? "bg-emerald-500/80"
+                            : "bg-muted-foreground/40",
+                        )}
+                      />
+                      {enabled ? "已启用" : "未启用"}
+                    </span>
                   </div>
-                  <pre className="reader-scrollbar max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded border border-border/60 bg-background/60 p-3 font-mono text-[11px] leading-relaxed text-foreground/90">
-                    {skill.content}
-                  </pre>
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+
+                {expanded && (
+                  <div className="space-y-2.5 border-t border-border/30 bg-muted/15 px-3.5 py-3">
+                    {skill.summary && (
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        {skill.summary.replace(/[。.]+$/, "")}
+                      </p>
+                    )}
+                    <pre className="reader-scrollbar max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/50 bg-background/60 p-3 font-mono text-[11px] leading-relaxed text-foreground/90">
+                      {skill.content}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </SettingCard>
+      )}
     </section>
   );
 }

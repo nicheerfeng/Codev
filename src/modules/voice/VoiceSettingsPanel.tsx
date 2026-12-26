@@ -1,17 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useImperativeHandle, useState, type RefObject } from "react";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { cn } from "@/lib/utils";
 import { HugeiconsIcon } from "@hugeicons/react";
 import FloppyDiskIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
-import ViewIcon from "@hugeicons/core-free-icons/ViewIcon";
-import ViewOffIcon from "@hugeicons/core-free-icons/ViewOffIcon";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
-  SettingCard,
+  SettingDisclosure,
+  SettingNote,
   SettingRow,
+  SettingSecretInput,
   SettingSectionHeader,
   SettingSelect,
 } from "@/shared/ui-primitives";
@@ -34,85 +34,43 @@ import {
   type VoiceConfigView,
 } from "./types";
 
-function ProviderCardHeader({
-  title,
-  subtitle,
-  badge,
-}: {
-  title: string;
-  subtitle: string;
-  badge?: string;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 bg-muted/45 px-4 py-2.5">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <h4 className="text-xs font-semibold text-foreground">{title}</h4>
-          {badge && (
-            <span className="inline-flex h-4 items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-              {badge}
-            </span>
-          )}
-        </div>
-        <p className="mt-0.5 text-[11px] text-muted-foreground">{subtitle}</p>
-      </div>
-    </div>
-  );
-}
+export type VoiceSettingsHandle = {
+  refresh: () => void;
+  save: () => void;
+};
 
-function SecretInputRow({
-  id,
-  title,
-  value,
-  placeholder,
-  show,
-  disabled,
-  onChange,
-  onToggleShow,
-}: {
-  id: string;
-  title: string;
-  value: string;
-  placeholder: string;
-  show: boolean;
-  disabled: boolean;
-  onChange: (next: string) => void;
-  onToggleShow: () => void;
-}) {
+function ProviderStatus({ active, label }: { active: boolean; label: string }) {
   return (
-    <SettingRow htmlFor={id} title={title}>
-      <div className="flex items-center gap-2">
-        <Input
-          id={id}
-          type={show ? "text" : "password"}
-          value={value}
-          placeholder={placeholder}
-          disabled={disabled}
-          autoComplete="off"
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={disabled}
-          aria-label={show ? `隐藏 ${title}` : `查看 ${title}`}
-          title={show ? `隐藏 ${title}` : `查看 ${title}`}
-          onClick={onToggleShow}
-        >
-          <HugeiconsIcon icon={show ? ViewOffIcon : ViewIcon} size={14} />
-        </Button>
-      </div>
-    </SettingRow>
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 text-[11px]",
+        active ? "text-foreground/75" : "text-muted-foreground/60",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          active ? "bg-emerald-500/80" : "bg-muted-foreground/40",
+        )}
+      />
+      {label}
+    </span>
   );
 }
 
 export function VoiceSettingsPanel({
   embedded = false,
+  hideHeader = false,
+  actionRef,
   onDirtyChange,
+  onBusyChange,
 }: {
   embedded?: boolean;
+  hideHeader?: boolean;
+  actionRef?: RefObject<VoiceSettingsHandle | null>;
   onDirtyChange?: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [value, setValue] = useState<VoiceConfigView | null>(null);
   const [draft, setDraft] = useState<VoiceConfigInput | null>(null);
@@ -123,8 +81,7 @@ export function VoiceSettingsPanel({
   const [savedGeminiKey, setSavedGeminiKey] = useState("");
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [path, setPath] = useState("");
+  const [error, setError] = useState("");
 
   const dirty =
     !!value &&
@@ -139,7 +96,6 @@ export function VoiceSettingsPanel({
       const next = await listVoiceConfig();
       setValue(next);
       setDraft(normalizeVoiceDraft(next));
-      setPath(next.path);
       const [secret, gSecret] = await Promise.all([
         next.hasKey ? readVoiceSecret() : Promise.resolve(""),
         next.hasGeminiKey ? readVoiceGeminiSecret() : Promise.resolve(""),
@@ -150,9 +106,9 @@ export function VoiceSettingsPanel({
       setGeminiKey(gSecret);
       setSavedGeminiKey(gSecret);
       setShowGeminiKey(false);
-      setMessage("");
-    } catch (error) {
-      setMessage(String(error));
+      setError("");
+    } catch (err) {
+      setError(String(err));
     } finally {
       setBusy(false);
     }
@@ -166,6 +122,62 @@ export function VoiceSettingsPanel({
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+
+  const save = async () => {
+    if (!draft) return;
+    setBusy(true);
+    try {
+      const payload: VoiceConfigInput = {
+        ...draft,
+        enabled: draft.asr.enabled || draft.tts.enabled,
+        asr: { ...draft.asr, provider: resolveAsrProvider(draft) },
+        key,
+        geminiKey,
+      };
+      const next = await saveVoiceConfig(payload);
+      notifyVoiceConfigChanged(next);
+      setValue(next);
+      setDraft(normalizeVoiceDraft(next));
+      const [secret, gSecret] = await Promise.all([
+        next.hasKey ? readVoiceSecret() : Promise.resolve(""),
+        next.hasGeminiKey ? readVoiceGeminiSecret() : Promise.resolve(""),
+      ]);
+      setKey(secret);
+      setSavedKey(secret);
+      setShowKey(false);
+      setGeminiKey(gSecret);
+      setSavedGeminiKey(gSecret);
+      setShowGeminiKey(false);
+      setError("");
+      toast.success("语音配置已保存");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmRefresh = () => {
+    if (!dirty) {
+      void load();
+      return;
+    }
+    void confirmDialog("有未保存的语音设置，确定刷新？", {
+      title: "未保存的更改",
+      kind: "warning",
+    }).then((confirmed) => {
+      if (confirmed) void load();
+    });
+  };
+
+  useImperativeHandle(actionRef, () => ({
+    refresh: confirmRefresh,
+    save: () => void save(),
+  }));
 
   if (!value || !draft) {
     return (
@@ -195,52 +207,6 @@ export function VoiceSettingsPanel({
     });
   };
 
-  const save = async () => {
-    setBusy(true);
-    try {
-      const payload: VoiceConfigInput = {
-        ...draft,
-        enabled: draft.asr.enabled || draft.tts.enabled,
-        asr: { ...draft.asr, provider: resolveAsrProvider(draft) },
-        key,
-        geminiKey,
-      };
-      const next = await saveVoiceConfig(payload);
-      notifyVoiceConfigChanged(next);
-      setValue(next);
-      setDraft(normalizeVoiceDraft(next));
-      const [secret, gSecret] = await Promise.all([
-        next.hasKey ? readVoiceSecret() : Promise.resolve(""),
-        next.hasGeminiKey ? readVoiceGeminiSecret() : Promise.resolve(""),
-      ]);
-      setKey(secret);
-      setSavedKey(secret);
-      setShowKey(false);
-      setGeminiKey(gSecret);
-      setSavedGeminiKey(gSecret);
-      setShowGeminiKey(false);
-      setMessage("已保存");
-      toast.success("Agent 语音配置已保存");
-    } catch (error) {
-      setMessage(String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirmRefresh = () => {
-    if (!dirty) {
-      void load();
-      return;
-    }
-    void confirmDialog("有未保存的语音设置，确定刷新？", {
-      title: "未保存的更改",
-      kind: "warning",
-    }).then((confirmed) => {
-      if (confirmed) void load();
-    });
-  };
-
   const toggleShowKey = () =>
     void (async () => {
       if (showKey) {
@@ -262,52 +228,97 @@ export function VoiceSettingsPanel({
       setShowGeminiKey(true);
     })();
 
-  const content = (
-    <div className="space-y-4">
-      <SettingSectionHeader
-        title="语音输入与朗读"
-        info="两家服务商的语音输入开关互斥"
-        actions={
-          <div className="flex items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={confirmRefresh}
-            >
-              <HugeiconsIcon icon={Refresh01Icon} size={14} />
-              刷新
-            </Button>
-            <Button size="sm" disabled={busy} onClick={() => void save()}>
-              <HugeiconsIcon icon={FloppyDiskIcon} size={14} />
-              保存
-            </Button>
-          </div>
-        }
-      />
+  const mimoActive = mimoAsrOn || draft.tts.enabled;
+  const mimoStatusLabel =
+    mimoAsrOn && draft.tts.enabled
+      ? "当前输入 · 朗读已开"
+      : mimoAsrOn
+        ? "当前输入"
+        : draft.tts.enabled
+          ? "朗读已开"
+          : "未启用";
 
-      <SettingCard>
-        <ProviderCardHeader
-          title="小米 MiMo"
-          subtitle="提供语音输入与助手回复朗读"
-          badge={mimoAsrOn ? "当前输入" : undefined}
+  const content = (
+    <div className="space-y-3">
+      {!hideHeader && (
+        <SettingSectionHeader
+          title="语音"
+          actions={
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                disabled={busy}
+                title="刷新"
+                aria-label="刷新"
+                onClick={confirmRefresh}
+              >
+                <HugeiconsIcon
+                  icon={Refresh01Icon}
+                  size={14}
+                  className={busy ? "animate-spin" : undefined}
+                />
+              </Button>
+              <Button
+                size="xs"
+                disabled={busy || !dirty}
+                onClick={() => void save()}
+              >
+                <HugeiconsIcon icon={FloppyDiskIcon} size={13} />
+                保存
+              </Button>
+            </div>
+          }
         />
-        <SecretInputRow
-          id="voice-mimo-key"
-          title="API Key"
-          value={key}
-          placeholder="填写小米 MiMo API Key"
-          show={showKey}
-          disabled={busy}
-          onChange={setKey}
-          onToggleShow={toggleShowKey}
-        />
+      )}
+
+      {error && (
+        <SettingNote tone="destructive" role="alert">
+          {error}
+        </SettingNote>
+      )}
+
+      <SettingDisclosure
+        title="小米 MiMo"
+        defaultOpen={mimoActive || !geminiAsrOn}
+        summary={<ProviderStatus active={mimoActive} label={mimoStatusLabel} />}
+      >
+        <SettingRow htmlFor="voice-mimo-key" title="API Key">
+          <SettingSecretInput
+            id="voice-mimo-key"
+            toggleLabel="API Key"
+            value={key}
+            placeholder="输入 API Key"
+            show={showKey}
+            disabled={busy}
+            onChange={setKey}
+            onToggleShow={toggleShowKey}
+          />
+        </SettingRow>
         <SettingRow
           htmlFor="voice-mimo-asr-switch"
           title="语音输入"
-          info="mimo-v2.5-asr · 录音结束后流式上屏"
           control={
-            <div className="flex items-center gap-2">
+            <Switch
+              id="voice-mimo-asr-switch"
+              checked={mimoAsrOn}
+              onCheckedChange={(enabled) =>
+                setDraft((current) =>
+                  current
+                    ? toggleProviderAsr(current, "mimo", enabled)
+                    : current,
+                )
+              }
+              disabled={busy}
+              aria-label="启用小米 MiMo 语音输入"
+            />
+          }
+        />
+        {mimoAsrOn && (
+          <SettingRow
+            indented
+            title="识别语言"
+            control={
               <SettingSelect<AsrConfig["language"]>
                 value={draft.asr.language}
                 ariaLabel="识别语言"
@@ -319,80 +330,86 @@ export function VoiceSettingsPanel({
                   { value: "auto", label: "自动检测" },
                 ]}
               />
-              <Switch
-                id="voice-mimo-asr-switch"
-                checked={mimoAsrOn}
-                onCheckedChange={(enabled) =>
-                  setDraft((current) =>
-                    current
-                      ? toggleProviderAsr(current, "mimo", enabled)
-                      : current,
-                  )
-                }
-                disabled={busy}
-                aria-label="启用小米 MiMo 语音输入"
-              />
-            </div>
-          }
-        />
+            }
+          />
+        )}
         <SettingRow
           htmlFor="voice-mimo-tts-switch"
           title="语音播放"
-          info="mimo-v2.5-tts · 助手回复朗读"
           control={
-            <div className="flex items-center gap-2">
-              <SettingSelect
-                value={draft.tts.voice}
-                ariaLabel="朗读音色"
-                disabled={busy}
-                onValueChange={(voice) => updateTts({ voice })}
-                options={VOICE_OPTIONS.map(([id, label]) => ({
-                  value: id,
-                  label,
-                }))}
-              />
-              <SettingSelect<TtsConfig["mode"]>
-                value={draft.tts.mode}
-                ariaLabel="播放方式"
-                disabled={busy}
-                onValueChange={(mode) => updateTts({ mode })}
-                options={[
-                  { value: "manual", label: "点击播放" },
-                  { value: "auto", label: "自动播放" },
-                ]}
-              />
-              <Switch
-                id="voice-mimo-tts-switch"
-                checked={draft.tts.enabled}
-                onCheckedChange={(enabled) => updateTts({ enabled })}
-                disabled={busy}
-                aria-label="启用语音播放"
-              />
-            </div>
+            <Switch
+              id="voice-mimo-tts-switch"
+              checked={draft.tts.enabled}
+              onCheckedChange={(enabled) => updateTts({ enabled })}
+              disabled={busy}
+              aria-label="启用语音播放"
+            />
           }
         />
-      </SettingCard>
+        {draft.tts.enabled && (
+          <>
+            <SettingRow
+              indented
+              title="朗读音色"
+              control={
+                <SettingSelect
+                  value={draft.tts.voice}
+                  ariaLabel="朗读音色"
+                  disabled={busy}
+                  onValueChange={(voice) => updateTts({ voice })}
+                  options={VOICE_OPTIONS.map(([id, label]) => ({
+                    value: id,
+                    label,
+                  }))}
+                />
+              }
+            />
+            <SettingRow
+              indented
+              title="播放方式"
+              control={
+                <SettingSelect<TtsConfig["mode"]>
+                  value={draft.tts.mode}
+                  ariaLabel="播放方式"
+                  disabled={busy}
+                  onValueChange={(mode) => updateTts({ mode })}
+                  options={[
+                    { value: "manual", label: "点击播放" },
+                    { value: "auto", label: "自动播放" },
+                  ]}
+                />
+              }
+            />
+          </>
+        )}
+      </SettingDisclosure>
 
-      <SettingCard>
-        <ProviderCardHeader
-          title="Gemini Live"
-          subtitle="Google AI Studio · 实时流式语音转文字"
-          badge={geminiAsrOn ? "当前输入" : undefined}
-        />
-        <SecretInputRow
-          id="voice-gemini-key"
-          title="API Key"
-          value={geminiKey}
-          placeholder="填写 Google AI Studio API Key"
-          show={showGeminiKey}
-          disabled={busy}
-          onChange={setGeminiKey}
-          onToggleShow={toggleShowGeminiKey}
-        />
+      <SettingDisclosure
+        title="Gemini Live"
+        defaultOpen={geminiAsrOn || Boolean(geminiKey)}
+        summary={
+          <ProviderStatus
+            active={geminiAsrOn}
+            label={geminiAsrOn ? "当前输入" : "未启用"}
+          />
+        }
+      >
+        <SettingRow htmlFor="voice-gemini-key" title="API Key">
+          <SettingSecretInput
+            id="voice-gemini-key"
+            toggleLabel="API Key"
+            value={geminiKey}
+            placeholder="输入 API Key"
+            show={showGeminiKey}
+            disabled={busy}
+            onChange={setGeminiKey}
+            onToggleShow={toggleShowGeminiKey}
+          />
+        </SettingRow>
         <SettingRow
           htmlFor="voice-gemini-asr-switch"
           title="语音输入"
-          info="gemini-4-live WebSocket · 边说边转写，自动检测语言"
+          info="实时流式转写，自动检测语言"
           control={
             <Switch
               id="voice-gemini-asr-switch"
@@ -409,14 +426,7 @@ export function VoiceSettingsPanel({
             />
           }
         />
-      </SettingCard>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span className="min-w-0 truncate font-mono text-[10px]" title={path}>
-          {path ? `本地 DPAPI 加密存储：${path}` : "本地 DPAPI 加密存储"}
-        </span>
-        {message && <span>{message}</span>}
-      </div>
+      </SettingDisclosure>
     </div>
   );
 

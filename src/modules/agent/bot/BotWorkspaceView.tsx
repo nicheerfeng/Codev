@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BubbleChatIcon from "@hugeicons/core-free-icons/BubbleChatIcon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import ClipboardListIcon from "@hugeicons/core-free-icons/ClipboardListIcon";
 import InboxIcon from "@hugeicons/core-free-icons/InboxIcon";
 import MinimizeScreenIcon from "@hugeicons/core-free-icons/MinimizeScreenIcon";
@@ -79,7 +80,7 @@ function writeSidebarLayout(next: SidebarLayout) {
 }
 
 interface BotWorkspaceViewProps {
-  mode: "float-window" | "mobile";
+  mode: "float-window" | "dialog" | "mobile";
   alwaysOnTop?: boolean;
   onToggleAlwaysOnTop?: (next: boolean) => void;
   onClose?: () => void;
@@ -250,7 +251,11 @@ export function BotWorkspaceView({
     >
       <header
         className="bot-ws-header"
-        {...(mode === "float-window" ? { "data-tauri-drag-region": "" } : {})}
+        {...(mode === "float-window"
+          ? { "data-tauri-drag-region": "" }
+          : mode === "dialog"
+            ? { "data-dialog-drag-handle": "" }
+            : {})}
       >
         <Button
           variant="ghost"
@@ -264,7 +269,11 @@ export function BotWorkspaceView({
         <div
           className="min-w-0 flex-1 truncate pl-0.5 text-[12.5px] font-medium"
           title={chief?.displayName ?? "总管家"}
-          {...(mode === "float-window" ? { "data-tauri-drag-region": "" } : {})}
+          {...(mode === "float-window"
+            ? { "data-tauri-drag-region": "" }
+            : mode === "dialog"
+              ? { "data-dialog-drag-handle": "" }
+              : {})}
         >
           {chief?.displayName ?? "总管家"}
         </div>
@@ -298,12 +307,15 @@ export function BotWorkspaceView({
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label="收起为悬浮球"
-              title="收起为悬浮球"
+              aria-label={mode === "dialog" ? "关闭" : "收起为悬浮球"}
+              title={mode === "dialog" ? "关闭" : "收起为悬浮球"}
               className="text-muted-foreground"
               onClick={onClose}
             >
-              <HugeiconsIcon icon={MinimizeScreenIcon} size={14} />
+              <HugeiconsIcon
+                icon={mode === "dialog" ? Cancel01Icon : MinimizeScreenIcon}
+                size={14}
+              />
             </Button>
           )}
         </div>

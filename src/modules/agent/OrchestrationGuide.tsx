@@ -5,13 +5,11 @@ export function OrchestrationGuide() {
   const t = useT();
   return (
     <div className="space-y-3">
-      <SettingSectionHeader
-        title={t("Notes & role presets")}
-        description={t(
-          "Full CLI commands are maintained in Built-in Skills (single source SKILL.md)",
-        )}
-      />
-      <div className="reader-scrollbar max-h-64 space-y-3 overflow-y-auto rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs leading-relaxed text-muted-foreground">
+      <SettingSectionHeader title={t("Notes & role presets")} />
+      <div
+        data-frost="setting"
+        className="reader-scrollbar max-h-64 space-y-3 overflow-y-auto rounded-xl border border-border/45 bg-card/45 p-3.5 text-xs leading-relaxed text-muted-foreground"
+      >
         <section className="space-y-1.5">
           <h4 className="font-medium text-foreground">
             {t("Role presets (.agents/subagents/*.yaml)")}

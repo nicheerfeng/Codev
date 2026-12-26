@@ -195,11 +195,7 @@ export function VersionSection() {
   const extraActions = (() => {
     if (snapshot.phase === "ready") {
       return (
-        <Button
-          size="xs"
-          className="h-7 rounded-md px-2.5 text-[11px]"
-          onClick={() => void installAndRestart()}
-        >
+        <Button size="xs" onClick={() => void installAndRestart()}>
           {t("Restart and apply")}
         </Button>
       );
@@ -209,7 +205,6 @@ export function VersionSection() {
         <Button
           size="xs"
           variant="secondary"
-          className="h-7 rounded-md px-2.5 text-[11px]"
           onClick={() => void downloadUpdate()}
         >
           {t("Download update in background")}
@@ -221,7 +216,6 @@ export function VersionSection() {
         <Button
           size="xs"
           variant="secondary"
-          className="h-7 rounded-md px-2.5 text-[11px]"
           onClick={() => void cancelDownload()}
         >
           {t("Cancel download")}
@@ -240,7 +234,7 @@ export function VersionSection() {
             style={{ width: `${progress ?? 20}%` }}
           />
         </div>
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
           {formatUpdateBytes(snapshot.downloadedBytes)}
           {snapshot.totalBytes ? ` / ${formatUpdateBytes(snapshot.totalBytes)}` : ""}
           {progress !== null ? ` (${progress}%)` : ""}

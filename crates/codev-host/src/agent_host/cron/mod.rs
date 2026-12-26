@@ -200,6 +200,88 @@ impl Host {
             .with_conn(|conn| schedules::get_schedule(conn, id))
     }
 
+    pub(super) fn update_cron_schedule(
+        &self,
+        id: &str,
+        title: Option<&str>,
+        schedule_kind: Option<&str>,
+        schedule_expr: Option<&str>,
+        payload: Option<&str>,
+    ) -> Result<Option<ScheduleRow>, String> {
+        let now = now_ms() as i64;
+        let row = self
+            .app_db
+            .with_conn(|conn| schedules::get_schedule(conn, id))?
+            .ok_or_else(|| "定时任务不存在".to_string())?;
+        let is_protected = super::bot::is_protected_preset_creator(&row.created_by);
+        let next_title = if is_protected {
+            row.title.clone()
+        } else if let Some(raw_title) = title {
+            let trimmed = raw_title.trim();
+            if trimmed.is_empty() {
+                return Err("任务标题不能为空".into());
+            }
+            trimmed.to_string()
+        } else {
+            row.title.clone()
+        };
+        let next_kind = schedule_kind
+            .map(str::trim)
+            .unwrap_or(&row.schedule_kind);
+        if !matches!(next_kind, "cron" | "every" | "at") {
+            return Err("不支持的调度类型，仅支持 cron / every / at".into());
+        }
+        let next_expr = schedule_expr
+            .map(str::trim)
+            .unwrap_or(&row.schedule_expr);
+        if next_expr.is_empty() {
+            return Err("调度规则不能为空".into());
+        }
+        let next_payload = if let Some(raw_payload) = payload {
+            let trimmed = raw_payload.trim();
+            if trimmed.is_empty() {
+                return Err("任务内容不能为空".into());
+            }
+            trimmed.to_string()
+        } else {
+            row.payload.clone()
+        };
+        let computed_next = expr::compute_next_run(next_kind, next_expr, &row.tz, now, true)?;
+        let (next_enabled, next_status, next_run_at) = if !row.enabled || row.status == "paused" {
+            (false, "paused", None)
+        } else if computed_next.is_some() {
+            (true, "active", computed_next)
+        } else {
+            (false, "completed", None)
+        };
+        self.app_db.with_conn(|conn| {
+            schedules::update_schedule_definition(
+                conn,
+                id,
+                &next_title,
+                &next_payload,
+                next_kind,
+                next_expr,
+                next_enabled,
+                next_status,
+                next_run_at,
+                now,
+            )
+        })?;
+        if next_enabled
+            && row.created_by == super::bot::PRESET_HEARTBEAT_CREATOR
+            && next_kind == "every"
+        {
+            if let Some(mins) = next_expr.strip_suffix('m').and_then(|s| s.parse::<u32>().ok()) {
+                self.sync_actor_heartbeat_config_from_cron(&row.target_id, Some(mins));
+            }
+        }
+        self.cron.wake();
+        self.emit_cron_changed();
+        self.app_db
+            .with_conn(|conn| schedules::get_schedule(conn, id))
+    }
+
     pub(super) fn delete_cron_schedule(&self, id: &str) -> Result<bool, String> {
         if let Some(row) = self
             .app_db
@@ -293,6 +375,40 @@ impl Host {
                 let id = payload.get("id").and_then(Value::as_str).ok_or("缺少任务 ID")?;
                 self.trigger_cron_now(id).await?;
                 Ok(self.cron_snapshot_value_async().await)
+            }
+            "cron.update" => {
+                principal.require_desktop()?;
+                let id = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or("缺少任务 ID")?
+                    .to_string();
+                let title = payload.get("title").and_then(Value::as_str).map(String::from);
+                let schedule_kind = payload
+                    .get("scheduleKind")
+                    .and_then(Value::as_str)
+                    .map(String::from);
+                let schedule_expr = payload
+                    .get("scheduleExpr")
+                    .and_then(Value::as_str)
+                    .map(String::from);
+                let body = payload
+                    .get("payload")
+                    .and_then(Value::as_str)
+                    .map(String::from);
+                let host = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    host.update_cron_schedule(
+                        &id,
+                        title.as_deref(),
+                        schedule_kind.as_deref(),
+                        schedule_expr.as_deref(),
+                        body.as_deref(),
+                    )?;
+                    Ok::<Value, String>(host.cron_snapshot_value())
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "cron.delete" => {
                 principal.require_desktop()?;

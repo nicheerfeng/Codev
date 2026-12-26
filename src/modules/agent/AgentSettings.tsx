@@ -7,7 +7,11 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { confirmDialog } from "@/lib/confirmDialog";
-import { VoiceSettingsPanel } from "@/modules/voice";
+import {
+  useVoiceConfig,
+  VoiceSettingsPanel,
+  type VoiceSettingsHandle,
+} from "@/modules/voice";
 import { HOST_OPS, type HostOperation, onHostEvent } from "@/shared/host-rpc";
 import {
   SettingCard,
@@ -20,14 +24,17 @@ import {
   AgentSettingsTabs,
   HARNESS_PANELS,
 } from "./AgentSettingsNavigation";
+import Book02Icon from "@hugeicons/core-free-icons/Book02Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
+import { BrowserSettingsRow } from "./BrowserSettingsPanel";
 import { BuiltinSkillsPanel } from "./BuiltinSkillsPanel";
 import { CronSettingsCard } from "./CronSettingsCard";
+import { BotManualDialog } from "./bot/BotManualDialog";
 import { BotSettingsPanel } from "./bot/BotSettingsPanel";
 import { OrchestrationSettingsPanel } from "./OrchestrationSettingsPanel";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   type CreatedDeviceToken,
@@ -101,8 +108,15 @@ export function AgentSettings({
   const [modelsOpened, setModelsOpened] = useState(initialPanel === "pi");
   const [modelsDirty, setModelsDirty] = useState(false);
   const [acpModelsDirty, setAcpModelsDirty] = useState(false);
-  const [voiceOpened, setVoiceOpened] = useState(initialPanel === "general");
+  const [voiceOpened, setVoiceOpened] = useState(initialPanel === "voice");
   const [voiceDirty, setVoiceDirty] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const voiceActionRef = useRef<VoiceSettingsHandle | null>(null);
+  const voiceConfig = useVoiceConfig();
+  const voiceEnabled = Boolean(
+    voiceConfig?.asr.enabled || voiceConfig?.tts.enabled,
+  );
+  const [botManualOpen, setBotManualOpen] = useState(false);
   const [settingsError, setSettingsError] = useState("");
   const [remote, setRemote] = useState<Remote>({ enabled: false });
   const [port, setPort] = useState("7331");
@@ -206,16 +220,23 @@ export function AgentSettings({
   }, [report]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setBotManualOpen(false);
+      return;
+    }
     setPanel(initialPanel);
     if (initialPanel === "pi") setModelsOpened(true);
-    if (initialPanel === "general") setVoiceOpened(true);
+    if (initialPanel === "voice") setVoiceOpened(true);
     setSettingsError("");
     setDocsInfo(null);
     setDiagnoses({});
     void refresh();
     void loadDocs();
   }, [open, initialPanel, refresh, loadDocs]);
+
+  useEffect(() => {
+    if (panel !== "bot") setBotManualOpen(false);
+  }, [panel]);
 
   const inRemoteTab = open && panel === "remote";
 
@@ -330,12 +351,14 @@ export function AgentSettings({
         return { title: "Codex", mode: "ACP", detail: "Codex CLI (ACP)" };
       case "acp:antigravity":
         return { title: "Antigravity", mode: "ACP", detail: "Antigravity CLI (ACP)" };
+      case "voice":
+        return { title: "语音", mode: "", detail: "" };
       case "general":
-        return { title: "通用", mode: "", detail: "" };
+        return { title: "环境感知（+Web）", mode: "", detail: "" };
       case "bot":
         return { title: "Bot 管家", mode: "", detail: "" };
       case "orchestration":
-        return { title: "子代理编排", mode: "", detail: "" };
+        return { title: "智能体编排", mode: "", detail: "" };
       case "cron":
         return { title: "定时任务", mode: "", detail: "" };
       case "skills":
@@ -369,9 +392,10 @@ export function AgentSettings({
             panel={panel}
             diagnoses={diagnoses}
             remoteEnabled={remote.enabled}
+            voiceEnabled={voiceEnabled}
             onSelect={(id) => {
               if (id === "pi") setModelsOpened(true);
-              if (id === "general") setVoiceOpened(true);
+              if (id === "voice") setVoiceOpened(true);
               setPanel(id);
             }}
           />
@@ -394,7 +418,62 @@ export function AgentSettings({
                 </h1>
               )}
 
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="flex shrink-0 items-center gap-2">
+                {panel === "voice" && (
+                  <>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      disabled={voiceBusy}
+                      title="刷新"
+                      aria-label="刷新"
+                      onClick={() => voiceActionRef.current?.refresh()}
+                    >
+                      <HugeiconsIcon
+                        icon={Refresh01Icon}
+                        size={14}
+                        className={voiceBusy ? "animate-spin" : undefined}
+                      />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      disabled={voiceBusy || !voiceDirty}
+                      onClick={() => voiceActionRef.current?.save()}
+                    >
+                      保存
+                    </Button>
+                  </>
+                )}
+                {panel === "remote" && remote.enabled && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-foreground"
+                    title="断开所有在线远端连接并使会话 Cookie 失效"
+                    onClick={() =>
+                      void act(HOST_OPS.hostRemoteDisconnectAll, {}).then((ok) => {
+                        if (ok) toast.success("已断开全部在线远端会话");
+                      })
+                    }
+                  >
+                    断开全部
+                  </Button>
+                )}
+                {panel === "bot" && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => setBotManualOpen(true)}
+                  >
+                    <HugeiconsIcon icon={Book02Icon} size={13} />
+                    说明书
+                  </Button>
+                )}
                 {isHarnessPanel && (
                   <div
                     className="hidden sm:flex shrink-0 flex-col items-center justify-center gap-1 select-none text-foreground"
@@ -650,7 +729,7 @@ export function AgentSettings({
                     </section>
 
                     <section className="space-y-2.5">
-                      <SettingSectionHeader title="项目外观" />
+                      <SettingSectionHeader title="工作区与协作" />
                       <SettingCard>
                         <SettingRow
                           htmlFor="agent-project-color-sync-switch"
@@ -665,41 +744,27 @@ export function AgentSettings({
                             />
                           }
                         />
+                        <BrowserSettingsRow />
                       </SettingCard>
                     </section>
-
-                    <BrowserSettingsPanel />
                   </div>
                 )}
 
                 {open && voiceOpened && (
-                  <div hidden={panel !== "general"} className={panel === "general" ? "mt-2" : undefined}>
+                  <div hidden={panel !== "voice"}>
                     <VoiceSettingsPanel
                       embedded
+                      hideHeader
+                      actionRef={voiceActionRef}
                       onDirtyChange={setVoiceDirty}
+                      onBusyChange={setVoiceBusy}
                     />
                   </div>
                 )}
 
                 {panel === "orchestration" && <OrchestrationSettingsPanel />}
                 {panel === "cron" && <CronSettingsCard />}
-                {panel === "skills" && (
-                  <BuiltinSkillsPanel
-                    onJumpTab={(tab) => {
-                      if (tab === "browser") {
-                        setVoiceOpened(true);
-                        setPanel("general");
-                        requestAnimationFrame(() => {
-                          document
-                            .getElementById("agent-general-browser")
-                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        });
-                        return;
-                      }
-                      setPanel(tab);
-                    }}
-                  />
-                )}
+                {panel === "skills" && <BuiltinSkillsPanel />}
                 {panel === "bot" && (
                   <BotSettingsPanel />
                 )}
@@ -782,6 +847,10 @@ export function AgentSettings({
             </div>
           </div>
         </div>
+        <BotManualDialog
+          open={botManualOpen}
+          onClose={() => setBotManualOpen(false)}
+        />
       </DialogContent>
     </Dialog>
   );
