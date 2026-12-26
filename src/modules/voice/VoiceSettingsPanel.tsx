@@ -10,16 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   SettingCard,
   SettingRow,
   SettingSectionHeader,
+  SettingSelect,
 } from "@/shared/ui-primitives";
 import {
   listVoiceConfig,
@@ -272,7 +266,7 @@ export function VoiceSettingsPanel({
     <div className="space-y-4">
       <SettingSectionHeader
         title="语音输入与朗读"
-        description="按服务商独立配置；两家的语音输入开关互斥，打开其中一个会自动关闭另一个"
+        info="两家服务商的语音输入开关互斥"
         actions={
           <div className="flex items-center gap-1.5">
             <Button
@@ -311,25 +305,20 @@ export function VoiceSettingsPanel({
         <SettingRow
           htmlFor="voice-mimo-asr-switch"
           title="语音输入"
-          description="mimo-v2.5-asr · 录音结束后流式上屏"
+          info="mimo-v2.5-asr · 录音结束后流式上屏"
           control={
             <div className="flex items-center gap-2">
-              <Select
+              <SettingSelect<AsrConfig["language"]>
                 value={draft.asr.language}
-                onValueChange={(language) =>
-                  updateAsr({ language: language as AsrConfig["language"] })
-                }
+                ariaLabel="识别语言"
                 disabled={busy}
-              >
-                <SelectTrigger size="sm" aria-label="识别语言" className="w-24">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="zh">中文</SelectItem>
-                  <SelectItem value="en">英文</SelectItem>
-                  <SelectItem value="auto">自动检测</SelectItem>
-                </SelectContent>
-              </Select>
+                onValueChange={(language) => updateAsr({ language })}
+                options={[
+                  { value: "zh", label: "中文" },
+                  { value: "en", label: "英文" },
+                  { value: "auto", label: "自动检测" },
+                ]}
+              />
               <Switch
                 id="voice-mimo-asr-switch"
                 checked={mimoAsrOn}
@@ -349,40 +338,29 @@ export function VoiceSettingsPanel({
         <SettingRow
           htmlFor="voice-mimo-tts-switch"
           title="语音播放"
-          description="mimo-v2.5-tts · 助手回复朗读"
+          info="mimo-v2.5-tts · 助手回复朗读"
           control={
             <div className="flex items-center gap-2">
-              <Select
+              <SettingSelect
                 value={draft.tts.voice}
+                ariaLabel="朗读音色"
+                disabled={busy}
                 onValueChange={(voice) => updateTts({ voice })}
-                disabled={busy}
-              >
-                <SelectTrigger size="sm" aria-label="朗读音色" className="w-24">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {VOICE_OPTIONS.map(([id, label]) => (
-                    <SelectItem key={id} value={id}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
+                options={VOICE_OPTIONS.map(([id, label]) => ({
+                  value: id,
+                  label,
+                }))}
+              />
+              <SettingSelect<TtsConfig["mode"]>
                 value={draft.tts.mode}
-                onValueChange={(mode) =>
-                  updateTts({ mode: mode as TtsConfig["mode"] })
-                }
+                ariaLabel="播放方式"
                 disabled={busy}
-              >
-                <SelectTrigger size="sm" aria-label="播放方式" className="w-28">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="manual">点击播放</SelectItem>
-                  <SelectItem value="auto">自动播放</SelectItem>
-                </SelectContent>
-              </Select>
+                onValueChange={(mode) => updateTts({ mode })}
+                options={[
+                  { value: "manual", label: "点击播放" },
+                  { value: "auto", label: "自动播放" },
+                ]}
+              />
               <Switch
                 id="voice-mimo-tts-switch"
                 checked={draft.tts.enabled}
@@ -398,7 +376,7 @@ export function VoiceSettingsPanel({
       <SettingCard>
         <ProviderCardHeader
           title="Gemini Live"
-          subtitle="Google AI Studio · 实时流式语音转文字（与小米输入互斥）"
+          subtitle="Google AI Studio · 实时流式语音转文字"
           badge={geminiAsrOn ? "当前输入" : undefined}
         />
         <SecretInputRow
@@ -414,7 +392,7 @@ export function VoiceSettingsPanel({
         <SettingRow
           htmlFor="voice-gemini-asr-switch"
           title="语音输入"
-          description="gemini-4-live WebSocket · 边说边转写，自动检测语言"
+          info="gemini-4-live WebSocket · 边说边转写，自动检测语言"
           control={
             <Switch
               id="voice-gemini-asr-switch"

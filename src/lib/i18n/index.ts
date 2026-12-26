@@ -22,8 +22,8 @@ const getI18nLocale = (): Locale => currentLocale;
 const ZH: Record<string, string> = {
   About: "关于",
   Appearance: "外观",
-  "Follow system or choose light and dark mode.":
-    "跟随系统或手动切换浅色与深色模式。",
+  "Follow system or choose light and dark mode":
+    "跟随系统或手动切换浅色与深色模式",
   Auto: "自动",
   Back: "返回",
   Bar: "竖线",
@@ -147,11 +147,11 @@ const ZH: Record<string, string> = {
   Version: "版本",
   Plugins: "插件",
   "JSON/JSONL Formatter": "JSON/JSONL 格式化",
-  "Paste JSON or JSONL into an independent formatter page, then search and compare it.":
-    "将 JSON 或 JSONL 粘贴到独立格式化页面中，支持搜索和对照。",
+  "Paste JSON or JSONL into an independent formatter page, then search and compare it":
+    "独立格式化、搜索与对照页面",
   "Text Diff": "文本对照",
-  "Compare two texts in aligned editors with automatic difference highlighting.":
-    "在对齐编辑器中比较两段文本并自动高亮差异。",
+  "Compare two texts in aligned editors with automatic difference highlighting":
+    "双栏文本差异高亮对照",
   Shortcuts: "快捷键",
   "Show hidden files": "显示隐藏文件",
   "Semi-Bold": "半粗",
@@ -195,7 +195,7 @@ const ZH: Record<string, string> = {
   "Copy Paths": "复制多个路径",
   "Enter folder path, e.g. D:/projects": "输入文件夹路径，例如 D:/projects",
   "Interface language": "界面语言",
-  "Choose the app and editor color palette.": "选择应用与编辑器配色。",
+  "Choose the app and editor color palette": "选择应用与编辑器配色",
   "No folders in workspace": "工作区没有文件夹",
   "No matches": "没有匹配项",
   "Previous match": "上一个匹配项",
@@ -268,28 +268,28 @@ const ZH: Record<string, string> = {
   "Type at least 2 characters": "至少输入 2 个字符",
   Zoom: "缩放",
   "UI zoom level": "界面缩放比例",
-  "Adjust global interface text and layout scale.":
-    "调整全局界面文字与布局比例（Ctrl + / - / 0）。",
+  "Adjust global interface text and layout scale":
+    "调整全局界面文字与布局比例（Ctrl + / - / 0）",
   "Git tools and agent branch awareness": "Git 工具与代理分支感知",
-  "Provide on-demand Git modal, Agent branch switcher, and turn diff cards; disable to hide completely.":
-    "提供工作区顶部按需弹出的 Git 窗口、Agent 分支切换与本轮变更卡片；关闭后完全隐藏以减少注意力干扰。",
+  "Provide on-demand Git modal, Agent branch switcher, and turn diff cards":
+    "顶部 Git 窗口、Agent 分支切换与变更卡片",
   "Explorer Git status badges": "文件树 Git 状态角标",
-  "Show M / A / U status badges and directory change dots in the file tree (off by default for clean browsing).":
-    "在文件树中显示 M / A / U 修改角标与目录变动小圆点（默认关闭以保持纯净浏览）。",
+  "Show M / A / U status badges and directory change dots in the file tree":
+    "文件树显示 M / A / U 与目录变动点",
   "Sidebar Git inbox": "右侧 Git 收件箱",
-  "Show the GitHub notifications, issues, and pull requests tab in the right dock.":
-    "在右侧工具栏显示 GitHub 通知、Issue 与 PR 管理标签。",
+  "Show the GitHub notifications, issues, and pull requests tab in the right dock":
+    "右侧栏显示 GitHub 通知、Issue 与 PR",
   "Agent Workspace": "Agent 工作区",
-  "Unified Rust agent host with native Pi sessions, standalone runtimes, and mobile remote control.":
-    "统一的 Rust 代理主机，支持 Pi 原生会话、独立代理与手机连接。",
+  "Multi-agent chat workspace, task orchestration, and mobile remote control":
+    "多 Agent 对话工作区、任务编排与手机远程控制",
   Notepad: "记事本",
-  "Floating project todo notepad.": "在主界面悬浮记录项目待办。",
+  "Floating project todo notepad": "悬浮记录项目待办",
   "Refresh local version": "刷新本机版本",
   "Auto-check updates": "自动检查更新",
-  "Periodically check GitHub for the latest release.":
-    "定时检查 GitHub 最新发行版本。",
+  "Periodically check GitHub for the latest release":
+    "定时检查 GitHub 最新发行版本",
   "Check interval": "检查间隔",
-  "Time between automatic update checks.": "两次自动检查更新之间的时间间隔。",
+  "Time between automatic update checks": "两次自动检查更新之间的时间间隔",
   "Update check interval": "更新检查间隔",
   hours: "小时",
   "Local Codev": "本机 Codev",
@@ -299,8 +299,8 @@ const ZH: Record<string, string> = {
   "Checking…": "检测中…",
   "Check updates": "检测更新",
   "Recent updates": "最近更新",
-  "Include dot-prefixed files and folders (.env, .gitignore, .config) in the file explorer and search.":
-    "在文件树和搜索中显示点号开头的文件和文件夹（.env、.gitignore、.config）。",
+  "Include dot-prefixed files and folders (.env, .gitignore, .config) in the file explorer and search":
+    "在文件树和搜索中显示点号开头的文件和文件夹（.env、.gitignore、.config）",
   "Cursor blinking": "光标闪烁",
   "Cursor style": "光标样式",
   Underline: "下划线",
@@ -314,22 +314,21 @@ const ZH: Record<string, string> = {
   "Auto-detect": "自动检测",
   "Editing behavior and saving.": "编辑行为与保存。",
   Editing: "编辑",
-  "Code editor text size.": "代码编辑器文字大小。",
+  "Code editor text size": "代码编辑器文字大小",
   "Word wrap": "自动换行",
-  "Wrap long lines instead of scrolling horizontally.":
-    "换行显示长行，避免水平滚动。",
+  "Wrap long lines": "超宽长行自动折行",
   "Markdown default view": "Markdown 默认视图",
-  "Default view for newly opened Markdown files.":
-    "设置新打开 Markdown 文件时默认使用渲染或原文视图。",
+  "Default view for newly opened Markdown files":
+    "设置新打开 Markdown 文件时默认使用渲染或原文视图",
   Rendered: "渲染",
   Raw: "原文",
   Saving: "保存",
   "Auto save": "自动保存",
-  "Automatically save files after a delay when changes are detected.":
-    "检测到修改后延迟自动保存文件。",
+  "Automatically save files after a delay when changes are detected":
+    "检测到修改后延迟自动保存文件",
   "Auto save delay": "自动保存延迟",
-  "Delay before unsaved changes are saved automatically.":
-    "未保存修改自动保存前的等待时间。",
+  "Delay before unsaved changes are saved automatically":
+    "未保存修改自动保存前的等待时间",
   "Soft-wrap at this column, or earlier when the editor is narrower.":
     "在此列软换行，编辑器较窄时会提前换行。",
   "Wrap column": "换行列数",
@@ -406,8 +405,8 @@ const ZH: Record<string, string> = {
   "Version not recognized. Try again later.": "暂未识别到版本，请稍后重试",
   "Update available": "有新版本可用",
   "Auto pre-download updates": "自动后台预下载更新",
-  "Download verified installers silently in the background so you can update with one click.":
-    "发现新版本后自动在后台静默下载并校验安装包，就绪后可一键原地重启更新。",
+  "Download verified installers silently in the background":
+    "后台静默下载并校验安装包",
   "Update ready": "更新已就绪",
   "Restart to update": "重启并更新",
   "Restart and apply": "立即重启更新",
@@ -552,8 +551,8 @@ const ZH: Record<string, string> = {
   "Depth": "层级",
   "Reclaim": "回收",
   "Allow subagent browser control": "允许子代理控制浏览器",
-  "Shared built-in browser, off by default to avoid conflicts":
-    "共享内置浏览器，默认关闭防冲突",
+  "Allow subagents to share the built-in browser":
+    "允许子代理共享使用内置浏览器",
   "Allow cross-workspace mailbox": "允许跨工作区邮箱",
   "Send/ask agent mail across workspaces (off by default)":
     "跨项目收发 mail，默认关闭",

@@ -1,11 +1,4 @@
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   EMPTY_VERSION_CHANNEL,
@@ -16,8 +9,10 @@ import { useT } from "@/lib/i18n";
 import {
   CODEV_RELEASES_URL,
   CODEV_REPO_URL,
+  fetchLatestRelease,
   parseDottedVersion,
   updateReleaseStatus,
+  type LatestRelease,
 } from "@/lib/releaseChannel";
 import {
   setAutoCheckUpdates,
@@ -30,13 +25,40 @@ import {
   formatUpdateBytes,
   useUpdaterStore,
 } from "@/modules/updater";
-import { SettingCard, SettingRow } from "@/shared/ui-primitives";
-import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { SettingCard, SettingRow, SettingSelect } from "@/shared/ui-primitives";
 import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useState } from "react";
 
-/** 主设置负责 Codev 本机版本、更新策略以及后台预下载和原地重启更新控制。 */
+const RELEASE_CACHE_KEY = "codev:settings:latest-release-cache";
+
+function readCachedRelease(): LatestRelease | null {
+  try {
+    const raw = window.localStorage.getItem(RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LatestRelease>;
+    if (typeof parsed !== "object" || parsed === null) return null;
+    return {
+      latest: typeof parsed.latest === "string" ? parsed.latest : null,
+      name: typeof parsed.name === "string" ? parsed.name : null,
+      publishedAt:
+        typeof parsed.publishedAt === "string" ? parsed.publishedAt : null,
+      notes: typeof parsed.notes === "string" ? parsed.notes : null,
+      releaseUrl:
+        typeof parsed.releaseUrl === "string" ? parsed.releaseUrl : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedRelease(release: LatestRelease): void {
+  try {
+    window.localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify(release));
+  } catch {
+    // 忽略本地存储配额或隐私模式异常
+  }
+}
+
 export function VersionSection() {
   const t = useT();
   const enabled = usePreferencesStore((state) => state.autoCheckUpdates);
@@ -52,11 +74,12 @@ export function VersionSection() {
   const installAndRestart = useUpdaterStore((state) => state.installAndRestart);
 
   const [installed, setInstalled] = useState<string | null>(null);
-  const [metaBusy, setMetaBusy] = useState(false);
   const [metaError, setMetaError] = useState("");
+  const [cachedRelease, setCachedRelease] = useState<LatestRelease | null>(() =>
+    readCachedRelease(),
+  );
 
   const loadLocalMeta = useCallback(async () => {
-    setMetaBusy(true);
     setMetaError("");
     try {
       const version = await getVersion();
@@ -64,8 +87,6 @@ export function VersionSection() {
       await initUpdater().catch(() => undefined);
     } catch (value) {
       setMetaError(String(value));
-    } finally {
-      setMetaBusy(false);
     }
   }, [initUpdater]);
 
@@ -73,12 +94,76 @@ export function VersionSection() {
     void loadLocalMeta();
   }, [loadLocalMeta]);
 
+  const snapshotNotes = snapshot.notes?.trim() || null;
+
+  const syncLatestReleaseNotes = useCallback(async () => {
+    try {
+      const release = await fetchLatestRelease("codev");
+      const fetchedNotes = release.notes?.trim() || null;
+      if (!fetchedNotes && !release.latest) return;
+      setCachedRelease((prev) => {
+        const next: LatestRelease = {
+          latest: release.latest || prev?.latest || null,
+          name: release.name || prev?.name || null,
+          publishedAt: release.publishedAt || prev?.publishedAt || null,
+          notes: fetchedNotes || prev?.notes?.trim() || null,
+          releaseUrl: release.releaseUrl || prev?.releaseUrl || null,
+        };
+        writeCachedRelease(next);
+        return next;
+      });
+    } catch {
+      // 离线或限流时静默保留现有缓存
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!snapshotNotes && !snapshot.latestVersion) return;
+    setCachedRelease((prev) => {
+      const next: LatestRelease = {
+        latest: snapshot.latestVersion || prev?.latest || null,
+        name: snapshot.releaseName || prev?.name || null,
+        publishedAt: snapshot.publishedAt || prev?.publishedAt || null,
+        notes: snapshotNotes || prev?.notes?.trim() || null,
+        releaseUrl: snapshot.releaseUrl || prev?.releaseUrl || null,
+      };
+      writeCachedRelease(next);
+      return next;
+    });
+  }, [
+    snapshot.latestVersion,
+    snapshot.releaseName,
+    snapshot.publishedAt,
+    snapshotNotes,
+    snapshot.releaseUrl,
+  ]);
+
+  useEffect(() => {
+    if (snapshotNotes) return;
+    void syncLatestReleaseNotes();
+  }, [snapshotNotes, syncLatestReleaseNotes]);
+
+  const handleCheckUpdates = useCallback(() => {
+    void checkForUpdates({ manual: true }).then((next) => {
+      if (!next.notes?.trim()) {
+        void syncLatestReleaseNotes();
+      }
+    });
+  }, [checkForUpdates, syncLatestReleaseNotes]);
+
   const progress = downloadProgressPercent(snapshot);
   const localVersion = snapshot.currentVersion || installed;
+  const effectiveLatest = snapshot.latestVersion || cachedRelease?.latest || null;
+  const effectiveName = snapshot.releaseName || cachedRelease?.name || null;
+  const effectivePublishedAt =
+    snapshot.publishedAt || cachedRelease?.publishedAt || null;
+  const effectiveNotes = snapshotNotes || cachedRelease?.notes?.trim() || null;
+  const effectiveReleaseUrl =
+    snapshot.releaseUrl || cachedRelease?.releaseUrl || CODEV_RELEASES_URL;
 
   const statusText = (() => {
-    if (snapshot.phase === "ready" && snapshot.latestVersion) {
-      return `${t("Update ready")}：v${snapshot.latestVersion}`;
+    if (snapshot.phase === "ready" && effectiveLatest) {
+      return `${t("Update ready")} v${effectiveLatest}`;
     }
     if (snapshot.phase === "downloading") {
       return progress !== null
@@ -88,8 +173,8 @@ export function VersionSection() {
     if (snapshot.phase === "installing") {
       return `${t("Restart to update")}…`;
     }
-    if (snapshot.latestVersion || snapshot.phase === "upToDate") {
-      return updateReleaseStatus(localVersion, snapshot.latestVersion);
+    if (effectiveLatest || snapshot.phase === "upToDate") {
+      return updateReleaseStatus(localVersion, effectiveLatest);
     }
     return "";
   })();
@@ -97,11 +182,11 @@ export function VersionSection() {
   const channel: VersionChannelState = {
     ...EMPTY_VERSION_CHANNEL,
     installed: localVersion,
-    latest: snapshot.latestVersion,
-    name: snapshot.releaseName,
-    publishedAt: snapshot.publishedAt,
-    notes: snapshot.notes,
-    releaseUrl: snapshot.releaseUrl ?? CODEV_RELEASES_URL,
+    latest: effectiveLatest,
+    name: effectiveName,
+    publishedAt: effectivePublishedAt,
+    notes: effectiveNotes,
+    releaseUrl: effectiveReleaseUrl,
     checking: updaterBusy,
     status: statusText,
     error: snapshot.error ?? metaError,
@@ -110,7 +195,11 @@ export function VersionSection() {
   const extraActions = (() => {
     if (snapshot.phase === "ready") {
       return (
-        <Button size="sm" onClick={() => void installAndRestart()}>
+        <Button
+          size="xs"
+          className="h-7 rounded-md px-2.5 text-[11px]"
+          onClick={() => void installAndRestart()}
+        >
           {t("Restart and apply")}
         </Button>
       );
@@ -118,8 +207,9 @@ export function VersionSection() {
     if (snapshot.phase === "available" && snapshot.canInPlaceUpdate) {
       return (
         <Button
-          size="sm"
+          size="xs"
           variant="secondary"
+          className="h-7 rounded-md px-2.5 text-[11px]"
           onClick={() => void downloadUpdate()}
         >
           {t("Download update in background")}
@@ -129,8 +219,9 @@ export function VersionSection() {
     if (snapshot.phase === "downloading") {
       return (
         <Button
-          size="sm"
+          size="xs"
           variant="secondary"
+          className="h-7 rounded-md px-2.5 text-[11px]"
           onClick={() => void cancelDownload()}
         >
           {t("Cancel download")}
@@ -142,21 +233,21 @@ export function VersionSection() {
 
   const progressSection =
     snapshot.phase === "downloading" ? (
-      <div className="mt-2.5 max-w-sm space-y-1">
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div className="flex items-center gap-2.5">
+        <div className="h-1 flex-1 overflow-hidden rounded-full bg-foreground/15">
           <div
-            className="h-full bg-primary transition-all duration-150"
+            className="h-full bg-foreground/60 transition-all duration-150"
             style={{ width: `${progress ?? 20}%` }}
           />
         </div>
-        <p className="text-[10px] text-muted-foreground">
+        <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
           {formatUpdateBytes(snapshot.downloadedBytes)}
           {snapshot.totalBytes ? ` / ${formatUpdateBytes(snapshot.totalBytes)}` : ""}
           {progress !== null ? ` (${progress}%)` : ""}
-        </p>
+        </span>
       </div>
     ) : snapshot.phase === "ready" ? (
-      <p className="mt-2 text-[11px] text-[#425e4f] dark:text-[#a2bdaa]">
+      <p className="text-[11px] text-muted-foreground">
         {snapshot.sha256Verified
           ? t("Update downloaded and ready to install on restart")
           : t("In-place update is ready")}
@@ -164,31 +255,21 @@ export function VersionSection() {
     ) : null;
 
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-[12px] font-semibold tracking-tight">
-          {t("Version")}
-        </h2>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title={t("Refresh local version")}
-          aria-label={t("Refresh local version")}
-          disabled={metaBusy}
-          onClick={() => void loadLocalMeta()}
-        >
-          <HugeiconsIcon
-            icon={Refresh01Icon}
-            className={metaBusy ? "animate-spin" : ""}
-            size={14}
-          />
-        </Button>
-      </div>
+    <section className="flex flex-col gap-3">
+      <VersionChannelCard
+        title="Codev"
+        fallback={t("Not detected")}
+        repoUrl={CODEV_REPO_URL}
+        channel={channel}
+        extraActions={extraActions}
+        progressSection={progressSection}
+        onCheck={handleCheckUpdates}
+      />
+
       <SettingCard>
         <SettingRow
           htmlFor="settings-auto-check-updates"
           title={t("Auto-check updates")}
-          description={t("Periodically check GitHub for the latest release.")}
           control={
             <Switch
               id="settings-auto-check-updates"
@@ -200,9 +281,7 @@ export function VersionSection() {
         <SettingRow
           htmlFor="settings-auto-download-updates"
           title={t("Auto pre-download updates")}
-          description={t(
-            "Download verified installers silently in the background so you can update with one click.",
-          )}
+          info={t("Download verified installers silently in the background")}
           control={
             <Switch
               id="settings-auto-download-updates"
@@ -216,42 +295,20 @@ export function VersionSection() {
         />
         <SettingRow
           title={t("Check interval")}
-          description={t("Time between automatic update checks.")}
           control={
-            <Select
+            <SettingSelect
               value={String(hours)}
               disabled={!enabled}
+              ariaLabel={t("Update check interval")}
               onValueChange={(value) => void setUpdateCheckHours(Number(value))}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-24"
-                aria-label={t("Update check interval")}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[1, 2, 4, 8, 12, 24, 48, 168].map((value) => (
-                  <SelectItem key={value} value={String(value)}>
-                    {value} {t("hours")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={[1, 2, 4, 8, 12, 24, 48, 168].map((value) => ({
+                value: String(value),
+                label: `${value} ${t("hours")}`,
+              }))}
+            />
           }
         />
       </SettingCard>
-      <VersionChannelCard
-        title={t("Local Codev")}
-        fallback={t("Not detected")}
-        repoUrl={CODEV_REPO_URL}
-        channel={channel}
-        extraActions={extraActions}
-        progressSection={progressSection}
-        onCheck={() =>
-          void checkForUpdates({ manual: true, autoDownload }).catch(() => undefined)
-        }
-      />
     </section>
   );
 }

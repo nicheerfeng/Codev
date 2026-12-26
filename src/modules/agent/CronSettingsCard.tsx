@@ -273,7 +273,7 @@ export function CronSettingsCard() {
           <SettingRow
             htmlFor="agent-cron-enabled-switch"
             title="启用内置 Cron"
-            description="默认开启；在任意对话或 Bot 中直接说明即可创建提醒与周期任务"
+            info="在对话或 Bot 中说明即可创建定时任务"
             control={
               <div className="flex items-center gap-2.5">
                 {activeCount > 0 && (

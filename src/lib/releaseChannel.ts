@@ -29,11 +29,10 @@ export function updateReleaseStatus(
   latest: string | null,
 ): string {
   const current = parseDottedVersion(installed);
-  if (!latest) return "已读取发行页，但未识别出版本号。";
-  if (!current) return `GitHub 最新版本 ${latest}`;
-  if (compareDottedVersions(latest, current) > 0)
-    return `有更新：${current} → ${latest}`;
-  return `已是最新版本 ${current}`;
+  if (!latest) return "未识别版本";
+  if (!current) return `最新 v${latest}`;
+  if (compareDottedVersions(latest, current) > 0) return `可更新 v${latest}`;
+  return "最新版本";
 }
 
 export type LatestRelease = {

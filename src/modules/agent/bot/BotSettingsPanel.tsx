@@ -23,6 +23,7 @@ import {
 import {
   SettingCard,
   SettingRow,
+  SettingSegmentedControl,
   writeClipboardText,
 } from "@/shared/ui-primitives";
 import {
@@ -233,7 +234,7 @@ export function BotSettingsPanel() {
         <SettingRow
           htmlFor="bot-enabled-switch"
           title="启用 Bot 管家"
-          description="关闭后隐藏入口与绑定菜单，关闭桌面悬浮窗，不注入提示词。"
+          info="关闭后隐藏入口、悬浮窗并停止注入提示词"
           control={
             <Switch
               id="bot-enabled-switch"
@@ -250,7 +251,7 @@ export function BotSettingsPanel() {
 
         <SettingRow
           title="Bot 外观"
-          description="上传图片自动居中裁切为圆形按钮；桌宠包校验 pet.json 与透明精灵图网格（兼容 Codex Pets v1/v2）。"
+          info="支持上传图片裁切或导入桌宠包"
           control={
             isTauri() ? (
               <div className="flex shrink-0 items-center gap-1.5">
@@ -369,7 +370,7 @@ export function BotSettingsPanel() {
         <SettingRow
           htmlFor="bot-orb-visible-switch"
           title="桌面悬浮入口"
-          description="全局唯一独立透明悬浮窗，可自由拖至桌面任意位置；关闭即销毁窗口，亦可从系统托盘一键显隐。"
+          info="独立透明悬浮窗，可从系统托盘显隐"
           control={
             <Switch
               id="bot-orb-visible-switch"
@@ -412,7 +413,7 @@ export function BotSettingsPanel() {
               <SettingRow
                 htmlFor="bot-auto-handoff-switch"
                 title="达阈值自动交接新对话"
-                description="默认开启。当上下文占用达到阈值后，将在本轮回复结束时自动整理交接摘要并无缝延续到新对话。"
+                info="达到阈值后自动生成摘要并续接新对话"
                 control={
                   <Switch
                     id="bot-auto-handoff-switch"
@@ -424,7 +425,7 @@ export function BotSettingsPanel() {
               <SettingRow
                 htmlFor="bot-handoff-threshold"
                 title="自动交接触发阈值"
-                description="推荐 70%：为交接摘要与收尾工作留出充足上下文空间。"
+                info="推荐 70%"
                 control={
                   <div className="flex items-center gap-2">
                     <input
@@ -489,22 +490,14 @@ export function BotSettingsPanel() {
                   onOpen={() => {}}
                 />
               </div>
-              <div className="flex items-center gap-1">
-                {PREVIEW_MOODS.map(([mood, label]) => (
-                  <button
-                    key={mood}
-                    type="button"
-                    onClick={() => setPreviewMood(mood)}
-                    className={`rounded-md px-2 py-1 text-[11px] ${
-                      previewMood === mood
-                        ? "bg-accent font-medium text-foreground"
-                        : "text-muted-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <SettingSegmentedControl
+                value={previewMood}
+                onChange={setPreviewMood}
+                options={PREVIEW_MOODS.map(([mood, label]) => ({
+                  value: mood,
+                  label,
+                }))}
+              />
             </div>
 
             <SettingCard>
@@ -571,7 +564,6 @@ export function BotSettingsPanel() {
               <SettingRow
                 htmlFor="bot-always-on-top-switch"
                 title="始终置顶"
-                description="保持桌面悬浮窗位于其他窗口上方，可随时在右键菜单切换。"
                 control={
                   <Switch
                     id="bot-always-on-top-switch"

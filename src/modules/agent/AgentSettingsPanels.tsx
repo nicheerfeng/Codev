@@ -1,15 +1,13 @@
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { Harness } from "@/shared/host-rpc";
-import { SettingCard, SettingNote, SettingRow } from "@/shared/ui-primitives";
+import {
+  SettingCard,
+  SettingNote,
+  SettingRow,
+  SettingSelect,
+} from "@/shared/ui-primitives";
 
 import { HarnessRuntimeUpdateRow } from "./HarnessRuntimeUpdateRow";
 
@@ -181,7 +179,7 @@ export function HarnessGeneralPanel({
         <SettingRow
           htmlFor={`agent-quick-create-${harness.id}`}
           title="快捷新建按钮"
-          description="悬停项目或聊天栏时显示"
+          info="悬停项目或聊天栏时显示"
           control={
             <Switch
               id={`agent-quick-create-${harness.id}`}
@@ -225,10 +223,12 @@ export function HarnessGeneralPanel({
           <>
             <SettingRow
               title="权限审批"
-              description="工具、命令与跨目录访问的放行策略"
+              info="工具、命令与跨目录访问策略"
               control={
-                <Select
+                <SettingSelect
                   value={permissionMode}
+                  width="medium"
+                  ariaLabel={`${harness.displayName} 权限审批`}
                   onValueChange={(value) =>
                     void onSavePolicy(harness.id, {
                       read: readMode,
@@ -240,27 +240,18 @@ export function HarnessGeneralPanel({
                           : (policy?.allowOutsideWorkspace ?? false),
                     })
                   }
-                >
-                  <SelectTrigger
-                    size="sm"
-                    className="w-44"
-                    aria-label={`${harness.displayName} 权限审批`}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ask">执行前询问</SelectItem>
-                    <SelectItem value="allow_read">自动允许读取</SelectItem>
-                    <SelectItem value="allow_all">全部自动允许</SelectItem>
-                    <SelectItem value="deny">自动拒绝</SelectItem>
-                  </SelectContent>
-                </Select>
+                  options={[
+                    { value: "ask", label: "执行前询问" },
+                    { value: "allow_read", label: "自动允许读取" },
+                    { value: "allow_all", label: "全部自动允许" },
+                    { value: "deny", label: "自动拒绝" },
+                  ]}
+                />
               }
             />
             <SettingRow
               htmlFor={`agent-outside-ws-${harness.id}`}
               title="允许跨工作区文件读写"
-              description="允许读写工作区外的路径"
               control={
                 <Switch
                   id={`agent-outside-ws-${harness.id}`}
@@ -279,8 +270,10 @@ export function HarnessGeneralPanel({
             <SettingRow
               title="写文件策略"
               control={
-                <Select
+                <SettingSelect
                   value={policy?.write ?? "allow"}
+                  width="medium"
+                  ariaLabel={`${harness.displayName} 写文件策略`}
                   onValueChange={(value) =>
                     void onSavePolicy(harness.id, {
                       read: readMode,
@@ -289,20 +282,12 @@ export function HarnessGeneralPanel({
                       allowOutsideWorkspace: allowOutside,
                     })
                   }
-                >
-                  <SelectTrigger
-                    size="sm"
-                    className="w-44"
-                    aria-label={`${harness.displayName} 写文件策略`}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="allow">自动允许</SelectItem>
-                    <SelectItem value="ask">执行前询问</SelectItem>
-                    <SelectItem value="deny">禁止写入</SelectItem>
-                  </SelectContent>
-                </Select>
+                  options={[
+                    { value: "allow", label: "自动允许" },
+                    { value: "ask", label: "执行前询问" },
+                    { value: "deny", label: "禁止写入" },
+                  ]}
+                />
               }
             />
           </>

@@ -95,8 +95,9 @@ fn table_category(name: &str) -> &'static str {
         | "bot_doc_snapshots"
         | "bot_harvest_packets"
         | "freedom_inbox"
-        | "schedules" => "agent",
-        "agent_usage_records" | "agent_usage_cursors" => "usage",
+        | "schedules"
+        | "agent_usage_records"
+        | "agent_usage_cursors" => "agent",
         "notepad_projects" | "notepad_items" | "ui_state_kv" => "workbench",
         "host_devices" | "app_cache_meta" => "system",
         _ => "other",

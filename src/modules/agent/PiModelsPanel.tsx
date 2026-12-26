@@ -587,7 +587,7 @@ export function PiModelsPanel({
       )}
       {!provider && (
         <SettingNote>
-          暂无服务商，点击右上角「添加服务商」创建配置。
+          暂无服务商，点击右上角「添加服务商」创建配置
         </SettingNote>
       )}
       {message && <SettingNote role="status">{message}</SettingNote>}

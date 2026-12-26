@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SettingSegmentedControl } from "@/shared/ui-primitives";
 import BotIcon from "@hugeicons/core-free-icons/BotIcon";
 import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon";
 import Globe02Icon from "@hugeicons/core-free-icons/Globe02Icon";
@@ -88,24 +89,12 @@ export function AgentSettingsTabs<T extends string>({ title, tabs, value, onSele
   onSelect: (id: T) => void;
 }) {
   return (
-    <div
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border/75 bg-muted/40 p-0.5"
+    <SettingSegmentedControl
       role="tablist"
-      aria-label={title}
-    >
-      {tabs.map(([id, label]) => (
-        <Button
-          key={id}
-          role="tab"
-          aria-selected={value === id}
-          size="xs"
-          variant={value === id ? "secondary" : "ghost"}
-          className={cn("px-2.5 text-xs", value === id ? "font-medium shadow-xs" : "text-muted-foreground")}
-          onClick={() => onSelect(id)}
-        >
-          {label}
-        </Button>
-      ))}
-    </div>
+      ariaLabel={title}
+      value={value}
+      onChange={onSelect}
+      options={tabs.map(([id, label]) => ({ value: id, label }))}
+    />
   );
 }

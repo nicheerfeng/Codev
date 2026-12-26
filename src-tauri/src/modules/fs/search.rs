@@ -133,7 +133,7 @@ fn search_walk(roots: Vec<String>, query: String, limit: Option<usize>, workspac
         });
     }
     let cap = if progress.is_some() { usize::MAX } else { limit.unwrap_or(200).min(200_001) };
-    let show_hidden = show_hidden.unwrap_or(false);
+    let show_hidden = show_hidden.unwrap_or(true);
     let workspace = WorkspaceEnv::from_option(workspace);
     let root_inputs: Vec<String> = roots
         .into_iter()

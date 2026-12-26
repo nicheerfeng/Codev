@@ -21,8 +21,8 @@ describe("release channel labels", () => {
   });
 
   it("describes whether GitHub is newer than the installed build", () => {
-    expect(updateReleaseStatus("1.0.0", "1.0.0")).toBe("已是最新版本 1.0.0");
-    expect(updateReleaseStatus("1.0.0", "1.1.0")).toBe("有更新：1.0.0 → 1.1.0");
+    expect(updateReleaseStatus("1.0.0", "1.0.0")).toBe("最新版本");
+    expect(updateReleaseStatus("1.0.0", "1.1.0")).toBe("可更新 v1.1.0");
   });
 
   it("keeps release notes readable without HTML comments", () => {

@@ -373,7 +373,7 @@ export function AgentSettings({
       <DialogContent draggable className="agent-settings-dialog sm:max-w-5xl">
         <DialogTitle className="sr-only">Agent 设置</DialogTitle>
         <DialogDescription className="sr-only">
-          配置代理与无限进化能力。
+          配置代理与无限进化能力
         </DialogDescription>
         <div className="agent-settings-layout">
           <AgentSettingsNavigation
@@ -615,7 +615,7 @@ export function AgentSettings({
                       <SettingRow
                         htmlFor="agent-badge-switch"
                         title="任务栏待读角标"
-                        description="图标与标签页显示未读任务数"
+                        info="图标与标签页显示未读数"
                         control={
                           <Switch
                             id="agent-badge-switch"
@@ -629,7 +629,7 @@ export function AgentSettings({
                       <SettingRow
                         htmlFor="agent-sound-switch"
                         title="完成与确认提示音"
-                        description="后台结束、失败或等待确认时播放提示音"
+                        info="后台结束、失败或等待确认时播放"
                         control={
                           <>
                             <Button
@@ -655,7 +655,7 @@ export function AgentSettings({
                       <SettingRow
                         htmlFor="agent-notify-switch"
                         title="桌面通知"
-                        description="窗口未聚焦时推送系统通知"
+                        info="窗口未聚焦时推送"
                         control={
                           <Switch
                             id="agent-notify-switch"
@@ -677,7 +677,6 @@ export function AgentSettings({
                       <SettingRow
                         htmlFor="agent-project-color-sync-switch"
                         title="同步左侧工作区颜色"
-                        description="同名项目复用左侧文件夹配色"
                         control={
                           <Switch
                             id="agent-project-color-sync-switch"

@@ -431,7 +431,7 @@ export function HarnessModelsPanel({
               </div>
             ) : (
               <p className="py-1 text-[11px] text-muted-foreground">
-                {codex ? "获取模型列表后点击添加，或直接输入模型 ID。" : "上游目录可能不完整，可直接输入模型 ID，无需获取列表。"}
+                {codex ? "获取模型列表后点击添加，或直接输入模型 ID" : "上游目录可能不完整，可直接输入模型 ID，无需获取列表"}
               </p>
             )}
 
@@ -504,8 +504,8 @@ export function HarnessModelsPanel({
         count={data ? resources.length : undefined}
         description={
           codex
-            ? "在此切换 Codex 激活的 API 供应商；未保存修改需点击“保存资源”后应用到线程。"
-            : "Antigravity 仅支持通过第三方中转资源接入，不接入个人 Google 账号或桌面端数据，独立保存在 ~/.gemini/antigravity-cli。"
+            ? "在此切换 Codex 激活的 API 供应商；未保存修改需点击“保存资源”后应用到线程"
+            : "Antigravity 仅支持通过第三方中转资源接入，不接入个人 Google 账号或桌面端数据，独立保存在 ~/.gemini/antigravity-cli"
         }
         actions={
           <>
@@ -564,7 +564,7 @@ export function HarnessModelsPanel({
       {data && !codex && resources.length === 0 && draft?.resource.id !== NEW && (
         <SettingNote role="status">
           <div className="flex items-center justify-between gap-3">
-            <span>已禁用个人 Google 账号登录，请添加至少一个第三方中转资源后再使用 Antigravity。</span>
+            <span>已禁用个人 Google 账号登录，请添加至少一个第三方中转资源后再使用 Antigravity</span>
             <Button size="xs" variant="outline" disabled={busy} onClick={addResource}>
               <HugeiconsIcon icon={PlusSignIcon} size={12} />
               添加资源

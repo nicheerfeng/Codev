@@ -91,7 +91,7 @@ export class TauriLocalTransport implements CodevTransport {
 
   async browseHostDir(
     path?: string,
-    showHidden = false,
+    showHidden = true,
   ): Promise<{ path: string; entries: HostDirEntry[] }> {
     return agentClient.request<{ path: string; entries: HostDirEntry[] }>(
       HOST_OPS.fsBrowseDir,
@@ -99,7 +99,7 @@ export class TauriLocalTransport implements CodevTransport {
     );
   }
 
-  async readDir(path: string, showHidden = false): Promise<HostDirEntry[]> {
+  async readDir(path: string, showHidden = true): Promise<HostDirEntry[]> {
     const entries = await fsReadDir<RawFsDirEntry[]>({ path, showHidden });
     return entries.map((e) => ({
       name: e.name,

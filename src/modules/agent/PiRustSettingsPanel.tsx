@@ -292,7 +292,7 @@ export function PiRustSettingsPanel() {
         {ready && (
           <SettingRow
             title="快捷新建按钮"
-            description="悬停项目或聊天栏时显示"
+            info="悬停项目或聊天栏时显示"
             htmlFor="pi-rust-quick-create"
             control={
               <Switch
@@ -316,7 +316,7 @@ export function PiRustSettingsPanel() {
         <SettingCard>
           <SettingRow
             title="信任当前项目"
-            description={`${project.title} · 允许加载项目内 .agents/skills、.pi/skills、.pi/mcp.json 与扩展（下次会话生效）`}
+            info={`${project.title} · 允许加载项目内 .agents/skills、.pi/skills、.pi/mcp.json 与扩展（下次会话生效）`}
             htmlFor="pi-rust-trust-project"
             control={
               <Switch
@@ -347,7 +347,7 @@ export function PiRustSettingsPanel() {
         </SettingNote>
       )}
       {needsInstall && !status.installEnabled && (
-        <SettingNote>安装入口在独立审核窗口开放。</SettingNote>
+        <SettingNote>安装入口在独立审核窗口开放</SettingNote>
       )}
       <Dialog open={uninstallConfirm} onOpenChange={setUninstallConfirm}>
         <DialogContent draggable>
@@ -355,7 +355,7 @@ export function PiRustSettingsPanel() {
             卸载 Pi Rust
           </DialogTitle>
           <DialogDescription>
-            程序移入回收站，独立模型同步配置与会话记录保留，不影响原版 Pi。
+            程序移入回收站，独立模型同步配置与会话记录保留，不影响原版 Pi
           </DialogDescription>
           <div className="flex justify-end gap-2">
             <Button

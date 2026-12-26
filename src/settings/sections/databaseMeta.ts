@@ -1,23 +1,28 @@
 import type { DbColumnInfo, DbTableSummary } from "@/shared/ipc";
 
 export const CATEGORY_ORDER = [
-  { id: "agent", label: "Agent 与协作" },
-  { id: "usage", label: "用量统计" },
   { id: "workbench", label: "工作台与记事本" },
+  { id: "agent", label: "Agent 与协作" },
   { id: "system", label: "系统与设备" },
   { id: "other", label: "其他" },
 ] as const;
 
 export const TABLE_LABELS: Record<string, string> = {
+  agent_actors: "Agent 角色",
   agent_messages: "Agent 邮箱",
+  bot_blackboard: "共享白板",
+  bot_doc_snapshots: "文档快照",
+  bot_harvest_packets: "管家汇总包",
+  freedom_inbox: "决策收件箱",
   host_sessions: "Agent 会话",
   host_workspaces: "Agent 工作区",
+  schedules: "定时任务",
   host_preferences: "宿主偏好",
   agent_usage_records: "用量流水（近60天）",
   agent_usage_cursors: "用量扫描游标",
   notepad_projects: "记事本分组",
   notepad_items: "记事本条目",
-  ui_state_kv: "界面状态 KV",
+  ui_state_kv: "界面状态",
   app_cache_meta: "迁移缓存标记",
   host_devices: "配对设备",
 };

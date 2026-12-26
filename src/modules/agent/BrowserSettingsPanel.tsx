@@ -12,7 +12,7 @@ export function BrowserSettingsPanel() {
         <SettingRow
           htmlFor="agent-browser-switch"
           title="启用浏览器协作"
-          description="显示浏览器协作入口，开启不自动授权"
+          info="显示浏览器协作入口，开启不自动授权"
           control={
             <Switch
               id="agent-browser-switch"

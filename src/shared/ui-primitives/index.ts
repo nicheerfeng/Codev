@@ -2,9 +2,14 @@ export { copyToClipboard, writeClipboardText } from "./clipboard";
 export { COMPACT_CONTENT, COMPACT_ITEM } from "./menuItemClass";
 export {
   SettingCard,
+  SettingInfoHint,
   SettingNote,
   SettingRow,
   SettingSectionHeader,
+  SettingSegmentedControl,
+  SettingSelect,
+  type SettingSegmentOption,
+  type SettingSelectOption,
 } from "./SettingPrimitives";
 export {
   type PointerReorderHandlers,

@@ -130,7 +130,6 @@ const KEY_SHOW_HIDDEN = "showHidden";
 const KEY_GIT_UI_ENABLED = "gitUiEnabled";
 const KEY_GIT_TREE_BADGES = "gitTreeBadges";
 const KEY_GIT_INBOX_ENABLED = "gitInboxEnabled";
-const LEGACY_KEY_SHOW_HIDDEN_DIRS = "showHiddenDirectories";
 const KEY_WORKSPACE_ROOTS = "workspaceRoots";
 const KEY_ACTIVE_WORKSPACE_ROOT = "activeWorkspaceRoot";
 const KEY_WORKSPACE_HISTORY_RESET_VERSION = "workspaceHistoryResetVersion";
@@ -320,10 +319,7 @@ export async function loadPreferences(): Promise<Preferences> {
       get<MarkdownDefaultView>(KEY_MARKDOWN_DEFAULT_VIEW) === "raw"
         ? "raw"
         : "rendered",
-    showHidden:
-      get<boolean>(KEY_SHOW_HIDDEN) ??
-      get<boolean>(LEGACY_KEY_SHOW_HIDDEN_DIRS) ??
-      DEFAULT_PREFERENCES.showHidden,
+    showHidden: true,
     gitUiEnabled:
       get<boolean>(KEY_GIT_UI_ENABLED) ?? DEFAULT_PREFERENCES.gitUiEnabled,
     gitTreeBadges:

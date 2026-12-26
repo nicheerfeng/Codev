@@ -52,7 +52,7 @@ export function OrchestrationSettingsPanel() {
         <SettingRow
           htmlFor="agent-orchestration-switch"
           title={t("Enable subagent orchestration")}
-          description={t(
+          info={t(
             "Allow spawning subagents via codev agent (off by default, zero prompt tokens)",
           )}
           control={
@@ -104,7 +104,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-max-per-parent"
                 title={t("Max subagents per session")}
-                description={t(
+                info={t(
                   "Active direct children cap (archived/adopted excluded)",
                 )}
                 control={
@@ -127,7 +127,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-max-depth"
                 title={t("Max recursion depth")}
-                description={t(
+                info={t(
                   "Includes root session (1–5), default 2 for single subagent layer",
                 )}
                 control={
@@ -150,7 +150,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-idle-ttl"
                 title={t("Idle process reclaim (seconds)")}
-                description={t(
+                info={t(
                   "Reclaim idle processes only; history stays intact",
                 )}
                 control={
@@ -177,8 +177,8 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-subagent-browser"
                 title={t("Allow subagent browser control")}
-                description={t(
-                  "Shared built-in browser, off by default to avoid conflicts",
+                info={t(
+                  "Allow subagents to share the built-in browser",
                 )}
                 control={
                   <Switch
@@ -193,7 +193,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-cross-ws-mail"
                 title={t("Allow cross-workspace mailbox")}
-                description={t(
+                info={t(
                   "Send/ask agent mail across workspaces (off by default)",
                 )}
                 control={
@@ -215,7 +215,7 @@ export function OrchestrationSettingsPanel() {
         <SettingRow
           htmlFor="agent-workspace-session-read-switch"
           title={t("Allow reading workspace threads")}
-          description={t(
+          info={t(
             "Search and read same-workspace history (including archived)",
           )}
           control={
@@ -231,7 +231,7 @@ export function OrchestrationSettingsPanel() {
         <SettingRow
           htmlFor="agent-workspace-session-manage-switch"
           title={t("Allow organizing workspace threads")}
-          description={t(
+          info={t(
             "Rename, archive, pin, attach, or detach; delete only soft-archives",
           )}
           control={

@@ -69,7 +69,7 @@ export function RemoteFilesWorkspace({
   useEffect(() => {
     setSelectedDirectory(activeRoot);
   }, [activeRoot]);
-  const [showHidden, setShowHidden] = useState(false);
+  const [showHidden, setShowHidden] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
   const [reveal, setReveal] = useState<{ path: string }>();
   const organization = useWorkspaceOrganization();

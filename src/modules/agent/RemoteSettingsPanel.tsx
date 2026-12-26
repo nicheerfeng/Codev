@@ -6,13 +6,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
@@ -30,6 +23,7 @@ import {
   SettingNote,
   SettingRow,
   SettingSectionHeader,
+  SettingSelect,
 } from "@/shared/ui-primitives";
 import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
@@ -163,7 +157,7 @@ export function RemoteSettingsPanel({
     <section className="space-y-4">
       <SettingSectionHeader
         title="远程连接"
-        description="受信任设备可访问本机全部终端；有写权限者可执行命令"
+        info="受信任设备可访问本机全部终端；有写权限者可执行命令"
         actions={
           <div className="flex items-center gap-1.5">
             {remote.enabled && (
@@ -210,7 +204,7 @@ export function RemoteSettingsPanel({
           {issuedToken ? (
             <div className="space-y-3 pt-1">
               <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
-                令牌仅显示一次，请立即复制并在目标设备的「使用访问令牌直连」中粘贴。
+                令牌仅显示一次，请立即复制并在目标设备的「使用访问令牌直连」中粘贴
               </div>
               <div className="space-y-1.5">
                 <span className="text-[11px] text-muted-foreground">
@@ -308,7 +302,7 @@ export function RemoteSettingsPanel({
               </span>
             </span>
           }
-          description="退出应用时自动停止"
+          info="退出应用时自动停止"
           control={
             <div className="flex items-center gap-2">
               <Button
@@ -428,7 +422,6 @@ export function RemoteSettingsPanel({
         <SettingRow
           htmlFor="agent-remote-ts-sso"
           title="同 Tailscale 账号免配对直连"
-          description="免扫码直连"
           control={
             <Switch
               id="agent-remote-ts-sso"
@@ -474,38 +467,26 @@ export function RemoteSettingsPanel({
               <SettingRow
                 title="监听范围"
                 control={
-                  <Select
+                  <SettingSelect
                     value={bindMode}
+                    width="wide"
+                    ariaLabel="远程服务监听范围"
                     onValueChange={(value) => {
                       if (value === "tailscale" || value === "all") {
                         void onSaveConfig({ bindMode: value });
                       }
                     }}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      className="w-52"
-                      aria-label="远程服务监听范围"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="tailscale">
-                        仅 Tailscale 与本机（推荐）
-                      </SelectItem>
-                      <SelectItem value="all">
-                        所有网络接口 (0.0.0.0)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
+                    options={[
+                      { value: "tailscale", label: "仅 Tailscale 与本机（推荐）" },
+                      { value: "all", label: "所有网络接口 (0.0.0.0)" },
+                    ]}
+                  />
                 }
               />
               <SettingRow
                 htmlFor="agent-remote-port"
                 title="监听端口"
-                description={
-                  remote.enabled ? "关闭服务后可修改" : undefined
-                }
+                info={remote.enabled ? "关闭服务后可修改" : undefined}
                 control={
                   <Input
                     id="agent-remote-port"
@@ -539,7 +520,7 @@ export function RemoteSettingsPanel({
       {remote.enabled && bindMode === "all" && !tsIp && (
         <SettingNote tone="warning">
           当前监听所有网络接口 (0.0.0.0) 且未检测到
-          Tailscale，请勿将本机端口直接暴露在公网。
+          Tailscale，请勿将本机端口直接暴露在公网
         </SettingNote>
       )}
 
@@ -599,7 +580,7 @@ export function RemoteSettingsPanel({
               </div>
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 在目标设备输入 6 位验证码或直接扫码连接，有效期至{" "}
-                {new Date(pair.expiresAt * 1000).toLocaleTimeString()}。
+                {new Date(pair.expiresAt * 1000).toLocaleTimeString()}
               </p>
               <label
                 htmlFor="agent-pair-address"
@@ -706,7 +687,7 @@ export function RemoteSettingsPanel({
             })}
           </SettingCard>
         ) : (
-          <SettingNote>暂无已配对设备。</SettingNote>
+          <SettingNote>暂无已配对设备</SettingNote>
         )}
       </div>
     </section>

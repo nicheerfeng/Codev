@@ -50,7 +50,7 @@ export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kin
         }
       />
       {isManagedReadonly && (
-        <SettingNote>{kind === "models" ? "只读 · 显示最近同步的模型，请在 Pi 模型页编辑。" : "只读 · 列出发现的资源，是否加载取决于运行时和项目信任设置。"}</SettingNote>
+        <SettingNote>{kind === "models" ? "只读 · 显示最近同步的模型，请在 Pi 模型页编辑" : "只读 · 列出发现的资源，是否加载取决于运行时和项目信任设置"}</SettingNote>
       )}
       {error && (
         <SettingNote tone="destructive" role="alert">

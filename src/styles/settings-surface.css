@@ -22,23 +22,6 @@
   height: 16px !important;
 }
 
-/* 全局开关统一采用低饱和莫兰迪雾蓝 + 清晰描边层次，兼顾注意力优先与状态辨识度 */
-[data-slot="switch"][data-state="unchecked"] {
-  background-color: color-mix(in srgb, var(--foreground) 9%, var(--background)) !important;
-  border-color: color-mix(in srgb, var(--foreground) 18%, transparent) !important;
-}
-[data-slot="switch"][data-state="unchecked"] [data-slot="switch-thumb"] {
-  background-color: color-mix(in srgb, var(--foreground) 48%, var(--background)) !important;
-  box-shadow: none !important;
-}
-[data-slot="switch"][data-state="checked"] {
-  background-color: color-mix(in srgb, #5b7a9d 58%, var(--background)) !important;
-  border-color: color-mix(in srgb, #7fa1c3 72%, transparent) !important;
-}
-[data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
-  background-color: #f4f7fb !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
-}
 
 /* 全局设置界面（主设置窗口 + Agent 设置弹窗）统一采用注意力优先的克制风格 */
 :is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-variant="default"] {
