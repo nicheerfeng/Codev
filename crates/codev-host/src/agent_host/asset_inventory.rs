@@ -48,6 +48,7 @@ pub(super) fn antigravity_skills(cwd: Option<&str>) -> Result<Value, String> {
     let gemini = configured_home("GEMINI_HOME", home.join(".gemini"), &home);
     collect_skills(&gemini.join("config/skills"), "Antigravity 全局", &mut items);
     collect_skills(&gemini.join("antigravity-cli/skills"), "Antigravity CLI", &mut items);
+    collect_skills(&home.join(".agents/skills"), "共享", &mut items);
     if let Some(cwd) = cwd {
         collect_skills(&Path::new(cwd).join(".gemini/skills"), "项目", &mut items);
         collect_skills(&Path::new(cwd).join(".agents/skills"), "项目共享", &mut items);

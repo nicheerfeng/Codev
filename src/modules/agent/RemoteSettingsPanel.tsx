@@ -20,6 +20,7 @@ import {
 import {
   copyToClipboard,
   SettingCard,
+  SettingInlineDisclosure,
   SettingNote,
   SettingRow,
   SettingSectionHeader,
@@ -105,7 +106,6 @@ export function RemoteSettingsPanel({
     payload?: Record<string, unknown>,
   ) => Promise<unknown>;
 }) {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   const [tokenDeviceName, setTokenDeviceName] = useState("新设备");
   const [issuedToken, setIssuedToken] = useState<CreatedDeviceToken | null>(
@@ -433,88 +433,75 @@ export function RemoteSettingsPanel({
           }
         />
 
-        <SettingRow
+        <SettingInlineDisclosure
           title="高级选项"
-          description={`${bindMode === "all" ? "所有网卡" : "仅 Tailscale 与本机"} · 端口 ${displayPort}${autoStart ? " · 启动时自启" : ""}`}
-          control={
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs text-muted-foreground"
-              aria-expanded={advancedOpen}
-              onClick={() => setAdvancedOpen((prev) => !prev)}
-            >
-              {advancedOpen ? "收起" : "展开"}
-            </Button>
-          }
+          summary={`${bindMode === "all" ? "所有网卡" : "仅 Tailscale 与本机"} · 端口 ${displayPort}${autoStart ? " · 启动时自启" : ""}`}
         >
-          {advancedOpen && (
-            <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/50">
-              <SettingRow
-                htmlFor="agent-remote-autostart"
-                title="启动时自动开启"
-                control={
-                  <Switch
-                    id="agent-remote-autostart"
-                    checked={autoStart}
-                    onCheckedChange={(checked) =>
-                      void onSaveConfig({ autoStart: checked })
-                    }
-                  />
+          <SettingRow
+            indented
+            htmlFor="agent-remote-autostart"
+            title="启动时自动开启"
+            control={
+              <Switch
+                id="agent-remote-autostart"
+                checked={autoStart}
+                onCheckedChange={(checked) =>
+                  void onSaveConfig({ autoStart: checked })
                 }
               />
-              <SettingRow
-                title="监听范围"
-                control={
-                  <SettingSelect
-                    value={bindMode}
-                    width="wide"
-                    ariaLabel="远程服务监听范围"
-                    onValueChange={(value) => {
-                      if (value === "tailscale" || value === "all") {
-                        void onSaveConfig({ bindMode: value });
-                      }
-                    }}
-                    options={[
-                      { value: "tailscale", label: "仅 Tailscale 与本机（推荐）" },
-                      { value: "all", label: "所有网络接口 (0.0.0.0)" },
-                    ]}
-                  />
-                }
+            }
+          />
+          <SettingRow
+            indented
+            title="监听范围"
+            control={
+              <SettingSelect
+                value={bindMode}
+                width="wide"
+                ariaLabel="远程服务监听范围"
+                onValueChange={(value) => {
+                  if (value === "tailscale" || value === "all") {
+                    void onSaveConfig({ bindMode: value });
+                  }
+                }}
+                options={[
+                  { value: "tailscale", label: "仅 Tailscale 与本机（推荐）" },
+                  { value: "all", label: "所有网络接口 (0.0.0.0)" },
+                ]}
               />
-              <SettingRow
-                htmlFor="agent-remote-port"
-                title="监听端口"
-                info={remote.enabled ? "关闭服务后可修改" : undefined}
-                control={
-                  <Input
-                    id="agent-remote-port"
-                    type="number"
-                    min={1}
-                    max={65535}
-                    disabled={remote.enabled}
-                    value={port}
-                    onChange={(e) => onPortChange(e.target.value)}
-                    onBlur={() => {
-                      const parsed = Number(port);
-                      if (
-                        !remote.enabled &&
-                        Number.isInteger(parsed) &&
-                        parsed >= 1 &&
-                        parsed <= 65535 &&
-                        parsed !== remote.configuredPort
-                      ) {
-                        void onSaveConfig({ port: parsed });
-                      }
-                    }}
-                    className="h-8 w-24"
-                  />
-                }
+            }
+          />
+          <SettingRow
+            indented
+            htmlFor="agent-remote-port"
+            title="监听端口"
+            info={remote.enabled ? "关闭服务后可修改" : undefined}
+            control={
+              <Input
+                id="agent-remote-port"
+                type="number"
+                min={1}
+                max={65535}
+                disabled={remote.enabled}
+                value={port}
+                onChange={(e) => onPortChange(e.target.value)}
+                onBlur={() => {
+                  const parsed = Number(port);
+                  if (
+                    !remote.enabled &&
+                    Number.isInteger(parsed) &&
+                    parsed >= 1 &&
+                    parsed <= 65535 &&
+                    parsed !== remote.configuredPort
+                  ) {
+                    void onSaveConfig({ port: parsed });
+                  }
+                }}
+                className="h-8 w-24"
               />
-            </div>
-          )}
-        </SettingRow>
+            }
+          />
+        </SettingInlineDisclosure>
       </SettingCard>
 
       {remote.enabled && bindMode === "all" && !tsIp && (

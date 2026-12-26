@@ -1,20 +1,19 @@
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
 import {
   SettingCard,
+  SettingInlineDisclosure,
   SettingRow,
   SettingSectionHeader,
 } from "@/shared/ui-primitives";
 import { HOST_OPS } from "@/shared/host-rpc";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { OrchestrationGuide } from "./OrchestrationGuide";
 import { useAgentStore } from "./store";
 
 export function OrchestrationSettingsPanel() {
   const t = useT();
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const settings = useAgentStore((s) => s.orchestrationSettings);
   const setSettings = useAgentStore((s) => s.setOrchestrationSettings);
   const report = useAgentStore((s) => s.report);
@@ -63,56 +62,46 @@ export function OrchestrationSettingsPanel() {
             />
           }
         />
-        <SettingRow
+        <SettingInlineDisclosure
           title={t("Advanced options")}
-          description={`${t("Concurrency")} ${settings.maxConcurrent} · ${t("Per session")} ${settings.maxPerParent} · ${t("Depth")} ${settings.maxDepth} · ${t("Reclaim")} ${settings.idleTtlSecs}s`}
-          control={
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs text-muted-foreground"
-              aria-expanded={advancedOpen}
-              onClick={() => setAdvancedOpen((prev) => !prev)}
-            >
-              {advancedOpen ? t("Collapse") : t("Expand")}
-            </Button>
-          }
+          summary={`${t("Concurrency")} ${settings.maxConcurrent} · ${t("Per session")} ${settings.maxPerParent} · ${t("Depth")} ${settings.maxDepth} · ${t("Reclaim")} ${settings.idleTtlSecs}s`}
+          expandLabel={t("Expand")}
+          collapseLabel={t("Collapse")}
         >
-          {advancedOpen && (
-            <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/50">
-              <SettingRow
-                htmlFor="agent-orchestration-max-concurrent"
-                title={t("Max concurrent subagents")}
-                control={
-                  <Input
-                    id="agent-orchestration-max-concurrent"
-                    type="number"
-                    min={1}
-                    max={16}
-                    className="h-8 w-24 text-right text-xs"
-                    value={settings.maxConcurrent}
-                    onChange={(e) => {
-                      const value = Number.parseInt(e.target.value, 10);
-                      if (Number.isFinite(value) && value >= 1 && value <= 16) {
-                        update({ maxConcurrent: value });
-                      }
-                    }}
-                  />
-                }
+          <SettingRow
+            indented
+            htmlFor="agent-orchestration-max-concurrent"
+            title={t("Max concurrent subagents")}
+            control={
+              <Input
+                id="agent-orchestration-max-concurrent"
+                type="number"
+                min={1}
+                max={16}
+                className="h-8 w-24 text-right text-xs"
+                value={settings.maxConcurrent}
+                onChange={(e) => {
+                  const value = Number.parseInt(e.target.value, 10);
+                  if (Number.isFinite(value) && value >= 1 && value <= 16) {
+                    update({ maxConcurrent: value });
+                  }
+                }}
               />
-              <SettingRow
-                htmlFor="agent-orchestration-max-per-parent"
-                title={t("Max subagents per session")}
-                info={t(
-                  "Active direct children cap (archived/adopted excluded)",
-                )}
-                control={
-                  <Input
-                    id="agent-orchestration-max-per-parent"
-                    type="number"
-                    min={1}
-                    max={64}
+            }
+          />
+          <SettingRow
+            indented
+            htmlFor="agent-orchestration-max-per-parent"
+            title={t("Max subagents per session")}
+            info={t(
+              "Active direct children cap (archived/adopted excluded)",
+            )}
+            control={
+              <Input
+                id="agent-orchestration-max-per-parent"
+                type="number"
+                min={1}
+                max={64}
                     className="h-8 w-24 text-right text-xs"
                     value={settings.maxPerParent}
                     onChange={(e) => {
@@ -124,8 +113,9 @@ export function OrchestrationSettingsPanel() {
                   />
                 }
               />
-              <SettingRow
-                htmlFor="agent-orchestration-max-depth"
+          <SettingRow
+            indented
+            htmlFor="agent-orchestration-max-depth"
                 title={t("Max recursion depth")}
                 info={t(
                   "Includes root session (1–5), default 2 for single subagent layer",
@@ -147,8 +137,9 @@ export function OrchestrationSettingsPanel() {
                   />
                 }
               />
-              <SettingRow
-                htmlFor="agent-orchestration-idle-ttl"
+          <SettingRow
+            indented
+            htmlFor="agent-orchestration-idle-ttl"
                 title={t("Idle process reclaim (seconds)")}
                 info={t(
                   "Reclaim idle processes only; history stays intact",
@@ -174,8 +165,9 @@ export function OrchestrationSettingsPanel() {
                   />
                 }
               />
-              <SettingRow
-                htmlFor="agent-orchestration-subagent-browser"
+          <SettingRow
+            indented
+            htmlFor="agent-orchestration-subagent-browser"
                 title={t("Allow subagent browser control")}
                 info={t(
                   "Allow subagents to share the built-in browser",
@@ -190,25 +182,24 @@ export function OrchestrationSettingsPanel() {
                   />
                 }
               />
-              <SettingRow
-                htmlFor="agent-orchestration-cross-ws-mail"
-                title={t("Allow cross-workspace mailbox")}
-                info={t(
-                  "Send/ask agent mail across workspaces (off by default)",
-                )}
-                control={
-                  <Switch
-                    id="agent-orchestration-cross-ws-mail"
-                    checked={settings.allowCrossWorkspaceMail}
-                    onCheckedChange={(allowCrossWorkspaceMail) =>
-                      update({ allowCrossWorkspaceMail })
-                    }
-                  />
+          <SettingRow
+            indented
+            htmlFor="agent-orchestration-cross-ws-mail"
+            title={t("Allow cross-workspace mailbox")}
+            info={t(
+              "Send/ask agent mail across workspaces (off by default)",
+            )}
+            control={
+              <Switch
+                id="agent-orchestration-cross-ws-mail"
+                checked={settings.allowCrossWorkspaceMail}
+                onCheckedChange={(allowCrossWorkspaceMail) =>
+                  update({ allowCrossWorkspaceMail })
                 }
               />
-            </div>
-          )}
-        </SettingRow>
+            }
+          />
+        </SettingInlineDisclosure>
       </SettingCard>
       <SettingSectionHeader title={t("Workspace session access")} />
       <SettingCard>

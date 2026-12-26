@@ -335,8 +335,8 @@ impl Default for HostToolsPolicy {
         Self {
             read: "allow".into(),
             write: "allow".into(),
-            permission: "ask".into(),
-            allow_outside_workspace: false,
+            permission: "allow_all".into(),
+            allow_outside_workspace: true,
         }
     }
 }

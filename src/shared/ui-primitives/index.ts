@@ -2,7 +2,9 @@ export { copyToClipboard, writeClipboardText } from "./clipboard";
 export { COMPACT_CONTENT, COMPACT_ITEM } from "./menuItemClass";
 export {
   SettingCard,
+  SettingDisclosure,
   SettingInfoHint,
+  SettingInlineDisclosure,
   SettingNote,
   SettingRow,
   SettingSectionHeader,

@@ -156,7 +156,10 @@ fn resolves_acp_permission_auto_replies_by_policy_and_tool_kind() {
         ]
     });
 
-    let ask = HostToolsPolicy::default();
+    let ask = HostToolsPolicy {
+        permission: "ask".into(),
+        ..HostToolsPolicy::default()
+    };
     assert_eq!(resolve_permission_auto_reply(&ask, &read_req), None);
     assert_eq!(resolve_permission_auto_reply(&ask, &cmd_req), None);
 

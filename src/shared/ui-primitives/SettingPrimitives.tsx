@@ -11,6 +11,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -424,5 +426,160 @@ export function SettingSelect<T extends string = string>({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+const INSET_DIVIDERS =
+  "[&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:top-0 [&>*+*]:before:right-3.5 [&>*+*]:before:left-3.5 [&>*+*]:before:h-px [&>*+*]:before:bg-border/35 [&>*+*]:before:content-['']";
+
+/**
+ * 独立折叠卡片（手风琴）：与 `SettingCard` 共用同一外框材质，展开后子项直接平铺在卡内，不再套内层卡片。
+ * - `variant="rows"`（默认）：直接放置 `SettingRow` 或平铺分区块，自动带内缩细分隔线。
+ * - `variant="content"`：放置自定义内容区（如提示词列表），仅保留顶部分隔线与内边距。
+ */
+export function SettingDisclosure({
+  title,
+  info,
+  summary,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  variant = "rows",
+  className,
+  bodyClassName,
+  children,
+}: {
+  title: ReactNode;
+  info?: ReactNode;
+  summary?: ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  variant?: "rows" | "content";
+  className?: string;
+  bodyClassName?: string;
+  children: ReactNode;
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const toggle = () => {
+    const next = !open;
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
+  return (
+    <div
+      data-frost="setting"
+      className={cn(
+        "overflow-hidden rounded-xl border border-border/45 bg-card/45",
+        className,
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="flex min-h-[42px] w-full items-center gap-2 px-3.5 py-2 text-left text-[12.5px] transition-colors hover:bg-accent/30"
+      >
+        <HugeiconsIcon
+          icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+          size={13}
+          className="shrink-0 text-muted-foreground"
+        />
+        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+          <span className="truncate">{title}</span>
+          {info ? <SettingInfoHint content={info} /> : null}
+        </span>
+        {summary !== undefined && summary !== null && summary !== "" ? (
+          <span className="ml-auto shrink-0 truncate pl-3 text-[11px] text-muted-foreground">
+            {summary}
+          </span>
+        ) : null}
+      </button>
+      {open && (
+        <div
+          className={cn(
+            "border-t border-border/35",
+            variant === "rows" ? INSET_DIVIDERS : "px-3.5 py-2.5",
+            bodyClassName,
+          )}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 卡片内嵌折叠行（用于 `SettingCard` 内部的“高级选项”）：展开后子行以缩进方式平铺，不再套内层圆角边框。
+ */
+export function SettingInlineDisclosure({
+  title,
+  summary,
+  expandLabel = "展开",
+  collapseLabel = "收起",
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  className,
+  children,
+}: {
+  title: ReactNode;
+  summary?: ReactNode;
+  expandLabel?: ReactNode;
+  collapseLabel?: ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const toggle = () => {
+    const next = !open;
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
+  return (
+    <div className={cn("flex flex-col", className)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="flex min-h-[42px] w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors hover:bg-accent/25"
+      >
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[12.5px] font-medium text-foreground">
+            {title}
+          </span>
+          {summary ? (
+            <span className="truncate text-[11px] text-muted-foreground">
+              {summary}
+            </span>
+          ) : null}
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+          <span>{open ? collapseLabel : expandLabel}</span>
+          <HugeiconsIcon
+            icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+            size={12}
+          />
+        </span>
+      </button>
+      {open && (
+        <div
+          className={cn(
+            "border-t border-border/30 bg-muted/15",
+            INSET_DIVIDERS,
+          )}
+        >
+          {children}
+        </div>
+      )}
+    </div>
   );
 }

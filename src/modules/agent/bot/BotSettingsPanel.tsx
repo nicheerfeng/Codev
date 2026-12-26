@@ -22,6 +22,7 @@ import {
 } from "@/shared/ipc";
 import {
   SettingCard,
+  SettingDisclosure,
   SettingRow,
   SettingSegmentedControl,
   writeClipboardText,
@@ -61,9 +62,6 @@ export function BotSettingsPanel() {
   const resetBotPrompts = useBotStore((s) => s.resetBotPrompts);
   const resetFloatPos = useBotStore((s) => s.resetFloatPos);
 
-  const [handoffOpen, setHandoffOpen] = useState(false);
-  const [tuningOpen, setTuningOpen] = useState(false);
-  const [promptsOpen, setPromptsOpen] = useState(false);
   const [openPromptKey, setOpenPromptKey] = useState<PromptKey | null>(null);
   const [previewMood, setPreviewMood] = useState<BotOrbMood>("idle");
 
@@ -387,329 +385,274 @@ export function BotSettingsPanel() {
         />
       </SettingCard>
 
-      {/* Collapsible section 1: auto handoff policy (collapsed by default) */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
-        <button
-          type="button"
-          aria-expanded={handoffOpen}
-          onClick={() => setHandoffOpen((v) => !v)}
-          className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:bg-accent/35"
-        >
-          <HugeiconsIcon
-            icon={handoffOpen ? ArrowDown01Icon : ArrowRight01Icon}
-            size={13}
-            className="text-muted-foreground"
-          />
-          <span className="font-medium text-foreground">上下文自动交接（Handoff）</span>
-          <span className="ml-auto text-[11px] text-muted-foreground">
-            {botConfig.autoHandoff
-              ? `已开启 · ${botConfig.handoffThresholdPercent}%`
-              : "已关闭"}
-          </span>
-        </button>
-        {handoffOpen && (
-          <div className="border-t border-border/60 p-3">
-            <SettingCard>
-              <SettingRow
-                htmlFor="bot-auto-handoff-switch"
-                title="达阈值自动交接新对话"
-                info="达到阈值后自动生成摘要并续接新对话"
-                control={
-                  <Switch
-                    id="bot-auto-handoff-switch"
-                    checked={botConfig.autoHandoff}
-                    onCheckedChange={(autoHandoff) => updateBotConfig({ autoHandoff })}
-                  />
+      {/* Collapsible section 1: auto handoff policy */}
+      <SettingDisclosure
+        title="上下文自动交接（Handoff）"
+        summary={
+          botConfig.autoHandoff
+            ? `已开启 · ${botConfig.handoffThresholdPercent}%`
+            : "已关闭"
+        }
+      >
+        <SettingRow
+          htmlFor="bot-auto-handoff-switch"
+          title="达阈值自动交接新对话"
+          info="达到阈值后自动生成摘要并续接新对话"
+          control={
+            <Switch
+              id="bot-auto-handoff-switch"
+              checked={botConfig.autoHandoff}
+              onCheckedChange={(autoHandoff) => updateBotConfig({ autoHandoff })}
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="bot-handoff-threshold"
+          title="自动交接触发阈值"
+          info="推荐 70%"
+          control={
+            <div className="flex items-center gap-2">
+              <input
+                id="bot-handoff-threshold"
+                type="range"
+                min={50}
+                max={95}
+                step={5}
+                disabled={!botConfig.autoHandoff}
+                value={botConfig.handoffThresholdPercent}
+                onChange={(e) =>
+                  updateBotConfig({
+                    handoffThresholdPercent: Number(e.target.value),
+                  })
                 }
+                className="w-28 accent-primary disabled:opacity-45"
               />
-              <SettingRow
-                htmlFor="bot-handoff-threshold"
-                title="自动交接触发阈值"
-                info="推荐 70%"
-                control={
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="bot-handoff-threshold"
-                      type="range"
-                      min={50}
-                      max={95}
-                      step={5}
-                      disabled={!botConfig.autoHandoff}
-                      value={botConfig.handoffThresholdPercent}
-                      onChange={(e) =>
-                        updateBotConfig({
-                          handoffThresholdPercent: Number(e.target.value),
-                        })
-                      }
-                      className="w-28 accent-primary disabled:opacity-45"
-                    />
-                    <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
-                      {botConfig.handoffThresholdPercent}%
-                    </span>
-                  </div>
-                }
-              />
-            </SettingCard>
-          </div>
-        )}
-      </div>
-
-      {/* Collapsible section 2: appearance fine-tuning (collapsed by default) */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
-        <button
-          type="button"
-          aria-expanded={tuningOpen}
-          onClick={() => setTuningOpen((v) => !v)}
-          className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:bg-accent/35"
-        >
-          <HugeiconsIcon
-            icon={tuningOpen ? ArrowDown01Icon : ArrowRight01Icon}
-            size={13}
-            className="text-muted-foreground"
-          />
-          <span className="font-medium text-foreground">外观微调</span>
-          <span className="ml-auto text-[11px] text-muted-foreground">
-            {activeEntrySize}px · 空闲 {Math.round(botConfig.idleOpacity * 100)}%
-          </span>
-        </button>
-        {tuningOpen && (
-          <div className="space-y-3 border-t border-border/60 p-3">
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-background/60 px-4 py-3">
-              <div className="flex min-w-16 items-center justify-center">
-                <BotOrb
-                  mode="preview"
-                  mood={previewMood}
-                  needsYouCount={previewMood === "alert" ? 1 : 0}
-                  botName={chiefName}
-                  orbSize={botConfig.orbSize}
-                  petSize={botConfig.petSize}
-                  idleOpacity={botConfig.idleOpacity}
-                  appearanceId={botConfig.appearanceId}
-                  spritePalette={botConfig.spritePalette}
-                  appearancePacks={appearancePacks}
-                  onOpen={() => {}}
-                />
-              </div>
-              <SettingSegmentedControl
-                value={previewMood}
-                onChange={setPreviewMood}
-                options={PREVIEW_MOODS.map(([mood, label]) => ({
-                  value: mood,
-                  label,
-                }))}
-              />
+              <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
+                {botConfig.handoffThresholdPercent}%
+              </span>
             </div>
+          }
+        />
+      </SettingDisclosure>
 
-            <SettingCard>
-              <SettingRow
-                htmlFor="bot-size-range"
-                title={isSpritePet ? "桌宠精灵尺寸" : "圆形按钮尺寸"}
-                control={
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="bot-size-range"
-                      type="range"
-                      min={isSpritePet ? 36 : 26}
-                      max={isSpritePet ? 64 : 44}
-                      step={1}
-                      value={isSpritePet ? botConfig.petSize : botConfig.orbSize}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        updateBotConfig(
-                          isSpritePet ? { petSize: val } : { orbSize: val },
-                        );
-                        if (isTauri()) {
-                          void setBotFloatOrbSize(
-                            isSpritePet
-                              ? val
-                              : activePack?.kind === "image"
-                                ? Math.max(32, val)
-                                : val,
-                          ).catch(() => {});
-                        }
-                      }}
-                      className="w-28 accent-primary"
-                    />
-                    <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
-                      {isSpritePet ? botConfig.petSize : botConfig.orbSize}px
-                    </span>
-                  </div>
-                }
-              />
-              <SettingRow
-                htmlFor="bot-idle-opacity"
-                title="空闲不透明度"
-                control={
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="bot-idle-opacity"
-                      type="range"
-                      min={35}
-                      max={100}
-                      step={1}
-                      value={Math.round(botConfig.idleOpacity * 100)}
-                      onChange={(e) =>
-                        updateBotConfig({
-                          idleOpacity: Number(e.target.value) / 100,
-                        })
-                      }
-                      className="w-28 accent-primary"
-                    />
-                    <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
-                      {Math.round(botConfig.idleOpacity * 100)}%
-                    </span>
-                  </div>
-                }
-              />
-              <SettingRow
-                htmlFor="bot-always-on-top-switch"
-                title="始终置顶"
-                control={
-                  <Switch
-                    id="bot-always-on-top-switch"
-                    checked={botConfig.alwaysOnTop}
-                    onCheckedChange={(alwaysOnTop) => {
-                      updateBotConfig({ alwaysOnTop });
-                      if (isTauri()) {
-                        void setBotFloatAlwaysOnTop(alwaysOnTop).catch(() => {});
-                      }
-                    }}
-                  />
-                }
-              />
-              <SettingRow
-                htmlFor="bot-codex-pets-switch"
-                title="自动识别本机 ~/.codex/pets"
-                control={
-                  <Switch
-                    id="bot-codex-pets-switch"
-                    checked={botConfig.includeCodexPets}
-                    onCheckedChange={(includeCodexPets) =>
-                      updateBotConfig({ includeCodexPets })
-                    }
-                  />
-                }
-              />
-              <SettingRow
-                title="快捷操作"
-                control={
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => {
-                        resetFloatPos();
-                        if (isTauri()) {
-                          void resetBotFloatPosition().catch(() => {});
-                        }
-                        toast.success("已重置悬浮位置");
-                      }}
-                    >
-                      重置位置
-                    </Button>
-                    {isTauri() && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() => void handleOpenAppearanceDir()}
-                      >
-                        打开外观目录
-                      </Button>
-                    )}
-                  </div>
-                }
-              />
-            </SettingCard>
+      {/* Collapsible section 2: appearance fine-tuning */}
+      <SettingDisclosure
+        title="外观微调"
+        summary={`${activeEntrySize}px · 空闲 ${Math.round(botConfig.idleOpacity * 100)}%`}
+      >
+        <div className="flex items-center justify-between gap-4 bg-muted/15 px-3.5 py-2.5">
+          <div className="flex min-w-16 items-center justify-center">
+            <BotOrb
+              mode="preview"
+              mood={previewMood}
+              needsYouCount={previewMood === "alert" ? 1 : 0}
+              botName={chiefName}
+              orbSize={botConfig.orbSize}
+              petSize={botConfig.petSize}
+              idleOpacity={botConfig.idleOpacity}
+              appearanceId={botConfig.appearanceId}
+              spritePalette={botConfig.spritePalette}
+              appearancePacks={appearancePacks}
+              onOpen={() => {}}
+            />
           </div>
-        )}
-      </div>
-
-      {/* Collapsible section 2: prompts & protocol declarations (collapsed by default) */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
-        <button
-          type="button"
-          aria-expanded={promptsOpen}
-          onClick={() => setPromptsOpen((v) => !v)}
-          className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:bg-accent/35"
-        >
-          <HugeiconsIcon
-            icon={promptsOpen ? ArrowDown01Icon : ArrowRight01Icon}
-            size={13}
-            className="text-muted-foreground"
+          <SettingSegmentedControl
+            value={previewMood}
+            onChange={setPreviewMood}
+            options={PREVIEW_MOODS.map(([mood, label]) => ({
+              value: mood,
+              label,
+            }))}
           />
-          <span className="font-medium text-foreground">提示词与协议声明</span>
-          <span className="ml-auto text-[11px] text-muted-foreground">
-            7 项（SOUL / 初始化 / 蒸馏 / 心跳 / 协议）
-          </span>
-        </button>
-        {promptsOpen && (
-          <div className="space-y-2 border-t border-border/60 p-3">
-            <div className="flex justify-end">
+        </div>
+
+        <SettingRow
+          htmlFor="bot-size-range"
+          title={isSpritePet ? "桌宠精灵尺寸" : "圆形按钮尺寸"}
+          control={
+            <div className="flex items-center gap-2">
+              <input
+                id="bot-size-range"
+                type="range"
+                min={isSpritePet ? 36 : 26}
+                max={isSpritePet ? 64 : 44}
+                step={1}
+                value={isSpritePet ? botConfig.petSize : botConfig.orbSize}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  updateBotConfig(
+                    isSpritePet ? { petSize: val } : { orbSize: val },
+                  );
+                  if (isTauri()) {
+                    void setBotFloatOrbSize(
+                      isSpritePet
+                        ? val
+                        : activePack?.kind === "image"
+                          ? Math.max(32, val)
+                          : val,
+                    ).catch(() => {});
+                  }
+                }}
+                className="w-28 accent-primary"
+              />
+              <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
+                {isSpritePet ? botConfig.petSize : botConfig.orbSize}px
+              </span>
+            </div>
+          }
+        />
+        <SettingRow
+          htmlFor="bot-idle-opacity"
+          title="空闲不透明度"
+          control={
+            <div className="flex items-center gap-2">
+              <input
+                id="bot-idle-opacity"
+                type="range"
+                min={35}
+                max={100}
+                step={1}
+                value={Math.round(botConfig.idleOpacity * 100)}
+                onChange={(e) =>
+                  updateBotConfig({
+                    idleOpacity: Number(e.target.value) / 100,
+                  })
+                }
+                className="w-28 accent-primary"
+              />
+              <span className="w-9 text-right font-mono text-[11px] text-muted-foreground">
+                {Math.round(botConfig.idleOpacity * 100)}%
+              </span>
+            </div>
+          }
+        />
+        <SettingRow
+          htmlFor="bot-always-on-top-switch"
+          title="始终置顶"
+          control={
+            <Switch
+              id="bot-always-on-top-switch"
+              checked={botConfig.alwaysOnTop}
+              onCheckedChange={(alwaysOnTop) => {
+                updateBotConfig({ alwaysOnTop });
+                if (isTauri()) {
+                  void setBotFloatAlwaysOnTop(alwaysOnTop).catch(() => {});
+                }
+              }}
+            />
+          }
+        />
+        <SettingRow
+          htmlFor="bot-codex-pets-switch"
+          title="自动识别本机 ~/.codex/pets"
+          control={
+            <Switch
+              id="bot-codex-pets-switch"
+              checked={botConfig.includeCodexPets}
+              onCheckedChange={(includeCodexPets) =>
+                updateBotConfig({ includeCodexPets })
+              }
+            />
+          }
+        />
+        <SettingRow
+          title="快捷操作"
+          control={
+            <div className="flex items-center gap-1.5">
               <Button
                 type="button"
                 size="xs"
                 variant="ghost"
                 onClick={() => {
-                  resetBotPrompts();
-                  toast.success("已恢复默认提示词与协议");
+                  resetFloatPos();
+                  if (isTauri()) {
+                    void resetBotFloatPosition().catch(() => {});
+                  }
+                  toast.success("已重置悬浮位置");
                 }}
               >
-                恢复全部默认
+                重置位置
               </Button>
-            </div>
-            {promptItems.map((item) => {
-              const expanded = openPromptKey === item.key;
-              return (
-                <div
-                  key={item.key}
-                  className="overflow-hidden rounded-lg border border-border/60 bg-background/50"
+              {isTauri() && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void handleOpenAppearanceDir()}
                 >
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    onClick={() =>
-                      setOpenPromptKey(expanded ? null : item.key)
-                    }
-                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11.5px] hover:bg-accent/35"
-                  >
-                    <HugeiconsIcon
-                      icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
-                      size={12}
-                      className="text-muted-foreground"
-                    />
-                    <span className="font-medium text-foreground">{item.title}</span>
-                    <span className="ml-auto truncate text-[10px] text-muted-foreground">
-                      {item.hint}
-                    </span>
-                  </button>
-                  {expanded && (
-                    <div className="space-y-1.5 border-t border-border/50 p-2.5">
-                      <Textarea
-                        rows={5}
-                        value={item.value}
-                        onChange={(e) => item.onChange(e.target.value)}
-                        className="font-mono text-[11px]!"
-                      />
-                      <div className="flex justify-end">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => copyText(item.value, item.title)}
-                        >
-                          复制内容
-                        </Button>
-                      </div>
-                    </div>
-                  )}
+                  打开外观目录
+                </Button>
+              )}
+            </div>
+          }
+        />
+      </SettingDisclosure>
+
+      {/* Collapsible section 3: prompts & protocol declarations */}
+      <SettingDisclosure
+        title="提示词与协议声明"
+        summary="7 项（SOUL / 初始化 / 蒸馏 / 心跳 / 协议）"
+      >
+        <div className="flex items-center justify-between px-3.5 py-2">
+          <span className="text-[11px] text-muted-foreground">
+            点击任意项展开查看或微调系统提示词
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              resetBotPrompts();
+              toast.success("已恢复默认提示词与协议");
+            }}
+          >
+            恢复全部默认
+          </Button>
+        </div>
+        {promptItems.map((item) => {
+          const expanded = openPromptKey === item.key;
+          return (
+            <div key={item.key}>
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setOpenPromptKey(expanded ? null : item.key)}
+                className="flex min-h-[38px] w-full items-center gap-2 px-3.5 py-1.5 text-left text-[12px] transition-colors hover:bg-accent/25"
+              >
+                <HugeiconsIcon
+                  icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
+                  size={12}
+                  className="shrink-0 text-muted-foreground"
+                />
+                <span className="font-medium text-foreground">{item.title}</span>
+                <span className="ml-auto truncate pl-3 text-[11px] text-muted-foreground">
+                  {item.hint}
+                </span>
+              </button>
+              {expanded && (
+                <div className="space-y-1.5 bg-muted/15 px-3.5 py-2.5">
+                  <Textarea
+                    rows={5}
+                    value={item.value}
+                    onChange={(e) => item.onChange(e.target.value)}
+                    className="font-mono text-[11px]!"
+                  />
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => copyText(item.value, item.title)}
+                    >
+                      复制内容
+                    </Button>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              )}
+            </div>
+          );
+        })}
+      </SettingDisclosure>
     </section>
   );
 }

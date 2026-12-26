@@ -36,7 +36,6 @@ function groupBySource(items: Asset[]): Array<[string, Asset[]]> {
 }
 
 export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
-  const workspaceId = useAgentStore((state) => state.workspaceId);
   const [items, setItems] = useState<Asset[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,7 +46,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     try {
       const result = await useAgentStore
         .getState()
-        .command<{ items: Asset[] }>(HOST_OPS.piAssetsList, { kind, workspaceId });
+        .command<{ items: Asset[] }>(HOST_OPS.piAssetsList, { kind });
       setItems(result.items);
       setError("");
     } catch (value) {
@@ -55,7 +54,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     } finally {
       setBusy(false);
     }
-  }, [kind, workspaceId]);
+  }, [kind]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
