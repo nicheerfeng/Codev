@@ -4,7 +4,7 @@ import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
 import { Button } from "@/components/ui/button";
 import { createGeminiLiveSession, type GeminiLiveSession } from "./geminiLive";
 import { listVoiceConfig, readVoiceGeminiSecret, startVoiceAsr } from "./native";
-import { onVoiceEvents, useVoiceScopeConfig } from "./output";
+import { onVoiceEvents, useVoiceConfig } from "./output";
 import { isAsrReady, resolveAsrProvider } from "./types";
 
 type Phase = "idle" | "connecting" | "recording" | "transcribing";
@@ -36,8 +36,6 @@ function toWav(samples: Float32Array, sampleRate: number): Uint8Array {
   return bytes;
 }
 
-const SCOPE = "pi" as const;
-
 type CaptureHandle = {
   context: AudioContext;
   stream: MediaStream;
@@ -67,7 +65,7 @@ export function VoiceInputButton({
   disabled?: boolean;
   onText: (text: string, isStart?: boolean) => void;
 }) {
-  const sharedConfig = useVoiceScopeConfig();
+  const sharedConfig = useVoiceConfig();
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const captureRef = useRef<CaptureHandle | null>(null);
@@ -179,7 +177,7 @@ export function VoiceInputButton({
     const seq = ++sessionSeqRef.current;
     streamStartedRef.current = false;
     setPhase("transcribing");
-    void startVoiceAsr(SCOPE, toWav(merged, sampleRate))
+    void startVoiceAsr(toWav(merged, sampleRate))
       .then((streamId) => {
         if (!mountedRef.current || seq !== sessionSeqRef.current) return;
         activeStreamRef.current = streamId;
@@ -197,9 +195,7 @@ export function VoiceInputButton({
     setError("");
     const seq = ++sessionSeqRef.current;
     streamStartedRef.current = false;
-    const latest = await listVoiceConfig()
-      .then((value) => value[SCOPE])
-      .catch(() => sharedConfig);
+    const latest = await listVoiceConfig().catch(() => sharedConfig);
     if (!mountedRef.current || seq !== sessionSeqRef.current) return;
     if (!isAsrReady(latest)) {
       setError(
@@ -218,7 +214,7 @@ export function VoiceInputButton({
     try {
       if (mode === "gemini_live") {
         setPhase("connecting");
-        const apiKey = (await readVoiceGeminiSecret(SCOPE)).trim();
+        const apiKey = (await readVoiceGeminiSecret()).trim();
         if (!mountedRef.current || seq !== sessionSeqRef.current) return;
         if (!apiKey) {
           setPhase("idle");

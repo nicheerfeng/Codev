@@ -4,11 +4,14 @@ import {
   voiceConfigReadGeminiSecret,
   voiceConfigReadSecret,
   voiceConfigSave,
-  voiceTtsStart, listenTauriEvent, type UnlistenFn, TAURI_EVENTS } from "@/shared/ipc";
+  voiceTtsStart,
+  listenTauriEvent,
+  type UnlistenFn,
+  TAURI_EVENTS,
+} from "@/shared/ipc";
 import type {
   VoiceConfigInput,
   VoiceConfigView,
-  VoiceScope,
   VoiceStreamEvent,
 } from "./types";
 
@@ -18,33 +21,26 @@ export function listVoiceConfig(): Promise<VoiceConfigView> {
   return voiceConfigList<VoiceConfigView>();
 }
 
-export function readVoiceSecret(scope: VoiceScope): Promise<string> {
-  return voiceConfigReadSecret(scope);
+export function readVoiceSecret(): Promise<string> {
+  return voiceConfigReadSecret();
 }
 
-export function readVoiceGeminiSecret(scope: VoiceScope): Promise<string> {
-  return voiceConfigReadGeminiSecret(scope);
+export function readVoiceGeminiSecret(): Promise<string> {
+  return voiceConfigReadGeminiSecret();
 }
 
 export function saveVoiceConfig(
-  scope: VoiceScope,
   input: VoiceConfigInput,
 ): Promise<VoiceConfigView> {
-  return voiceConfigSave<VoiceConfigView>(scope, input);
+  return voiceConfigSave<VoiceConfigView>(input);
 }
 
-export function startVoiceAsr(
-  scope: VoiceScope,
-  audio: Uint8Array,
-): Promise<number> {
-  return voiceAsrStart(scope, Array.from(audio));
+export function startVoiceAsr(audio: Uint8Array): Promise<number> {
+  return voiceAsrStart(Array.from(audio));
 }
 
-export function startVoiceTts(
-  scope: VoiceScope,
-  text: string,
-): Promise<number> {
-  return voiceTtsStart(scope, text);
+export function startVoiceTts(text: string): Promise<number> {
+  return voiceTtsStart(text);
 }
 
 export function onVoiceStream(

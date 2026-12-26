@@ -14,19 +14,21 @@ import {
 import {
   isAsrReady,
   isProviderAsrEnabled,
+  isTtsReady,
   normalizeVoiceDraft,
   resolveAsrProvider,
   toggleProviderAsr,
-  type VoiceScopeView,
+  type VoiceConfigView,
 } from "./types";
 
-function makeConfig(overrides: Partial<VoiceScopeView> = {}): VoiceScopeView {
+function makeConfig(overrides: Partial<VoiceConfigView> = {}): VoiceConfigView {
   return {
     enabled: true,
     asr: { language: "zh", enabled: true, provider: "mimo" },
     tts: { voice: "mimo_default", mode: "manual", enabled: false },
     hasKey: false,
     hasGeminiKey: false,
+    path: "",
     ...overrides,
   };
 }
@@ -118,6 +120,47 @@ describe("voice provider helpers", () => {
           asr: { language: "zh", enabled: true, provider: "gemini_live" },
           hasKey: false,
           hasGeminiKey: true,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("requires MiMo API key for TTS readiness", () => {
+    expect(isTtsReady(null)).toBe(false);
+    expect(
+      isTtsReady(
+        makeConfig({
+          enabled: true,
+          tts: { voice: "mimo_default", mode: "manual", enabled: true },
+          hasKey: false,
+          hasGeminiKey: true,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isTtsReady(
+        makeConfig({
+          enabled: false,
+          tts: { voice: "mimo_default", mode: "manual", enabled: true },
+          hasKey: true,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isTtsReady(
+        makeConfig({
+          enabled: true,
+          tts: { voice: "mimo_default", mode: "manual", enabled: false },
+          hasKey: true,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isTtsReady(
+        makeConfig({
+          enabled: true,
+          tts: { voice: "mimo_default", mode: "manual", enabled: true },
+          hasKey: true,
         }),
       ),
     ).toBe(true);

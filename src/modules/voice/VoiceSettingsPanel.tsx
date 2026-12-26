@@ -27,7 +27,7 @@ import {
   readVoiceSecret,
   saveVoiceConfig,
 } from "./native";
-import { notifyVoiceScopeConfigChanged } from "./output";
+import { notifyVoiceConfigChanged } from "./output";
 import {
   VOICE_OPTIONS,
   isProviderAsrEnabled,
@@ -37,10 +37,8 @@ import {
   type AsrConfig,
   type TtsConfig,
   type VoiceConfigInput,
-  type VoiceScopeView,
+  type VoiceConfigView,
 } from "./types";
-
-const SCOPE = "pi" as const;
 
 function ProviderCardHeader({
   title,
@@ -122,7 +120,7 @@ export function VoiceSettingsPanel({
   embedded?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [value, setValue] = useState<VoiceScopeView | null>(null);
+  const [value, setValue] = useState<VoiceConfigView | null>(null);
   const [draft, setDraft] = useState<VoiceConfigInput | null>(null);
   const [key, setKey] = useState("");
   const [savedKey, setSavedKey] = useState("");
@@ -144,14 +142,13 @@ export function VoiceSettingsPanel({
   const load = async () => {
     setBusy(true);
     try {
-      const all = await listVoiceConfig();
-      const next = all[SCOPE];
+      const next = await listVoiceConfig();
       setValue(next);
       setDraft(normalizeVoiceDraft(next));
-      setPath(all.path);
+      setPath(next.path);
       const [secret, gSecret] = await Promise.all([
-        next.hasKey ? readVoiceSecret(SCOPE) : Promise.resolve(""),
-        next.hasGeminiKey ? readVoiceGeminiSecret(SCOPE) : Promise.resolve(""),
+        next.hasKey ? readVoiceSecret() : Promise.resolve(""),
+        next.hasGeminiKey ? readVoiceGeminiSecret() : Promise.resolve(""),
       ]);
       setKey(secret);
       setSavedKey(secret);
@@ -214,14 +211,13 @@ export function VoiceSettingsPanel({
         key,
         geminiKey,
       };
-      const all = await saveVoiceConfig(SCOPE, payload);
-      const next = all[SCOPE];
-      notifyVoiceScopeConfigChanged(next);
+      const next = await saveVoiceConfig(payload);
+      notifyVoiceConfigChanged(next);
       setValue(next);
       setDraft(normalizeVoiceDraft(next));
       const [secret, gSecret] = await Promise.all([
-        next.hasKey ? readVoiceSecret(SCOPE) : Promise.resolve(""),
-        next.hasGeminiKey ? readVoiceGeminiSecret(SCOPE) : Promise.resolve(""),
+        next.hasKey ? readVoiceSecret() : Promise.resolve(""),
+        next.hasGeminiKey ? readVoiceGeminiSecret() : Promise.resolve(""),
       ]);
       setKey(secret);
       setSavedKey(secret);
@@ -257,7 +253,7 @@ export function VoiceSettingsPanel({
         setShowKey(false);
         return;
       }
-      if (!key && value.hasKey) setKey(await readVoiceSecret(SCOPE));
+      if (!key && value.hasKey) setKey(await readVoiceSecret());
       setShowKey(true);
     })();
 
@@ -268,7 +264,7 @@ export function VoiceSettingsPanel({
         return;
       }
       if (!geminiKey && value.hasGeminiKey)
-        setGeminiKey(await readVoiceGeminiSecret(SCOPE));
+        setGeminiKey(await readVoiceGeminiSecret());
       setShowGeminiKey(true);
     })();
 

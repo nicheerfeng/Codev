@@ -1,15 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { listVoiceConfig, onVoiceStream, startVoiceTts } from "./native";
-import type { VoiceScope, VoiceScopeView, VoiceStreamEvent } from "./types";
+import {
+  isTtsReady,
+  type VoiceConfigView,
+  type VoiceStreamEvent,
+} from "./types";
 
 export type VoiceOutputState = {
-  scope: VoiceScope | null;
   status: "idle" | "playing" | "error";
   error: string | null;
 };
 
 const SAMPLE_RATE = 24_000;
-let state: VoiceOutputState = { scope: null, status: "idle", error: null };
+let state: VoiceOutputState = { status: "idle", error: null };
 let requestId = 0;
 let activeStream = 0;
 let playback: PcmPlayer | null = null;
@@ -102,7 +105,7 @@ function handlePlayback(event: VoiceStreamEvent) {
   if (event.error) {
     playback?.stop();
     playback = null;
-    publish({ scope: state.scope, status: "error", error: event.error });
+    publish({ status: "error", error: event.error });
     return;
   }
   if (event.audio) {
@@ -127,10 +130,8 @@ export function stopVoiceOutput() {
   activeStream = 0;
   playback?.stop();
   playback = null;
-  publish({ scope: null, status: "idle", error: null });
+  publish({ status: "idle", error: null });
 }
-
-const SCOPE = "pi" as const;
 
 export async function speakVoice(text: string) {
   const trimmed = text.trim();
@@ -138,15 +139,15 @@ export async function speakVoice(text: string) {
   const current = ++requestId;
   playback?.stop();
   playback = null;
-  publish({ scope: SCOPE, status: "playing", error: null });
+  publish({ status: "playing", error: null });
   await ensureStream();
   try {
-    const streamId = await startVoiceTts(SCOPE, trimmed);
+    const streamId = await startVoiceTts(trimmed);
     if (current !== requestId) return;
     activeStream = streamId;
     const player = new PcmPlayer(() => {
       if (current === requestId)
-        publish({ scope: null, status: "idle", error: null });
+        publish({ status: "idle", error: null });
     });
     playback = player;
     pendingAudio.get(streamId)?.forEach((chunk) => {
@@ -156,22 +157,15 @@ export async function speakVoice(text: string) {
     if (finishedStreams.delete(streamId)) player.finish();
   } catch (error) {
     if (current !== requestId) return;
-    publish({ scope: SCOPE, status: "error", error: String(error) });
+    publish({ status: "error", error: String(error) });
   }
 }
 
 export async function speakFinalIfEnabled(text: string, identity: string) {
-  const key = `codev.voice.spoken.${SCOPE}`;
+  const key = "codev.voice.spoken";
   if (sessionStorage.getItem(key) === identity) return;
   const config = await listVoiceConfig();
-  const selected = config[SCOPE];
-  if (
-    !selected.enabled ||
-    !selected.tts.enabled ||
-    selected.tts.mode !== "auto" ||
-    !selected.hasKey
-  )
-    return;
+  if (!isTtsReady(config) || config.tts.mode !== "auto") return;
   sessionStorage.setItem(key, identity);
   await speakVoice(text);
 }
@@ -183,28 +177,26 @@ export function onVoiceEvents(handler: (event: VoiceStreamEvent) => void) {
 }
 
 const configListeners = new Set<() => void>();
-let cachedScopeConfig: VoiceScopeView | null = null;
+let cachedConfig: VoiceConfigView | null = null;
 
-export function notifyVoiceScopeConfigChanged(next: VoiceScopeView) {
-  cachedScopeConfig = next;
+export function notifyVoiceConfigChanged(next: VoiceConfigView) {
+  cachedConfig = next;
   for (const listener of configListeners) listener();
 }
 
-export function useVoiceScopeConfig(): VoiceScopeView | null {
-  const [config, setConfig] = useState<VoiceScopeView | null>(
-    cachedScopeConfig,
-  );
+export function useVoiceConfig(): VoiceConfigView | null {
+  const [config, setConfig] = useState<VoiceConfigView | null>(cachedConfig);
   useEffect(() => {
     let cancelled = false;
     const sync = () => {
-      if (!cancelled && cachedScopeConfig) setConfig(cachedScopeConfig);
+      if (!cancelled && cachedConfig) setConfig(cachedConfig);
     };
     configListeners.add(sync);
-    if (!cachedScopeConfig) {
+    if (!cachedConfig) {
       void listVoiceConfig()
         .then((value) => {
-          cachedScopeConfig = value[SCOPE];
-          if (!cancelled) setConfig(cachedScopeConfig);
+          cachedConfig = value;
+          if (!cancelled) setConfig(cachedConfig);
         })
         .catch(() => undefined);
     }

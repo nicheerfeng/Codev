@@ -1,5 +1,3 @@
-export type VoiceScope = "pi" | "codex";
-
 export type VoiceMode = "manual" | "auto";
 
 export type AsrProvider = "mimo" | "gemini_live";
@@ -16,17 +14,12 @@ export type TtsConfig = {
   enabled: boolean;
 };
 
-export type VoiceScopeView = {
+export type VoiceConfigView = {
   enabled: boolean;
   asr: AsrConfig;
   tts: TtsConfig;
   hasKey: boolean;
   hasGeminiKey?: boolean;
-};
-
-export type VoiceConfigView = {
-  pi: VoiceScopeView;
-  codex: VoiceScopeView;
   path: string;
 };
 
@@ -59,18 +52,24 @@ export const VOICE_OPTIONS = [
   ["Dean", "Dean"],
 ] as const;
 
-export function resolveAsrProvider(config: Pick<VoiceScopeView, "asr"> | null | undefined): AsrProvider {
+export function resolveAsrProvider(
+  config: Pick<VoiceConfigView, "asr"> | null | undefined,
+): AsrProvider {
   return config?.asr.provider === "gemini_live" ? "gemini_live" : "mimo";
 }
 
-export function isAsrReady(config: VoiceScopeView | null | undefined): boolean {
+export function isAsrReady(config: VoiceConfigView | null | undefined): boolean {
   if (!config?.enabled || !config.asr.enabled) return false;
   return resolveAsrProvider(config) === "gemini_live"
     ? Boolean(config.hasGeminiKey)
     : Boolean(config.hasKey);
 }
 
-export function normalizeVoiceDraft(value: VoiceScopeView): VoiceConfigInput {
+export function isTtsReady(config: VoiceConfigView | null | undefined): boolean {
+  return Boolean(config?.enabled && config.tts.enabled && config.hasKey);
+}
+
+export function normalizeVoiceDraft(value: VoiceConfigView): VoiceConfigInput {
   const provider = resolveAsrProvider(value);
   const asrEnabled = value.enabled && value.asr.enabled;
   const ttsEnabled = value.enabled && value.tts.enabled;

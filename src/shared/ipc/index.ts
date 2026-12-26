@@ -122,7 +122,6 @@ export {
 } from "./updater";
 export {
   voiceAsrStart,
-  voiceConfigCopyToCodex,
   voiceConfigList,
   voiceConfigReadGeminiSecret,
   voiceConfigReadSecret,

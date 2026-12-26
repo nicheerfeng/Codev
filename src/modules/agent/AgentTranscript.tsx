@@ -33,7 +33,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { usePreferencesStore } from "@/modules/settings";
-import { useVoiceScopeConfig } from "@/modules/voice";
+import { useVoiceConfig } from "@/modules/voice";
 import { HOST_OPS, type VcsTurnDiffSummary } from "@/shared/host-rpc";
 import { writeClipboardText } from "@/shared/ui-primitives";
 import { useT } from "@/lib/i18n";
@@ -376,9 +376,11 @@ export function AgentTranscript({
       behavior: "smooth",
     });
   };
-  const voiceScope = useVoiceScopeConfig();
+  const voiceConfig = useVoiceConfig();
   const voicePlaybackEnabled = !!(
-    voiceScope?.enabled && voiceScope?.tts?.enabled
+    voiceConfig?.enabled &&
+    voiceConfig?.tts?.enabled &&
+    voiceConfig?.hasKey
   );
   const lastUserMessageId = useMemo(() => {
     for (let i = session.messages.length - 1; i >= 0; i -= 1) {
