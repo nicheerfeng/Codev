@@ -1190,14 +1190,18 @@
   width:176px;
   flex-shrink:0;
   overflow-y:auto;
-  padding:16px 10px 14px;
-  border-right:1px solid var(--border);
-  background:color-mix(in srgb,var(--muted) 32%,var(--popover))
+  padding:0 0 14px;
+  border-right:1px solid color-mix(in srgb,var(--border) 60%,transparent);
+  background:color-mix(in srgb,var(--muted) 28%,var(--popover))
 }
 
 .agent-settings-brand {
-  padding:2px 8px 10px;
-  border-bottom:1px solid color-mix(in srgb,var(--border) 65%,transparent)
+  display:flex;
+  align-items:center;
+  height:52px;
+  flex-shrink:0;
+  padding:0 18px;
+  border-bottom:1px solid color-mix(in srgb,var(--border) 55%,transparent)
 }
 
 .agent-settings-brand h2 {
@@ -1215,7 +1219,8 @@
 .agent-settings-nav-section {
   display:flex;
   flex-direction:column;
-  gap:2px
+  gap:2px;
+  padding:0 10px
 }
 
 .agent-settings-nav-label {
@@ -1237,15 +1242,15 @@
 
 .agent-settings-header {
   display:flex;
-  flex-wrap:wrap;
+  flex-wrap:nowrap;
   align-items:center;
   justify-content:space-between;
-  gap:10px 16px;
-  min-height:58px;
+  gap:16px;
+  height:52px;
   flex-shrink:0;
-  padding:12px 54px 12px 24px;
-  border-bottom:1px solid var(--border);
-  background:color-mix(in srgb,var(--card) 60%,var(--background))
+  padding:0 14px 0 24px;
+  border-bottom:1px solid color-mix(in srgb,var(--border) 55%,transparent);
+  background:color-mix(in srgb,var(--card) 40%,var(--background))
 }
 
 .agent-settings-dialog [data-dialog-drag-handle] {
@@ -1375,13 +1380,15 @@
 }
 
 .agent-settings-dialog .agent-model-provider-name {
-  height:26px;
+  height:24px;
   border:0;
   background:transparent
 }
 
 .agent-settings-dialog .agent-model-key [data-slot=input] {
-  height:26px;
+  height:22px;
+  padding:0 8px;
+  border-radius:5px;
   font-size:11px
 }
 
@@ -3528,11 +3535,11 @@
 
 .agent-model-card-heading {
   display:flex;
-  height:56px;
+  height:34px;
   flex-shrink:0;
   align-items:center;
   gap:4px;
-  padding:8px;
+  padding:0 8px 0 12px;
   border-bottom:1px solid var(--border)
 }
 
@@ -3542,7 +3549,7 @@
 }
 
 .agent-model-provider-name {
-  height:28px;
+  height:24px;
   min-width:0;
   flex:1;
   border:0;
@@ -3560,9 +3567,11 @@
 
 .agent-model-key {
   display:flex;
+  height:34px;
+  flex-shrink:0;
   align-items:center;
   gap:6px;
-  padding:6px 8px;
+  padding:0 8px 0 12px;
   border-bottom:1px solid var(--border);
   color:var(--muted-foreground);
   font-size:10px
@@ -3573,7 +3582,7 @@
 }
 
 .agent-model-key input {
-  height:27px;
+  height:22px;
   min-width:0;
   flex:1;
   font-size:11px

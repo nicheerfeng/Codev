@@ -1,3 +1,8 @@
+import { useState } from "react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import FloppyDiskIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -105,6 +110,7 @@ export function HarnessDocumentEditor({
     <SettingCard>
       <SettingRow
         htmlFor={config.id}
+        className="py-3.5"
         title={
           <span className="inline-flex items-center gap-1.5">
             <span>{config.label}</span>
@@ -117,29 +123,27 @@ export function HarnessDocumentEditor({
             )}
           </span>
         }
-        description={
-          config.path ? (
-            <span className="font-mono text-[10px]">{config.path}</span>
-          ) : undefined
-        }
+        info={config.path}
         control={
           <Button
-            size="sm"
-            variant={dirty ? "default" : "outline"}
+            size="icon-sm"
+            variant="ghost"
             disabled={!dirty}
+            title="保存"
+            aria-label="保存"
+            className={dirty ? "text-foreground" : "text-muted-foreground/60"}
             onClick={config.onSave}
           >
-            保存
+            <HugeiconsIcon icon={FloppyDiskIcon} size={14} />
           </Button>
         }
       >
         <Textarea
           id={config.id}
-          rows={8}
           disabled={config.disabled}
           value={config.value}
           placeholder="在此输入该代理的全局附加系统指令（Markdown）…"
-          className="min-h-44 bg-background/80 font-mono text-xs leading-relaxed"
+          className="reader-scrollbar h-[180px] resize-none overflow-y-auto bg-background/80 font-mono text-xs leading-relaxed"
           onChange={(event) => config.onChange(event.target.value)}
         />
       </SettingRow>
@@ -168,18 +172,58 @@ export function HarnessGeneralPanel({
   onSavePolicy: (harnessId: string, patch: PolicyEntry) => Promise<void>;
   onRefresh?: () => void | Promise<void>;
 }) {
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const readMode = typeof policy?.read === "string" ? policy.read : "allow";
   const permissionMode = policy?.permission ?? "ask";
-  const allowOutside =
-    policy?.allowOutsideWorkspace ?? permissionMode === "allow_all";
+  const writeMode = policy?.write ?? "allow";
+  const allowOutside = policy?.allowOutsideWorkspace ?? false;
+  const permissionLabelMap: Record<string, string> = {
+    ask: "执行前询问",
+    allow_read: "自动允许读取",
+    allow_all: "全部自动允许",
+    deny: "自动拒绝",
+  };
+  const writeLabelMap: Record<string, string> = {
+    allow: "允许写入",
+    ask: "写入前询问",
+    deny: "禁止写入",
+  };
+  const permissionSummary = [
+    permissionLabelMap[permissionMode] ?? permissionMode,
+    allowOutside ? "跨目录" : "仅工作区",
+    writeLabelMap[writeMode] ?? writeMode,
+  ].join(" · ");
+
+  const runtimeInfoParts: string[] = [
+    diagnosis?.resolvedPath ||
+      (diagnosis ? "未找到启动程序" : "正在定位程序…"),
+  ];
+  if (
+    harness.capabilities?.providerConfigMode === "codex" &&
+    diagnosis?.codexBinary
+  ) {
+    const meta = [diagnosis.codexBinary.sourceLabel, diagnosis.codexBinary.version]
+      .filter(Boolean)
+      .join(" ");
+    runtimeInfoParts.push(
+      `生效 Codex 内核${meta ? `（${meta}）` : ""}：${diagnosis.codexBinary.path}`,
+    );
+  }
+  if (
+    harness.capabilities?.providerConfigMode === "codex" &&
+    diagnosis?.codexCliPath &&
+    diagnosis.codexCliPath !== diagnosis?.codexBinary?.path
+  ) {
+    runtimeInfoParts.push(`本机全局 CLI：${diagnosis.codexCliPath}`);
+  }
+  const runtimeInfo = runtimeInfoParts.join("\n");
 
   return (
     <div className="space-y-4">
       <SettingCard>
         <SettingRow
           htmlFor={`agent-quick-create-${harness.id}`}
-          title="快捷新建按钮"
-          info="悬停项目或聊天栏时显示"
+          title="集成到Agent项目"
           control={
             <Switch
               id={`agent-quick-create-${harness.id}`}
@@ -188,118 +232,111 @@ export function HarnessGeneralPanel({
             />
           }
         />
-        <SettingRow
-          title="运行环境"
-          description={
-            <div className="space-y-0.5 font-mono text-[11px]">
-              <div className="break-all">
-                {diagnosis?.resolvedPath ||
-                  (diagnosis ? "未找到启动程序" : "正在定位程序…")}
-              </div>
-              {harness.capabilities?.providerConfigMode === "codex" && diagnosis?.codexBinary && (
-                <div className="break-all text-[10px] text-muted-foreground/85">
-                  生效 Codex 内核（{diagnosis.codexBinary.sourceLabel}
-                  {diagnosis.codexBinary.version
-                    ? ` ${diagnosis.codexBinary.version}`
-                    : ""}
-                  ）：{diagnosis.codexBinary.path}
-                </div>
-              )}
-              {harness.capabilities?.providerConfigMode === "codex" &&
-                diagnosis?.codexCliPath &&
-                diagnosis.codexCliPath !== diagnosis?.codexBinary?.path && (
-                  <div className="break-all text-[10px] text-muted-foreground/75">
-                    本机全局 CLI：{diagnosis.codexCliPath}
-                  </div>
-                )}
-            </div>
-          }
-        />
         <HarnessRuntimeUpdateRow
           harnessId={harness.id}
+          info={runtimeInfo}
           onUpdated={onRefresh}
         />
-        {harness.kind === "acp" && (
-          <>
-            <SettingRow
-              title="权限审批"
-              info="工具、命令与跨目录访问策略"
-              control={
-                <SettingSelect
-                  value={permissionMode}
-                  width="medium"
-                  ariaLabel={`${harness.displayName} 权限审批`}
-                  onValueChange={(value) =>
-                    void onSavePolicy(harness.id, {
-                      read: readMode,
-                      write: policy?.write ?? "allow",
-                      permission: value,
-                      allowOutsideWorkspace:
-                        value === "allow_all" || value === "allow_read"
-                          ? true
-                          : (policy?.allowOutsideWorkspace ?? false),
-                    })
-                  }
-                  options={[
-                    { value: "ask", label: "执行前询问" },
-                    { value: "allow_read", label: "自动允许读取" },
-                    { value: "allow_all", label: "全部自动允许" },
-                    { value: "deny", label: "自动拒绝" },
-                  ]}
-                />
-              }
-            />
-            <SettingRow
-              htmlFor={`agent-outside-ws-${harness.id}`}
-              title="允许跨工作区文件读写"
-              control={
-                <Switch
-                  id={`agent-outside-ws-${harness.id}`}
-                  checked={allowOutside}
-                  onCheckedChange={(checked) =>
-                    void onSavePolicy(harness.id, {
-                      read: readMode,
-                      write: policy?.write ?? "allow",
-                      permission: permissionMode,
-                      allowOutsideWorkspace: checked,
-                    })
-                  }
-                />
-              }
-            />
-            <SettingRow
-              title="写文件策略"
-              control={
-                <SettingSelect
-                  value={policy?.write ?? "allow"}
-                  width="medium"
-                  ariaLabel={`${harness.displayName} 写文件策略`}
-                  onValueChange={(value) =>
-                    void onSavePolicy(harness.id, {
-                      read: readMode,
-                      write: value,
-                      permission: permissionMode,
-                      allowOutsideWorkspace: allowOutside,
-                    })
-                  }
-                  options={[
-                    { value: "allow", label: "自动允许" },
-                    { value: "ask", label: "执行前询问" },
-                    { value: "deny", label: "禁止写入" },
-                  ]}
-                />
-              }
-            />
-          </>
-        )}
       </SettingCard>
 
-      {diagnosis?.hints?.length ? (
-        <SettingNote
-          tone={diagnosis.verdict === "ready" ? "default" : "warning"}
-        >
-          {diagnosis.hints[0]}
-        </SettingNote>
+      {harness.kind === "acp" && (
+        <div className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
+          <button
+            type="button"
+            aria-expanded={permissionsOpen}
+            onClick={() => setPermissionsOpen((v) => !v)}
+            className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs transition-colors hover:bg-accent/35"
+          >
+            <HugeiconsIcon
+              icon={permissionsOpen ? ArrowDown01Icon : ArrowRight01Icon}
+              size={13}
+              className="text-muted-foreground"
+            />
+            <span className="font-medium text-foreground">权限策略</span>
+            <span className="ml-auto text-[11px] text-muted-foreground">
+              {permissionSummary}
+            </span>
+          </button>
+          {permissionsOpen && (
+            <div className="border-t border-border/60 p-3">
+              <SettingCard>
+                <SettingRow
+                  title="权限审批"
+                  info="工具、命令与跨目录访问策略"
+                  control={
+                    <SettingSelect
+                      value={permissionMode}
+                      width="medium"
+                      ariaLabel={`${harness.displayName} 权限审批`}
+                      onValueChange={(value) =>
+                        void onSavePolicy(harness.id, {
+                          read: readMode,
+                          write: writeMode,
+                          permission: value,
+                          allowOutsideWorkspace:
+                            value === "allow_all" || value === "allow_read"
+                              ? true
+                              : allowOutside,
+                        })
+                      }
+                      options={[
+                        { value: "ask", label: "执行前询问" },
+                        { value: "allow_read", label: "自动允许读取" },
+                        { value: "allow_all", label: "全部自动允许" },
+                        { value: "deny", label: "自动拒绝" },
+                      ]}
+                    />
+                  }
+                />
+                <SettingRow
+                  htmlFor={`agent-outside-ws-${harness.id}`}
+                  title="允许跨工作区文件读写"
+                  control={
+                    <Switch
+                      id={`agent-outside-ws-${harness.id}`}
+                      checked={allowOutside}
+                      onCheckedChange={(checked) =>
+                        void onSavePolicy(harness.id, {
+                          read: readMode,
+                          write: writeMode,
+                          permission: permissionMode,
+                          allowOutsideWorkspace: checked,
+                        })
+                      }
+                    />
+                  }
+                />
+                <SettingRow
+                  title="写文件策略"
+                  control={
+                    <SettingSelect
+                      value={writeMode}
+                      width="medium"
+                      ariaLabel={`${harness.displayName} 写文件策略`}
+                      onValueChange={(value) =>
+                        void onSavePolicy(harness.id, {
+                          read: readMode,
+                          write: value,
+                          permission: permissionMode,
+                          allowOutsideWorkspace: allowOutside,
+                        })
+                      }
+                      options={[
+                        { value: "allow", label: "自动允许" },
+                        { value: "ask", label: "执行前询问" },
+                        { value: "deny", label: "禁止写入" },
+                      ]}
+                    />
+                  }
+                />
+              </SettingCard>
+            </div>
+          )}
+        </div>
+      )}
+
+      {diagnosis?.verdict !== "ready" && diagnosis?.hints?.length ? (
+        <SettingNote tone="warning">{diagnosis.hints[0]}</SettingNote>
       ) : null}
 
       {docConfig && <HarnessDocumentEditor config={docConfig} />}

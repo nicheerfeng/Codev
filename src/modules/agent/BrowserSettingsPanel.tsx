@@ -1,5 +1,9 @@
 import { Switch } from "@/components/ui/switch";
-import { SettingCard, SettingRow, SettingSectionHeader } from "@/shared/ui-primitives";
+import {
+  SettingCard,
+  SettingRow,
+  SettingSectionHeader,
+} from "@/shared/ui-primitives";
 import { useAgentStore } from "./store";
 
 export function BrowserSettingsPanel() {
@@ -7,7 +11,8 @@ export function BrowserSettingsPanel() {
   const setEnabled = useAgentStore((s) => s.setBrowserEnabled);
 
   return (
-    <section className="space-y-4">
+    <section id="agent-general-browser" className="space-y-2.5">
+      <SettingSectionHeader title="浏览器协作" />
       <SettingCard>
         <SettingRow
           htmlFor="agent-browser-switch"
@@ -21,14 +26,15 @@ export function BrowserSettingsPanel() {
             />
           }
         />
+        <div className="px-3.5 py-2.5">
+          <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-muted-foreground/80">
+            <li>点击输入框 🌐 或网页工具栏「交给 Agent」指定页面</li>
+            <li>点击「指给 Agent」选择页面元素，加入消息草稿</li>
+            <li>需登录或手动操作时点「我来操作」，完成后点「继续任务」</li>
+            <li>点「结束」撤销授权并保留网页；关闭开关不影响已接入会话</li>
+          </ol>
+        </div>
       </SettingCard>
-      <SettingSectionHeader title="使用方法" />
-      <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed text-muted-foreground">
-        <li>点击输入框 🌐 或网页工具栏「交给 Agent」指定页面</li>
-        <li>点击「指给 Agent」选择页面元素，加入消息草稿</li>
-        <li>需登录或手动操作时点「我来操作」，完成后点「继续任务」</li>
-        <li>点「结束」撤销授权并保留网页；关闭开关不影响已接入会话</li>
-      </ol>
     </section>
   );
 }

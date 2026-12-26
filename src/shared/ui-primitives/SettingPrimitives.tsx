@@ -91,7 +91,7 @@ export function SettingInfoHint({
         onMouseEnter={handleEnter}
         onMouseLeave={handleLeave}
         onOpenAutoFocus={(event) => event.preventDefault()}
-        className="w-auto max-w-[260px] gap-0 rounded-lg border border-border/70 bg-popover px-2.5 py-1.5 text-[11px] leading-relaxed text-popover-foreground shadow-md ring-0 select-text"
+        className="w-auto max-w-[320px] gap-0 rounded-lg border border-border/70 bg-popover px-2.5 py-1.5 text-[11px] leading-relaxed whitespace-pre-line break-all text-popover-foreground shadow-md ring-0 select-text [overflow-wrap:anywhere]"
       >
         {content}
       </PopoverContent>

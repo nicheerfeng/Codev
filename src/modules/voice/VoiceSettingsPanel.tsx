@@ -49,7 +49,7 @@ function ProviderCardHeader({
         <div className="flex items-center gap-2">
           <h4 className="text-xs font-semibold text-foreground">{title}</h4>
           {badge && (
-            <span className="inline-flex h-4 items-center rounded-full border border-accent/30 bg-accent/15 px-1.5 text-[10px] font-medium text-accent">
+            <span className="inline-flex h-4 items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
               {badge}
             </span>
           )}

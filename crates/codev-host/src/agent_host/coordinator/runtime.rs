@@ -82,7 +82,7 @@ impl Host {
         let _profile = if is_pi_rust { Some(self.pi_rust_profile.lock().await) } else { None };
         let (binary, mut args, mut environment) = if is_pi_rust {
             let binary = crate::agent_host::pi_rust_install::resolve(&self.directory)?;
-            let (args, env) = crate::agent_host::pi_rust::launch_args(&self.directory, &view.binding, &cwd, trust == Some(true))?;
+            let (args, env) = crate::agent_host::pi_rust::launch_args(&self.directory, &view.binding, &cwd, trust.unwrap_or(true))?;
             (binary, args, env)
         } else {
             let (binary, args) = registry::launch(&descriptor)?;

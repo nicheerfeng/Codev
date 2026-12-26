@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { HugeiconsIcon } from "@hugeicons/react";
+import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
@@ -19,12 +20,28 @@ import { HOST_OPS } from "@/shared/host-rpc";
 
 type Asset = { name: string; path: string; source: string };
 
+function formatSourceLabel(source: string): string {
+  return source === "共享" ? "多Agent共享" : source;
+}
+
+function groupBySource(items: Asset[]): Array<[string, Asset[]]> {
+  const map = new Map<string, Asset[]>();
+  for (const item of items) {
+    const key = formatSourceLabel(item.source || "其他");
+    const group = map.get(key);
+    if (group) group.push(item);
+    else map.set(key, [item]);
+  }
+  return Array.from(map.entries());
+}
+
 export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
   const workspaceId = useAgentStore((state) => state.workspaceId);
   const [items, setItems] = useState<Asset[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"installed" | "recommended">("installed");
+  const [skillSource, setSkillSource] = useState("");
   const refresh = useCallback(async () => {
     setBusy(true);
     try {
@@ -64,14 +81,37 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     }
   };
 
+  const groups = useMemo(() => groupBySource(items), [items]);
+  const activeSkillSource =
+    groups.some(([source]) => source === skillSource)
+      ? skillSource
+      : (groups[0]?.[0] ?? "");
+  const visibleItems =
+    kind === "skills" && activeSkillSource
+      ? (groups.find(([source]) => source === activeSkillSource)?.[1] ?? [])
+      : items;
   const title = kind === "skills" ? "技能" : "插件";
+
   return (
     <section className="space-y-4">
       <SettingSectionHeader
         title={title}
-        count={items.length}
         actions={
           <>
+            {kind === "skills" && groups.length > 1 && (
+              <div className="inline-flex items-center rounded-lg border border-border/75 bg-muted/40 p-0.5">
+                {groups.map(([source]) => (
+                  <Button
+                    key={source}
+                    size="xs"
+                    variant={activeSkillSource === source ? "secondary" : "ghost"}
+                    onClick={() => setSkillSource(source)}
+                  >
+                    {source}
+                  </Button>
+                ))}
+              </div>
+            )}
             {kind === "plugins" && (
               <div className="inline-flex items-center rounded-lg border border-border/75 bg-muted/40 p-0.5">
                 <Button
@@ -98,7 +138,11 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
               aria-label="刷新"
               onClick={() => void refresh()}
             >
-              <HugeiconsIcon icon={Refresh01Icon} size={15} />
+              <HugeiconsIcon
+                icon={Refresh01Icon}
+                size={14}
+                className={busy ? "animate-spin" : undefined}
+              />
             </Button>
           </>
         }
@@ -139,42 +183,69 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
       ) : (
         <>
           {!items.length && !busy && <SettingNote>暂无{title}</SettingNote>}
-          {items.length > 0 && (
-            <SettingCard>
-              {items.map((item) => (
-                <SettingRow
-                  key={`${item.source}:${item.path}:${item.name}`}
-                  title={
-                    <span className="inline-flex flex-wrap items-center gap-1.5">
-                      <span>{item.name}</span>
-                      <span className="rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                        {item.source}
-                      </span>
-                    </span>
-                  }
-                  description={
-                    item.path ? (
-                      <span className="font-mono text-[10px]">{item.path}</span>
-                    ) : undefined
-                  }
-                  control={
-                    item.path && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          void revealItemInDir(item.path).catch(
-                            useAgentStore.getState().report,
-                          )
-                        }
-                      >
-                        打开位置
-                      </Button>
-                    )
-                  }
-                />
-              ))}
-            </SettingCard>
+          {kind === "skills" ? (
+            visibleItems.length > 0 && (
+              <SettingCard>
+                {visibleItems.map((item) => (
+                  <SettingRow
+                    key={`${item.source}:${item.path}:${item.name}`}
+                    title={item.name}
+                    info={item.path || undefined}
+                    control={
+                      item.path && (
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          title="打开位置"
+                          aria-label={`打开 ${item.name} 位置`}
+                          className="text-muted-foreground/75 hover:text-foreground"
+                          onClick={() =>
+                            void revealItemInDir(item.path).catch(
+                              useAgentStore.getState().report,
+                            )
+                          }
+                        >
+                          <HugeiconsIcon icon={Folder01Icon} size={14} />
+                        </Button>
+                      )
+                    }
+                  />
+                ))}
+              </SettingCard>
+            )
+          ) : (
+            groups.map(([source, groupItems]) => (
+              <div key={source} className="space-y-2">
+                <SettingSectionHeader title={source} />
+                <SettingCard>
+                  {groupItems.map((item) => (
+                    <SettingRow
+                      key={`${item.source}:${item.path}:${item.name}`}
+                      title={item.name}
+                      info={item.path || undefined}
+                      control={
+                        item.path && (
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            title="打开位置"
+                            aria-label={`打开 ${item.name} 位置`}
+                            className="text-muted-foreground/75 hover:text-foreground"
+                            onClick={() =>
+                              void revealItemInDir(item.path).catch(
+                                useAgentStore.getState().report,
+                              )
+                            }
+                          >
+                            <HugeiconsIcon icon={Folder01Icon} size={14} />
+                          </Button>
+                        )
+                      }
+                    />
+                  ))}
+                </SettingCard>
+              </div>
+            ))
           )}
         </>
       )}

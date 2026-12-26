@@ -109,15 +109,14 @@ function DialogContent({
         <OverlayLockGuard reason="dialog" />
         {children}
         {showCloseButton && (
-          <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button
-              variant="ghost"
-              className="absolute top-4 right-4 bg-secondary"
-              size="icon-sm"
-            >
-              <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
-              <span className="sr-only">Close</span>
-            </Button>
+          <DialogPrimitive.Close
+            data-slot="dialog-close"
+            aria-label="关闭"
+            title="关闭"
+            className="absolute top-3 right-3 grid size-7 place-items-center rounded-md text-muted-foreground/75 transition-colors outline-none hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.75} />
+            <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>

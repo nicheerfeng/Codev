@@ -13,48 +13,6 @@ export const RECOMMENDED_PI_PLUGINS: RecommendedPiPlugin[] = [
     summary: "给 Pi 接 MCP 服务，把外部工具接到对话里。",
     repoUrl: "https://github.com/nicobailon/pi-mcp-adapter",
   },
-  {
-    name: "Pi Lens",
-    package: "pi-lens",
-    summary: "代码反馈：LSP、lint、结构检查和实时诊断。",
-    repoUrl: "https://github.com/apmantza/pi-lens",
-  },
-  {
-    name: "Pi Subagents",
-    package: "pi-subagents",
-    summary: "单代理委派和脚本化多代理工作流。",
-    repoUrl: "https://github.com/nicobailon/pi-subagents",
-  },
-  {
-    name: "Codex Subagents",
-    package: "@ogulcancelik/pi-codex-subagents",
-    summary: "Codex 风格的会话级子代理、模板和实时 overlay。",
-    repoUrl: "https://github.com/ogulcancelik/pi-extensions",
-  },
-  {
-    name: "Pi Intercom",
-    package: "pi-intercom",
-    summary: "本机多个 Pi 会话之间传话和协同。",
-    repoUrl: "https://www.npmjs.com/package/pi-intercom",
-  },
-  {
-    name: "Feishu / Lark",
-    package: "pi-feishu-lark",
-    summary: "从飞书或 Lark 继续和 Pi 对话。",
-    repoUrl: "https://github.com/AX1202/pi-feishu-lark",
-  },
-  {
-    name: "Hide Providers",
-    package: "pi-hide-providers",
-    summary: "从模型列表里隐藏不需要的服务商和模型。",
-    repoUrl: "https://github.com/monotykamary/pi-hide-providers",
-  },
-  {
-    name: "Rename Session",
-    package: "pi-rename-session",
-    summary: "给当前会话改名的小工具。",
-    repoUrl: "https://github.com/bradennss/pi-rename-session",
-  },
 ];
 
 export function recommendedInstallSpec(packageName: string): string {

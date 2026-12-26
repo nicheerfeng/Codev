@@ -7,7 +7,6 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { confirmDialog } from "@/lib/confirmDialog";
-import { cn } from "@/lib/utils";
 import { VoiceSettingsPanel } from "@/modules/voice";
 import { HOST_OPS, type HostOperation, onHostEvent } from "@/shared/host-rpc";
 import {
@@ -19,9 +18,9 @@ import {
   AgentSettingsNavigation,
   type AgentSettingsPanelId,
   AgentSettingsTabs,
-  EVOLUTION_PANELS,
   HARNESS_PANELS,
 } from "./AgentSettingsNavigation";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { BrowserSettingsPanel } from "./BrowserSettingsPanel";
 import { BuiltinSkillsPanel } from "./BuiltinSkillsPanel";
@@ -76,18 +75,12 @@ type DocsInfo = {
 };
 
 type HarnessTab = "general" | "models" | "skills" | "plugins";
-type GeneralTab = "prefs" | "voice";
 
 const HARNESS_TABS: ReadonlyArray<readonly [HarnessTab, string]> = [
   ["models", "模型"],
-  ["general", "通用"],
+  ["general", "运行"],
   ["skills", "技能"],
   ["plugins", "插件"],
-];
-
-const GENERAL_TABS: ReadonlyArray<readonly [GeneralTab, string]> = [
-  ["prefs", "偏好"],
-  ["voice", "语音"],
 ];
 
 export function AgentSettings({
@@ -104,12 +97,11 @@ export function AgentSettings({
   const setQuickHarnesses = useAgentStore((s) => s.setQuickHarnesses);
   const [panel, setPanel] = useState<AgentSettingsPanelId>(initialPanel);
   const [piTab, setPiTab] = useState<HarnessTab>("models");
-  const [generalTab, setGeneralTab] = useState<GeneralTab>("prefs");
   const [acpTabs, setAcpTabs] = useState<Record<string, HarnessTab>>({});
   const [modelsOpened, setModelsOpened] = useState(initialPanel === "pi");
   const [modelsDirty, setModelsDirty] = useState(false);
   const [acpModelsDirty, setAcpModelsDirty] = useState(false);
-  const [voiceOpened, setVoiceOpened] = useState(false);
+  const [voiceOpened, setVoiceOpened] = useState(initialPanel === "general");
   const [voiceDirty, setVoiceDirty] = useState(false);
   const [settingsError, setSettingsError] = useState("");
   const [remote, setRemote] = useState<Remote>({ enabled: false });
@@ -216,6 +208,8 @@ export function AgentSettings({
   useEffect(() => {
     if (!open) return;
     setPanel(initialPanel);
+    if (initialPanel === "pi") setModelsOpened(true);
+    if (initialPanel === "general") setVoiceOpened(true);
     setSettingsError("");
     setDocsInfo(null);
     setDiagnoses({});
@@ -322,7 +316,6 @@ export function AgentSettings({
   };
 
   const isHarnessPanel = HARNESS_PANELS.some(({ id }) => id === panel);
-  const activeEvolutionPanel = EVOLUTION_PANELS.find(({ id }) => id === panel);
   const activeTab: HarnessTab =
     panel === "pi" ? piTab : (acpTabs[panel] ?? (panel === "pi-rust" ? "general" : "models"));
   const showPiModels = panel === "pi" && activeTab === "models";
@@ -330,35 +323,27 @@ export function AgentSettings({
   const headerInfo = (() => {
     switch (panel) {
       case "pi":
-        return { title: "Pi", subtitle: "原生 RPC" };
+        return { title: "Pi", mode: "原生", detail: "原生 RPC" };
       case "pi-rust":
-        return {
-          title: "Pi Rust",
-          subtitle: "独立配置目录 · 同步 Pi 模型",
-        };
+        return { title: "Pi Rust", mode: "内嵌", detail: "内嵌 Rust 运行时" };
       case "acp:codex":
-        return { title: "Codex", subtitle: "OpenAI Codex CLI (ACP)" };
+        return { title: "Codex", mode: "ACP", detail: "Codex CLI (ACP)" };
       case "acp:antigravity":
-        return {
-          title: "Antigravity",
-          subtitle: "Google Antigravity CLI (ACP)",
-        };
+        return { title: "Antigravity", mode: "ACP", detail: "Antigravity CLI (ACP)" };
       case "general":
-        return { title: "通用设置", subtitle: "" };
+        return { title: "通用", mode: "", detail: "" };
       case "bot":
-        return { title: "Bot 管家", subtitle: "全局助手、桌面悬浮球与自动交接" };
+        return { title: "Bot 管家", mode: "", detail: "" };
       case "orchestration":
-        return { title: "子代理编排", subtitle: "多代理协同调度与任务派发" };
+        return { title: "子代理编排", mode: "", detail: "" };
       case "cron":
-        return { title: "定时任务（cron）", subtitle: "系统内置与自定义定时任务管理" };
+        return { title: "定时任务", mode: "", detail: "" };
       case "skills":
-        return { title: "内置技能", subtitle: "Codev 内置能力清单与状态总览" };
-      case "browser":
-        return { title: "浏览器", subtitle: "内嵌浏览器与页面交互能力" };
+        return { title: "内置技能", mode: "", detail: "" };
       case "remote":
-        return { title: "远程连接", subtitle: "移动端配对、局域网服务与设备授权" };
+        return { title: "远程连接", mode: "", detail: "" };
       default:
-        return { title: "Agent 设置", subtitle: "" };
+        return { title: "Agent 设置", mode: "", detail: "" };
     }
   })();
 
@@ -370,10 +355,14 @@ export function AgentSettings({
         if (!value) void close();
       }}
     >
-      <DialogContent draggable className="agent-settings-dialog sm:max-w-5xl">
+      <DialogContent
+        draggable
+        showCloseButton={false}
+        className="agent-settings-dialog sm:max-w-5xl"
+      >
         <DialogTitle className="sr-only">Agent 设置</DialogTitle>
         <DialogDescription className="sr-only">
-          配置代理与无限进化能力
+          配置代理、能力与工作区连接
         </DialogDescription>
         <div className="agent-settings-layout">
           <AgentSettingsNavigation
@@ -389,7 +378,7 @@ export function AgentSettings({
 
           <div className="agent-settings-main">
             <header className="agent-settings-header" data-dialog-drag-handle="">
-              {isHarnessPanel && (
+              {isHarnessPanel ? (
                 <AgentSettingsTabs
                   title={`${headerInfo.title} 设置`}
                   tabs={HARNESS_TABS}
@@ -399,49 +388,39 @@ export function AgentSettings({
                     else setAcpTabs((current) => ({ ...current, [panel]: id }));
                   }}
                 />
-              )}
-              {panel === "general" && (
-                <AgentSettingsTabs title={headerInfo.title} tabs={GENERAL_TABS}
-                  value={generalTab} onSelect={setGeneralTab} />
+              ) : (
+                <h1 className="truncate text-[13px] font-medium text-foreground/90">
+                  {headerInfo.title}
+                </h1>
               )}
 
-              <div className="flex min-w-0 items-center gap-2.5">
-                {isHarnessPanel && <HarnessIcon harnessId={panel} size={18} />}
-                {!isHarnessPanel && activeEvolutionPanel && panel !== "general" && (
-                  <HugeiconsIcon
-                    icon={activeEvolutionPanel.icon}
-                    size={18}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h1 className="truncate text-sm font-semibold text-foreground">
-                      {headerInfo.title}
-                    </h1>
-                    {isHarnessPanel && diagnoses[panel] && (
-                      <span
-                        className={cn(
-                          "hidden sm:inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[10px] font-medium",
-                          verdictMeta(diagnoses[panel]).pill,
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "size-1.5 rounded-full",
-                            verdictMeta(diagnoses[panel]).dot,
-                          )}
-                        />
-                        {verdictMeta(diagnoses[panel]).label}
-                      </span>
-                    )}
+              <div className="flex shrink-0 items-center gap-3">
+                {isHarnessPanel && (
+                  <div
+                    className="hidden sm:flex shrink-0 flex-col items-center justify-center gap-1 select-none text-foreground"
+                    title={
+                      diagnoses[panel]
+                        ? `${headerInfo.title} · ${headerInfo.detail} · ${verdictMeta(diagnoses[panel]).label}`
+                        : `${headerInfo.title} · ${headerInfo.detail}`
+                    }
+                  >
+                    <span className="inline-flex items-center justify-center">
+                      <HarnessIcon harnessId={panel} size={16} />
+                    </span>
+                    <span className="text-[11px] leading-none tracking-tight text-muted-foreground/75">
+                      {headerInfo.mode}
+                    </span>
                   </div>
-                  {headerInfo.subtitle && (
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {headerInfo.subtitle}
-                    </p>
-                  )}
-                </div>
+                )}
+                <button
+                  type="button"
+                  aria-label="关闭"
+                  title="关闭"
+                  onClick={() => void close()}
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground/75 transition-colors outline-none hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.75} />
+                </button>
               </div>
             </header>
 
@@ -608,91 +587,93 @@ export function AgentSettings({
                   },
                 )}
 
-                {panel === "general" && generalTab === "prefs" && (
-                  <section className="space-y-4">
-                    <SettingSectionHeader title="提醒" />
-                    <SettingCard>
-                      <SettingRow
-                        htmlFor="agent-badge-switch"
-                        title="任务栏待读角标"
-                        info="图标与标签页显示未读数"
-                        control={
-                          <Switch
-                            id="agent-badge-switch"
-                            checked={reminderPrefs.badge}
-                            onCheckedChange={(checked) => {
-                              setAgentReminderPreference("badge", checked);
-                            }}
-                          />
-                        }
-                      />
-                      <SettingRow
-                        htmlFor="agent-sound-switch"
-                        title="完成与确认提示音"
-                        info="后台结束、失败或等待确认时播放"
-                        control={
-                          <>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                              onClick={() => previewAgentSound()}
-                            >
-                              试听
-                            </Button>
+                {panel === "general" && (
+                  <div className="space-y-6">
+                    <section className="space-y-2.5">
+                      <SettingSectionHeader title="提醒" />
+                      <SettingCard>
+                        <SettingRow
+                          htmlFor="agent-badge-switch"
+                          title="任务栏待读角标"
+                          info="图标与标签页显示未读数"
+                          control={
                             <Switch
-                              id="agent-sound-switch"
-                              checked={reminderPrefs.sound}
+                              id="agent-badge-switch"
+                              checked={reminderPrefs.badge}
                               onCheckedChange={(checked) => {
-                                setAgentReminderPreference("sound", checked);
-                                if (checked) previewAgentSound();
+                                setAgentReminderPreference("badge", checked);
                               }}
                             />
-                          </>
-                        }
-                      />
-                      <SettingRow
-                        htmlFor="agent-notify-switch"
-                        title="桌面通知"
-                        info="窗口未聚焦时推送"
-                        control={
-                          <Switch
-                            id="agent-notify-switch"
-                            checked={reminderPrefs.notify}
-                            onCheckedChange={(checked) => {
-                              setAgentReminderPreference("notify", checked);
-                            }}
-                          />
-                        }
-                      />
-                    </SettingCard>
-                  </section>
-                )}
+                          }
+                        />
+                        <SettingRow
+                          htmlFor="agent-sound-switch"
+                          title="完成与确认提示音"
+                          info="后台结束、失败或等待确认时播放"
+                          control={
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 border-border/50 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                onClick={() => previewAgentSound()}
+                              >
+                                试听
+                              </Button>
+                              <Switch
+                                id="agent-sound-switch"
+                                checked={reminderPrefs.sound}
+                                onCheckedChange={(checked) => {
+                                  setAgentReminderPreference("sound", checked);
+                                  if (checked) previewAgentSound();
+                                }}
+                              />
+                            </div>
+                          }
+                        />
+                        <SettingRow
+                          htmlFor="agent-notify-switch"
+                          title="桌面通知"
+                          info="窗口未聚焦时推送"
+                          control={
+                            <Switch
+                              id="agent-notify-switch"
+                              checked={reminderPrefs.notify}
+                              onCheckedChange={(checked) => {
+                                setAgentReminderPreference("notify", checked);
+                              }}
+                            />
+                          }
+                        />
+                      </SettingCard>
+                    </section>
 
-                {panel === "general" && generalTab === "prefs" && (
-                  <section className="space-y-4">
-                    <SettingSectionHeader title="项目外观" />
-                    <SettingCard>
-                      <SettingRow
-                        htmlFor="agent-project-color-sync-switch"
-                        title="同步左侧工作区颜色"
-                        control={
-                          <Switch
-                            id="agent-project-color-sync-switch"
-                            checked={projectColorSyncEnabled}
-                            onCheckedChange={(checked) => {
-                              setAgentProjectColorSyncEnabled(checked);
-                            }}
-                          />
-                        }
-                      />
-                    </SettingCard>
-                  </section>
+                    <section className="space-y-2.5">
+                      <SettingSectionHeader title="项目外观" />
+                      <SettingCard>
+                        <SettingRow
+                          htmlFor="agent-project-color-sync-switch"
+                          title="同步左侧工作区颜色"
+                          control={
+                            <Switch
+                              id="agent-project-color-sync-switch"
+                              checked={projectColorSyncEnabled}
+                              onCheckedChange={(checked) => {
+                                setAgentProjectColorSyncEnabled(checked);
+                              }}
+                            />
+                          }
+                        />
+                      </SettingCard>
+                    </section>
+
+                    <BrowserSettingsPanel />
+                  </div>
                 )}
 
                 {open && voiceOpened && (
-                  <div hidden={panel !== "general" || generalTab !== "voice"}>
+                  <div hidden={panel !== "general"} className={panel === "general" ? "mt-2" : undefined}>
                     <VoiceSettingsPanel
                       embedded
                       onDirtyChange={setVoiceDirty}
@@ -700,11 +681,24 @@ export function AgentSettings({
                   </div>
                 )}
 
-                {panel === "browser" && <BrowserSettingsPanel />}
                 {panel === "orchestration" && <OrchestrationSettingsPanel />}
                 {panel === "cron" && <CronSettingsCard />}
                 {panel === "skills" && (
-                  <BuiltinSkillsPanel onJumpTab={setPanel} />
+                  <BuiltinSkillsPanel
+                    onJumpTab={(tab) => {
+                      if (tab === "browser") {
+                        setVoiceOpened(true);
+                        setPanel("general");
+                        requestAnimationFrame(() => {
+                          document
+                            .getElementById("agent-general-browser")
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        });
+                        return;
+                      }
+                      setPanel(tab);
+                    }}
+                  />
                 )}
                 {panel === "bot" && (
                   <BotSettingsPanel />

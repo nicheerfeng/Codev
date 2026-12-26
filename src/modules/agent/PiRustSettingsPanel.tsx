@@ -15,7 +15,6 @@ import {
   SettingCard,
   SettingNote,
   SettingRow,
-  SettingSectionHeader,
 } from "@/shared/ui-primitives";
 import { toast } from "sonner";
 import { useAgentStore } from "./store";
@@ -56,14 +55,6 @@ export function PiRustSettingsPanel() {
     ),
   );
   const quick = useAgentStore((s) => s.quickHarnesses);
-  const project = useAgentStore((s) =>
-    s.workspaces.find(
-      (workspace) =>
-        workspace.id === s.workspaceId && workspace.kind !== "chat",
-    ),
-  );
-  const [trustedProjects, setTrustedProjects] =
-    useState<Record<string, boolean>>();
   const [status, setStatus] = useState<PiRustStatus>();
   const [runtimeStatus, setRuntimeStatus] = useState<HarnessRuntimeStatus>();
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -120,22 +111,6 @@ export function PiRustSettingsPanel() {
       window.clearInterval(timer);
     };
   }, [command, status?.state]);
-
-  useEffect(() => {
-    let active = true;
-    void command<{ trustedPiRustExtensions: Record<string, boolean> }>(
-      HOST_OPS.hostPolicyGet,
-    )
-      .then(({ trustedPiRustExtensions }) => {
-        if (active) setTrustedProjects(trustedPiRustExtensions ?? {});
-      })
-      .catch((reason) => {
-        if (active) setError(String(reason));
-      });
-    return () => {
-      active = false;
-    };
-  }, [command]);
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
@@ -197,28 +172,61 @@ export function PiRustSettingsPanel() {
           ? statusLabels.ready
           : "Loading Pi Rust installation status…",
   );
-  const description = ready
-    ? updateAvailable && latestVersion
-      ? `${label} · 当前 ${status.version} · 可更新至 ${latestVersion}`
-      : runtimeStatus?.checkedRemote && !runtimeStatus.checkError
-        ? `${label} · ${status.version} · 已是最新`
-        : `${label} · ${status.version}`
-    : label;
+  const description = ready ? undefined : label;
 
   return (
-    <section className="space-y-3">
-      <SettingSectionHeader title="运行器" />
+    <section className="space-y-4">
       <SettingCard>
+        {ready && (
+          <SettingRow
+            title="集成到Agent项目"
+            htmlFor="pi-rust-quick-create"
+            control={
+              <Switch
+                id="pi-rust-quick-create"
+                checked={quick.includes("pi-rust")}
+                disabled={unavailable}
+                onCheckedChange={(enabled) => {
+                  const next = enabled
+                    ? [...quick, "pi-rust"]
+                    : quick.filter((id) => id !== "pi-rust");
+                  void run(() =>
+                    useAgentStore.getState().setQuickHarnesses(next),
+                  );
+                }}
+              />
+            }
+          />
+        )}
         <SettingRow
-          title="Pi Rust"
+          title={
+            <span className="inline-flex items-baseline gap-2">
+              <span>Pi Rust</span>
+              {ready && status.version && (
+                <span className="font-mono text-[11px] font-normal text-muted-foreground/70">
+                  当前 {status.version}
+                </span>
+              )}
+            </span>
+          }
           description={description}
           control={
             <>
+              {ready &&
+                !updateAvailable &&
+                runtimeStatus?.checkedRemote &&
+                !runtimeStatus.checkError && (
+                  <span className="text-[11px] text-muted-foreground/55">
+                    已是最新
+                  </span>
+                )}
               {ready && (
                 <Button
-                  size="sm"
+                  size="icon-sm"
                   variant="ghost"
                   disabled={unavailable || checkingUpdate}
+                  title="检查更新"
+                  aria-label="检查更新"
                   onClick={() => void checkRuntimeUpdate()}
                 >
                   <HugeiconsIcon
@@ -226,7 +234,6 @@ export function PiRustSettingsPanel() {
                     size={13}
                     className={checkingUpdate ? "animate-spin" : undefined}
                   />
-                  检查更新
                 </Button>
               )}
               {ready && updateAvailable && status.installEnabled && (
@@ -289,58 +296,7 @@ export function PiRustSettingsPanel() {
             </>
           }
         />
-        {ready && (
-          <SettingRow
-            title="快捷新建按钮"
-            info="悬停项目或聊天栏时显示"
-            htmlFor="pi-rust-quick-create"
-            control={
-              <Switch
-                id="pi-rust-quick-create"
-                checked={quick.includes("pi-rust")}
-                disabled={unavailable}
-                onCheckedChange={(enabled) => {
-                  const next = enabled
-                    ? [...quick, "pi-rust"]
-                    : quick.filter((id) => id !== "pi-rust");
-                  void run(() =>
-                    useAgentStore.getState().setQuickHarnesses(next),
-                  );
-                }}
-              />
-            }
-          />
-        )}
       </SettingCard>
-      {ready && project && (
-        <SettingCard>
-          <SettingRow
-            title="信任当前项目"
-            info={`${project.title} · 允许加载项目内 .agents/skills、.pi/skills、.pi/mcp.json 与扩展（下次会话生效）`}
-            htmlFor="pi-rust-trust-project"
-            control={
-              <Switch
-                id="pi-rust-trust-project"
-                checked={trustedProjects?.[project.cwd] === true}
-                disabled={unavailable || trustedProjects === undefined}
-                onCheckedChange={(trusted) =>
-                  void run(async () => {
-                    await command(HOST_OPS.hostPolicySet, {
-                      trustWorkspaceCwd: project.cwd,
-                      trustHarnessId: "pi-rust",
-                      trusted,
-                    });
-                    setTrustedProjects((previous) => ({
-                      ...previous,
-                      [project.cwd]: trusted,
-                    }));
-                  })
-                }
-              />
-            }
-          />
-        </SettingCard>
-      )}
       {(error || status?.error) && (
         <SettingNote tone="destructive" role="alert">
           {error || status?.error}
