@@ -292,7 +292,7 @@ export function PiRustSettingsPanel() {
         {ready && (
           <SettingRow
             title="快捷新建按钮"
-            description="悬停项目或聊天栏时显示"
+            hint="悬停项目或聊天栏时显示"
             htmlFor="pi-rust-quick-create"
             control={
               <Switch
@@ -316,7 +316,7 @@ export function PiRustSettingsPanel() {
         <SettingCard>
           <SettingRow
             title="信任当前项目"
-            description={`${project.title} · 允许加载项目内 .agents/skills、.pi/skills、.pi/mcp.json 与扩展（下次会话生效）`}
+            hint="允许加载项目内的技能、MCP 配置与扩展，下次会话生效"
             htmlFor="pi-rust-trust-project"
             control={
               <Switch

@@ -296,7 +296,7 @@ export function RemoteSettingsPanel({
           title={
             <span className="inline-flex flex-wrap items-center gap-2">
               <span>允许远程连接</span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background/80 px-2 py-0.5 text-[10px] font-normal text-muted-foreground">
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background/80 px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
                 <span
                   className={
                     tsIp
@@ -308,7 +308,7 @@ export function RemoteSettingsPanel({
               </span>
             </span>
           }
-          description="退出应用时自动停止"
+          hint="退出应用时自动停止"
           control={
             <div className="flex items-center gap-2">
               <Button
@@ -401,7 +401,7 @@ export function RemoteSettingsPanel({
                     key={url}
                     className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-background/80 px-2 py-1 text-[11px]"
                   >
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-[11px] text-muted-foreground">
                       {addressLabel(url)}
                     </span>
                     <code className="font-mono text-foreground">{fullUrl}</code>
@@ -428,7 +428,7 @@ export function RemoteSettingsPanel({
         <SettingRow
           htmlFor="agent-remote-ts-sso"
           title="同 Tailscale 账号免配对直连"
-          description="免扫码直连"
+          
           control={
             <Switch
               id="agent-remote-ts-sso"
@@ -457,7 +457,7 @@ export function RemoteSettingsPanel({
           }
         >
           {advancedOpen && (
-            <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/50">
+            <div className="setting-card">
               <SettingRow
                 htmlFor="agent-remote-autostart"
                 title="启动时自动开启"

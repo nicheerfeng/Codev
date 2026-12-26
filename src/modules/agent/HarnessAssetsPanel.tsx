@@ -68,16 +68,16 @@ export function HarnessAssetsPanel({ harnessId, kind }: { harnessId: string; kin
               title={
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   <span>{item.name}</span>
-                  <span className="rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                  <span className="rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
                     {item.source}
                   </span>
                 </span>
               }
-              description={item.path ? <span className="font-mono text-[10px]">{item.path}</span> : undefined}
+              description={item.path ? <span className="font-mono text-[11px]">{item.path}</span> : undefined}
               control={
                 <>
                   {item.status && (
-                    <span className="rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
                       {item.status}
                     </span>
                   )}

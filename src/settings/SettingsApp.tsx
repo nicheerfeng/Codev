@@ -4,118 +4,218 @@ import { Toaster } from "@/components/ui/sonner";
 import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { usePreferencesStore } from "@/modules/settings";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isTauri } from "@/shared/ipc";
+import {
+  SettingsNavItem,
+  SettingsNavSection,
+  SettingsSearch,
+  SettingsShell,
+  type SettingsSearchItem,
+} from "@/shared/ui-primitives";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useState, type PointerEvent as ReactPointerEvent } from "react";
+import CodeIcon from "@hugeicons/core-free-icons/CodeIcon";
+import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
+import Database01Icon from "@hugeicons/core-free-icons/Database01Icon";
+import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
+import PuzzleIcon from "@hugeicons/core-free-icons/PuzzleIcon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { AppearanceSection } from "./sections/AppearanceSection";
 import { DatabaseSection } from "./sections/DatabaseSection";
 import { EditorSection } from "./sections/EditorSection";
-import { GeneralSection } from "./sections/GeneralSection";
-import { GitSection } from "./sections/GitSection";
 import { PluginsSection } from "./sections/PluginsSection";
 import { VersionSection } from "./sections/VersionSection";
+import { WorkspaceSection } from "./sections/WorkspaceSection";
 
-type SettingsTab = "general" | "plugins" | "database" | "version";
+type SettingsTab =
+  | "appearance"
+  | "editor"
+  | "workspace"
+  | "plugins"
+  | "database"
+  | "version";
 
-/** 渲染单页面紧凑设置窗口，数据库检查器启用时扩展为全宽。 */
+const SECTIONS: {
+  group: "general" | "advanced";
+  items: {
+    id: SettingsTab;
+    label: string;
+    subtitle: string;
+    icon: typeof ColorsIcon;
+    wide?: boolean;
+  }[];
+}[] = [
+  {
+    group: "general",
+    items: [
+      {
+        id: "appearance",
+        label: "Appearance",
+        subtitle: "Color mode, theme, language and UI scale",
+        icon: ColorsIcon,
+      },
+      {
+        id: "editor",
+        label: "Editor",
+        subtitle: "Text, Markdown and saving",
+        icon: CodeIcon,
+      },
+      {
+        id: "workspace",
+        label: "Workspace",
+        subtitle: "File tree and Git visibility",
+        icon: Folder01Icon,
+      },
+      {
+        id: "plugins",
+        label: "Built-in features",
+        subtitle: "Dock panels and agent workspace",
+        icon: PuzzleIcon,
+      },
+    ],
+  },
+  {
+    group: "advanced",
+    items: [
+      {
+        id: "database",
+        label: "Data inspector",
+        subtitle: "Local codev.sqlite3 tables and read-only SQL",
+        icon: Database01Icon,
+        wide: true,
+      },
+      {
+        id: "version",
+        label: "Version & updates",
+        subtitle: "Background download and in-place update",
+        icon: Refresh01Icon,
+      },
+    ],
+  },
+];
+
+/** 独立设置窗口：统一外壳 + 左侧分区导航 + 单项滚动内容。 */
 export function SettingsApp() {
   const t = useT();
   const init = usePreferencesStore((state) => state.init);
-  const [tab, setTab] = useState<SettingsTab>("general");
+  const [tab, setTab] = useState<SettingsTab>("appearance");
 
   useEffect(() => {
     void init();
   }, [init]);
 
-  const isWide = tab === "database";
+  const active = useMemo(
+    () =>
+      SECTIONS.flatMap((section) => section.items).find(
+        (item) => item.id === tab,
+      ) ?? SECTIONS[0].items[0],
+    [tab],
+  );
+
+  const searchItems = useMemo<SettingsSearchItem[]>(
+    () =>
+      SECTIONS.flatMap((section) =>
+        section.items.map((item) => ({
+          id: item.id,
+          label: t(item.label),
+          group: section.group === "general" ? t("General") : t("Advanced"),
+          keywords: `${item.label} ${item.subtitle}`,
+        })),
+      ),
+    [t],
+  );
 
   const handleWindowDrag = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || !isTauri()) return;
     if (
       event.target instanceof Element &&
-      event.target.closest('button, a, input, textarea, select, [role="tab"], [data-no-drag]')
+      event.target.closest(
+        'button, a, input, textarea, select, [role="tab"], [data-no-drag]',
+      )
     ) {
       return;
     }
-    void getCurrentWindow().startDragging().catch(() => {});
+    void getCurrentWindow()
+      .startDragging()
+      .catch(() => {});
   };
 
   return (
     <div className="codev-settings-surface flex h-screen flex-col overflow-hidden bg-background text-foreground select-none">
-      <header
-        data-tauri-drag-region
-        onPointerDown={handleWindowDrag}
-        className={`flex h-10 shrink-0 cursor-grab items-center border-b border-border/60 bg-card/60 active:cursor-grabbing ${
-          IS_MAC ? "pr-3 pl-22" : "px-3"
-        }`}
-      >
-        <span data-tauri-drag-region className="text-[12px] font-semibold tracking-tight">
-          {t("Settings")}
-        </span>
-        <div className="h-full flex-1" data-tauri-drag-region />
-        {USE_CUSTOM_WINDOW_CONTROLS && <WindowControls closeOnly />}
-      </header>
-
-      <main className="min-h-0 flex-1 overflow-hidden px-4 py-3 sm:px-5">
-        <Tabs
-          value={tab}
-          onValueChange={(value) => setTab(value as SettingsTab)}
-          className={`mx-auto flex h-full w-full flex-col ${
-            isWide ? "max-w-none" : "max-w-[560px]"
-          }`}
-        >
-          <TabsList
-            variant="line"
-            className="h-8 w-full shrink-0 justify-start border-b border-border/60"
-          >
-            <TabsTrigger value="general" className="flex-none px-3 text-[11px]">
-              {t("General")}
-            </TabsTrigger>
-            <TabsTrigger value="plugins" className="flex-none px-3 text-[11px]">
-              {t("Plugins")}
-            </TabsTrigger>
-            <TabsTrigger value="database" className="flex-none px-3 text-[11px]">
-              {t("Database")}
-            </TabsTrigger>
-            <TabsTrigger value="version" className="flex-none px-3 text-[11px]">
-              {t("Version")}
-            </TabsTrigger>
-            <div
-              className="h-full flex-1 cursor-grab active:cursor-grabbing"
-              data-tauri-drag-region
-              onPointerDown={handleWindowDrag}
-            />
-          </TabsList>
-          <TabsContent
-            value="general"
-            className="min-h-0 flex-1 overflow-y-auto py-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            <div className="flex flex-col gap-4">
-              <GeneralSection />
-              <GitSection />
-              <EditorSection />
+      <SettingsShell
+        wide={Boolean(active.wide)}
+        navigation={
+          <>
+            <div className="settings-nav-brand" data-tauri-drag-region>
+              <h2>{t("Settings")}</h2>
             </div>
-          </TabsContent>
-          <TabsContent
-            value="plugins"
-            className="min-h-0 flex-1 overflow-y-auto py-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            <SettingsSearch
+              items={searchItems}
+              onSelect={(id) => setTab(id as SettingsTab)}
+              placeholder={t("Search settings…")}
+            />
+            {SECTIONS.map((section) => (
+              <SettingsNavSection
+                key={section.group}
+                label={
+                  section.group === "general" ? t("General") : t("Advanced")
+                }
+              >
+                {section.items.map((item) => (
+                  <SettingsNavItem
+                    key={item.id}
+                    active={tab === item.id}
+                    label={t(item.label)}
+                    icon={
+                      <HugeiconsIcon
+                        icon={item.icon}
+                        size={15}
+                        strokeWidth={1.75}
+                      />
+                    }
+                    onClick={() => setTab(item.id)}
+                  />
+                ))}
+              </SettingsNavSection>
+            ))}
+          </>
+        }
+        header={
+          <div
+            className="flex min-w-0 flex-1 items-center gap-3"
+            data-tauri-drag-region
+            onPointerDown={handleWindowDrag}
+            style={IS_MAC ? { paddingLeft: 76 } : undefined}
           >
-            <PluginsSection />
-          </TabsContent>
-          <TabsContent
-            value="database"
-            className="min-h-0 flex-1 overflow-hidden pt-3"
-          >
-            {tab === "database" && <DatabaseSection />}
-          </TabsContent>
-          <TabsContent
-            value="version"
-            className="min-h-0 flex-1 overflow-y-auto py-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            <VersionSection />
-          </TabsContent>
-        </Tabs>
-      </main>
+            <div className="min-w-0 flex-1" data-tauri-drag-region>
+              <div className="settings-header-title" data-tauri-drag-region>
+                {t(active.label)}
+              </div>
+              <div className="settings-header-subtitle" data-tauri-drag-region>
+                {t(active.subtitle)}
+              </div>
+            </div>
+            {USE_CUSTOM_WINDOW_CONTROLS && (
+              <div data-no-drag>
+                <WindowControls closeOnly />
+              </div>
+            )}
+          </div>
+        }
+      >
+        {tab === "appearance" && <AppearanceSection />}
+        {tab === "editor" && <EditorSection />}
+        {tab === "workspace" && <WorkspaceSection />}
+        {tab === "plugins" && <PluginsSection />}
+        {tab === "database" && <DatabaseSection />}
+        {tab === "version" && <VersionSection />}
+      </SettingsShell>
       <Toaster position="bottom-right" />
       <GlobalTitleTooltip />
     </div>

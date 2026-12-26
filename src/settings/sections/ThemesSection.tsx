@@ -16,7 +16,7 @@ const THEME_ICONS: Record<string, typeof BlurIcon> = {
   "codev-default": ContrastIcon,
 };
 
-/** 渲染紧凑的主题选择，与外观分段控件保持一致视觉语言。 */
+/** 主题配色选择，与外观分段控件共用同一种分段外观。 */
 export function ThemesSection() {
   const t = useT();
   const { themeId, setThemeId, customThemes } = useTheme();
@@ -26,34 +26,32 @@ export function ThemesSection() {
   );
 
   return (
-    <SettingRow variant="surface"
+    <SettingRow
       title={t("Theme")}
-      description={t("Choose the app and editor color palette.")}
-    >
-      <div className="inline-flex w-max max-w-none flex-nowrap items-center gap-0.5 rounded-md border border-border/60 bg-muted/40 p-0.5">
-        {themes.map((theme) => {
-          const selected = themeId === theme.id;
-          const icon = THEME_ICONS[theme.id] ?? ColorsIcon;
-          return (
-            <button
-              key={theme.id}
-              type="button"
-              title={theme.name}
-              aria-pressed={selected}
-              onClick={() => setThemeId(theme.id)}
-              className={cn(
-                "inline-flex h-6 items-center gap-1 rounded-[5px] border px-2 text-[11px] transition-colors",
-                selected
-                  ? "border-foreground/15 bg-accent text-accent-foreground shadow-xs"
-                  : "border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground",
-              )}
-            >
-              <HugeiconsIcon icon={icon} size={12} strokeWidth={1.75} />
-              <span className="max-w-24 truncate">{t(theme.name)}</span>
-            </button>
-          );
-        })}
-      </div>
-    </SettingRow>
+      control={
+        <div className="settings-subnav" role="group" aria-label={t("Theme")}>
+          {themes.map((theme) => {
+            const selected = themeId === theme.id;
+            const icon = THEME_ICONS[theme.id] ?? ColorsIcon;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                title={theme.name}
+                aria-pressed={selected}
+                onClick={() => setThemeId(theme.id)}
+                className={cn(
+                  "settings-subnav-item",
+                  selected && "is-selected",
+                )}
+              >
+                <HugeiconsIcon icon={icon} size={12} strokeWidth={1.75} />
+                <span className="max-w-24 truncate">{t(theme.name)}</span>
+              </button>
+            );
+          })}
+        </div>
+      }
+    />
   );
 }

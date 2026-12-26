@@ -30,7 +30,7 @@ import {
   formatUpdateBytes,
   useUpdaterStore,
 } from "@/modules/updater";
-import { SettingCard, SettingRow } from "@/shared/ui-primitives";
+import { SettingGroup, SettingRow } from "@/shared/ui-primitives";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { getVersion } from "@tauri-apps/api/app";
@@ -40,7 +40,9 @@ import { useCallback, useEffect, useState } from "react";
 export function VersionSection() {
   const t = useT();
   const enabled = usePreferencesStore((state) => state.autoCheckUpdates);
-  const autoDownload = usePreferencesStore((state) => state.autoDownloadUpdates);
+  const autoDownload = usePreferencesStore(
+    (state) => state.autoDownloadUpdates,
+  );
   const hours = usePreferencesStore((state) => state.updateCheckHours);
 
   const snapshot = useUpdaterStore((state) => state.snapshot);
@@ -149,9 +151,11 @@ export function VersionSection() {
             style={{ width: `${progress ?? 20}%` }}
           />
         </div>
-        <p className="text-[10px] text-muted-foreground">
+        <p className="text-[11px] text-muted-foreground">
           {formatUpdateBytes(snapshot.downloadedBytes)}
-          {snapshot.totalBytes ? ` / ${formatUpdateBytes(snapshot.totalBytes)}` : ""}
+          {snapshot.totalBytes
+            ? ` / ${formatUpdateBytes(snapshot.totalBytes)}`
+            : ""}
           {progress !== null ? ` (${progress}%)` : ""}
         </p>
       </div>
@@ -164,31 +168,29 @@ export function VersionSection() {
     ) : null;
 
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-[12px] font-semibold tracking-tight">
-          {t("Version")}
-        </h2>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title={t("Refresh local version")}
-          aria-label={t("Refresh local version")}
-          disabled={metaBusy}
-          onClick={() => void loadLocalMeta()}
-        >
-          <HugeiconsIcon
-            icon={Refresh01Icon}
-            className={metaBusy ? "animate-spin" : ""}
-            size={14}
-          />
-        </Button>
-      </div>
-      <SettingCard>
+    <>
+      <SettingGroup
+        title={t("Updates")}
+        actions={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={t("Refresh local version")}
+            aria-label={t("Refresh local version")}
+            disabled={metaBusy}
+            onClick={() => void loadLocalMeta()}
+          >
+            <HugeiconsIcon
+              icon={Refresh01Icon}
+              className={metaBusy ? "animate-spin" : ""}
+              size={14}
+            />
+          </Button>
+        }
+      >
         <SettingRow
           htmlFor="settings-auto-check-updates"
           title={t("Auto-check updates")}
-          description={t("Periodically check GitHub for the latest release.")}
           control={
             <Switch
               id="settings-auto-check-updates"
@@ -200,9 +202,6 @@ export function VersionSection() {
         <SettingRow
           htmlFor="settings-auto-download-updates"
           title={t("Auto pre-download updates")}
-          description={t(
-            "Download verified installers silently in the background so you can update with one click.",
-          )}
           control={
             <Switch
               id="settings-auto-download-updates"
@@ -216,7 +215,6 @@ export function VersionSection() {
         />
         <SettingRow
           title={t("Check interval")}
-          description={t("Time between automatic update checks.")}
           control={
             <Select
               value={String(hours)}
@@ -240,7 +238,7 @@ export function VersionSection() {
             </Select>
           }
         />
-      </SettingCard>
+      </SettingGroup>
       <VersionChannelCard
         title={t("Local Codev")}
         fallback={t("Not detected")}
@@ -249,9 +247,11 @@ export function VersionSection() {
         extraActions={extraActions}
         progressSection={progressSection}
         onCheck={() =>
-          void checkForUpdates({ manual: true, autoDownload }).catch(() => undefined)
+          void checkForUpdates({ manual: true, autoDownload }).catch(
+            () => undefined,
+          )
         }
       />
-    </section>
+    </>
   );
 }

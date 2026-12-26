@@ -318,7 +318,7 @@ export function HarnessModelsPanel({
             {resource.id === NEW ? "新增供应商资源" : `编辑 · ${resource.name || "资源配置"}`}
           </span>
           {resource.kind === "native" && (
-            <span className="rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            <span className="rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
               写入 Codex 原生 config.toml
             </span>
           )}
@@ -377,7 +377,7 @@ export function HarnessModelsPanel({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-foreground">模型清单</span>
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground">
                   {fields.models.length}
                 </span>
               </div>
@@ -462,7 +462,7 @@ export function HarnessModelsPanel({
 
             {!!suggestions.length && (
               <div className="space-y-1.5 border-t border-border/50 pt-2.5">
-                <span className="block text-[10px] text-muted-foreground">
+                <span className="block text-[11px] text-muted-foreground">
                   从目录发现 {suggestions.length} 个模型（点击加入清单）：
                 </span>
                 <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto reader-scrollbar">
@@ -471,7 +471,7 @@ export function HarnessModelsPanel({
                       type="button"
                       key={name}
                       onClick={() => addModel(name)}
-                      className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground transition-colors hover:border-primary/50 hover:bg-accent"
+                      className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-primary/50 hover:bg-accent"
                     >
                       <span>+</span>
                       <span>{name}</span>
@@ -606,17 +606,17 @@ export function HarnessModelsPanel({
                       {resource.name}
                     </strong>
                     {current && (
-                      <span className="inline-flex h-5 items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                      <span className="inline-flex h-5 items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                         {codex ? "使用中" : "新线程默认"}
                       </span>
                     )}
                     {resource.kind === "official" && (
-                      <span className="inline-flex h-5 items-center rounded-full border border-border/70 bg-muted/50 px-2 text-[10px] text-muted-foreground">
+                      <span className="inline-flex h-5 items-center rounded-full border border-border/70 bg-muted/50 px-2 text-[11px] text-muted-foreground">
                         官方登录
                       </span>
                     )}
                     {resource.kind === "native" && (
-                      <span className="inline-flex h-5 items-center rounded-full border border-border/70 bg-muted/50 px-2 text-[10px] text-muted-foreground">
+                      <span className="inline-flex h-5 items-center rounded-full border border-border/70 bg-muted/50 px-2 text-[11px] text-muted-foreground">
                         原生配置
                       </span>
                     )}
@@ -633,7 +633,7 @@ export function HarnessModelsPanel({
                       {resource.model && (
                         <span className="inline-flex items-center gap-1">
                           <span>默认模型</span>
-                          <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                          <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] text-foreground">
                             {resource.model}
                           </code>
                         </span>
@@ -647,7 +647,7 @@ export function HarnessModelsPanel({
                         <span
                           key={model}
                           className={cn(
-                            "inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px]",
+                            "inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px]",
                             model === resource.model
                               ? "border-primary/40 bg-primary/10 text-foreground"
                               : "border-border/60 bg-muted/40 text-muted-foreground",
@@ -657,7 +657,7 @@ export function HarnessModelsPanel({
                         </span>
                       ))}
                       {extraModels > 0 && (
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-[11px] text-muted-foreground">
                           +{extraModels}
                         </span>
                       )}

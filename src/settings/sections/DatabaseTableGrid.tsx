@@ -35,7 +35,10 @@ function formatUnixTimestamp(value: number): string | null {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-function formatCellPreview(value: unknown, column: string): {
+function formatCellPreview(
+  value: unknown,
+  column: string,
+): {
   text: string;
   rawTooltip?: string;
 } {
@@ -115,8 +118,7 @@ export function DatabaseTableGrid({
   }, [columnMeta]);
 
   const detail = useMemo(
-    () =>
-      selected ? formatCellDetail(selected.value, selected.column) : null,
+    () => (selected ? formatCellDetail(selected.value, selected.column) : null),
     [selected],
   );
 
@@ -205,7 +207,7 @@ export function DatabaseTableGrid({
                   key={rowIdx}
                   className="border-b border-border/40 last:border-b-0 hover:bg-accent/30"
                 >
-                  <td className="border-r border-border/40 px-2 py-1 text-center text-[10px] text-muted-foreground/80">
+                  <td className="border-r border-border/40 px-2 py-1 text-center text-[11px] text-muted-foreground/80">
                     {rowIdx + 1}
                   </td>
                   {columns.map((col, colIdx) => {
@@ -248,7 +250,7 @@ export function DatabaseTableGrid({
               <span className="truncate font-mono font-medium">
                 {selected.column}
               </span>
-              <span className="text-[10px] text-muted-foreground">
+              <span className="text-[11px] text-muted-foreground">
                 第 {selected.rowIndex + 1} 行
               </span>
               {detail.isJson && (
@@ -261,7 +263,7 @@ export function DatabaseTableGrid({
               <Button
                 variant="ghost"
                 size="xs"
-                className="h-5 gap-1 px-1.5 text-[10px]"
+                className="h-5 gap-1 px-1.5 text-[11px]"
                 onClick={handleCopyDetail}
               >
                 <HugeiconsIcon icon={Copy01Icon} size={11} />

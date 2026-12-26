@@ -379,7 +379,7 @@ export function PiModelsPanel({
                 }}
               >
                 <span className="truncate max-w-36">{item.name}</span>
-                <span className="rounded-md bg-background/80 px-1.5 py-0.2 text-[10px] text-muted-foreground">
+                <span className="rounded-md bg-background/80 px-1.5 py-0.2 text-[11px] text-muted-foreground">
                   {item.models.length}
                 </span>
               </Button>
@@ -544,7 +544,7 @@ export function PiModelsPanel({
                   title={
                     <span className="block truncate" title={label.detail}>
                       {label.title}
-                      <span className="block truncate text-[10px] text-muted-foreground">
+                      <span className="block truncate text-[11px] text-muted-foreground">
                         {label.detail}
                       </span>
                     </span>
@@ -592,7 +592,7 @@ export function PiModelsPanel({
       )}
       {message && <SettingNote role="status">{message}</SettingNote>}
       {path && (
-        <p className="font-mono text-[10px] text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
           配置文件：{path}
         </p>
       )}

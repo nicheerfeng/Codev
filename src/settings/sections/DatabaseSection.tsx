@@ -229,7 +229,10 @@ export function DatabaseSection() {
             className="shrink-0 text-muted-foreground"
           />
           <span className="shrink-0 font-mono font-medium">codev.sqlite3</span>
-          <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
+          <Badge
+            variant="secondary"
+            className="h-4 shrink-0 px-1.5 text-[11px]"
+          >
             只读
           </Badge>
           {overview && (
@@ -244,10 +247,14 @@ export function DatabaseSection() {
                 type="button"
                 onClick={handleCopyPath}
                 title={`点击复制路径: ${overview.dbPath}`}
-                className="hidden min-w-0 max-w-[260px] items-center gap-1 overflow-hidden rounded px-1 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground sm:inline-flex"
+                className="hidden min-w-0 max-w-[260px] items-center gap-1 overflow-hidden rounded px-1 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground sm:inline-flex"
               >
                 <span className="truncate">{overview.dbPath}</span>
-                <HugeiconsIcon icon={Copy01Icon} size={10} className="shrink-0" />
+                <HugeiconsIcon
+                  icon={Copy01Icon}
+                  size={10}
+                  className="shrink-0"
+                />
               </button>
             </>
           )}
@@ -299,7 +306,7 @@ export function DatabaseSection() {
           <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
             {groupedTables.map((group) => (
               <div key={group.id} className="mb-2 last:mb-0">
-                <div className="px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                <div className="px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                   {group.label}
                 </div>
                 <div className="flex flex-col gap-0.5">
@@ -347,7 +354,7 @@ export function DatabaseSection() {
             <button
               type="button"
               onClick={() => setShowInternal((prev) => !prev)}
-              className="shrink-0 rounded border border-border/50 px-2 py-1 text-center text-[10px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+              className="shrink-0 rounded border border-border/50 px-2 py-1 text-center text-[11px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
             >
               {showInternal ? "隐藏内部表" : `显示内部表 (${internalCount})`}
             </button>
@@ -406,7 +413,7 @@ export function DatabaseSection() {
                   {page && page.maskedColumns.length > 0 && (
                     <Badge
                       variant="outline"
-                      className="h-5 px-1.5 text-[10px] text-muted-foreground"
+                      className="h-5 px-1.5 text-[11px] text-muted-foreground"
                     >
                       已脱敏: {page.maskedColumns.join(", ")}
                     </Badge>

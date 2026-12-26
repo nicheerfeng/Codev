@@ -1,5 +1,485 @@
-/* Compact toasts, global switch palette, and unified settings dialog surface rules. */
-/* Compact bottom-right toast notifications */
+/* Codev 设置体系：安静的控制台（Quiet Console）。
+ * 所有设置页（独立设置窗口 + Agent 设置弹窗）只认这一套 token 与类名。
+ * 原则：分组靠留白与层级，不靠容器套容器；文字按需展开；强调色只给选中与焦点。
+ */
+
+:root {
+  --setting-accent: #5b7a9d;
+  --setting-accent-soft: color-mix(in srgb, var(--setting-accent) 58%, var(--background));
+  --setting-row-hover: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --setting-divider: color-mix(in srgb, var(--border) 60%, transparent);
+  --setting-nav-bg: color-mix(in srgb, var(--muted) 22%, var(--background));
+  --setting-title: 13px;
+  --setting-control: 12px;
+  --setting-meta: 11px;
+  --setting-row-height: 44px;
+  --setting-radius-control: 6px;
+  --setting-radius-group: 12px;
+}
+
+/* ---------- 基础控件（设置范围内统一尺度，不用 !important） ---------- */
+[data-slot="switch"] {
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+[data-slot="switch"][data-state="unchecked"] {
+  background-color: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  border-color: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+[data-slot="switch"][data-state="unchecked"] [data-slot="switch-thumb"] {
+  background-color: color-mix(in srgb, var(--foreground) 46%, var(--background));
+  box-shadow: none;
+}
+[data-slot="switch"][data-state="checked"] {
+  background-color: var(--setting-accent-soft);
+  border-color: color-mix(in srgb, var(--setting-accent) 72%, transparent);
+}
+[data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+  background-color: #f4f7fb;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.settings-shell [data-slot="select-trigger"],
+.settings-shell [data-slot="input"] {
+  height: 28px;
+  border-radius: var(--setting-radius-control);
+  padding: 0 9px;
+  font-size: var(--setting-control);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: var(--background);
+}
+.settings-shell [data-slot="input"] {
+  padding: 3px 9px;
+}
+.settings-shell [data-slot="textarea"] {
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: var(--setting-control);
+  line-height: 1.6;
+}
+.settings-shell [data-slot="button"] {
+  border-radius: var(--setting-radius-control);
+}
+.settings-shell [data-slot="button"][data-variant="default"] {
+  background-color: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  color: var(--foreground);
+  border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent);
+  box-shadow: none;
+}
+.settings-shell [data-slot="button"][data-variant="default"]:hover {
+  background-color: color-mix(in srgb, var(--foreground) 14%, var(--background));
+}
+
+/* ---------- 壳层 ---------- */
+.settings-shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--setting-control);
+  color: var(--foreground);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 192px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 14px 8px 16px;
+  border-right: 1px solid var(--setting-divider);
+  background: var(--setting-nav-bg);
+}
+
+.settings-nav-brand {
+  padding: 4px 8px 12px;
+  border-bottom: 1px solid var(--setting-divider);
+}
+.settings-nav-brand h2 {
+  font-size: var(--setting-title);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+.settings-nav-brand p {
+  margin-top: 2px;
+  font-size: var(--setting-meta);
+  color: var(--muted-foreground);
+}
+
+.settings-nav-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.settings-nav-label {
+  padding: 0 8px 6px;
+  color: var(--muted-foreground);
+  font-size: var(--setting-meta);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  font-size: var(--setting-control);
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.settings-nav-item:hover {
+  background: var(--setting-row-hover);
+  color: var(--foreground);
+}
+.settings-nav-item.is-active {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+  font-weight: 500;
+}
+.settings-nav-item:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--setting-accent) 55%, transparent);
+}
+.settings-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+  opacity: 0.85;
+}
+
+.settings-search {
+  position: relative;
+  padding: 0 4px;
+}
+.settings-search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--setting-radius-control);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--background) 72%, transparent);
+}
+.settings-search-field:focus-within {
+  border-color: color-mix(in srgb, var(--setting-accent) 55%, transparent);
+}
+.settings-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+.settings-search-kbd {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  font-family: inherit;
+}
+.settings-search-results {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 32px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.settings-search-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: var(--setting-control);
+  text-align: left;
+}
+.settings-search-result:hover,
+.settings-search-result:focus-visible {
+  background: var(--setting-row-hover);
+  outline: none;
+}
+
+.settings-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--background);
+}
+
+.settings-header {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 12px 56px 12px 32px;
+  border-bottom: 1px solid var(--setting-divider);
+}
+.settings-header-info {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.settings-header-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+.settings-header-subtitle {
+  margin-top: 1px;
+  font-size: var(--setting-meta);
+  color: var(--muted-foreground);
+}
+.settings-header-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 24px 32px 40px;
+}
+.settings-content {
+  display: flex;
+  max-width: 640px;
+  margin: 0 auto;
+  flex-direction: column;
+  gap: 28px;
+}
+.settings-shell[data-wide="true"] .settings-content {
+  max-width: none;
+}
+.settings-shell[data-wide="true"] .settings-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 24px;
+}
+.settings-shell[data-wide="true"] .settings-content {
+  flex: 1;
+  min-height: 0;
+  gap: 16px;
+}
+.settings-shell[data-wide="true"] .settings-content > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* 子导航（Agent 代理页签 / 能力分段） */
+.settings-subnav {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.settings-subnav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: var(--setting-control);
+  color: var(--muted-foreground);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.settings-subnav-item:hover {
+  color: var(--foreground);
+}
+.settings-subnav-item[aria-selected="true"],
+.settings-subnav-item.is-selected {
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.settings-subnav-item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--setting-accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
+/* ---------- 分组与行 ---------- */
+.setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.setting-group-title {
+  font-size: var(--setting-meta);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--muted-foreground);
+}
+.setting-group-body {
+  display: flex;
+  flex-direction: column;
+}
+.setting-group-body > .setting-row + .setting-row,
+.setting-group-body > .setting-card > .setting-row + .setting-row {
+  border-top: 1px solid var(--setting-divider);
+}
+.setting-group-danger {
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--setting-radius-group);
+  border: 1px solid color-mix(in srgb, var(--destructive) 28%, transparent);
+  background: color-mix(in srgb, var(--destructive) 3%, transparent);
+}
+
+.setting-card {
+  display: flex;
+  flex-direction: column;
+}
+.setting-card > .setting-row + .setting-row {
+  border-top: 1px solid var(--setting-divider);
+}
+
+.setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 2px;
+  min-width: 0;
+}
+.setting-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 22px;
+}
+.setting-row-title {
+  font-size: var(--setting-title);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+.setting-row-meta {
+  font-size: var(--setting-meta);
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.setting-row-control {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+.setting-row-extra {
+  padding-left: 2px;
+}
+
+.setting-note {
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: var(--setting-meta);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 多行编辑区 ---------- */
+.setting-editor {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--setting-radius-group);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--muted) 14%, var(--background));
+  overflow: hidden;
+}
+.setting-editor-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--setting-divider);
+}
+.setting-editor-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--setting-meta);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.setting-editor-body {
+  padding: 10px 12px 12px;
+}
+.setting-editor-body textarea {
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+}
+.setting-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #d99b3c;
+  flex-shrink: 0;
+}
+.setting-text-button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--setting-radius-control);
+  font-size: var(--setting-meta);
+  color: var(--muted-foreground);
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.setting-text-button:hover {
+  color: var(--foreground);
+  background: var(--setting-row-hover);
+}
+.setting-primary-button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--setting-radius-control);
+  border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent);
+  background: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  color: var(--foreground);
+  font-size: var(--setting-meta);
+  font-weight: 500;
+  transition: background-color 120ms ease;
+}
+.setting-primary-button:hover {
+  background: color-mix(in srgb, var(--foreground) 14%, var(--background));
+}
+.setting-primary-button:disabled {
+  opacity: 0.5;
+}
+
+/* ---------- 紧凑 toast ---------- */
 [data-sonner-toast][data-styled="true"] {
   padding: 7px 11px !important;
   min-height: 0 !important;
@@ -22,48 +502,20 @@
   height: 16px !important;
 }
 
-/* 全局开关统一采用低饱和莫兰迪雾蓝 + 清晰描边层次，兼顾注意力优先与状态辨识度 */
-[data-slot="switch"][data-state="unchecked"] {
-  background-color: color-mix(in srgb, var(--foreground) 9%, var(--background)) !important;
-  border-color: color-mix(in srgb, var(--foreground) 18%, transparent) !important;
+@media (max-width: 720px) {
+  .settings-shell {
+    flex-direction: column;
+  }
+  .settings-nav {
+    width: 100%;
+    max-height: 168px;
+    border-right: 0;
+    border-bottom: 1px solid var(--setting-divider);
+  }
+  .settings-header {
+    padding: 10px 16px;
+  }
+  .settings-body {
+    padding: 18px 16px 28px;
+  }
 }
-[data-slot="switch"][data-state="unchecked"] [data-slot="switch-thumb"] {
-  background-color: color-mix(in srgb, var(--foreground) 48%, var(--background)) !important;
-  box-shadow: none !important;
-}
-[data-slot="switch"][data-state="checked"] {
-  background-color: color-mix(in srgb, #5b7a9d 58%, var(--background)) !important;
-  border-color: color-mix(in srgb, #7fa1c3 72%, transparent) !important;
-}
-[data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
-  background-color: #f4f7fb !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
-}
-
-/* 全局设置界面（主设置窗口 + Agent 设置弹窗）统一采用注意力优先的克制风格 */
-:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-variant="default"] {
-  background-color: color-mix(in srgb, var(--foreground) 10%, var(--background)) !important;
-  color: var(--foreground) !important;
-  border: 1px solid color-mix(in srgb, var(--foreground) 24%, transparent) !important;
-  box-shadow: none !important;
-}
-:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="button"][data-variant="default"]:hover {
-  background-color: color-mix(in srgb, var(--foreground) 16%, var(--background)) !important;
-}
-:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="select-trigger"] {
-  height: 28px;
-  border-radius: 6px;
-  padding: 0 9px;
-  font-size: 12px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: var(--background);
-}
-:is(.agent-settings-dialog, .codev-settings-surface) [data-slot="input"] {
-  height: 28px;
-  border-radius: 6px;
-  padding: 3px 9px;
-  font-size: 12px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: var(--background);
-}
-

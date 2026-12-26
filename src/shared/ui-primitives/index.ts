@@ -2,10 +2,21 @@ export { copyToClipboard, writeClipboardText } from "./clipboard";
 export { COMPACT_CONTENT, COMPACT_ITEM } from "./menuItemClass";
 export {
   SettingCard,
+  SettingEditor,
+  SettingGroup,
+  SettingHint,
   SettingNote,
   SettingRow,
   SettingSectionHeader,
 } from "./SettingPrimitives";
+export {
+  filterSettingsItems,
+  SettingsNavItem,
+  SettingsNavSection,
+  SettingsSearch,
+  SettingsShell,
+  type SettingsSearchItem,
+} from "./SettingsShell";
 export {
   type PointerReorderHandlers,
   type PointerReorderOptions,

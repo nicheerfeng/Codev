@@ -120,18 +120,18 @@ function CronJobRow({
           onClick={onToggleExpand}
         >
           {presetLabel && (
-            <span className="shrink-0 rounded bg-primary/12 px-1 py-0.5 text-[10px] font-medium text-primary">
+            <span className="shrink-0 rounded bg-primary/12 px-1 py-0.5 text-[11px] font-medium text-primary">
               {presetLabel}
             </span>
           )}
           <span className="truncate font-medium text-foreground">{job.title}</span>
-          <code className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+          <code className="shrink-0 rounded bg-muted px-1 py-0.5 text-[11px] text-muted-foreground">
             {job.scheduleKind}:{job.scheduleExpr}
           </code>
-          <span className="shrink-0 rounded bg-muted/70 px-1 py-0.5 text-[10px] text-muted-foreground">
+          <span className="shrink-0 rounded bg-muted/70 px-1 py-0.5 text-[11px] text-muted-foreground">
             {targetLabel(job)}
           </span>
-          <span className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] ${meta.cls}`}>
+          <span className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[11px] ${meta.cls}`}>
             {meta.label}
           </span>
         </button>
@@ -142,7 +142,7 @@ function CronJobRow({
               size="xs"
               variant="ghost"
               disabled={busy}
-              className="h-6 px-1.5 text-[10px]"
+              className="h-6 px-1.5 text-[11px]"
               title={paused ? "恢复" : "暂停"}
               onClick={() => {
                 onMutate(
@@ -160,7 +160,7 @@ function CronJobRow({
             size="xs"
             variant="ghost"
             disabled={busy}
-            className="h-6 px-1.5 text-[10px]"
+            className="h-6 px-1.5 text-[11px]"
             onClick={() => {
               onMutate(HOST_OPS.cronRun, { id: job.id }, job.id);
             }}
@@ -173,7 +173,7 @@ function CronJobRow({
               size="xs"
               variant="ghost"
               disabled={busy}
-              className="h-6 px-1.5 text-[10px] text-muted-foreground hover:text-destructive"
+              className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
               title="删除"
               onClick={() => {
                 onMutate(HOST_OPS.cronDelete, { id: job.id }, job.id);
@@ -184,7 +184,7 @@ function CronJobRow({
           )}
         </div>
       </div>
-      <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">
+      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
         <span>下次：{formatTime(job.nextRunAt)}</span>
         <span>累计：{job.runCount} 次</span>
         {job.lastError && <span className="truncate text-destructive">{job.lastError}</span>}
@@ -195,7 +195,7 @@ function CronJobRow({
             {job.payload}
           </p>
           {runs.length > 0 && (
-            <div className="space-y-0.5 text-[10px] text-muted-foreground">
+            <div className="space-y-0.5 text-[11px] text-muted-foreground">
               {runs.slice(0, 5).map((r, i) => (
                 <div key={`${r.at}-${i}`} className="flex items-center gap-2">
                   <span className="shrink-0 font-mono">{formatTime(r.at)}</span>
@@ -273,11 +273,11 @@ export function CronSettingsCard() {
           <SettingRow
             htmlFor="agent-cron-enabled-switch"
             title="启用内置 Cron"
-            description="默认开启；在任意对话或 Bot 中直接说明即可创建提醒与周期任务"
+            hint="在任意对话或 Bot 中直接说明即可创建提醒与周期任务"
             control={
               <div className="flex items-center gap-2.5">
                 {activeCount > 0 && (
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                     {activeCount} 个运行中
                   </span>
                 )}
@@ -298,7 +298,7 @@ export function CronSettingsCard() {
       <section className="space-y-3" data-cron-section="builtin">
         <div className="flex items-center justify-between">
           <SettingSectionHeader title={`系统内置（${builtin.length}）`} />
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-[11px] text-muted-foreground">
             由 Bot 管家自动维护，支持启停与立即执行，不可删除
           </span>
         </div>
@@ -328,7 +328,7 @@ export function CronSettingsCard() {
       <section className="space-y-3" data-cron-section="custom">
         <div className="flex items-center justify-between">
           <SettingSectionHeader title={`自定义（${custom.length}）`} />
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-[11px] text-muted-foreground">
             在对话中创建的提醒与周期任务，支持暂停、执行与删除
           </span>
         </div>

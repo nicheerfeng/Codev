@@ -25,11 +25,11 @@ import {
   setMarkdownDefaultView,
 } from "@/modules/settings";
 import { useEffect, useState } from "react";
-import { SettingRow } from "@/shared/ui-primitives";
+import { SettingGroup, SettingRow } from "@/shared/ui-primitives";
 
 const AUTO_SAVE_STEP = 100;
 
-/** 渲染紧凑的字体、换行和自动保存设置。 */
+/** 编辑器：文本、Markdown 阅读与保存策略。 */
 export function EditorSection() {
   const t = useT();
   const editorFontSize = usePreferencesStore((s) => s.editorFontSize);
@@ -42,94 +42,151 @@ export function EditorSection() {
   const editorAutoSaveDelay = usePreferencesStore((s) => s.editorAutoSaveDelay);
 
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-[12px] font-semibold tracking-tight">
-        {t("Editor")}
-      </h2>
-      <SettingRow variant="surface"
-        title={t("Font size")}
-        description={t("Code editor text size.")}
-      >
-        <Select
-          value={String(editorFontSize)}
-          onValueChange={(value) => void setEditorFontSize(Number(value))}
-        >
-          <SelectTrigger size="sm" className="h-7 w-20 text-[11px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {EDITOR_FONT_SIZES.map((size) => (
-              <SelectItem
-                key={size}
-                value={String(size)}
-                className="text-[11px]"
+    <>
+      <SettingGroup title={t("Text")}>
+        <SettingRow
+          title={t("Font size")}
+          control={
+            <Select
+              value={String(editorFontSize)}
+              onValueChange={(value) => void setEditorFontSize(Number(value))}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-20"
+                aria-label={t("Font size")}
               >
-                {size}px
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </SettingRow>
-      <SettingRow variant="surface"
-        title={t("Word wrap")}
-        description={t("Wrap long lines instead of scrolling horizontally.")}
-      >
-        <Switch
-          checked={editorWordWrap}
-          onCheckedChange={(value) => void setEditorWordWrap(value)}
-        />
-      </SettingRow>
-      {editorWordWrap && (
-        <WordWrapColumnInput
-          value={editorWordWrapColumn}
-          onChange={(value) => void setEditorWordWrapColumn(value)}
-        />
-      )}
-      <SettingRow variant="surface"
-        title={t("Markdown default view")}
-        description={t("Default view for newly opened Markdown files.")}
-      >
-        <Select
-          value={markdownDefaultView}
-          onValueChange={(value) =>
-            void setMarkdownDefaultView(value as "rendered" | "raw")
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EDITOR_FONT_SIZES.map((size) => (
+                  <SelectItem key={size} value={String(size)}>
+                    {size}px
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           }
-        >
-          <SelectTrigger size="sm" className="h-7 w-24 text-[11px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="rendered" className="text-[11px]">
-              {t("Rendered")}
-            </SelectItem>
-            <SelectItem value="raw" className="text-[11px]">
-              {t("Raw")}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </SettingRow>
-      <SettingRow variant="surface"
-        title={t("Auto save")}
-        description={t(
-          "Automatically save files after a delay when changes are detected.",
-        )}
-      >
-        <Switch
-          checked={editorAutoSave}
-          onCheckedChange={(value) => void setEditorAutoSave(value)}
         />
-      </SettingRow>
-      {editorAutoSave && (
-        <AutoSaveDelayInput
-          value={editorAutoSaveDelay}
-          onChange={(value) => void setEditorAutoSaveDelay(value)}
+        <SettingRow
+          title={t("Word wrap")}
+          control={
+            <>
+              {editorWordWrap && (
+                <WordWrapColumnInput
+                  value={editorWordWrapColumn}
+                  onChange={(value) => void setEditorWordWrapColumn(value)}
+                />
+              )}
+              <Switch
+                checked={editorWordWrap}
+                onCheckedChange={(value) => void setEditorWordWrap(value)}
+              />
+            </>
+          }
         />
-      )}
-    </section>
+      </SettingGroup>
+      <SettingGroup title="Markdown">
+        <SettingRow
+          title={t("Markdown default view")}
+          control={
+            <Select
+              value={markdownDefaultView}
+              onValueChange={(value) =>
+                void setMarkdownDefaultView(value as "rendered" | "raw")
+              }
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-24"
+                aria-label={t("Markdown default view")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="rendered">{t("Rendered")}</SelectItem>
+                <SelectItem value="raw">{t("Raw")}</SelectItem>
+              </SelectContent>
+            </Select>
+          }
+        />
+      </SettingGroup>
+      <SettingGroup title={t("Saving")}>
+        <SettingRow
+          title={t("Auto save")}
+          hint={t(
+            "Automatically save files after a delay when changes are detected.",
+          )}
+          control={
+            <>
+              {editorAutoSave && (
+                <AutoSaveDelayInput
+                  value={editorAutoSaveDelay}
+                  onChange={(value) => void setEditorAutoSaveDelay(value)}
+                />
+              )}
+              <Switch
+                checked={editorAutoSave}
+                onCheckedChange={(value) => void setEditorAutoSave(value)}
+              />
+            </>
+          }
+        />
+      </SettingGroup>
+    </>
   );
 }
 
-/** 渲染自动保存延迟输入。 */
+function DelayInput({
+  value,
+  min,
+  max,
+  step,
+  unit,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit: string;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const commit = () => {
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const next = Math.min(max, Math.max(min, parsed));
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <Input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+        className="h-7 w-16 px-2 text-right text-[11px] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span className="text-[11px] text-muted-foreground">{unit}</span>
+    </div>
+  );
+}
+
 function AutoSaveDelayInput({
   value,
   onChange,
@@ -137,48 +194,18 @@ function AutoSaveDelayInput({
   value: number;
   onChange: (value: number) => void;
 }) {
-  const t = useT();
-  const [draft, setDraft] = useState(String(value));
-
-  useEffect(() => setDraft(String(value)), [value]);
-
-  const commit = () => {
-    const parsed = Number(draft);
-    if (!Number.isFinite(parsed)) {
-      setDraft(String(value));
-      return;
-    }
-    const next = clampAutoSaveDelay(parsed);
-    setDraft(String(next));
-    if (next !== value) onChange(next);
-  };
-
   return (
-    <SettingRow variant="surface"
-      title={t("Auto save delay")}
-      description={t("Delay before unsaved changes are saved automatically.")}
-    >
-      <div className="flex items-center gap-1.5">
-        <Input
-          type="number"
-          min={AUTO_SAVE_DELAY_MIN}
-          max={AUTO_SAVE_DELAY_MAX}
-          step={AUTO_SAVE_STEP}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-          className="h-7 w-16 px-2 text-right text-[11px] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        />
-        <span className="text-[10px] text-muted-foreground">ms</span>
-      </div>
-    </SettingRow>
+    <DelayInput
+      value={value}
+      min={AUTO_SAVE_DELAY_MIN}
+      max={AUTO_SAVE_DELAY_MAX}
+      step={AUTO_SAVE_STEP}
+      unit="ms"
+      onChange={(next) => onChange(clampAutoSaveDelay(next))}
+    />
   );
 }
 
-/** 渲染软换行列数输入。 */
 function WordWrapColumnInput({
   value,
   onChange,
@@ -186,39 +213,13 @@ function WordWrapColumnInput({
   value: number;
   onChange: (value: number) => void;
 }) {
-  const t = useT();
-  const [draft, setDraft] = useState(String(value));
-
-  useEffect(() => setDraft(String(value)), [value]);
-
-  const commit = () => {
-    const parsed = Number(draft);
-    if (!Number.isFinite(parsed)) {
-      setDraft(String(value));
-      return;
-    }
-    const next = clampEditorWordWrapColumn(parsed);
-    setDraft(String(next));
-    if (next !== value) onChange(next);
-  };
-
   return (
-    <SettingRow variant="surface" title={t("Wrap column")}>
-      <div className="flex items-center gap-1.5">
-        <Input
-          type="number"
-          min={EDITOR_WORD_WRAP_COLUMN_MIN}
-          max={EDITOR_WORD_WRAP_COLUMN_MAX}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-          className="h-7 w-16 px-2 text-right text-[11px] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        />
-        <span className="text-[10px] text-muted-foreground">columns</span>
-      </div>
-    </SettingRow>
+    <DelayInput
+      value={value}
+      min={EDITOR_WORD_WRAP_COLUMN_MIN}
+      max={EDITOR_WORD_WRAP_COLUMN_MAX}
+      unit="列"
+      onChange={(next) => onChange(clampEditorWordWrapColumn(next))}
+    />
   );
 }

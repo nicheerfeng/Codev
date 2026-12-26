@@ -28,7 +28,7 @@ export function DatabaseSqlPanel({
               key={preset.label}
               variant="outline"
               size="xs"
-              className="h-5 px-2 text-[10px]"
+              className="h-5 px-2 text-[11px]"
               onClick={() => {
                 onSqlTextChange(preset.sql);
                 onRun(preset.sql);

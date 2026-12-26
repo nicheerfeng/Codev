@@ -2,11 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
-import {
-  SettingCard,
-  SettingRow,
-  SettingSectionHeader,
-} from "@/shared/ui-primitives";
+import { SettingGroup, SettingRow } from "@/shared/ui-primitives";
 import { HOST_OPS } from "@/shared/host-rpc";
 import { useEffect, useState } from "react";
 import { OrchestrationGuide } from "./OrchestrationGuide";
@@ -23,11 +19,20 @@ export function OrchestrationSettingsPanel() {
     let disposed = false;
     let timer: number;
     const refresh = async () => {
-      const { command, orchestrationSettings: before } = useAgentStore.getState();
+      const { command, orchestrationSettings: before } =
+        useAgentStore.getState();
       try {
-        const latest = await command<typeof before>(HOST_OPS.hostOrchestrationGet);
-        if (!disposed && latest && useAgentStore.getState().orchestrationSettings === before &&
-            Object.entries(latest).some(([key, value]) => before[key as keyof typeof before] !== value)) {
+        const latest = await command<typeof before>(
+          HOST_OPS.hostOrchestrationGet,
+        );
+        if (
+          !disposed &&
+          latest &&
+          useAgentStore.getState().orchestrationSettings === before &&
+          Object.entries(latest).some(
+            ([key, value]) => before[key as keyof typeof before] !== value,
+          )
+        ) {
           useAgentStore.setState({ orchestrationSettings: latest });
         }
       } catch {
@@ -47,12 +52,12 @@ export function OrchestrationSettingsPanel() {
   };
 
   return (
-    <section className="space-y-4">
-      <SettingCard>
+    <div className="flex flex-col gap-7">
+      <SettingGroup title={t("Orchestration")}>
         <SettingRow
           htmlFor="agent-orchestration-switch"
           title={t("Enable subagent orchestration")}
-          description={t(
+          hint={t(
             "Allow spawning subagents via codev agent (off by default, zero prompt tokens)",
           )}
           control={
@@ -80,7 +85,7 @@ export function OrchestrationSettingsPanel() {
           }
         >
           {advancedOpen && (
-            <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/50">
+            <div className="setting-card">
               <SettingRow
                 htmlFor="agent-orchestration-max-concurrent"
                 title={t("Max concurrent subagents")}
@@ -104,7 +109,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-max-per-parent"
                 title={t("Max subagents per session")}
-                description={t(
+                hint={t(
                   "Active direct children cap (archived/adopted excluded)",
                 )}
                 control={
@@ -127,7 +132,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-max-depth"
                 title={t("Max recursion depth")}
-                description={t(
+                hint={t(
                   "Includes root session (1–5), default 2 for single subagent layer",
                 )}
                 control={
@@ -150,9 +155,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-idle-ttl"
                 title={t("Idle process reclaim (seconds)")}
-                description={t(
-                  "Reclaim idle processes only; history stays intact",
-                )}
+                hint={t("Reclaim idle processes only; history stays intact")}
                 control={
                   <Input
                     id="agent-orchestration-idle-ttl"
@@ -177,7 +180,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-subagent-browser"
                 title={t("Allow subagent browser control")}
-                description={t(
+                hint={t(
                   "Shared built-in browser, off by default to avoid conflicts",
                 )}
                 control={
@@ -193,7 +196,7 @@ export function OrchestrationSettingsPanel() {
               <SettingRow
                 htmlFor="agent-orchestration-cross-ws-mail"
                 title={t("Allow cross-workspace mailbox")}
-                description={t(
+                hint={t(
                   "Send/ask agent mail across workspaces (off by default)",
                 )}
                 control={
@@ -209,13 +212,12 @@ export function OrchestrationSettingsPanel() {
             </div>
           )}
         </SettingRow>
-      </SettingCard>
-      <SettingSectionHeader title={t("Workspace session access")} />
-      <SettingCard>
+      </SettingGroup>
+      <SettingGroup title={t("Workspace session access")}>
         <SettingRow
           htmlFor="agent-workspace-session-read-switch"
           title={t("Allow reading workspace threads")}
-          description={t(
+          hint={t(
             "Search and read same-workspace history (including archived)",
           )}
           control={
@@ -231,7 +233,7 @@ export function OrchestrationSettingsPanel() {
         <SettingRow
           htmlFor="agent-workspace-session-manage-switch"
           title={t("Allow organizing workspace threads")}
-          description={t(
+          hint={t(
             "Rename, archive, pin, attach, or detach; delete only soft-archives",
           )}
           control={
@@ -244,8 +246,8 @@ export function OrchestrationSettingsPanel() {
             />
           }
         />
-      </SettingCard>
+      </SettingGroup>
       <OrchestrationGuide />
-    </section>
+    </div>
   );
 }

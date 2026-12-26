@@ -9,7 +9,7 @@ import {
   setPluginEnabled,
   usePluginStore,
 } from "@/modules/plugins";
-import { SettingRow } from "@/shared/ui-primitives";
+import { SettingGroup, SettingRow } from "@/shared/ui-primitives";
 
 export function PluginsSection() {
   const t = useT();
@@ -19,62 +19,54 @@ export function PluginsSection() {
     void init();
   }, [init]);
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-[12px] font-semibold tracking-tight">
-        {t("Plugins")}
-      </h2>
-      <SettingRow variant="surface"
+    <SettingGroup title={t("Built-in features")}>
+      <SettingRow
         title={t("Agent Workspace")}
-        description={t(
+        hint={t(
           "Unified Rust agent host with native Pi sessions, standalone runtimes, and mobile remote control.",
         )}
-      >
-        <Switch
-          checked={enabled[AGENT_HOST_PLUGIN_ID]}
-          onCheckedChange={(value) =>
-            void setPluginEnabled(AGENT_HOST_PLUGIN_ID, value)
-          }
-        />
-      </SettingRow>
-      <SettingRow variant="surface"
+        control={
+          <Switch
+            checked={enabled[AGENT_HOST_PLUGIN_ID]}
+            onCheckedChange={(value) =>
+              void setPluginEnabled(AGENT_HOST_PLUGIN_ID, value)
+            }
+          />
+        }
+      />
+      <SettingRow
         title={t("JSON/JSONL Formatter")}
-        description={t(
-          "Paste JSON or JSONL into an independent formatter page, then search and compare it.",
-        )}
-      >
-        <Switch
-          checked={enabled[JSON_FORMATTER_PLUGIN_ID]}
-          onCheckedChange={(value) =>
-            void setPluginEnabled(JSON_FORMATTER_PLUGIN_ID, value)
-          }
-        />
-      </SettingRow>
-      <SettingRow variant="surface"
+        control={
+          <Switch
+            checked={enabled[JSON_FORMATTER_PLUGIN_ID]}
+            onCheckedChange={(value) =>
+              void setPluginEnabled(JSON_FORMATTER_PLUGIN_ID, value)
+            }
+          />
+        }
+      />
+      <SettingRow
         title={t("Text Diff")}
-        description={t(
-          "Compare two texts in aligned editors with automatic difference highlighting.",
-        )}
-      >
-        <Switch
-          checked={enabled[TEXT_DIFF_PLUGIN_ID]}
-          onCheckedChange={(value) =>
-            void setPluginEnabled(TEXT_DIFF_PLUGIN_ID, value)
-          }
-        />
-      </SettingRow>
-      <SettingRow variant="surface"
+        control={
+          <Switch
+            checked={enabled[TEXT_DIFF_PLUGIN_ID]}
+            onCheckedChange={(value) =>
+              void setPluginEnabled(TEXT_DIFF_PLUGIN_ID, value)
+            }
+          />
+        }
+      />
+      <SettingRow
         title={t("Notepad")}
-        description={t(
-          "Floating project todo notepad.",
-        )}
-      >
-        <Switch
-          checked={enabled[NOTEPAD_PLUGIN_ID]}
-          onCheckedChange={(value) =>
-            void setPluginEnabled(NOTEPAD_PLUGIN_ID, value)
-          }
-        />
-      </SettingRow>
-    </section>
+        control={
+          <Switch
+            checked={enabled[NOTEPAD_PLUGIN_ID]}
+            onCheckedChange={(value) =>
+              void setPluginEnabled(NOTEPAD_PLUGIN_ID, value)
+            }
+          />
+        }
+      />
+    </SettingGroup>
   );
 }

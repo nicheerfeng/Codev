@@ -21,6 +21,21 @@ const getI18nLocale = (): Locale => currentLocale;
 
 const ZH: Record<string, string> = {
   About: "关于",
+  Advanced: "高级",
+  Text: "文本",
+  Reset: "重置",
+  Updates: "更新",
+  "Color mode": "颜色模式",
+  "Search settings…": "搜索设置…",
+  "Built-in features": "内置功能",
+  "Data inspector": "数据检查器",
+  "Version & updates": "版本与更新",
+  "Color mode, theme, language and UI scale": "明暗模式、主题、语言与界面缩放",
+  "Text, Markdown and saving": "文本、Markdown 与保存",
+  "File tree and Git visibility": "文件树与 Git 显示",
+  "Dock panels and agent workspace": "停靠面板与 Agent 工作区",
+  "Local codev.sqlite3 tables and read-only SQL": "本地 codev.sqlite3 数据表与只读 SQL",
+  "Background download and in-place update": "后台预下载与原地更新",
   Appearance: "外观",
   "Follow system or choose light and dark mode.":
     "跟随系统或手动切换浅色与深色模式。",
