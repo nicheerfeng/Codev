@@ -13,7 +13,10 @@ import {
 } from "./geminiLive";
 import {
   isAsrReady,
+  isProviderAsrEnabled,
+  normalizeVoiceDraft,
   resolveAsrProvider,
+  toggleProviderAsr,
   type VoiceScopeView,
 } from "./types";
 
@@ -118,6 +121,42 @@ describe("voice provider helpers", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("normalizes legacy global enabled flag and switches provider ASR mutually exclusively", () => {
+    const legacyOff = normalizeVoiceDraft(
+      makeConfig({
+        enabled: false,
+        asr: { language: "zh", enabled: true, provider: "mimo" },
+        tts: { voice: "mimo_default", mode: "manual", enabled: true },
+      }),
+    );
+    expect(legacyOff.enabled).toBe(false);
+    expect(legacyOff.asr.enabled).toBe(false);
+    expect(legacyOff.tts.enabled).toBe(false);
+
+    const mimoOn = toggleProviderAsr(legacyOff, "mimo", true);
+    expect(mimoOn.enabled).toBe(true);
+    expect(isProviderAsrEnabled(mimoOn, "mimo")).toBe(true);
+    expect(isProviderAsrEnabled(mimoOn, "gemini_live")).toBe(false);
+
+    const geminiOn = toggleProviderAsr(mimoOn, "gemini_live", true);
+    expect(geminiOn.enabled).toBe(true);
+    expect(isProviderAsrEnabled(geminiOn, "mimo")).toBe(false);
+    expect(isProviderAsrEnabled(geminiOn, "gemini_live")).toBe(true);
+
+    const geminiOff = toggleProviderAsr(geminiOn, "gemini_live", false);
+    expect(geminiOff.enabled).toBe(false);
+    expect(isProviderAsrEnabled(geminiOff, "mimo")).toBe(false);
+    expect(isProviderAsrEnabled(geminiOff, "gemini_live")).toBe(false);
+
+    const withTts = {
+      ...geminiOn,
+      tts: { ...geminiOn.tts, enabled: true },
+    };
+    const asrOffKeepTts = toggleProviderAsr(withTts, "gemini_live", false);
+    expect(asrOffKeepTts.enabled).toBe(true);
+    expect(asrOffKeepTts.tts.enabled).toBe(true);
   });
 });
 

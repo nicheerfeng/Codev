@@ -584,6 +584,16 @@ impl Host {
             "session.discard_empty" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 if self.is_bound_bot_session(id) {
+                    if let Ok(view) = self.view(id) {
+                        if view.binding.temporary {
+                            self.update(id, None, |v| {
+                                v.binding.temporary = false;
+                                v.binding.updated_at = now();
+                            });
+                            let _ = self.persist(id);
+                            self.flush();
+                        }
+                    }
                     return Err("该线程已绑定为 Bot 管家，不能作为空会话清理".into());
                 }
                 let view = self.view(id)?;

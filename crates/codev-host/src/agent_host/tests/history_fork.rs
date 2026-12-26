@@ -224,6 +224,71 @@ async fn chat_workspace_keeps_files_after_discard_and_delete() {
 }
 
 #[tokio::test]
+async fn bot_bind_clears_temporary_and_discard_empty_self_heals_legacy_bot() {
+    let dir = TempDir::new().expect("tmp");
+    let host = test_host(&dir);
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+
+    let created = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "bot-bind-temp-create".into(),
+                operation: "session.create".into(),
+                session_id: None,
+                instance_id: None,
+                payload: json!({ "kind": "chat", "harnessId": "pi", "connect": false }),
+            },
+        )
+        .await
+        .unwrap();
+    let sid = created["id"].as_str().unwrap().to_string();
+    let wid = created["workspaceId"].as_str().unwrap().to_string();
+    assert!(host.view(&sid).unwrap().binding.temporary);
+
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "bot-bind-temp-bind".into(),
+            operation: "bot.bind".into(),
+            session_id: None,
+            instance_id: None,
+            payload: json!({
+                "role": "chief",
+                "workspaceId": wid,
+                "sessionId": sid,
+                "displayName": "总管家",
+            }),
+        },
+    )
+    .await
+    .unwrap();
+
+    let bound = host.view(&sid).unwrap();
+    assert!(bound.binding.pinned);
+    assert!(!bound.binding.temporary);
+
+    // Simulate a legacy stuck Bot session with temporary=true
+    host.update(&sid, None, |v| v.binding.temporary = true);
+    let _ = host.persist(&sid);
+    let err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "bot-bind-temp-discard".into(),
+                operation: "session.discard_empty".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("不能作为空会话清理"));
+    assert!(!host.view(&sid).unwrap().binding.temporary);
+}
+
+#[tokio::test]
 async fn compact_live_images_codex_input_image_and_session_image_read_work() {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("repo");

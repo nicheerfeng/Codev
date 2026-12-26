@@ -86,8 +86,10 @@ function discardEmptySession(
   const state = useAgentStore.getState();
   const draft = state.drafts[id];
   const view = state.views[id];
+  const summary = state.sessions[id];
   if (
-    !(view?.temporary ?? state.sessions[id]?.temporary) ||
+    !(view?.temporary ?? summary?.temporary) ||
+    (view?.pinned ?? summary?.pinned) ||
     state.mobile ||
     draft?.text.trim() ||
     draft?.images.length ||
@@ -100,6 +102,9 @@ function discardEmptySession(
     return;
   void state.command(HOST_OPS.sessionDiscardEmpty, {}, id).catch(state.report);
 }
+
+/** @internal Exposed for unit tests only. */
+export const discardEmptySessionForTest = discardEmptySession;
 
 function storeView(incoming: SessionView) {
   touchWarmView(incoming.id);

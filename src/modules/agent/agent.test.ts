@@ -18,6 +18,7 @@ import { parsePlanEntries } from "./PlanAndRequest";
 import {
   MAX_WARM_BG_VIEWS,
   consumeFrameForTest,
+  discardEmptySessionForTest,
   flushPendingDraftSave,
   mergeView,
   resolveAgentImageSupport,
@@ -1538,6 +1539,62 @@ describe("agent Turn timeline aggregation & compact ticker", () => {
       });
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("never calls session.discard_empty for pinned sessions even with stale temporary=true", () => {
+    const commandSpy = vi.fn().mockResolvedValue({});
+    const prev = useAgentStore.getState();
+    try {
+      useAgentStore.setState({
+        mobile: false,
+        drafts: {},
+        views: {},
+        sessions: {
+          "s-bot": {
+            id: "s-bot",
+            workspaceId: "w1",
+            harnessId: "pi",
+            title: "总管家",
+            state: "idle",
+            temporary: true,
+            pinned: true,
+            archived: false,
+            readOnly: false,
+            imported: false,
+            updatedAt: 1,
+          } as HostSnapshot["sessions"][number],
+          "s-temp": {
+            id: "s-temp",
+            workspaceId: "w1",
+            harnessId: "pi",
+            title: "空草稿",
+            state: "idle",
+            temporary: true,
+            pinned: false,
+            archived: false,
+            readOnly: false,
+            imported: false,
+            updatedAt: 1,
+          } as HostSnapshot["sessions"][number],
+        },
+        command: commandSpy,
+      });
+
+      discardEmptySessionForTest("s-bot", ["s-other"]);
+      expect(commandSpy).not.toHaveBeenCalled();
+
+      discardEmptySessionForTest("s-temp", ["s-other"]);
+      expect(commandSpy).toHaveBeenCalledTimes(1);
+      expect(commandSpy).toHaveBeenCalledWith("session.discard_empty", {}, "s-temp");
+    } finally {
+      useAgentStore.setState({
+        mobile: prev.mobile,
+        drafts: prev.drafts,
+        views: prev.views,
+        sessions: prev.sessions,
+        command: prev.command,
+      });
     }
   });
 });

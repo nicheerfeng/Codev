@@ -291,8 +291,12 @@ impl Host {
         pinned: Option<bool>,
     ) -> Result<SessionView, String> {
         let current = self.view(id)?.binding.pinned;
+        let next = pinned.unwrap_or(!current);
         self.update(id, None, |v| {
-            v.binding.pinned = pinned.unwrap_or(!current);
+            v.binding.pinned = next;
+            if next {
+                v.binding.temporary = false;
+            }
             v.binding.updated_at = now();
         });
         self.persist(id)?;

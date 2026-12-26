@@ -69,3 +69,38 @@ export function isAsrReady(config: VoiceScopeView | null | undefined): boolean {
     ? Boolean(config.hasGeminiKey)
     : Boolean(config.hasKey);
 }
+
+export function normalizeVoiceDraft(value: VoiceScopeView): VoiceConfigInput {
+  const provider = resolveAsrProvider(value);
+  const asrEnabled = value.enabled && value.asr.enabled;
+  const ttsEnabled = value.enabled && value.tts.enabled;
+  return {
+    enabled: asrEnabled || ttsEnabled,
+    asr: { ...value.asr, provider, enabled: asrEnabled },
+    tts: { ...value.tts, enabled: ttsEnabled },
+  };
+}
+
+export function toggleProviderAsr(
+  draft: VoiceConfigInput,
+  provider: AsrProvider,
+  enabled: boolean,
+): VoiceConfigInput {
+  const nextAsr = {
+    ...draft.asr,
+    provider: enabled ? provider : resolveAsrProvider(draft),
+    enabled,
+  };
+  return {
+    ...draft,
+    enabled: nextAsr.enabled || draft.tts.enabled,
+    asr: nextAsr,
+  };
+}
+
+export function isProviderAsrEnabled(
+  draft: Pick<VoiceConfigInput, "asr">,
+  provider: AsrProvider,
+): boolean {
+  return draft.asr.enabled && resolveAsrProvider(draft) === provider;
+}
