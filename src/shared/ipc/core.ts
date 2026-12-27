@@ -11,6 +11,8 @@ const DESKTOP_WEBVIEW_LABELS = new Set([
   "main",
   "settings",
   "agent-settings",
+  "agent-usage",
+  "bot-workspace",
   "bot-float",
   "bot-overlay",
 ]);

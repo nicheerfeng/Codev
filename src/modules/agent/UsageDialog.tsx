@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import Analytics01Icon from "@hugeicons/core-free-icons/Analytics01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@/shared/ipc";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -133,11 +136,16 @@ function rangeStart(range: string, custom: string, now: number) {
 
 export function UsageDialog({
   open,
+  mode = "dialog",
   onClose,
 }: {
   open: boolean;
+  mode?: "dialog" | "window";
   onClose: () => void;
 }) {
+  const isWindow = mode === "window";
+  const hostConnected = useAgentStore((s) => s.connection === "connected");
+  const canQueryHost = !isWindow || hostConnected;
   const [range, setRange] = useState("today");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
@@ -212,10 +220,10 @@ export function UsageDialog({
     return pending.current;
   }, []);
   useEffect(() => {
-    if (open) void refresh();
-  }, [open, refresh]);
+    if (open && canQueryHost) void refresh();
+  }, [open, canQueryHost, refresh]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !canQueryHost) return;
     void sync();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void sync();
@@ -228,7 +236,23 @@ export function UsageDialog({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [open, interval, sync]);
+  }, [open, canQueryHost, interval, sync]);
+
+  const handleHeaderDrag = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (!isWindow || event.button !== 0 || !isTauri()) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          'button, a, input, textarea, select, [role="combobox"], [role="button"], [data-no-drag]',
+        )
+      ) {
+        return;
+      }
+      void getCurrentWindow().startDragging().catch(() => {});
+    },
+    [isWindow],
+  );
 
   const totals = data?.totals;
   const totalTokens = totals
@@ -297,51 +321,68 @@ export function UsageDialog({
         .map((item) => item.model),
     ),
   ];
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
-    >
-      <DialogContent className="codev-settings-surface agent-usage-dialog sm:max-w-none">
-        <header className="agent-usage-header">
-          <HugeiconsIcon icon={Analytics01Icon} size={20} />
+  const content = (
+    <>
+      <header
+        className="agent-usage-header"
+        onPointerDown={handleHeaderDrag}
+        {...(isWindow ? { "data-tauri-drag-region": "" } : {})}
+      >
+        <HugeiconsIcon icon={Analytics01Icon} size={18} />
+        {isWindow ? (
+          <h1 className="text-[14px] font-semibold tracking-tight">用量统计</h1>
+        ) : (
           <DialogTitle>用量统计</DialogTitle>
-          <span className="agent-usage-header-spacer" />
-          <span className="agent-usage-muted">
-            {lastSync
-              ? `同步于 ${new Date(lastSync * 1000).toLocaleTimeString()}`
-              : "等待同步"}
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={syncing}
-            onClick={() => void sync()}
+        )}
+        <span className="agent-usage-header-spacer" />
+        <span className="agent-usage-muted">
+          {lastSync
+            ? `同步于 ${new Date(lastSync * 1000).toLocaleTimeString()}`
+            : canQueryHost
+              ? "等待同步"
+              : "连接代理主机中…"}
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={syncing || !canQueryHost}
+          onClick={() => void sync()}
+        >
+          {syncing ? "同步中…" : "立即同步"}
+        </Button>
+        <Select
+          value={String(interval)}
+          onValueChange={(value) => setIntervalSeconds(Number(value))}
+        >
+          <SelectTrigger size="sm" aria-label="同步间隔">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[5, 10, 30, 60].map((seconds) => (
+              <SelectItem key={seconds} value={String(seconds)}>
+                {seconds} 秒
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {isWindow && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭用量统计"
+            title="关闭"
+            className="ml-1 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground"
           >
-            {syncing ? "同步中…" : "立即同步"}
-          </Button>
-          <Select
-            value={String(interval)}
-            onValueChange={(value) => setIntervalSeconds(Number(value))}
-          >
-            <SelectTrigger size="sm" aria-label="同步间隔">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[5, 10, 30, 60].map((seconds) => (
-                <SelectItem key={seconds} value={String(seconds)}>
-                  {seconds} 秒
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </header>
+            <HugeiconsIcon icon={Cancel01Icon} size={15} />
+          </button>
+        )}
+      </header>
+      {!isWindow && (
         <DialogDescription className="sr-only">
           按时间、代理、供应商和模型查看本机用量。
         </DialogDescription>
-        <div className="agent-usage-scroll reader-scrollbar">
+      )}
+      <div className="agent-usage-scroll reader-scrollbar">
           <div className="agent-usage-filters">
             <Select
               value={range}
@@ -703,6 +744,26 @@ export function UsageDialog({
             )}
           </section>
         </div>
+    </>
+  );
+
+  if (isWindow) {
+    return (
+      <div className="codev-settings-surface agent-usage-dialog is-window">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!value) onClose();
+      }}
+    >
+      <DialogContent className="codev-settings-surface agent-usage-dialog sm:max-w-none">
+        {content}
       </DialogContent>
     </Dialog>
   );

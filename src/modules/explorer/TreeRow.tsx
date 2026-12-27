@@ -3,11 +3,7 @@ import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo } from "react";
 import { InlineInput } from "./InlineInput";
-import {
-  fileIconUrl,
-  folderIconUrl,
-  useFileIconsReady,
-} from "@/shared/file-icons";
+import { FileIcon, FolderIcon } from "@/shared/file-icons";
 import type { FileVcsIndicator, VcsBadgeTone } from "@/modules/vcs";
 
 const TREE_BASE_INDENT = 12;
@@ -72,10 +68,6 @@ function EntryRowImpl(props: EntryRowProps) {
     onSelectPath,
   } = props;
 
-  const iconsReady = useFileIconsReady();
-  const iconUrl = isDir
-    ? folderIconUrl(name, isExpanded, undefined, iconsReady)
-    : fileIconUrl(name, iconsReady);
   const paddingLeft = TREE_BASE_INDENT + depth * TREE_DEPTH_INDENT;
 
   if (isRenaming) {
@@ -85,10 +77,10 @@ function EntryRowImpl(props: EntryRowProps) {
         style={{ paddingLeft }}
       >
         <span className="size-3.5 shrink-0" />
-        {iconUrl ? (
-          <img src={iconUrl} alt="" className="size-4 shrink-0" />
+        {isDir ? (
+          <FolderIcon expanded={isExpanded} className="size-4 shrink-0" />
         ) : (
-          <span className="size-4 shrink-0" />
+          <FileIcon name={name} className="size-4 shrink-0" />
         )}
         <InlineInput
           initial={name}
@@ -137,10 +129,16 @@ function EntryRowImpl(props: EntryRowProps) {
       {isSelected && (
         <span className="absolute top-1 bottom-1 left-0 w-0.5 rounded-full bg-primary" />
       )}
-      {iconUrl ? (
-        <img src={iconUrl} alt="" className="size-4 shrink-0" />
+      {isDir ? (
+        <FolderIcon
+          expanded={isExpanded}
+          className={cn(
+            "size-4 shrink-0 transition-colors",
+            isSelected ? "text-foreground/85" : "text-muted-foreground",
+          )}
+        />
       ) : (
-        <span className="size-4 shrink-0" />
+        <FileIcon name={name} className="size-4 shrink-0" />
       )}
       <span
         className={cn(
@@ -192,7 +190,6 @@ export function PendingRow({
   onCommit,
   onCancel,
 }: PendingRowProps) {
-  const iconsReady = useFileIconsReady();
   return (
     <div
       className="flex h-6 w-full min-w-0 items-center gap-2 px-1.5 text-[13px]"
@@ -201,15 +198,14 @@ export function PendingRow({
       }}
     >
       <span className="size-3.5 shrink-0" />
-      <img
-        src={
-          kind === "dir"
-            ? folderIconUrl("", false, undefined, iconsReady)
-            : fileIconUrl("untitled", iconsReady)
-        }
-        alt=""
-        className="size-4 shrink-0 opacity-70"
-      />
+      {kind === "dir" ? (
+        <FolderIcon className="size-4 shrink-0 text-muted-foreground opacity-70" />
+      ) : (
+        <FileIcon
+          name="untitled"
+          className="size-4 shrink-0 text-muted-foreground opacity-70"
+        />
+      )}
       <InlineInput
         initial=""
         placeholder={kind === "dir" ? "New folder" : "New file"}

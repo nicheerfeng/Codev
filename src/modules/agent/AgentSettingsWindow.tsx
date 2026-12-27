@@ -1,18 +1,18 @@
-import { GlobalTitleTooltip } from "@/components/GlobalTitleTooltip";
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { usePreferencesStore } from "@/modules/settings";
-import { isTauri } from "@/shared/ipc";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect } from "react";
+import {
+  focusSessionInMainFromBot,
+  isTauri,
+  openAgentSettingsWindow,
+  openFileInMainFromBot,
+} from "@/shared/ipc";
+import { AgentAuxiliaryWindowShell } from "./AgentAuxiliaryWindowShell";
 import { AgentSettings } from "./AgentSettings";
 import {
   EVOLUTION_PANELS,
   HARNESS_PANELS,
   type AgentSettingsPanelId,
 } from "./AgentSettingsNavigation";
-import { subscribeBotStorageSync, useBotStore } from "./bot/store";
-import { disconnectDesktop, useAgentStore } from "./store";
+import { BotWorkspaceView } from "./bot/BotWorkspaceView";
+import { UsageDialog } from "./UsageDialog";
 
 const VALID_PANELS = new Set<string>([
   ...HARNESS_PANELS.map((p) => p.id),
@@ -31,43 +31,58 @@ export function AgentSettingsWindow({
 }: {
   initialPanel?: string | null;
 }) {
-  const initPrefs = usePreferencesStore((state) => state.init);
-
-  useEffect(() => {
-    void initPrefs();
-  }, [initPrefs]);
-
-  useEffect(() => {
-    const unsub = subscribeBotStorageSync();
-    useBotStore.getState().hydrateUiFromStorage();
-    if (isTauri()) {
-      void useAgentStore.getState().initDesktop().catch(() => {});
-    }
-    return () => {
-      unsub();
-      disconnectDesktop();
-    };
-  }, []);
-
-  const handleClose = useCallback(() => {
-    if (!isTauri()) return;
-    void getCurrentWindow()
-      .close()
-      .catch(() => {});
-  }, []);
-
   return (
-    <TooltipProvider>
-      <div className="flex h-screen w-screen flex-col overflow-hidden">
+    <AgentAuxiliaryWindowShell>
+      {({ onClose }) => (
         <AgentSettings
           open
           mode="window"
           initialPanel={normalizePanel(initialPanel)}
-          onClose={handleClose}
+          onClose={onClose}
         />
-      </div>
-      <GlobalTitleTooltip />
-      <Toaster position="bottom-right" />
-    </TooltipProvider>
+      )}
+    </AgentAuxiliaryWindowShell>
+  );
+}
+
+export function AgentUsageWindow() {
+  return (
+    <AgentAuxiliaryWindowShell>
+      {({ onClose }) => <UsageDialog open mode="window" onClose={onClose} />}
+    </AgentAuxiliaryWindowShell>
+  );
+}
+
+export function BotWorkspaceWindow() {
+  return (
+    <AgentAuxiliaryWindowShell>
+      {({ onClose }) => (
+        <BotWorkspaceView
+          mode="window"
+          onClose={onClose}
+          onOpenSettings={() => {
+            if (isTauri()) {
+              void openAgentSettingsWindow("bot").catch((err) => {
+                console.warn("[bot-workspace] openAgentSettingsWindow failed:", err);
+              });
+            }
+          }}
+          onOpenFile={(path) => {
+            if (isTauri()) {
+              void openFileInMainFromBot(path).catch((err) => {
+                console.warn("[bot-workspace] openFileInMainFromBot failed:", err);
+              });
+            }
+          }}
+          onJumpToSession={(sessionId) => {
+            if (isTauri()) {
+              void focusSessionInMainFromBot(sessionId).catch((err) => {
+                console.warn("[bot-workspace] focusSessionInMainFromBot failed:", err);
+              });
+            }
+          }}
+        />
+      )}
+    </AgentAuxiliaryWindowShell>
   );
 }

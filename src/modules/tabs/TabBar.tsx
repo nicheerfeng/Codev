@@ -20,7 +20,7 @@ import {
   EXPOSED_LANGUAGES,
 } from "@/shared/language";
 import { resolveDisplayName } from "@/shared/language";
-import { fileIconUrl, useFileIconsReady } from "@/shared/file-icons";
+import { FileIcon } from "@/shared/file-icons";
 import { copyToClipboard } from "@/shared/ui-primitives";
 import { openExternalUrl } from "@/lib/external-link";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
@@ -155,7 +155,6 @@ export function TabBar({
   compact,
 }: Props) {
   const translate = useT();
-  const iconsReady = useFileIconsReady();
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -498,10 +497,9 @@ export function TabBar({
                               }}
                               className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg cursor-default focus:bg-accent focus:text-accent-foreground"
                             >
-                              <img
-                                src={fileIconUrl(t.title, iconsReady)}
-                                className="size-3.5 shrink-0 object-contain"
-                                alt=""
+                              <FileIcon
+                                name={t.title}
+                                className="size-3.5 shrink-0"
                               />
                               <div className="flex flex-1 flex-col">
                                 <span>{translate("Auto Detect")}</span>
@@ -542,10 +540,9 @@ export function TabBar({
                                   }
                                   className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg cursor-default focus:bg-accent focus:text-accent-foreground"
                                 >
-                                  <img
-                                    src={fileIconUrl(`dummy.${lang.ext}`, iconsReady)}
-                                    className="size-3.5 shrink-0 object-contain"
-                                    alt=""
+                                  <FileIcon
+                                    name={`dummy.${lang.ext}`}
+                                    className="size-3.5 shrink-0"
                                   />
                                   <span className="flex-1">{lang.name}</span>
                                   {isSelected && (
@@ -794,7 +791,6 @@ function DropIndicator() {
 }
 
 export function TabIcon({ tab }: { tab: Tab }) {
-  const iconsReady = useFileIconsReady();
   if (tab.kind === "web") {
     return (
       <HugeiconsIcon
@@ -806,23 +802,16 @@ export function TabIcon({ tab }: { tab: Tab }) {
     );
   }
   if (isFileTab(tab)) {
-    const url =
+    const iconName =
       tab.kind === "editor" && tab.overrideLanguage
-        ? fileIconUrl(`dummy.${tab.overrideLanguage}`, iconsReady)
-        : fileIconUrl(tab.title, iconsReady);
-    return url ? (
-      <img
-        src={url}
-        alt=""
-        className="size-3.5 shrink-0 object-contain"
-        onError={(e) => {
-          const img = e.currentTarget;
-          if (img.dataset.fallback) return;
-          img.dataset.fallback = "1";
-          img.src = fileIconUrl("dummy.txt");
-        }}
+        ? `dummy.${tab.overrideLanguage}`
+        : tab.title;
+    return (
+      <FileIcon
+        name={iconName}
+        className="size-3.5 shrink-0"
       />
-    ) : null;
+    );
   }
   return (
     <HugeiconsIcon

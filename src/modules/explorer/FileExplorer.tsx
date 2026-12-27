@@ -1,7 +1,6 @@
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePreferencesStore } from "@/modules/settings";
 import { useGlobalShortcuts } from "@/modules/shortcuts";
-import { useFileIconsReady } from "@/shared/file-icons";
 import {
   assignRootToGroup,
   computeFlatGapForGroupMove,
@@ -95,7 +94,6 @@ export const FileExplorer = memo(
     },
     ref,
   ) {
-    useFileIconsReady();
     const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled);
     const activeGitHandler = gitUiEnabled ? onOpenGit : undefined;
     const storedRootCollapsed = useRef(readFileTreeRootCollapsed());

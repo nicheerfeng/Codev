@@ -267,7 +267,12 @@ fn keep_main_webview_on_minimize(
             }
             tauri::WindowEvent::Destroyed => {
                 let app_handle = window.app_handle();
-                for label in ["settings", AGENT_SETTINGS_WINDOW_LABEL] {
+                for label in [
+                    "settings",
+                    AGENT_SETTINGS_WINDOW_LABEL,
+                    AGENT_USAGE_WINDOW_LABEL,
+                    BOT_WORKSPACE_WINDOW_LABEL,
+                ] {
                     if let Some(sub) = app_handle.get_webview_window(label) {
                         let _ = sub.close();
                     }
@@ -658,12 +663,27 @@ fn set_window_material(
     }
 }
 
-/// 打开并居中单页面设置窗口（普通平级顶层窗口：最新点击者自然置顶，不压住主窗口右键弹窗/模态框）。
-#[tauri::command]
-async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
-    let url_path = "settings.html".to_string();
+const AGENT_SETTINGS_WINDOW_LABEL: &str = "agent-settings";
+const AGENT_SETTINGS_PANEL_EVENT: &str = "codev:agent-settings-panel";
+const AGENT_USAGE_WINDOW_LABEL: &str = "agent-usage";
+const BOT_WORKSPACE_WINDOW_LABEL: &str = "bot-workspace";
 
-    if let Some(window) = app.get_webview_window("settings") {
+struct AuxiliaryWindowSpec<'a> {
+    label: &'a str,
+    title: &'a str,
+    url: String,
+    width: f64,
+    height: f64,
+    min_width: f64,
+    min_height: f64,
+}
+
+/// 统一打开平级独立辅助窗口（支持自由拖出主窗口、透明玻璃材质、零首帧灰闪与最新点击置顶）。
+fn open_auxiliary_window(
+    app: &tauri::AppHandle,
+    spec: AuxiliaryWindowSpec<'_>,
+) -> Result<bool, String> {
+    if let Some(window) = app.get_webview_window(spec.label) {
         let was_visible = window.is_visible().unwrap_or(false);
         let _ = window.unminimize();
         let _ = window.show();
@@ -671,13 +691,13 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
         if !was_visible {
             let _ = window.center();
         }
-        return Ok(());
+        return Ok(false);
     }
 
-    let builder = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(url_path.into()))
-        .title("Settings")
-        .inner_size(760.0, 620.0)
-        .min_inner_size(680.0, 500.0)
+    let builder = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::App(spec.url.into()))
+        .title(spec.title)
+        .inner_size(spec.width, spec.height)
+        .min_inner_size(spec.min_width, spec.min_height)
         .resizable(true)
         .visible(false);
 
@@ -712,26 +732,41 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     if let Some(main) = app.get_webview_window("main") {
-        if let (Ok(main_pos), Ok(main_size), Ok(settings_size)) = (
+        if let (Ok(main_pos), Ok(main_size), Ok(aux_size)) = (
             main.outer_position(),
             main.outer_size(),
             window.outer_size(),
         ) {
             let x = main_pos.x
-                + ((main_size.width as i32).saturating_sub(settings_size.width as i32)) / 2;
+                + ((main_size.width as i32).saturating_sub(aux_size.width as i32)) / 2;
             let y = main_pos.y
-                + ((main_size.height as i32).saturating_sub(settings_size.height as i32)) / 2;
+                + ((main_size.height as i32).saturating_sub(aux_size.height as i32)) / 2;
             let _ = window.set_position(PhysicalPosition::new(x, y));
         } else {
             let _ = window.center();
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
-const AGENT_SETTINGS_WINDOW_LABEL: &str = "agent-settings";
-const AGENT_SETTINGS_PANEL_EVENT: &str = "codev:agent-settings-panel";
+/// 打开并居中单页面设置窗口（普通平级顶层窗口：最新点击者自然置顶，不压住主窗口右键弹窗/模态框）。
+#[tauri::command]
+async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
+    open_auxiliary_window(
+        &app,
+        AuxiliaryWindowSpec {
+            label: "settings",
+            title: "Settings",
+            url: "settings.html".to_string(),
+            width: 760.0,
+            height: 620.0,
+            min_width: 680.0,
+            min_height: 500.0,
+        },
+    )?;
+    Ok(())
+}
 
 fn sanitize_agent_settings_panel(panel: Option<&str>) -> String {
     match panel.map(str::trim).filter(|p| {
@@ -751,76 +786,25 @@ pub(crate) async fn open_agent_settings_window_impl(
     panel: Option<&str>,
 ) -> Result<(), String> {
     let panel_id = sanitize_agent_settings_panel(panel);
-
-    if let Some(window) = app.get_webview_window(AGENT_SETTINGS_WINDOW_LABEL) {
-        let was_visible = window.is_visible().unwrap_or(false);
+    let created = open_auxiliary_window(
+        app,
+        AuxiliaryWindowSpec {
+            label: AGENT_SETTINGS_WINDOW_LABEL,
+            title: "Agent Settings",
+            url: format!("settings.html?view=agent&panel={panel_id}"),
+            width: 980.0,
+            height: 680.0,
+            min_width: 760.0,
+            min_height: 520.0,
+        },
+    )?;
+    if !created {
         let _ = app.emit_to(
             AGENT_SETTINGS_WINDOW_LABEL,
             AGENT_SETTINGS_PANEL_EVENT,
             &panel_id,
         );
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        if !was_visible {
-            let _ = window.center();
-        }
-        return Ok(());
     }
-
-    let url_path = format!("settings.html?view=agent&panel={panel_id}");
-    let builder = WebviewWindowBuilder::new(
-        app,
-        AGENT_SETTINGS_WINDOW_LABEL,
-        WebviewUrl::App(url_path.into()),
-    )
-    .title("Agent Settings")
-    .inner_size(980.0, 680.0)
-    .min_inner_size(760.0, 520.0)
-    .resizable(true)
-    .visible(false);
-
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
-
-    #[cfg(target_os = "linux")]
-    let builder = builder.decorations(false).transparent(true);
-
-    #[cfg(target_os = "windows")]
-    let builder = builder.decorations(false).transparent(true);
-
-    let window = builder.build().map_err(|e| e.to_string())?;
-    #[cfg(target_os = "windows")]
-    {
-        window.set_resizable(true).map_err(|e| e.to_string())?;
-        window_material::apply_cached(&window);
-    }
-    let _ = window.center();
-
-    #[cfg(target_os = "linux")]
-    {
-        let _ = window.set_decorations(false);
-    }
-
-    #[cfg(target_os = "macos")]
-    if let Some(main) = app.get_webview_window("main") {
-        if let (Ok(main_pos), Ok(main_size), Ok(settings_size)) = (
-            main.outer_position(),
-            main.outer_size(),
-            window.outer_size(),
-        ) {
-            let x = main_pos.x
-                + ((main_size.width as i32).saturating_sub(settings_size.width as i32)) / 2;
-            let y = main_pos.y
-                + ((main_size.height as i32).saturating_sub(settings_size.height as i32)) / 2;
-            let _ = window.set_position(PhysicalPosition::new(x, y));
-        } else {
-            let _ = window.center();
-        }
-    }
-
     Ok(())
 }
 
@@ -830,6 +814,42 @@ async fn open_agent_settings_window(
     panel: Option<String>,
 ) -> Result<(), String> {
     open_agent_settings_window_impl(&app, panel.as_deref()).await
+}
+
+/// 打开独立的 Agent 用量统计窗口（与设置窗口同构，支持自由拖拽与玻璃/主题适配）。
+#[tauri::command]
+async fn open_agent_usage_window(app: tauri::AppHandle) -> Result<(), String> {
+    open_auxiliary_window(
+        &app,
+        AuxiliaryWindowSpec {
+            label: AGENT_USAGE_WINDOW_LABEL,
+            title: "Usage Statistics",
+            url: "settings.html?view=usage".to_string(),
+            width: 1040.0,
+            height: 720.0,
+            min_width: 760.0,
+            min_height: 540.0,
+        },
+    )?;
+    Ok(())
+}
+
+/// 打开独立的 Bot 管家工作台窗口（与设置窗口同构，支持自由拖拽与玻璃/主题适配）。
+#[tauri::command]
+async fn open_bot_workspace_window(app: tauri::AppHandle) -> Result<(), String> {
+    open_auxiliary_window(
+        &app,
+        AuxiliaryWindowSpec {
+            label: BOT_WORKSPACE_WINDOW_LABEL,
+            title: "Bot Workspace",
+            url: "settings.html?view=bot".to_string(),
+            width: 860.0,
+            height: 640.0,
+            min_width: 680.0,
+            min_height: 500.0,
+        },
+    )?;
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -962,6 +982,8 @@ pub fn run() {
             get_pending_open_targets,
             open_settings_window,
             open_agent_settings_window,
+            open_agent_usage_window,
+            open_bot_workspace_window,
             modules::bot_window::is_bot_float_open,
             modules::bot_window::open_bot_float_window,
             modules::bot_window::open_bot_settings_in_main,

@@ -37,6 +37,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import {
   notifyAgent,
   resolveAgentImageSupport,
@@ -1151,26 +1152,17 @@ export function AgentComposer({
                   {modelLabel}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="start" className="w-80 max-w-[90vw] p-2">
-                {nativePi && (
-                  <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span>
-                      {busy && activeModelName
-                        ? `本轮使用：${activeModelName}`
-                        : "最新模型目录"}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={modelLoading}
-                      onClick={() => openModelPicker(true)}
-                    >
-                      {modelLoading ? "刷新中…" : "刷新列表"}
-                    </Button>
-                  </div>
+              <PopoverContent
+                align="start"
+                className="w-64 max-w-[85vw] gap-1.5 rounded-xl p-2.5"
+              >
+                {nativePi && busy && activeModelName && (
+                  <p className="truncate px-1 text-[11px] text-muted-foreground">
+                    本轮使用：{activeModelName}
+                  </p>
                 )}
                 {modelConfigurationError && (
-                  <p role="status" className="mb-2 text-xs text-destructive">
+                  <p role="status" className="px-1 text-xs text-destructive">
                     {modelConfigurationError}
                   </p>
                 )}
@@ -1178,22 +1170,46 @@ export function AgentComposer({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="mb-2"
                     onClick={() => void action("session.connect")}
                   >
                     重新连接当前会话
                   </Button>
                 )}
-                <Input
-                  autoFocus
-                  placeholder="搜索当前代理模型"
-                  aria-label="搜索当前代理模型"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  className="mb-2 h-8 text-xs!"
-                />
+                <div className="flex items-center gap-1.5">
+                  <div className="relative min-w-0 flex-1">
+                    <HugeiconsIcon
+                      icon={Search01Icon}
+                      size={13}
+                      className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground/75"
+                    />
+                    <Input
+                      autoFocus
+                      aria-label="搜索当前代理模型"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                      className="h-7 w-full rounded-lg pl-7 pr-2 text-xs!"
+                    />
+                  </div>
+                  {nativePi && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                      disabled={modelLoading}
+                      title={modelLoading ? "刷新中…" : "刷新模型列表"}
+                      aria-label={modelLoading ? "刷新中…" : "刷新模型列表"}
+                      onClick={() => openModelPicker(true)}
+                    >
+                      <HugeiconsIcon
+                        icon={Refresh01Icon}
+                        size={13}
+                        className={modelLoading ? "animate-spin" : undefined}
+                      />
+                    </Button>
+                  )}
+                </div>
                 {nativePi && !session.models.length && (
-                  <p className="p-2 text-xs text-muted-foreground">
+                  <p className="p-1.5 text-xs text-muted-foreground">
                     没有可用模型，请检查 Pi 的共享模型和登录配置。
                   </p>
                 )}
@@ -1402,7 +1418,7 @@ export function AgentComposer({
             <Button
               size="icon-sm"
               variant="secondary"
-              className="rounded-full agent-stop-pulse"
+              className="rounded-full agent-stop-pulse agent-composer-action-btn"
               title={
                 awaitingBackground ? "停止后台任务并结束回合" : "停止当前任务"
               }
@@ -1412,13 +1428,13 @@ export function AgentComposer({
               disabled={!connected || session.state === "stopping"}
               onClick={() => void action("session.cancel")}
             >
-              <span className="size-2.5 rounded-xs bg-current" />
+              <span className="agent-composer-stop-glyph rounded-xs bg-current" />
             </Button>
           )}
           {(!busy || starting || session.capabilities.supportsQueue) && (
             <Button
               size="icon-sm"
-              className="rounded-full"
+              className="rounded-full agent-composer-action-btn"
               title={sendLabel}
               aria-label={sendLabel}
               disabled={
@@ -1431,7 +1447,7 @@ export function AgentComposer({
               }
               onClick={() => void send(false)}
             >
-              <HugeiconsIcon icon={ArrowUp01Icon} size={16} />
+              <HugeiconsIcon icon={ArrowUp01Icon} size={15} />
             </Button>
           )}
         </div>

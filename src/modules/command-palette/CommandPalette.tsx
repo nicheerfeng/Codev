@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/command";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useT } from "@/lib/i18n";
-import { fileIconUrl, useFileIconsReady } from "@/shared/file-icons";
+import { FileIcon } from "@/shared/file-icons";
 import { usePreferencesStore } from "@/modules/settings";
 import {
   getBindingTokens,
@@ -59,7 +59,6 @@ export function CommandPalette({
   insertCommand,
 }: Props) {
   const t = useT();
-  const iconsReady = useFileIconsReady();
   const [query, setQuery] = useState("");
   const [value, setValue] = useState("");
   const [page, setPage] = useState<"root" | "themes">("root");
@@ -316,9 +315,8 @@ export function CommandPalette({
                         onSelect={() => openContent(hit.path, hit.line)}
                         className="text-[12.5px]"
                       >
-                        <img
-                          src={fileIconUrl(basename(hit.rel), iconsReady)}
-                          alt=""
+                        <FileIcon
+                          name={basename(hit.rel)}
                           className="size-4 shrink-0"
                         />
                         <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">

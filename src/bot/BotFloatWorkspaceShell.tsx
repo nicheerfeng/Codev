@@ -50,9 +50,12 @@ export default function BotFloatWorkspaceShell({
   }, [alwaysOnTop]);
 
   return (
-    <ThemeProvider manageWindowMaterial={false}>
+    <ThemeProvider>
       <TooltipProvider>
-        <div className="h-screen w-screen overflow-hidden">
+        <div
+          data-glass-surface="window"
+          className="h-screen w-screen overflow-hidden"
+        >
           <BotWorkspaceView
             mode="float-window"
             alwaysOnTop={alwaysOnTop}

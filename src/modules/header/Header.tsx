@@ -20,7 +20,7 @@ import {
 import { WindowControls } from "@/components/WindowControls";
 import { useT } from "@/lib/i18n";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
-import { fileIconUrl, useFileIconsReady } from "@/shared/file-icons";
+import { FileIcon } from "@/shared/file-icons";
 import type { Tab } from "@/modules/tabs";
 import { labelFor } from "@/modules/tabs";
 import { NotepadHeaderButton } from "@/modules/notepad";
@@ -141,7 +141,6 @@ function OpenFilePicker({
   onSelect: (id: number) => void;
 }) {
   const t = useT();
-  const iconsReady = useFileIconsReady();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -219,10 +218,9 @@ function OpenFilePicker({
                     className="shrink-0 text-sky-500"
                   />
                 ) : (
-                  <img
-                    src={fileIconUrl(tab.title, iconsReady)}
-                    alt=""
-                    className="size-3.5 shrink-0 object-contain"
+                  <FileIcon
+                    name={tab.title}
+                    className="size-3.5 shrink-0"
                   />
                 )}
                 <span className="min-w-0 flex-1">

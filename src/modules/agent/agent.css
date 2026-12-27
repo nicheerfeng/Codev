@@ -915,7 +915,8 @@
 .agent-composer-wrap {
   flex-shrink:0;
   padding:8px 12px 10px;
-  background:var(--background)
+  background:var(--background);
+  container-type:inline-size
 }
 
 .agent-composer {
@@ -1014,10 +1015,10 @@
 .agent-model-option {
   display:flex;
   flex-direction:column;
-  gap:2px;
+  gap:1px;
   width:100%;
   text-align:left;
-  padding:8px;
+  padding:5px 8px;
   border-radius:6px;
   overflow:hidden
 }
@@ -1180,6 +1181,15 @@
   overflow:hidden
 }
 
+.agent-usage-dialog.is-window {
+  width:100%;
+  height:100%;
+  border:0;
+  border-radius:0;
+  background:var(--background);
+  color:var(--foreground)
+}
+
 .agent-usage-header {
   display:flex;
   align-items:center;
@@ -1187,6 +1197,12 @@
   min-height:62px;
   padding:12px 58px 12px 22px;
   border-bottom:1px solid var(--border)
+}
+
+.agent-usage-dialog.is-window .agent-usage-header {
+  min-height:52px;
+  padding:10px 14px 10px 20px;
+  user-select:none
 }
 
 .agent-usage-header-spacer {
@@ -2479,6 +2495,71 @@
 .agent-composer-controls .agent-composer-select svg {
   width:13px;
   height:13px
+}
+
+.agent-composer-action-btn {
+  width:30px!important;
+  height:30px!important;
+  flex-shrink:0
+}
+
+.agent-composer-action-btn svg {
+  width:15px;
+  height:15px
+}
+
+.agent-composer-stop-glyph {
+  width:9px;
+  height:9px
+}
+
+.agent-composer-compact .agent-composer-action-btn {
+  width:26px!important;
+  height:26px!important
+}
+
+.agent-composer-compact .agent-composer-action-btn svg {
+  width:13px;
+  height:13px
+}
+
+.agent-composer-compact .agent-composer-stop-glyph {
+  width:8px;
+  height:8px
+}
+
+@container (max-width:460px) {
+  .agent-composer-controls {
+    padding:0 6px 6px;
+    gap:2px
+  }
+  .agent-composer-action-btn {
+    width:26px!important;
+    height:26px!important
+  }
+  .agent-composer-action-btn svg {
+    width:13px;
+    height:13px
+  }
+  .agent-composer-stop-glyph {
+    width:8px;
+    height:8px
+  }
+}
+
+@container (max-width:340px) {
+  .agent-composer-action-btn {
+    width:24px!important;
+    height:24px!important
+  }
+  .agent-composer-action-btn svg {
+    width:12px;
+    height:12px
+  }
+  .agent-composer-stop-glyph {
+    width:7px;
+    height:7px
+  }
 }
 
 .agent-msg-time {

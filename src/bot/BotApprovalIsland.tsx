@@ -79,9 +79,12 @@ export default function BotApprovalIsland({
   };
 
   return (
-    <ThemeProvider manageWindowMaterial={false}>
+    <ThemeProvider>
       <TooltipProvider>
-        <div className="flex h-screen w-screen flex-col overflow-hidden rounded-xl border border-border/70 bg-background/95 text-foreground shadow-xl backdrop-blur-xl">
+        <div
+          data-glass-surface="window"
+          className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground"
+        >
           <header
             data-tauri-drag-region
             className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-2"

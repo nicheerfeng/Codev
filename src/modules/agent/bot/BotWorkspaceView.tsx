@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@/shared/ipc";
 import BubbleChatIcon from "@hugeicons/core-free-icons/BubbleChatIcon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import ClipboardListIcon from "@hugeicons/core-free-icons/ClipboardListIcon";
@@ -74,7 +76,7 @@ function writeSidebarLayout(next: SidebarLayout) {
 }
 
 interface BotWorkspaceViewProps {
-  mode: "float-window" | "dialog" | "mobile";
+  mode: "float-window" | "window" | "dialog" | "mobile";
   alwaysOnTop?: boolean;
   onToggleAlwaysOnTop?: (next: boolean) => void;
   onClose?: () => void;
@@ -237,15 +239,28 @@ export function BotWorkspaceView({
 
   const collapsed = sidebar.collapsed;
   const sidebarWidth = collapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebar.width;
+  const isNativeWindow = mode === "float-window" || mode === "window";
+  const closeDestroysWindow = mode === "dialog" || mode === "window";
+  const handleHeaderDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!isNativeWindow || event.button !== 0 || !isTauri()) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest('button, a, input, textarea, select, [role="button"], [data-no-drag]')
+    ) {
+      return;
+    }
+    void getCurrentWindow().startDragging().catch(() => {});
+  };
 
   return (
     <div
-      className={`bot-workspace ${mode === "float-window" ? "is-float" : ""}`}
+      className={`bot-workspace ${isNativeWindow ? "is-float" : ""}`}
       data-bot-workspace={mode}
     >
       <header
         className="bot-ws-header"
-        {...(mode === "float-window"
+        onPointerDown={handleHeaderDrag}
+        {...(isNativeWindow
           ? { "data-tauri-drag-region": "" }
           : mode === "dialog"
             ? { "data-dialog-drag-handle": "" }
@@ -263,7 +278,7 @@ export function BotWorkspaceView({
         <div
           className="min-w-0 flex-1 truncate pl-0.5 text-[12.5px] font-medium"
           title={chief?.displayName ?? "总管家"}
-          {...(mode === "float-window"
+          {...(isNativeWindow
             ? { "data-tauri-drag-region": "" }
             : mode === "dialog"
               ? { "data-dialog-drag-handle": "" }
@@ -301,13 +316,13 @@ export function BotWorkspaceView({
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={mode === "dialog" ? "关闭" : "收起为悬浮球"}
-              title={mode === "dialog" ? "关闭" : "收起为悬浮球"}
+              aria-label={closeDestroysWindow ? "关闭" : "收起为悬浮球"}
+              title={closeDestroysWindow ? "关闭" : "收起为悬浮球"}
               className="text-muted-foreground"
               onClick={onClose}
             >
               <HugeiconsIcon
-                icon={mode === "dialog" ? Cancel01Icon : MinimizeScreenIcon}
+                icon={closeDestroysWindow ? Cancel01Icon : MinimizeScreenIcon}
                 size={14}
               />
             </Button>

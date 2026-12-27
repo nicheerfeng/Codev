@@ -10,7 +10,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useT } from "@/lib/i18n";
-import { folderIconUrl, useFileIconsReady } from "@/shared/file-icons";
+import { FolderIcon } from "@/shared/file-icons";
 import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
 import {
   DEFAULT_WORKSPACE_GROUP_ID,
@@ -130,7 +130,6 @@ export function RootSection({
   const t = useT();
   const [renaming, setRenaming] = useState(false);
   const [rootHeaderHovered, setRootHeaderHovered] = useState(false);
-  const iconsReady = useFileIconsReady();
   const color = rootColor(root, roots);
   const canRename = root !== "/" && !/^[A-Za-z]:\/$/.test(root);
   const rootDnd = useExplorerDnd({
@@ -207,12 +206,10 @@ export function RootSection({
                 {open ? "▾" : "▸"}
               </span>
             </button>
-            <img
-              src={folderIconUrl(basename(root), false, color, iconsReady)}
-              alt=""
-              height={14}
-              width={14}
-              className="mx-0.5 shrink-0"
+            <FolderIcon
+              expanded={open}
+              color={color}
+              className="mx-0.5 size-3.5 shrink-0"
             />
             {renaming ? (
               <span

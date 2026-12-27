@@ -927,6 +927,14 @@ pub async fn set_bot_float_expanded(
         expanded,
         effective_top,
     );
+    #[cfg(target_os = "windows")]
+    {
+        if expanded {
+            crate::window_material::apply_cached(&window);
+        } else {
+            let _ = crate::window_material::apply(&window, false, false, false);
+        }
+    }
     if expanded {
         let _ = window.show();
         let _ = window.set_focus();

@@ -23,11 +23,7 @@ import { ExplorerSearch, type ExplorerSearchHandle } from "./ExplorerSearch";
 import { RootTreeContextMenu } from "./RootTreeContextMenu";
 import { EntryRow, PendingRow, StatusRow, type RowActions } from "./TreeRow";
 import { InlineInput } from "./InlineInput";
-import {
-  fileIconUrl,
-  folderIconUrl,
-  useFileIconsReady,
-} from "@/shared/file-icons";
+import { FileIcon, FolderIcon } from "@/shared/file-icons";
 import {
   buildTreeRows as buildRows,
   TREE_OVERSCAN as OVERSCAN,
@@ -143,7 +139,6 @@ export const RootTree = memo(
     ref,
   ) {
     const t = useT();
-    const iconsReady = useFileIconsReady();
     const tree = useFileTree(rootPath, { onPathRenamed, onPathDeleted });
     const [localSelectedPaths, setLocalSelectedPaths] = useState<string[]>([]);
     const selectedPaths = selectedPathsProp ?? localSelectedPaths;
@@ -708,15 +703,14 @@ export const RootTree = memo(
                     style={{ paddingLeft: 6 }}
                   >
                     <span className="size-3.5 shrink-0" />
-                    <img
-                      src={
-                        pendingAtRoot.kind === "dir"
-                          ? folderIconUrl("", false, undefined, iconsReady)
-                          : fileIconUrl("untitled", iconsReady)
-                      }
-                      alt=""
-                      className="size-4 shrink-0 opacity-70"
-                    />
+                    {pendingAtRoot.kind === "dir" ? (
+                      <FolderIcon className="size-4 shrink-0 text-muted-foreground opacity-70" />
+                    ) : (
+                      <FileIcon
+                        name="untitled"
+                        className="size-4 shrink-0 text-muted-foreground opacity-70"
+                      />
+                    )}
                     <InlineInput
                       initial=""
                       placeholder={

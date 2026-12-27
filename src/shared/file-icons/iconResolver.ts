@@ -1,107 +1,81 @@
-import { useEffect, useSyncExternalStore } from "react";
+import {
+  FILE_CATEGORY_DATA_URL_COLOR,
+  FILE_GEOMETRY,
+  FOLDER_GEOMETRY,
+  resolveFileIconCategory,
+  type MinimalIconGeometry,
+} from "./categories";
 
-type IconPack = {
-  resolveFileIconUrl: (name: string) => string;
-  resolveFolderIconUrl: (
-    name: string,
-    expanded: boolean,
-    tint?: string,
-  ) => string;
-};
+/** Neutral mid-gray fallback ink for legacy `<img>` data-URL consumers. */
+const DEFAULT_NEUTRAL_INK = "#8b909a";
 
-let pack: IconPack | null = null;
-let loading: Promise<void> | null = null;
-const listeners = new Set<() => void>();
+const urlCache = new Map<string, string>();
 
-const DEFAULT_FILE_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="#9399b2" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2" d="M3.5 2.5h5.5l3.5 3.5v7.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1"/></svg>';
-const DEFAULT_FILE_URL = `data:image/svg+xml;utf8,${encodeURIComponent(DEFAULT_FILE_SVG)}`;
-
-function fallbackFolderUrl(expanded: boolean, tint = "#89b4fa"): string {
-  const d = expanded
-    ? "M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v1H4l-1.5 5.5v-8Zm.5 8 1.5-5h9l-1.5 5H3Z"
-    : "M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-7.5Z";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="${tint}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2" d="${d}"/></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+function geometryToDataUrl(
+  key: string,
+  geometry: MinimalIconGeometry,
+  stroke = DEFAULT_NEUTRAL_INK,
+): string {
+  const cacheKey = `${key}@${stroke}`;
+  const cached = urlCache.get(cacheKey);
+  if (cached) return cached;
+  const pathTags = geometry.paths.map((d) => `<path d="${d}"/>`).join("");
+  const circleTags = (geometry.circles ?? [])
+    .map((c) =>
+      c.fill
+        ? `<circle cx="${c.cx}" cy="${c.cy}" r="${c.r}" fill="${stroke}" stroke="none"/>`
+        : `<circle cx="${c.cx}" cy="${c.cy}" r="${c.r}"/>`,
+    )
+    .join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="${stroke}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${pathTags}${circleTags}</svg>`;
+  const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  urlCache.set(cacheKey, url);
+  return url;
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-function snapshot(): boolean {
-  return pack !== null;
-}
-
+/** Icons are synchronous and embedded; kept as a no-op for API compatibility. */
 export function preloadFileIcons(): Promise<void> {
-  if (pack) return Promise.resolve();
-  if (!loading) {
-    loading = import("./iconPack")
-      .then((mod) => {
-        pack = mod;
-        for (const listener of listeners) listener();
-      })
-      .catch((error) => {
-        loading = null;
-        console.warn("加载文件图标库失败:", error);
-      });
-  }
-  return loading;
+  return Promise.resolve();
 }
 
-/** Triggers background loading of the icon pack and re-renders once ready. */
+/** Always ready because minimal semantic icons require no async icon pack. */
 export function useFileIconsReady(): boolean {
-  const ready = useSyncExternalStore(subscribe, snapshot, snapshot);
-  useEffect(() => {
-    if (!ready) void preloadFileIcons();
-  }, [ready]);
-  return ready;
+  return true;
 }
 
-/**
- * Resolves a file icon URL. Pass the `ready` flag returned by `useFileIconsReady()`
- * inside React components so React Compiler invalidates its memo cache once the
- * lazy icon pack finishes loading.
- */
+/** Resolves a semantic file icon as a data URL with muted Morandi stroke. */
 export function fileIconUrl(name: string, _ready?: boolean): string {
-  if (!pack) {
-    void preloadFileIcons();
-    return DEFAULT_FILE_URL;
-  }
-  return pack.resolveFileIconUrl(name);
+  const category = resolveFileIconCategory(name);
+  return geometryToDataUrl(
+    `file:${category}`,
+    FILE_GEOMETRY[category],
+    FILE_CATEGORY_DATA_URL_COLOR[category],
+  );
 }
 
-/**
- * Resolves a folder icon URL. Pass the `ready` flag returned by `useFileIconsReady()`
- * inside React components so React Compiler invalidates its memo cache once the
- * lazy icon pack finishes loading.
- */
+/** Resolves a minimal folder icon (closed / open) as a data URL, honoring optional root tint. */
 export function folderIconUrl(
-  name: string,
+  _name: string,
   expanded: boolean,
   tint?: string,
   _ready?: boolean,
 ): string {
-  if (!pack) {
-    void preloadFileIcons();
-    return fallbackFolderUrl(expanded, tint);
-  }
-  return pack.resolveFolderIconUrl(name, expanded, tint);
+  const state = expanded ? "open" : "closed";
+  return geometryToDataUrl(
+    `folder:${state}`,
+    FOLDER_GEOMETRY[state],
+    tint || DEFAULT_NEUTRAL_INK,
+  );
 }
 
-/** Reactive file icon hook safe under React Compiler auto-memoization. */
 export function useFileIconUrl(name: string): string {
-  const ready = useFileIconsReady();
-  return fileIconUrl(name, ready);
+  return fileIconUrl(name);
 }
 
-/** Reactive folder icon hook safe under React Compiler auto-memoization. */
 export function useFolderIconUrl(
   name: string,
   expanded: boolean,
   tint?: string,
 ): string {
-  const ready = useFileIconsReady();
-  return folderIconUrl(name, expanded, tint, ready);
+  return folderIconUrl(name, expanded, tint);
 }

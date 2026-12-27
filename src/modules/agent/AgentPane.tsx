@@ -11,7 +11,12 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { isTauri, openAgentSettingsWindow } from "@/shared/ipc";
+import {
+  isTauri,
+  openAgentSettingsWindow,
+  openAgentUsageWindow,
+  openBotWorkspaceWindow,
+} from "@/shared/ipc";
 import { BotWorkspaceView } from "./bot/BotWorkspaceView";
 import { countNeedsYou, subscribeBotStorageSync, useBotStore } from "./bot/store";
 import { useShallow } from "zustand/react/shallow";
@@ -195,6 +200,24 @@ export function AgentPane({
     },
     [],
   );
+  const openUsageWindow = useCallback(() => {
+    if (isTauri()) {
+      void openAgentUsageWindow().catch((error) => {
+        useAgentStore.getState().report(error);
+      });
+      return;
+    }
+    setUsage(true);
+  }, []);
+  const openBotWorkspace = useCallback(() => {
+    if (isTauri()) {
+      void openBotWorkspaceWindow().catch((error) => {
+        useAgentStore.getState().report(error);
+      });
+      return;
+    }
+    setBotDialogOpen(true);
+  }, []);
   const [usage, setUsage] = useState(false);
   const [botDialogOpen, setBotDialogOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -551,7 +574,7 @@ export function AgentPane({
                     : "Bot 管家"
                 }
                 aria-label="Bot 管家"
-                onClick={() => setBotDialogOpen(true)}
+                onClick={openBotWorkspace}
               >
                 <HugeiconsIcon icon={BotIcon} size={16} />
                 {botNeedsYouCount > 0 && (
@@ -582,7 +605,7 @@ export function AgentPane({
             size="icon-sm"
             title="用量统计"
             aria-label="用量统计"
-            onClick={() => setUsage(true)}
+            onClick={openUsageWindow}
           >
             <HugeiconsIcon icon={Analytics01Icon} size={16} />
           </Button>

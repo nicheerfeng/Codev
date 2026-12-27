@@ -74,7 +74,7 @@ html[data-theme-material="frosted-glass"] :is(.cm-editor, .cm-scroller, .cm-gutt
 }
 
 /* Single directional glass veil + top specular edge on root containers (zero runtime color drift). */
-html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
+html[data-theme-material="frosted-glass"] :is(#root, #settings-root, [data-glass-surface="window"]) {
   background-color: var(--glass-veil) !important;
   background-image: linear-gradient(
     155deg,
@@ -90,7 +90,7 @@ html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
 }
 
 /* Gentle text shadow keeps white ink crisp even over bright spots in live wallpapers. */
-html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
+html[data-theme-material="frosted-glass"] :is(#root, #settings-root, [data-glass-surface="window"]) {
   text-shadow: 0 1px 2px rgb(0 0 0 / 26%);
 }
 
@@ -108,13 +108,23 @@ html[data-theme-material="frosted-glass"] [data-root-reorder-header]:hover {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
 
-/* Recessed translucent glass search & form inputs (like reference Search slot). */
-html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="select-trigger"], .codev-settings-surface [data-slot="input"], .codev-settings-surface [data-slot="select-trigger"]) {
+/* Recessed translucent glass search & form inputs (exclude frameless inline composer selects). */
+html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="select-trigger"]:not(.agent-composer-select), .codev-settings-surface [data-slot="input"], .codev-settings-surface [data-slot="select-trigger"]:not(.agent-composer-select)) {
   background-color: var(--glass-well) !important;
   border-color: var(--glass-separator) !important;
   box-shadow:
     inset 0 1px 2px rgb(0 0 0 / 22%),
     0 1px 0 rgb(255 255 255 / 6%);
+}
+
+html[data-theme-material="frosted-glass"] .agent-composer-controls .agent-composer-select {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-material="frosted-glass"] .agent-composer-controls .agent-composer-select:hover:not(:disabled) {
+  background-color: var(--glass-fill-2) !important;
 }
 
 /* Elevated glass cards & secondary plates: soft white lift + 0.5px inset edge + top specular highlight. */
@@ -140,9 +150,35 @@ html[data-theme-material="frosted-glass"] .agent-settings-main {
   background: transparent !important;
 }
 
-html[data-theme-material="frosted-glass"] .agent-settings-header {
+html[data-theme-material="frosted-glass"] .agent-settings-header,
+html[data-theme-material="frosted-glass"] .agent-usage-header,
+html[data-theme-material="frosted-glass"] .bot-ws-header {
   background: rgb(255 255 255 / 2%) !important;
   border-bottom-color: var(--glass-hairline) !important;
+}
+
+html[data-theme-material="frosted-glass"] :is(.agent-usage-dialog.is-window, .bot-workspace, .bot-ws-main) {
+  background: transparent !important;
+}
+
+html[data-theme-material="frosted-glass"] .bot-ws-sidebar {
+  background: rgb(255 255 255 / 2.5%) !important;
+  border-right-color: var(--glass-hairline) !important;
+}
+
+html[data-theme-material="frosted-glass"] :is(.agent-usage-overview, .agent-usage-detail) {
+  background: linear-gradient(180deg, rgb(235 235 235 / 6.5%) 0%, rgb(235 235 235 / 3.5%) 100%) !important;
+  border: none !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-separator),
+    inset 0 1px 0 rgb(255 255 255 / 11%);
+}
+
+html[data-theme-material="frosted-glass"] .bot-ws-nav-item.is-active {
+  background-color: var(--glass-pill-bg) !important;
+  color: var(--glass-pill-fg) !important;
+  text-shadow: none !important;
+  box-shadow: var(--glass-pill-shadow);
 }
 
 html[data-theme-material="frosted-glass"] [data-glass-nav-item="active"] {

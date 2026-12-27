@@ -95,6 +95,14 @@ export function openAgentSettingsWindow(panel?: string): Promise<void> {
   });
 }
 
+export function openAgentUsageWindow(): Promise<void> {
+  return invokeIpc<void>("open_agent_usage_window");
+}
+
+export function openBotWorkspaceWindow(): Promise<void> {
+  return invokeIpc<void>("open_bot_workspace_window");
+}
+
 export interface BotAppearancePack {
   id: string;
   displayName: string;
