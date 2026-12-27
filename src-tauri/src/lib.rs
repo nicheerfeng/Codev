@@ -637,15 +637,16 @@ fn set_window_material(
     glass: bool,
     dark: bool,
     follow_system: Option<bool>,
+    opacity: Option<f64>,
 ) -> Result<bool, String> {
     let follow_system = follow_system.unwrap_or(false);
     #[cfg(target_os = "windows")]
     {
-        window_material::apply(&window, glass, dark, follow_system)
+        window_material::apply(&window, glass, dark, follow_system, opacity)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, glass, dark, follow_system);
+        let _ = (window, glass, dark, follow_system, opacity);
         Ok(false)
     }
 }

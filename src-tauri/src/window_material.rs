@@ -25,11 +25,32 @@ struct CompositionAttribute {
 
 type SetComposition = unsafe extern "system" fn(HWND, *mut CompositionAttribute) -> i32;
 
+pub const DARK_GLASS_OPACITY_MIN: f64 = 0.4;
+pub const DARK_GLASS_OPACITY_DEFAULT: f64 = 0.85;
+pub const LIGHT_GLASS_ALPHA: u32 = 236;
+
+fn resolve_glass_alpha(dark: bool, opacity: Option<f64>) -> (bool, u32) {
+    if !dark {
+        // Light desktop wallpapers wash out low-opacity light acrylic; keep it high-opacity.
+        return (true, LIGHT_GLASS_ALPHA);
+    }
+    let ratio = opacity
+        .filter(|v| v.is_finite())
+        .unwrap_or(DARK_GLASS_OPACITY_DEFAULT)
+        .clamp(DARK_GLASS_OPACITY_MIN, 1.0);
+    if ratio >= 0.995 {
+        return (false, 255);
+    }
+    let alpha = (ratio * 255.0).round().clamp(102.0, 254.0) as u32;
+    (true, alpha)
+}
+
 pub fn apply(
     window: &tauri::WebviewWindow,
     glass: bool,
     dark: bool,
     follow_system: bool,
+    opacity: Option<f64>,
 ) -> Result<bool, String> {
     use tauri::window::Color;
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
@@ -63,10 +84,15 @@ pub fn apply(
     }.ok_or("Window composition API is unavailable")?;
     // SAFETY: this signature matches the optional user32 API used by window-vibrancy.
     let set_composition: SetComposition = unsafe { std::mem::transmute(function) };
-    // ABGR. A neutral, thicker tint restrains wallpaper color without hiding its blur.
-    let (r, g, b, a) = if dark { (28u32, 31u32, 36u32, 190u32) } else { (242, 245, 249, 184) };
+    let (blur_active, alpha) = if glass {
+        resolve_glass_alpha(dark, opacity)
+    } else {
+        (false, 255)
+    };
+    // ABGR. Dark mode honors the user opacity slider (40%..100%); light mode converges near-opaque.
+    let (r, g, b, a) = if dark { (28u32, 31u32, 36u32, alpha) } else { (242, 245, 249, alpha) };
     let mut policy = AccentPolicy {
-        state: if glass { 4 } else { 0 },
+        state: if blur_active { 4 } else { 0 },
         flags: 0,
         color: r | g << 8 | b << 16 | a << 24,
         animation: 0,
@@ -80,5 +106,5 @@ pub fn apply(
     if unsafe { set_composition(hwnd, &mut attribute) } == 0 {
         return Err("Windows rejected the glass composition policy".into());
     }
-    Ok(glass)
+    Ok(blur_active)
 }

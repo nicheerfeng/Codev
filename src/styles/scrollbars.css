@@ -73,3 +73,16 @@ html *::-webkit-scrollbar {
   background: var(--background) !important;
 }
 
+/* Prevent nested scrollable containers (code blocks, popovers, dialogs, reader panes)
+ * from hijacking outer inertia scrolling or chaining wheel bounce unexpectedly. */
+.reader-scrollbar,
+pre,
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="select-content"],
+[data-slot="dialog-content"],
+[data-slot="sheet-content"],
+[data-slot="command"] {
+  overscroll-behavior: contain;
+}
+

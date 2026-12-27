@@ -53,6 +53,10 @@ function syncThemeClass() {
 }
 
 const LazyWorkspaceShell = lazy(() => import("./BotFloatWorkspaceShell"));
+const LazyApprovalIsland = lazy(() => import("./BotApprovalIsland"));
+
+type BotFloatViewMode = "orb" | "island" | "workspace";
+const ISLAND_SIZE = { width: 360, height: 440 } as const;
 
 interface ErrorBoundaryProps {
   onCollapse: () => void;
@@ -114,7 +118,8 @@ class BotFloatErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryS
 const HOVER_TOOLTIP_DELAY_MS = 280;
 
 export function BotFloatApp() {
-  const [expanded, setExpanded] = useState(false);
+  const [viewMode, setViewMode] = useState<BotFloatViewMode>("orb");
+  const expanded = viewMode !== "orb";
   const [ui, setUi] = useState<BotOrbUiConfig>(() => readBotOrbUiConfig());
   const [status, setStatus] = useState<BotOrbStatusPayload>({ mood: "idle", needsYouCount: 0 });
   const [packs, setPacks] = useState<BotAppearancePack[]>([]);
@@ -313,14 +318,16 @@ export function BotFloatApp() {
     }
   }, [ui.orbVisible]);
 
-  const toggleExpanded = useCallback(
-    (next: boolean) => {
-      setExpanded((prev) => {
+  const switchViewMode = useCallback(
+    (next: BotFloatViewMode) => {
+      setViewMode((prev) => {
         if (prev === next) return prev;
         if (isTauri()) {
-          void setBotFloatExpanded(next, entrySize).catch((err) => {
+          const isExp = next !== "orb";
+          const size = next === "island" ? ISLAND_SIZE : undefined;
+          void setBotFloatExpanded(isExp, entrySize, size).catch((err) => {
             console.error("[bot-float] set_bot_float_expanded failed:", err);
-            setExpanded(prev);
+            setViewMode(prev);
           });
         }
         return next;
@@ -343,11 +350,16 @@ export function BotFloatApp() {
     if (!isTauri()) return;
     const unlisten = listenTauriEvent<string>(TAURI_EVENTS.botFloatAction, (event) => {
       switch (event.payload) {
+        case "island":
+          clearTimersAndOverlay();
+          switchViewMode("island");
+          break;
         case "expand":
-          toggleExpanded(true);
+          clearTimersAndOverlay();
+          switchViewMode("workspace");
           break;
         case "collapse":
-          toggleExpanded(false);
+          switchViewMode("orb");
           break;
         case "top_on":
           updateUi({ alwaysOnTop: true });
@@ -365,9 +377,9 @@ export function BotFloatApp() {
     return () => {
       void unlisten.then((fn) => fn());
     };
-  }, [toggleExpanded, updateUi]);
+  }, [clearTimersAndOverlay, switchViewMode, updateUi]);
 
-  if (!expanded) {
+  if (viewMode === "orb") {
     return (
       <FloatOrb
         mood={status.mood}
@@ -383,19 +395,37 @@ export function BotFloatApp() {
         onOrbHoverChange={handleOrbHoverChange}
         onOpen={() => {
           clearTimersAndOverlay();
-          toggleExpanded(true);
+          switchViewMode("workspace");
+        }}
+        onOpenIsland={() => {
+          clearTimersAndOverlay();
+          switchViewMode("island");
         }}
       />
     );
   }
 
+  if (viewMode === "island") {
+    return (
+      <BotFloatErrorBoundary onCollapse={() => switchViewMode("orb")}>
+        <Suspense fallback={<div className="bot-float-loading">正在打开审批岛…</div>}>
+          <LazyApprovalIsland
+            chiefName={chiefName}
+            onExpandWorkspace={() => switchViewMode("workspace")}
+            onCollapse={() => switchViewMode("orb")}
+          />
+        </Suspense>
+      </BotFloatErrorBoundary>
+    );
+  }
+
   return (
-    <BotFloatErrorBoundary onCollapse={() => toggleExpanded(false)}>
+    <BotFloatErrorBoundary onCollapse={() => switchViewMode("orb")}>
       <Suspense fallback={<div className="bot-float-loading">正在打开 Bot 工作台…</div>}>
         <LazyWorkspaceShell
           alwaysOnTop={ui.alwaysOnTop}
           onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
-          onCollapse={() => toggleExpanded(false)}
+          onCollapse={() => switchViewMode("orb")}
         />
       </Suspense>
     </BotFloatErrorBoundary>

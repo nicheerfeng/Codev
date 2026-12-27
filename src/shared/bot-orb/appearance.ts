@@ -16,6 +16,11 @@ export const BUILTIN_APPEARANCES: BuiltinAppearancePreset[] = [
     description: "拟态小精灵，随机眨眼、视线追鼠标、果冻回弹，支持多套清透换肤",
   },
   {
+    id: "builtin:plush-buddy",
+    label: "毛绒伙伴",
+    description: "灰度立体毛绒底图 + 5 档色表重着色 + 眼睛投影追鼠标 + 声呐状态灯",
+  },
+  {
     id: "builtin:stellar-core",
     label: "星核",
     description: "全息科技能量核与双层扫描光轨",
@@ -114,6 +119,7 @@ export const DEFAULT_APPEARANCE_ID: BuiltinAppearanceId = "builtin:stellar-core"
 export function isBuiltinAppearance(id: string): id is BuiltinAppearanceId {
   return (
     id === "builtin:living-sprite" ||
+    id === "builtin:plush-buddy" ||
     id === "builtin:stellar-core" ||
     id === "builtin:quantum-dots" ||
     id === "builtin:daoge"
@@ -169,7 +175,10 @@ export function effectiveEntrySize(
   packs: BotAppearancePack[],
 ): number {
   if (appearanceId === "builtin:daoge") return petSize;
-  if (appearanceId === "builtin:living-sprite") {
+  if (
+    appearanceId === "builtin:living-sprite" ||
+    appearanceId === "builtin:plush-buddy"
+  ) {
     return Math.max(40, orbSize + 10);
   }
   if (isBuiltinAppearance(appearanceId)) return orbSize;

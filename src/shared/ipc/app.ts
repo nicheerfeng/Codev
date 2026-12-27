@@ -135,8 +135,17 @@ export function popupBotOrbMenu(
   return invokeIpc<void>("popup_bot_orb_menu", { expanded, alwaysOnTop });
 }
 
-export function setBotFloatExpanded(expanded: boolean, orbPx?: number): Promise<void> {
-  return invokeIpc<void>("set_bot_float_expanded", { expanded, orbPx });
+export function setBotFloatExpanded(
+  expanded: boolean,
+  orbPx?: number,
+  size?: { width?: number; height?: number },
+): Promise<void> {
+  return invokeIpc<void>("set_bot_float_expanded", {
+    expanded,
+    orbPx,
+    width: size?.width,
+    height: size?.height,
+  });
 }
 
 export function setBotFloatOrbSize(orbPx: number): Promise<void> {
@@ -264,6 +273,7 @@ export function setWindowMaterial(args: {
   glass: boolean;
   dark: boolean;
   followSystem: boolean;
+  opacity?: number;
 }): Promise<boolean> {
   return invokeIpc<boolean>("set_window_material", args);
 }

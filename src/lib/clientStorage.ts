@@ -28,6 +28,7 @@ export const STORAGE_KEYS = {
   commandPaletteMru: "codev-palette-mru",
   themeFastMode: "codev-ui-theme-shadow",
   themeFastId: "codev-ui-theme-id-shadow",
+  themeFastGlassOpacity: "codev-ui-glass-opacity-shadow",
   settingsFastBgKind: "codev-ui-bg-kind-shadow",
   settingsFastBgImageId: "codev-ui-bg-image-shadow",
   webRecentUrls: "codev.web.recentUrls.v1",

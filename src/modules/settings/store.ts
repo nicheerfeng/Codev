@@ -80,6 +80,7 @@ export type Preferences = {
   locale: Locale;
   theme: ThemePref;
   themeId: string;
+  glassOpacity: number;
   backgroundKind: BackgroundKind;
   backgroundImageId: string | null;
   backgroundOpacity: number;
@@ -117,6 +118,7 @@ const STORE_PATH = "codev-settings.json";
 const KEY_LOCALE = "locale";
 const KEY_THEME = "theme";
 const KEY_THEME_ID = "themeId";
+const KEY_GLASS_OPACITY = "glassOpacity";
 const KEY_BG_KIND = "backgroundKind";
 const KEY_BG_IMAGE_ID = "backgroundImageId";
 const KEY_BG_OPACITY = "backgroundOpacity";
@@ -175,6 +177,16 @@ export const TERMINAL_SCROLLBACK_PRESETS = [
   500, 1000, 2000, 5000, 10_000, 25_000,
 ] as const;
 
+export const GLASS_OPACITY_DEFAULT = 0.85;
+export const GLASS_OPACITY_MIN = 0.4;
+export const GLASS_OPACITY_MAX = 1.0;
+
+export function clampGlassOpacity(v: number): number {
+  if (!Number.isFinite(v)) return GLASS_OPACITY_DEFAULT;
+  const clamped = Math.min(GLASS_OPACITY_MAX, Math.max(GLASS_OPACITY_MIN, v));
+  return Math.round(clamped * 100) / 100;
+}
+
 export const DEFAULT_PREFERENCES: Preferences = {
   autoCheckUpdates: true,
   autoDownloadUpdates: true,
@@ -182,6 +194,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   locale: "zh",
   theme: "system",
   themeId: DEFAULT_THEME_ID,
+  glassOpacity: GLASS_OPACITY_DEFAULT,
   backgroundKind: "none",
   backgroundImageId: null,
   backgroundOpacity: 0.5,
@@ -289,6 +302,9 @@ export async function loadPreferences(): Promise<Preferences> {
     updateCheckHours: get<number>("updateCheckHours") ?? 4,
     theme: get<ThemePref>(KEY_THEME) ?? DEFAULT_PREFERENCES.theme,
     themeId,
+    glassOpacity: clampGlassOpacity(
+      get<number>(KEY_GLASS_OPACITY) ?? DEFAULT_PREFERENCES.glassOpacity,
+    ),
     backgroundKind:
       get<BackgroundKind>(KEY_BG_KIND) ?? DEFAULT_PREFERENCES.backgroundKind,
     backgroundImageId:
@@ -394,6 +410,10 @@ export async function setTheme(value: ThemePref): Promise<void> {
 
 export async function setThemeId(value: string): Promise<void> {
   await writePref(KEY_THEME_ID, value);
+}
+
+export async function setGlassOpacity(value: number): Promise<void> {
+  await writePref(KEY_GLASS_OPACITY, clampGlassOpacity(value));
 }
 
 /** Slider stores 0..1. Actual rendered opacity is halved in SurfaceLayer

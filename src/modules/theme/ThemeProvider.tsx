@@ -4,9 +4,12 @@ import {
   writeString,
 } from "@/lib/clientStorage";
 import {
+  clampGlassOpacity,
   DEFAULT_THEME_ID,
+  GLASS_OPACITY_DEFAULT,
   loadPreferences,
   onPreferencesChange,
+  setGlassOpacity as persistGlassOpacity,
   setTheme as persistTheme,
   setThemeId as persistThemeId,
   type ThemePref,
@@ -46,6 +49,17 @@ function writeFastThemeId(id: string): void {
   writeString(STORAGE_KEYS.themeFastId, id);
 }
 
+function readFastGlassOpacity(): number {
+  if (typeof window === "undefined") return GLASS_OPACITY_DEFAULT;
+  const raw = readNullableString(STORAGE_KEYS.themeFastGlassOpacity);
+  if (raw === null) return GLASS_OPACITY_DEFAULT;
+  return clampGlassOpacity(Number(raw));
+}
+
+function writeFastGlassOpacity(opacity: number): void {
+  writeString(STORAGE_KEYS.themeFastGlassOpacity, String(clampGlassOpacity(opacity)));
+}
+
 function resolveTheme(id: string, custom: Theme[]): Theme {
   return (
     custom.find((t) => t.id === id) ?? getBuiltinTheme(id) ?? getDefaultTheme()
@@ -61,6 +75,9 @@ export function ThemeProvider({
     readFastMode(defaultMode),
   );
   const [themeId, setThemeIdState] = useState<string>(() => readFastThemeId());
+  const [glassOpacity, setGlassOpacityState] = useState<number>(() =>
+    readFastGlassOpacity(),
+  );
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [customThemes, setCustomThemes] = useState<Theme[]>([]);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
@@ -76,8 +93,10 @@ export function ThemeProvider({
       if (!alive) return;
       setModeState(p.theme);
       setThemeIdState(p.themeId);
+      setGlassOpacityState(p.glassOpacity);
       writeFastMode(p.theme);
       writeFastThemeId(p.themeId);
+      writeFastGlassOpacity(p.glassOpacity);
     });
     const unlistenP = onPreferencesChange((key, value) => {
       if (
@@ -89,6 +108,10 @@ export function ThemeProvider({
       } else if (key === "themeId" && typeof value === "string") {
         setThemeIdState(value);
         writeFastThemeId(value);
+      } else if (key === "glassOpacity" && typeof value === "number") {
+        const clamped = clampGlassOpacity(value);
+        setGlassOpacityState(clamped);
+        writeFastGlassOpacity(clamped);
       }
     });
     return () => {
@@ -151,17 +174,33 @@ export function ThemeProvider({
     const root = document.documentElement;
     if (!manageWindowMaterial) {
       delete root.dataset.nativeGlass;
+      delete root.dataset.glassSolid;
+      root.style.removeProperty("--glass-alpha");
       return;
     }
     let active = true;
-    const glass = activeTheme.material === "frosted-glass";
+    const isFrosted = activeTheme.material === "frosted-glass";
+    const isDark = resolvedMode === "dark";
+    const effectiveAlpha = isDark ? clampGlassOpacity(glassOpacity) : 0.92;
+    const isSolidDark = isFrosted && isDark && effectiveAlpha >= 0.995;
+    const glass = isFrosted && !isSolidDark;
+
+    if (isFrosted) {
+      root.style.setProperty("--glass-alpha", String(effectiveAlpha));
+      root.dataset.glassSolid = isSolidDark ? "true" : "false";
+    } else {
+      root.style.removeProperty("--glass-alpha");
+      delete root.dataset.glassSolid;
+    }
+
     if (!glass) delete root.dataset.nativeGlass;
     if (isTauri()) {
       const followSystem = mode === "system";
       void setWindowMaterial({
         glass,
-        dark: resolvedMode === "dark",
+        dark: isDark,
         followSystem,
+        opacity: effectiveAlpha,
       })
         .then((enabled) => {
           if (!active) return;
@@ -180,7 +219,7 @@ export function ThemeProvider({
     return () => {
       active = false;
     };
-  }, [activeTheme.material, manageWindowMaterial, mode, resolvedMode]);
+  }, [activeTheme.material, glassOpacity, manageWindowMaterial, mode, resolvedMode]);
 
   const setMode = useCallback((next: ThemePref) => {
     setModeState(next);
@@ -195,6 +234,13 @@ export function ThemeProvider({
     if (isTauri()) void persistThemeId(id);
   }, []);
 
+  const setGlassOpacity = useCallback((next: number) => {
+    const clamped = clampGlassOpacity(next);
+    setGlassOpacityState(clamped);
+    writeFastGlassOpacity(clamped);
+    if (isTauri()) void persistGlassOpacity(clamped);
+  }, []);
+
   const previewThemeId = useCallback((id: string | null) => {
     setPreviewId(id);
   }, []);
@@ -204,20 +250,24 @@ export function ThemeProvider({
       mode,
       resolvedMode,
       themeId,
+      glassOpacity,
       activeTheme,
       customThemes,
       setMode,
       setThemeId,
+      setGlassOpacity,
       previewThemeId,
     }),
     [
       mode,
       resolvedMode,
       themeId,
+      glassOpacity,
       activeTheme,
       customThemes,
       setMode,
       setThemeId,
+      setGlassOpacity,
       previewThemeId,
     ],
   );

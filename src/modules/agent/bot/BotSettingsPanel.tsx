@@ -305,6 +305,7 @@ export function BotSettingsPanel() {
             })}
           </div>
           {(botConfig.appearanceId === "builtin:living-sprite" ||
+            botConfig.appearanceId === "builtin:plush-buddy" ||
             botConfig.appearanceId === "builtin:quantum-dots") && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">

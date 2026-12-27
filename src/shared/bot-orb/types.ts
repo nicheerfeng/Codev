@@ -2,6 +2,7 @@ export type BotOrbMood = "idle" | "working" | "alert";
 
 export type BuiltinAppearanceId =
   | "builtin:living-sprite"
+  | "builtin:plush-buddy"
   | "builtin:stellar-core"
   | "builtin:quantum-dots"
   | "builtin:daoge";
