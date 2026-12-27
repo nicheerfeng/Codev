@@ -15,9 +15,10 @@ interface Spring1D {
 }
 
 /**
- * Bright, glassy programmatic SVG living mascot with selectable palettes,
- * spring-damped eye tracking, natural randomized blinking, squash-and-stretch
- * press rebound, and vivid mood expressions.
+ * 3D sculpted frosted-jelly living mascot with layered volumetric shading
+ * (contact shadow, ambient occlusion, Fresnel rim light, bounce light, recessed inner ears),
+ * spring-damped gaze tracking, randomized double-blinking, and overhead floating status widgets
+ * that preserve the user's chosen palette instead of recoloring the entire body.
  */
 export function LivingSpriteRenderer({
   mood,
@@ -167,9 +168,9 @@ export function LivingSpriteRenderer({
       const t = targetRef.current;
       const targetGx = t.hovered ? t.gazeX : t.idleGazeX;
       const targetGy = t.hovered ? t.gazeY : t.idleGazeY;
-      const targetSx = t.pressed ? 1.16 : t.hovered ? 1.03 : 1;
-      const targetSy = t.pressed ? 0.84 : t.hovered ? 0.98 : 1;
-      const targetEar = t.pressed ? 9 : t.hovered ? -6 : t.mood === "alert" ? -7 : 0;
+      const targetSx = t.pressed ? 1.15 : t.hovered ? 1.03 : 1;
+      const targetSy = t.pressed ? 0.85 : t.hovered ? 0.98 : 1;
+      const targetEar = t.pressed ? 9 : t.hovered ? -6 : t.mood === "alert" ? -8 : 0;
 
       gaze.vx = (gaze.vx + (targetGx - gaze.x) * 0.16) * 0.74;
       gaze.vy = (gaze.vy + (targetGy - gaze.y) * 0.16) * 0.74;
@@ -235,30 +236,19 @@ export function LivingSpriteRenderer({
     wakeRef.current?.();
   }, [hovered, pressed, mood, parallax.x, parallax.y]);
 
-  const pupilDx = anim.gazeX * 2.1;
-  const pupilDy = anim.gazeY * 1.55;
-  const faceDx = anim.gazeX * 1.15;
+  const pupilDx = anim.gazeX * 2.0;
+  const pupilDy = anim.gazeY * 1.45;
+  const faceDx = anim.gazeX * 1.2;
   const faceDy = anim.gazeY * 0.85;
-  const eyeScaleY = blinking ? 0.1 : mood === "working" ? 0.9 : 1;
-
-  // Vivid mood color overrides (bright & luminous, never muddy black)
-  const stopHi =
-    mood === "working" ? "#ecfdf5" : mood === "alert" ? "#fffbeb" : palette.bodyHi;
-  const stopMid =
-    mood === "working" ? "#6ee7b7" : mood === "alert" ? "#fcd34d" : palette.bodyMid;
-  const stopLo =
-    mood === "working" ? "#10b981" : mood === "alert" ? "#f59e0b" : palette.bodyLo;
-  const strokeColor =
-    mood === "working"
-      ? "rgba(16, 185, 129, 0.65)"
-      : mood === "alert"
-        ? "rgba(245, 158, 11, 0.7)"
-        : palette.stroke;
-  const irisColor =
-    mood === "working" ? "#059669" : mood === "alert" ? "#d97706" : palette.eyeRing;
+  const eyeScaleY = blinking ? 0.1 : mood === "working" ? 0.86 : 1;
+  const isHappySquint = hovered && !blinking && mood === "idle" && pressed;
 
   const gradId = `bot-living-body-${uid}`;
+  const aoId = `bot-living-ao-${uid}`;
   const sheenId = `bot-living-sheen-${uid}`;
+  const bounceId = `bot-living-bounce-${uid}`;
+  const shadowId = `bot-living-shadow-${uid}`;
+  const rimId = `bot-living-rim-${uid}`;
 
   return (
     <svg
@@ -269,145 +259,244 @@ export function LivingSpriteRenderer({
       aria-hidden="true"
     >
       <defs>
-        <radialGradient id={gradId} cx="35%" cy="26%" r="74%">
-          <stop offset="0%" stopColor={stopHi} />
-          <stop offset="56%" stopColor={stopMid} />
-          <stop offset="100%" stopColor={stopLo} />
+        {/* Smooth 3D spherical body gradient (soft top-left key light -> mid -> deep shade) */}
+        <radialGradient id={gradId} cx="34%" cy="26%" r="74%" fx="30%" fy="22%">
+          <stop offset="0%" stopColor={palette.bodyHi} />
+          <stop offset="48%" stopColor={palette.bodyMid} />
+          <stop offset="88%" stopColor={palette.bodyLo} />
+          <stop offset="100%" stopColor={palette.eye} stopOpacity="0.82" />
         </radialGradient>
-        <radialGradient id={sheenId} cx="34%" cy="20%" r="48%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.82" />
+
+        {/* Soft lower-hemisphere ambient occlusion */}
+        <linearGradient id={aoId} x1="50%" y1="52%" x2="50%" y2="100%">
+          <stop offset="0%" stopColor="#000000" stopOpacity="0" />
+          <stop offset="68%" stopColor="#0f172a" stopOpacity="0.12" />
+          <stop offset="100%" stopColor="#020617" stopOpacity="0.28" />
+        </linearGradient>
+
+        {/* Soft diffused top specular highlight (no harsh hotspot) */}
+        <radialGradient id={sheenId} cx="35%" cy="24%" r="50%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.68" />
+          <stop offset="55%" stopColor="#ffffff" stopOpacity="0.18" />
           <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </radialGradient>
+
+        {/* Subtle diffuse lower-right subsurface bounce glow (no hard white arc) */}
+        <radialGradient id={bounceId} cx="68%" cy="82%" r="38%">
+          <stop offset="0%" stopColor={palette.bodyHi} stopOpacity="0.34" />
+          <stop offset="100%" stopColor={palette.bodyHi} stopOpacity="0" />
+        </radialGradient>
+
+        {/* Subtle sculpted edge stroke */}
+        <linearGradient id={rimId} x1="15%" y1="5%" x2="85%" y2="95%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.52" />
+          <stop offset="50%" stopColor={palette.stroke} />
+          <stop offset="100%" stopColor={palette.eye} stopOpacity="0.38" />
+        </linearGradient>
+
+        {/* Soft ground contact shadow */}
+        <radialGradient id={shadowId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#020617" stopOpacity="0.42" />
+          <stop offset="70%" stopColor="#020617" stopOpacity="0.14" />
+          <stop offset="100%" stopColor="#020617" stopOpacity="0" />
         </radialGradient>
       </defs>
 
+      {/* Ground contact shadow for depth & weight */}
+      <ellipse cx="24" cy="43" rx="13.5" ry="3.1" fill={`url(#${shadowId})`} />
+
       <g
         style={{
-          transform: `translate(24px, 25px) scale(${anim.scaleX.toFixed(3)}, ${anim.scaleY.toFixed(3)}) translate(-24px, -25px)`,
+          transform: `translate(24px, 26px) scale(${anim.scaleX.toFixed(3)}, ${anim.scaleY.toFixed(3)}) translate(-24px, -26px)`,
         }}
       >
-        {/* Playful round-tipped ears */}
-        <path
-          d="M12.2 18.6 C9.6 10.6, 15.2 7.2, 19.4 13.3 Z"
-          fill={`url(#${gradId})`}
-          stroke={strokeColor}
-          strokeWidth="1.2"
-          strokeLinejoin="round"
+        {/* Left expressive sculpted ear + inner hollow */}
+        <g
           style={{
-            transformOrigin: "16px 16px",
+            transformOrigin: "15.5px 17px",
             transform: `rotate(${(-anim.earTilt).toFixed(2)}deg)`,
           }}
-        />
-        <path
-          d="M35.8 18.6 C38.4 10.6, 32.8 7.2, 28.6 13.3 Z"
-          fill={`url(#${gradId})`}
-          stroke={strokeColor}
-          strokeWidth="1.2"
-          strokeLinejoin="round"
+        >
+          <path
+            d="M10.4 20.0 C7.6 9.8, 14.4 5.6, 19.6 13.4 Z"
+            fill={`url(#${gradId})`}
+            stroke={`url(#${rimId})`}
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M12.0 17.6 C10.4 11.8, 14.2 9.4, 17.4 14.0 Z"
+            fill={palette.eye}
+            opacity="0.22"
+          />
+        </g>
+
+        {/* Right expressive sculpted ear + inner hollow */}
+        <g
           style={{
-            transformOrigin: "32px 16px",
+            transformOrigin: "32.5px 17px",
             transform: `rotate(${anim.earTilt.toFixed(2)}deg)`,
           }}
-        />
+        >
+          <path
+            d="M37.6 20.0 C40.4 9.8, 33.6 5.6, 28.4 13.4 Z"
+            fill={`url(#${gradId})`}
+            stroke={`url(#${rimId})`}
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M36.0 17.6 C37.6 11.8, 33.8 9.4, 30.6 14.0 Z"
+            fill={palette.eye}
+            opacity="0.22"
+          />
+        </g>
 
-        {/* Glassy jelly body */}
+        {/* Volumetric body base */}
         <path
-          d="M24 9.5 C34.2 9.5, 40.5 16.2, 40.5 25.8 C40.5 34.4, 34.1 39.8, 24 39.8 C13.9 39.8, 7.5 34.4, 7.5 25.8 C7.5 16.2, 13.8 9.5, 24 9.5 Z"
+          d="M24 11.2 C34.0 11.2, 40.2 17.4, 40.2 26.4 C40.2 34.6, 33.8 39.8, 24 39.8 C14.2 39.8, 7.8 34.6, 7.8 26.4 C7.8 17.4, 14.0 11.2, 24 11.2 Z"
           fill={`url(#${gradId})`}
-          stroke={strokeColor}
-          strokeWidth="1.25"
+        />
+        {/* Ambient occlusion shading pass */}
+        <path
+          d="M24 11.2 C34.0 11.2, 40.2 17.4, 40.2 26.4 C40.2 34.6, 33.8 39.8, 24 39.8 C14.2 39.8, 7.8 34.6, 7.8 26.4 C7.8 17.4, 14.0 11.2, 24 11.2 Z"
+          fill={`url(#${aoId})`}
+        />
+        {/* Soft lower-right diffuse bounce light pass */}
+        <path
+          d="M24 11.2 C34.0 11.2, 40.2 17.4, 40.2 26.4 C40.2 34.6, 33.8 39.8, 24 39.8 C14.2 39.8, 7.8 34.6, 7.8 26.4 C7.8 17.4, 14.0 11.2, 24 11.2 Z"
+          fill={`url(#${bounceId})`}
+          stroke={`url(#${rimId})`}
+          strokeWidth="1.05"
         />
 
-        {/* Crisp jelly top highlight */}
-        <ellipse cx="19.8" cy="16" rx="9.4" ry="5" fill={`url(#${sheenId})`} />
+        {/* Soft top spherical highlight */}
+        <ellipse cx="19.5" cy="17.2" rx="8.2" ry="4.2" fill={`url(#${sheenId})`} />
 
         {/* Expressive face tracking cursor */}
         <g style={{ transform: `translate(${faceDx.toFixed(2)}px, ${faceDy.toFixed(2)}px)` }}>
-          <ellipse cx="13.8" cy="28.6" rx="2.9" ry="1.55" fill={palette.cheek} />
-          <ellipse cx="34.2" cy="28.6" rx="2.9" ry="1.55" fill={palette.cheek} />
+          <ellipse cx="13.8" cy="29.0" rx="2.8" ry="1.45" fill={palette.cheek} />
+          <ellipse cx="34.2" cy="29.0" rx="2.8" ry="1.45" fill={palette.cheek} />
 
-          {/* Left vivid eye with colored iris + dual specular catchlights */}
-          <g
-            style={{
-              transformOrigin: "17.6px 24.4px",
-              transform: `scaleY(${eyeScaleY})`,
-              transition: "transform 70ms ease-out",
-            }}
-          >
-            <ellipse cx="17.6" cy="24.4" rx="3.1" ry="3.6" fill={palette.eye} />
-            <ellipse
-              cx={17.6 + pupilDx * 0.35}
-              cy={25.1 + pupilDy * 0.35}
-              rx="1.95"
-              ry="1.7"
-              fill={irisColor}
-              opacity="0.88"
-            />
-            <circle
-              cx={17.6 + pupilDx * 0.5 - 0.95}
-              cy={24.4 + pupilDy * 0.5 - 1.25}
-              r="1.1"
-              fill="#ffffff"
-            />
-            <circle
-              cx={17.6 + pupilDx * 0.45 + 0.9}
-              cy={24.4 + pupilDy * 0.45 + 1.05}
-              r="0.55"
-              fill="#ffffff"
-              opacity="0.85"
-            />
-          </g>
+          {isHappySquint ? (
+            <>
+              <path
+                d="M14.8 25.0 Q17.6 22.0 20.4 25.0"
+                fill="none"
+                stroke={palette.eye}
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <path
+                d="M27.6 25.0 Q30.4 22.0 33.2 25.0"
+                fill="none"
+                stroke={palette.eye}
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </>
+          ) : (
+            <>
+              {/* Subtle eye socket depth shadow */}
+              <ellipse cx="17.6" cy="25.6" rx="3.2" ry="3.3" fill="#020617" opacity="0.16" />
+              <ellipse cx="30.4" cy="25.6" rx="3.2" ry="3.3" fill="#020617" opacity="0.16" />
 
-          {/* Right vivid eye */}
-          <g
-            style={{
-              transformOrigin: "30.4px 24.4px",
-              transform: `scaleY(${eyeScaleY})`,
-              transition: "transform 70ms ease-out",
-            }}
-          >
-            <ellipse cx="30.4" cy="24.4" rx="3.1" ry="3.6" fill={palette.eye} />
-            <ellipse
-              cx={30.4 + pupilDx * 0.35}
-              cy={25.1 + pupilDy * 0.35}
-              rx="1.95"
-              ry="1.7"
-              fill={irisColor}
-              opacity="0.88"
-            />
-            <circle
-              cx={30.4 + pupilDx * 0.5 - 0.95}
-              cy={24.4 + pupilDy * 0.5 - 1.25}
-              r="1.1"
-              fill="#ffffff"
-            />
-            <circle
-              cx={30.4 + pupilDx * 0.45 + 0.9}
-              cy={24.4 + pupilDy * 0.45 + 1.05}
-              r="0.55"
-              fill="#ffffff"
-              opacity="0.85"
-            />
-          </g>
+              {/* Left vivid 3D eye */}
+              <g
+                style={{
+                  transformOrigin: "17.6px 24.8px",
+                  transform: `scaleY(${eyeScaleY})`,
+                  transition: "transform 70ms ease-out",
+                }}
+              >
+                <ellipse cx="17.6" cy="24.8" rx="3.05" ry="3.55" fill={palette.eye} />
+                <ellipse
+                  cx={17.6 + pupilDx * 0.35}
+                  cy={25.5 + pupilDy * 0.35}
+                  rx="1.95"
+                  ry="1.65"
+                  fill={palette.eyeRing}
+                  opacity="0.9"
+                />
+                <circle
+                  cx={17.6 + pupilDx * 0.45 - 0.9}
+                  cy={24.8 + pupilDy * 0.45 - 1.2}
+                  r="1.15"
+                  fill="#ffffff"
+                />
+                <circle
+                  cx={17.6 + pupilDx * 0.4 + 0.9}
+                  cy={24.8 + pupilDy * 0.4 + 1.05}
+                  r="0.52"
+                  fill="#ffffff"
+                  opacity="0.85"
+                />
+              </g>
+
+              {/* Right vivid 3D eye */}
+              <g
+                style={{
+                  transformOrigin: "30.4px 24.8px",
+                  transform: `scaleY(${eyeScaleY})`,
+                  transition: "transform 70ms ease-out",
+                }}
+              >
+                <ellipse cx="30.4" cy="24.8" rx="3.05" ry="3.55" fill={palette.eye} />
+                <ellipse
+                  cx={30.4 + pupilDx * 0.35}
+                  cy={25.5 + pupilDy * 0.35}
+                  rx="1.95"
+                  ry="1.65"
+                  fill={palette.eyeRing}
+                  opacity="0.9"
+                />
+                <circle
+                  cx={30.4 + pupilDx * 0.45 - 0.9}
+                  cy={24.8 + pupilDy * 0.45 - 1.2}
+                  r="1.15"
+                  fill="#ffffff"
+                />
+                <circle
+                  cx={30.4 + pupilDx * 0.4 + 0.9}
+                  cy={24.8 + pupilDy * 0.4 + 1.05}
+                  r="0.52"
+                  fill="#ffffff"
+                  opacity="0.85"
+                />
+              </g>
+            </>
+          )}
 
           {/* Mood-driven mouth */}
           {mood === "alert" ? (
-            <circle cx="24" cy="30.3" r="1.7" fill={palette.mouth} />
+            <ellipse cx="24" cy="30.6" rx="1.65" ry="1.95" fill={palette.mouth} />
           ) : (
             <path
-              d={hovered ? "M21 29.2 Q24 32.3 27 29.2" : "M21.8 29.7 Q24 31.6 26.2 29.7"}
+              d={hovered ? "M21.0 29.4 Q24 32.4 27.0 29.4" : "M21.8 29.9 Q24 31.7 26.2 29.9"}
               fill="none"
               stroke={palette.mouth}
-              strokeWidth="1.55"
+              strokeWidth="1.5"
               strokeLinecap="round"
             />
           )}
         </g>
 
+        {/* Overhead floating status widgets (keeps user's palette intact) */}
         {mood === "working" && (
-          <>
-            <circle cx="9.2" cy="11.2" r="1.5" className="bot-living-spark bot-living-spark-a" />
-            <circle cx="38.8" cy="10.2" r="1.25" className="bot-living-spark bot-living-spark-b" />
-          </>
+          <g className="bot-living-status-widget">
+            <circle cx="9.6" cy="9.8" r="2.0" fill="#34d399" opacity="0.28" className="bot-living-spark bot-living-spark-a" />
+            <circle cx="9.6" cy="9.8" r="1.2" fill="#6ee7b7" className="bot-living-spark bot-living-spark-a" />
+            <circle cx="38.6" cy="8.8" r="1.8" fill="#38bdf8" opacity="0.28" className="bot-living-spark bot-living-spark-b" />
+            <circle cx="38.6" cy="8.8" r="1.05" fill="#bae6fd" className="bot-living-spark bot-living-spark-b" />
+          </g>
+        )}
+
+        {mood === "alert" && (
+          <g className="bot-living-alert-badge">
+            <circle cx="38.5" cy="9.2" r="4.6" fill="#231a0d" stroke="#fbbf24" strokeWidth="1.1" />
+            <line x1="38.5" y1="6.7" x2="38.5" y2="9.6" stroke="#fde68a" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="38.5" cy="11.4" r="0.8" fill="#fde68a" />
+          </g>
         )}
       </g>
     </svg>

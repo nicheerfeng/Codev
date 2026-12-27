@@ -1,3 +1,5 @@
+import type { LivingSpritePaletteId } from "@/shared/bot-orb";
+
 export type BotRole = "chief" | "project";
 
 export type BotAvatarKey =
@@ -45,7 +47,7 @@ export interface BotUiConfig {
   orbVisible: boolean;
   alwaysOnTop: boolean;
   appearanceId: string;
-  spritePalette?: "sky" | "peach" | "mint" | "aurora";
+  spritePalette?: LivingSpritePaletteId;
   orbSize: number;
   petSize: number;
   idleOpacity: number;

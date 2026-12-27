@@ -1,4 +1,5 @@
 import {
+  useId,
   useRef,
   useState,
   type CSSProperties,
@@ -24,49 +25,97 @@ import "./orbCore.css";
 export const BOT_ORB_DOUBLE_CLICK_MS = 380;
 const DRAG_THRESHOLD_PX = 4;
 
-/** Upgraded holographic tech stellar-core SVG glyph */
-function StellarCoreGlyph({ glyphSize }: { glyphSize: number }) {
+const STELLAR_PALETTES: Record<
+  LivingSpritePaletteId,
+  { nebulaA: string; nebulaB: string; core: string; arc: string }
+> = {
+  graphite: { nebulaA: "#94a3b8", nebulaB: "#38bdf8", core: "#f8fafc", arc: "#cbd5e1" },
+  sky: { nebulaA: "#38bdf8", nebulaB: "#818cf8", core: "#e0f2fe", arc: "#7dd3fc" },
+  peach: { nebulaA: "#fb923c", nebulaB: "#f43f5e", core: "#fff7ed", arc: "#fda4af" },
+  mint: { nebulaA: "#34d399", nebulaB: "#2dd4bf", core: "#ecfdf5", arc: "#6ee7b7" },
+  aurora: { nebulaA: "#c084fc", nebulaB: "#6366f1", core: "#f5f3ff", arc: "#d8b4fe" },
+};
+
+/**
+ * Deep-space obsidian liquid-nebula Stellar Core:
+ * multi-layered off-center aurora fluid glow, precision crescent arc, specular star core,
+ * and curved glass dome reflection (crisp at 30px without dated atom ellipses).
+ */
+function StellarCoreGlyph({
+  size,
+  mood,
+  paletteId,
+}: {
+  size: number;
+  mood: BotOrbMood;
+  paletteId?: LivingSpritePaletteId;
+}) {
+  const uid = useId().replace(/:/g, "");
+  const base =
+    mood === "working"
+      ? { nebulaA: "#34d399", nebulaB: "#38bdf8", core: "#ecfdf5", arc: "#6ee7b7" }
+      : mood === "alert"
+        ? { nebulaA: "#fbbf24", nebulaB: "#f97316", core: "#fef9c3", arc: "#fde68a" }
+        : STELLAR_PALETTES[paletteId ?? "graphite"] ?? STELLAR_PALETTES.graphite;
+
+  const nebA = `stellar-neba-${uid}`;
+  const nebB = `stellar-nebb-${uid}`;
+  const coreId = `stellar-core-${uid}`;
+  const clipId = `stellar-clip-${uid}`;
+
   return (
     <svg
-      width={glyphSize}
-      height={glyphSize}
-      viewBox="0 0 28 28"
-      className="bot-orb-glyph"
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      className={`bot-orb-glyph bot-stellar-svg is-${mood}`}
       aria-hidden="true"
     >
       <defs>
-        <radialGradient id="bot-stellar-core-glow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#e0f2fe" />
-          <stop offset="55%" stopColor="#38bdf8" />
-          <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+        <clipPath id={clipId}>
+          <circle cx="18" cy="18" r="16.2" />
+        </clipPath>
+        <radialGradient id={nebA} cx="38%" cy="36%" r="58%">
+          <stop offset="0%" stopColor={base.nebulaA} stopOpacity="0.86" />
+          <stop offset="62%" stopColor={base.nebulaA} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={base.nebulaA} stopOpacity="0" />
         </radialGradient>
+        <radialGradient id={nebB} cx="66%" cy="64%" r="56%">
+          <stop offset="0%" stopColor={base.nebulaB} stopOpacity="0.82" />
+          <stop offset="60%" stopColor={base.nebulaB} stopOpacity="0.2" />
+          <stop offset="100%" stopColor={base.nebulaB} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={coreId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="45%" stopColor={base.core} stopOpacity="0.92" />
+          <stop offset="100%" stopColor={base.nebulaA} stopOpacity="0" />
+        </radialGradient>
+
       </defs>
-      <circle cx="14" cy="14" r="7.5" fill="url(#bot-stellar-core-glow)" opacity="0.45" />
-      <ellipse
-        cx="14"
-        cy="14"
-        rx="10.2"
-        ry="3.9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.25"
-        strokeDasharray="18 6 4 6"
-        transform="rotate(-30 14 14)"
-      />
-      <ellipse
-        cx="14"
-        cy="14"
-        rx="10.2"
-        ry="3.9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.05"
-        strokeOpacity="0.62"
-        transform="rotate(34 14 14)"
-      />
-      <circle cx="14" cy="14" r="2.7" fill="currentColor" />
-      <circle cx="13.2" cy="13.1" r="0.9" fill="#ffffff" opacity="0.95" />
-      <circle cx="22.8" cy="9.5" r="1.15" fill="currentColor" opacity="0.9" />
+
+      <g clipPath={`url(#${clipId})`}>
+        {/* Off-center fluid aurora clouds with slow differential rotation */}
+        <g className="bot-stellar-nebula-a">
+          <ellipse cx="14.5" cy="14.8" rx="11.5" ry="9.2" fill={`url(#${nebA})`} />
+        </g>
+        <g className="bot-stellar-nebula-b">
+          <ellipse cx="21.8" cy="21.2" rx="10.8" ry="8.8" fill={`url(#${nebB})`} />
+        </g>
+
+        {/* Luminous star-point singularity core */}
+        <circle cx="18" cy="18" r="7.4" fill={`url(#${coreId})`} />
+        <circle cx="18" cy="18" r="2.2" fill="#ffffff" />
+
+        {/* Curved upper glass dome reflection */}
+        <path
+          d="M8.5 11.2 C11.4 6.8, 17.8 5.4, 24.4 7.6"
+          fill="none"
+          stroke="#ffffff"
+          strokeOpacity="0.38"
+          strokeWidth="1.35"
+          strokeLinecap="round"
+        />
+      </g>
     </svg>
   );
 }
@@ -150,7 +199,6 @@ export function BotOrbView({
           : isImageAvatar
             ? Math.max(32, orbSize)
             : orbSize;
-  const glyphSize = Math.max(16, Math.round(orbSize * 0.66));
   const pointerAngleDeg =
     hovered && Math.hypot(parallax.x, parallax.y) > 0.25
       ? (Math.atan2(parallax.y, parallax.x) * 180) / Math.PI
@@ -297,7 +345,7 @@ export function BotOrbView({
         }
       }}
     >
-      {!isFrameless && (
+      {isImageAvatar && (
         <svg className="bot-orb-ring" viewBox="0 0 40 40" aria-hidden="true">
           <circle
             cx="20"
@@ -325,7 +373,7 @@ export function BotOrbView({
       {!activePack && !isLivingSprite && !isPlushBuddy && !isQuantumDots && (
         <>
           <span className="bot-orb-sheen" aria-hidden="true" />
-          <StellarCoreGlyph glyphSize={glyphSize} />
+          <StellarCoreGlyph size={renderSize} mood={mood} paletteId={spritePalette} />
         </>
       )}
 
@@ -357,6 +405,7 @@ export function BotOrbView({
           size={renderSize}
           paletteId={spritePalette}
           parallax={parallax}
+          hovered={hovered}
         />
       )}
 
@@ -392,7 +441,9 @@ export function BotOrbView({
             size={renderSize}
             pointerAngleDeg={pointerAngleDeg}
           />
-          <span className={`bot-pet-status-ring is-${mood}`} aria-hidden="true" />
+          {mood !== "idle" && (
+            <span className={`bot-pet-status-dot is-${mood}`} aria-hidden="true" />
+          )}
         </>
       )}
 

@@ -7,7 +7,7 @@ export type BuiltinAppearanceId =
   | "builtin:quantum-dots"
   | "builtin:daoge";
 
-export type LivingSpritePaletteId = "sky" | "peach" | "mint" | "aurora";
+export type LivingSpritePaletteId = "graphite" | "sky" | "peach" | "mint" | "aurora";
 
 export interface BuiltinAppearancePreset {
   id: BuiltinAppearanceId;

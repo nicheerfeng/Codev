@@ -11,44 +11,57 @@ export type { BotAppearancePack };
 
 export const BUILTIN_APPEARANCES: BuiltinAppearancePreset[] = [
   {
+    id: "builtin:quantum-dots",
+    label: "量子点阵",
+    description: "光学棱镜 3×3 点阵，沿边流光巡航，待机潮汐、运行波纹、告警叹号",
+  },
+  {
     id: "builtin:living-sprite",
     label: "灵动精灵",
-    description: "拟态小精灵，随机眨眼、视线追鼠标、果冻回弹，支持多套清透换肤",
+    description: "3D 果冻小精灵，立体光影与耳蜗层次、随机眨眼、视线追鼠标、头顶状态微件",
   },
   {
     id: "builtin:plush-buddy",
     label: "毛绒伙伴",
-    description: "灰度立体毛绒底图 + 5 档色表重着色 + 眼睛投影追鼠标 + 声呐状态灯",
+    description: "细腻柔边毛绒底图 + 5 档色表重着色 + 呼吸起伏 + 自主视线与声呐微灯",
   },
   {
     id: "builtin:stellar-core",
     label: "星核",
-    description: "全息科技能量核与双层扫描光轨",
-  },
-  {
-    id: "builtin:quantum-dots",
-    label: "量子点阵",
-    description: "Codex Dots 风格发光点阵，待机潮汐呼吸、运行矩阵穿梭",
+    description: "黑曜石玻璃深空能量核，多层偏心极光流体与折射弧光",
   },
   {
     id: "builtin:daoge",
     label: "刀哥",
-    description: "内置花园猫桌宠（开箱即用，零频闪）",
+    description: "无框花园猫桌宠（接地投影与极简状态微点）",
   },
 ];
 
 export const LIVING_SPRITE_PALETTES: LivingSpritePalette[] = [
   {
+    id: "graphite",
+    label: "石墨冷白",
+    swatch: "#cbd5e1",
+    bodyHi: "#f8fafc",
+    bodyMid: "#94a3b8",
+    bodyLo: "#334155",
+    stroke: "rgba(148, 163, 184, 0.56)",
+    eye: "#0f172a",
+    eyeRing: "#38bdf8",
+    cheek: "rgba(148, 163, 184, 0.34)",
+    mouth: "#1e293b",
+  },
+  {
     id: "sky",
     label: "晴空冰蓝",
     swatch: "#7dd3fc",
     bodyHi: "#f0f9ff",
-    bodyMid: "#bae6fd",
-    bodyLo: "#60a5fa",
+    bodyMid: "#7dd3fc",
+    bodyLo: "#2563eb",
     stroke: "rgba(56, 189, 248, 0.55)",
     eye: "#172554",
     eyeRing: "#38bdf8",
-    cheek: "rgba(251, 113, 133, 0.45)",
+    cheek: "rgba(251, 113, 133, 0.42)",
     mouth: "#1e3a8a",
   },
   {
@@ -56,9 +69,9 @@ export const LIVING_SPRITE_PALETTES: LivingSpritePalette[] = [
     label: "蜜桃奶油",
     swatch: "#fda4af",
     bodyHi: "#fff7ed",
-    bodyMid: "#fed7aa",
-    bodyLo: "#fb923c",
-    stroke: "rgba(251, 146, 60, 0.5)",
+    bodyMid: "#fdba74",
+    bodyLo: "#ea580c",
+    stroke: "rgba(251, 146, 60, 0.52)",
     eye: "#431407",
     eyeRing: "#fb7185",
     cheek: "rgba(244, 63, 94, 0.38)",
@@ -69,12 +82,12 @@ export const LIVING_SPRITE_PALETTES: LivingSpritePalette[] = [
     label: "薄荷青柠",
     swatch: "#6ee7b7",
     bodyHi: "#ecfdf5",
-    bodyMid: "#a7f3d0",
-    bodyLo: "#34d399",
-    stroke: "rgba(16, 185, 129, 0.5)",
+    bodyMid: "#6ee7b7",
+    bodyLo: "#059669",
+    stroke: "rgba(16, 185, 129, 0.52)",
     eye: "#064e3b",
     eyeRing: "#10b981",
-    cheek: "rgba(251, 146, 60, 0.38)",
+    cheek: "rgba(251, 146, 60, 0.36)",
     mouth: "#065f46",
   },
   {
@@ -82,17 +95,17 @@ export const LIVING_SPRITE_PALETTES: LivingSpritePalette[] = [
     label: "极光紫晶",
     swatch: "#c4b5fd",
     bodyHi: "#f5f3ff",
-    bodyMid: "#ddd6fe",
-    bodyLo: "#8b5cf6",
+    bodyMid: "#c4b5fd",
+    bodyLo: "#6d28d9",
     stroke: "rgba(167, 139, 250, 0.58)",
     eye: "#2e1065",
     eyeRing: "#a78bfa",
-    cheek: "rgba(244, 114, 182, 0.45)",
+    cheek: "rgba(244, 114, 182, 0.42)",
     mouth: "#4c1d95",
   },
 ];
 
-export const DEFAULT_SPRITE_PALETTE: LivingSpritePaletteId = "sky";
+export const DEFAULT_SPRITE_PALETTE: LivingSpritePaletteId = "graphite";
 
 export function resolveLivingSpritePalette(id?: string): LivingSpritePalette {
   return (
@@ -114,7 +127,7 @@ export const BUILTIN_DAOGE_PACK: BotAppearancePack = {
   pixelated: false,
 };
 
-export const DEFAULT_APPEARANCE_ID: BuiltinAppearanceId = "builtin:stellar-core";
+export const DEFAULT_APPEARANCE_ID: BuiltinAppearanceId = "builtin:quantum-dots";
 
 export function isBuiltinAppearance(id: string): id is BuiltinAppearanceId {
   return (

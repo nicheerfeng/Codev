@@ -252,69 +252,104 @@ export function BotSettingsPanel() {
             {BUILTIN_APPEARANCES.map((preset) => {
               const active = botConfig.appearanceId === preset.id;
               return (
-                <button
+                <div
                   key={preset.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   title={preset.description}
                   onClick={() => selectAppearance(preset.id)}
-                  className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      selectAppearance(preset.id);
+                    }
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border py-1 pr-2.5 pl-1.5 text-[11px] transition-colors select-none ${
                     active
                       ? "border-primary/60 bg-accent text-foreground font-medium"
                       : "border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground"
                   }`}
                 >
-                  {preset.label}
-                </button>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none flex size-5 shrink-0 items-center justify-center overflow-visible"
+                  >
+                    <span className="inline-flex scale-[0.54] items-center justify-center">
+                      <BotOrb
+                        mode="preview"
+                        mood="idle"
+                        needsYouCount={0}
+                        orbSize={30}
+                        petSize={38}
+                        idleOpacity={1}
+                        appearanceId={preset.id}
+                        spritePalette={botConfig.spritePalette}
+                        onOpen={() => {}}
+                      />
+                    </span>
+                  </span>
+                  <span>{preset.label}</span>
+                </div>
               );
             })}
-            {appearancePacks.map((pack) => {
-              const active = botConfig.appearanceId === pack.id;
-              return (
-                <span
-                  key={pack.id}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-colors ${
-                    active
-                      ? "border-primary/60 bg-accent text-foreground font-medium"
-                      : "border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => selectAppearance(pack.id)}
-                    title={pack.description ?? pack.assetPath}
-                    className="max-w-32 truncate"
+            {appearancePacks
+              .filter(
+                (pack) =>
+                  !(
+                    pack.source === "codex" &&
+                    pack.displayName.trim() === "刀哥" &&
+                    botConfig.appearanceId !== pack.id
+                  ),
+              )
+              .map((pack) => {
+                const active = botConfig.appearanceId === pack.id;
+                return (
+                  <span
+                    key={pack.id}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                      active
+                        ? "border-primary/60 bg-accent text-foreground font-medium"
+                        : "border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground"
+                    }`}
                   >
-                    {pack.displayName}
-                  </button>
-                  <span className="rounded bg-muted px-1 text-[10px] leading-3.5 text-muted-foreground">
-                    {pack.source === "codex"
-                      ? "Codex"
-                      : pack.kind === "widget"
-                        ? t("Code skin")
-                        : pack.kind === "sprite"
-                          ? t("Pet")
-                          : t("Image")}
-                  </span>
-                  {pack.source === "managed" && (
                     <button
                       type="button"
-                      aria-label={t("Remove {name}").replace(
-                        "{name}",
-                        pack.displayName,
-                      )}
-                      onClick={() => void handleDeletePack(pack.id, pack.displayName)}
-                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => selectAppearance(pack.id)}
+                      title={pack.description ?? pack.assetPath}
+                      className="max-w-32 truncate"
                     >
-                      <HugeiconsIcon icon={Cancel01Icon} size={11} />
+                      {pack.displayName}
                     </button>
-                  )}
-                </span>
-              );
-            })}
+                    <span className="rounded bg-muted px-1 text-[10px] leading-3.5 text-muted-foreground">
+                      {pack.source === "codex"
+                        ? "Codex"
+                        : pack.kind === "widget"
+                          ? t("Code skin")
+                          : pack.kind === "sprite"
+                            ? t("Pet")
+                            : t("Image")}
+                    </span>
+                    {pack.source === "managed" && (
+                      <button
+                        type="button"
+                        aria-label={t("Remove {name}").replace(
+                          "{name}",
+                          pack.displayName,
+                        )}
+                        onClick={() => void handleDeletePack(pack.id, pack.displayName)}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <HugeiconsIcon icon={Cancel01Icon} size={11} />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
           </div>
           {(botConfig.appearanceId === "builtin:living-sprite" ||
             botConfig.appearanceId === "builtin:plush-buddy" ||
-            botConfig.appearanceId === "builtin:quantum-dots") && (
+            botConfig.appearanceId === "builtin:quantum-dots" ||
+            botConfig.appearanceId === "builtin:stellar-core") && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t("Color theme:")}
@@ -327,7 +362,7 @@ export function BotSettingsPanel() {
                     key={p.id}
                     type="button"
                     onClick={() => updateBotConfig({ spritePalette: p.id })}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
                       active
                         ? "border-primary/60 bg-accent text-foreground font-medium"
                         : "border-border/70 bg-background/40 text-muted-foreground hover:text-foreground"

@@ -256,30 +256,31 @@ html:not(.dark) .bot-orb-btn {
   display: block;
   background-repeat: no-repeat;
   pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.38));
 }
 
-.bot-pet-status-ring {
+/* Minimal corner indicator dot for frameless sprite pets (replaces enclosing ring) */
+.bot-pet-status-dot {
   position: absolute;
-  inset: -3px;
+  right: 2px;
+  bottom: 2px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   pointer-events: none;
-  border: 1.4px solid transparent;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  border: 1.5px solid rgba(15, 18, 24, 0.88);
 }
 
-.bot-pet-btn:hover .bot-pet-status-ring.is-idle {
-  border-color: rgba(157, 208, 240, 0.38);
+.bot-pet-status-dot.is-working {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.85);
+  animation: bot-qdots-pulse 1.3s ease-in-out infinite;
 }
 
-.bot-pet-status-ring.is-working {
-  border-color: rgba(106, 171, 139, 0.85);
-  border-right-color: transparent;
-  animation: bot-orb-orbit-sweep 2.2s linear infinite;
-}
-
-.bot-pet-status-ring.is-alert {
-  border-color: rgba(217, 149, 66, 0.88);
-  box-shadow: 0 0 0 2px rgba(217, 149, 66, 0.22);
+.bot-pet-status-dot.is-alert {
+  background: #fbbf24;
+  box-shadow: 0 0 7px rgba(251, 191, 36, 0.9);
+  animation: bot-qdots-pulse 1.0s ease-in-out infinite;
 }
 
 .bot-orb-badge {
@@ -482,63 +483,169 @@ html:not(.dark) .bot-living-cheek {
   fill: rgba(244, 114, 152, 0.32);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bot-living-svg,
-  .bot-living-spark,
-  .bot-qdots-node,
-  .bot-qdots-orbit {
-    animation: none !important;
+@keyframes bot-plush-breathe {
+  0%, 100% {
+    transform: translateY(7%) scaleY(1);
+  }
+  50% {
+    transform: translateY(4%) scaleY(1.018);
   }
 }
 
-/* Codev-styled matte graphite stellar-core styling */
+/* Zero-Tailwind standalone layout styles for PlushBuddyRenderer (works in bot-float & main) */
+.bot-plush-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  transform-origin: 50% 84%;
+  transition: transform 180ms cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.bot-plush-shadow {
+  pointer-events: none;
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 2%;
+  height: 14%;
+  border-radius: 999px;
+  background: radial-gradient(ellipse, rgba(2, 6, 23, 0.42) 0%, transparent 72%);
+}
+
+.bot-plush-halo {
+  pointer-events: none;
+  position: absolute;
+  inset: 6%;
+  border-radius: 999px;
+}
+
+.bot-plush-layer {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bot-plush-layer-overflow {
+  overflow: visible;
+}
+
+.bot-plush-coat {
+  pointer-events: none;
+  position: relative;
+  width: 94%;
+  height: 84%;
+  transform: translateY(7%);
+  object-fit: contain;
+  display: block;
+}
+
+.bot-plush-fallback {
+  pointer-events: none;
+  position: relative;
+  width: 80%;
+  height: 72%;
+  transform: translateY(8%);
+  border-radius: 999px;
+  display: block;
+}
+
+.bot-plush-wrap.is-idle > .bot-plush-coat {
+  animation: bot-plush-breathe 3.8s ease-in-out infinite;
+}
+
+.bot-plush-wrap.is-working > .bot-plush-coat {
+  animation: bot-plush-breathe 1.35s ease-in-out infinite;
+}
+
+/* Obsidian glass Deep-Space Stellar Core (self-contained dark jewel on both light & dark desktops) */
 .bot-orb-btn.is-stellar-tech {
-  color: #9dd0f0;
-  border-color: rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  border-color: rgba(255, 255, 255, 0.22);
   background:
     radial-gradient(
-      circle at calc(44% + var(--orb-px) * 18%) calc(36% + var(--orb-py) * 18%),
-      #2c3037 0%,
-      #1b1d22 60%,
-      #121418 100%
+      circle at calc(38% + var(--orb-px) * 16%) calc(30% + var(--orb-py) * 16%),
+      #232936 0%,
+      #12161f 58%,
+      #090b10 100%
     );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 0 8px rgba(142, 194, 226, 0.12);
+    0 2px 8px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.55);
 }
 
 .bot-orb-btn.is-stellar-tech:hover {
-  border-color: rgba(157, 208, 240, 0.42);
+  border-color: rgba(186, 230, 253, 0.46);
 }
 
 .bot-orb-btn.is-stellar-tech.is-working {
-  color: #6aab8b;
-  border-color: rgba(106, 171, 139, 0.48);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.52);
 }
 
 .bot-orb-btn.is-stellar-tech.is-alert {
-  color: #e4a653;
-  border-color: rgba(217, 149, 66, 0.56);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.62);
 }
 
 html:not(.dark) .bot-orb-btn.is-stellar-tech {
-  color: #2d6a8e;
-  border-color: rgba(15, 23, 42, 0.16);
+  color: #cbd5e1;
+  border-color: rgba(15, 23, 42, 0.32);
   background:
     radial-gradient(
-      circle at calc(44% + var(--orb-px) * 18%) calc(36% + var(--orb-py) * 18%),
-      #ffffff 0%,
-      #f3f5f8 62%,
-      #e6eaf0 100%
+      circle at calc(38% + var(--orb-px) * 16%) calc(30% + var(--orb-py) * 16%),
+      #272f3f 0%,
+      #141923 58%,
+      #0b0e14 100%
     );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 2px 7px rgba(15, 23, 42, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
-/* Quantum Dots (Squircle optical-prism Codex Dots) */
+.bot-stellar-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.bot-stellar-nebula-a {
+  transform-origin: 18px 18px;
+  animation: bot-orb-orbit-sweep 11s linear infinite;
+}
+
+.bot-stellar-nebula-b {
+  transform-origin: 18px 18px;
+  animation: bot-orb-orbit-sweep 17s linear infinite reverse;
+}
+
+.bot-stellar-arc-spin {
+  transform-origin: 18px 18px;
+  animation: bot-orb-orbit-sweep 8s linear infinite;
+}
+
+.bot-stellar-svg.is-working .bot-stellar-nebula-a {
+  animation-duration: 3.4s;
+}
+
+.bot-stellar-svg.is-working .bot-stellar-nebula-b {
+  animation-duration: 5.2s;
+}
+
+.bot-stellar-svg.is-working .bot-stellar-arc-spin {
+  animation-duration: 2.2s;
+}
+
+/* Quantum Dots (Squircle optical-prism with perimeter light-trace & state choreography) */
 @keyframes bot-qdots-pulse {
   0%, 100% {
-    opacity: 0.34;
-    transform: scale(0.78);
+    opacity: 0.42;
+    transform: scale(0.84);
   }
   50% {
     opacity: 1;
@@ -546,38 +653,83 @@ html:not(.dark) .bot-orb-btn.is-stellar-tech {
   }
 }
 
+@keyframes bot-qdots-scan {
+  0%, 100% {
+    opacity: 0.24;
+    transform: scale(0.76);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  70% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+}
+
+@keyframes bot-qdots-trace {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
 .bot-qdots-svg {
   display: block;
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.32));
+  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.34));
 }
 
-.bot-qdots-orbit {
-  transform-origin: 22px 22px;
-  animation: bot-orb-orbit-sweep 14s linear infinite;
+.bot-qdots-perimeter {
+  animation: bot-qdots-trace 7.5s linear infinite;
 }
 
-.bot-qdots-svg.is-working .bot-qdots-orbit {
-  animation-duration: 2.6s;
+.bot-qdots-svg.is-working .bot-qdots-perimeter {
+  animation-duration: 1.85s;
 }
 
-.bot-qdots-svg.is-alert .bot-qdots-orbit {
-  animation-duration: 5.5s;
+.bot-qdots-svg.is-alert .bot-qdots-perimeter {
+  animation-duration: 3.2s;
 }
 
 .bot-qdots-node {
   transform-box: fill-box;
   transform-origin: center;
-  animation: bot-qdots-pulse 2.2s ease-in-out infinite;
+  animation: bot-qdots-pulse 2.4s ease-in-out infinite;
 }
 
-.bot-qdots-svg.is-working .bot-qdots-node {
-  animation-duration: 0.88s;
+.bot-qdots-node.is-scan-work {
+  animation: bot-qdots-scan 0.88s ease-in-out infinite;
 }
 
-.bot-qdots-svg.is-alert .bot-qdots-node {
-  animation-duration: 1.25s;
+.bot-qdots-node.is-core-work {
+  animation: bot-qdots-pulse 0.72s ease-in-out infinite;
+}
+
+.bot-qdots-node.is-alert-glyph {
+  animation: bot-qdots-pulse 1.15s ease-in-out infinite;
+}
+
+.bot-qdots-node-muted {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-living-svg,
+  .bot-living-spark,
+  .bot-plush-wrap > img,
+  .bot-qdots-node,
+  .bot-qdots-perimeter,
+  .bot-stellar-nebula-a,
+  .bot-stellar-nebula-b,
+  .bot-stellar-arc-spin,
+  .bot-pet-status-dot {
+    animation: none !important;
+  }
 }
 
 /* Plush Buddy (2.5D wool mascot): pure CSS so standalone `bot.html` needs zero Tailwind */
