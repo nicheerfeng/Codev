@@ -30,9 +30,7 @@ html[data-theme-material="frosted-glass"] {
   --glass-pill-fg: #141416;
   --glass-pill-shadow: 0 2px 10px rgb(0 0 0 / 28%);
 
-  /* Translucent glass for popovers & in-app modals (avoids double-stacking into opaque black over the main glass veil). */
-  --glass-popover-bg: rgb(20 20 24 / 76%);
-  --glass-sheet-bg: rgb(18 18 22 / 46%);
+  /* Shared floating glass shadow (overlays inherit theme white-light lift instead of private dark colors). */
   --glass-popover-shadow: 0 14px 36px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 18%);
 
   --background: transparent !important;
@@ -61,8 +59,6 @@ html[data-theme-material="frosted-glass"][data-glass-tone="light"] {
   --glass-separator-strong: rgb(255 255 255 / 24%);
   --glass-rim: rgb(255 255 255 / 20%);
   --glass-highlight: rgb(255 255 255 / 22%);
-  --glass-popover-bg: rgb(24 24 28 / 66%);
-  --glass-sheet-bg: rgb(22 22 26 / 34%);
 }
 
 /* Uniform global glass across the whole window (no solid opaque split). */
@@ -266,12 +262,13 @@ html[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([d
     radial-gradient(ellipse at 82% 80%, #282430, transparent 60%), #141416 !important;
 }
 
-/* Floating popovers, menus, dialogs: GLASS_FLOOR readability + 0.5px inset ring + top highlight + subtle noise. */
+/* Floating popovers, menus, dialogs: zero extra dark fill — pure theme lift (--glass-fill-2) + blur + rim/shadow. */
 html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="select-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"], [data-slot="command"]) {
-  background-color: var(--glass-popover-bg) !important;
+  background-color: var(--glass-fill-2) !important;
   background-image: var(--glass-noise);
   background-repeat: repeat;
-  backdrop-filter: blur(10px) saturate(120%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%) !important;
+  backdrop-filter: blur(24px) saturate(140%) !important;
   border: none !important;
   box-shadow:
     inset 0 0 0 0.5px var(--glass-separator-strong),
@@ -279,17 +276,19 @@ html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-c
     var(--glass-popover-shadow);
 }
 
-/* Keep modal backdrops light under glass so translucent dialogs don't stack into pitch black. */
+/* Modal backdrops: pure subtle blur with zero black dimming so dialogs stay optically unified with the window glass. */
 html[data-theme-material="frosted-glass"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"]) {
-  background-color: rgb(0 0 0 / 10%) !important;
-  backdrop-filter: blur(2px) !important;
+  background-color: transparent !important;
+  -webkit-backdrop-filter: blur(3px) !important;
+  backdrop-filter: blur(3px) !important;
 }
 
 html[data-theme-material="frosted-glass"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"]) {
-  background-color: var(--glass-sheet-bg) !important;
+  background-color: var(--glass-fill-2) !important;
   background-image: var(--glass-noise);
   background-repeat: repeat;
-  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%) !important;
+  backdrop-filter: blur(24px) saturate(140%) !important;
   border: none !important;
   box-shadow:
     inset 0 0 0 0.5px var(--glass-separator-strong),

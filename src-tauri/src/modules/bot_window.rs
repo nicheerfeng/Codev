@@ -2,8 +2,9 @@ use crate::window_activation::show_main_window;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{
-    menu::MenuBuilder, window::Color, Emitter, LogicalSize, Manager, PhysicalPosition,
-    WebviewUrl, WebviewWindowBuilder,
+    menu::{CheckMenuItem, MenuBuilder},
+    window::Color, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl,
+    WebviewWindowBuilder,
 };
 
 const BOT_WINDOW_LABEL: &str = "bot-float";
@@ -867,15 +868,21 @@ pub async fn popup_bot_orb_menu(
             .text("bot-orb:island", island_label)
             .text("bot-orb:expand", "打开 Bot 工作台")
     };
+    let toggle_top_item = CheckMenuItem::with_id(
+        &app,
+        "bot-orb:toggle_top",
+        "始终置顶",
+        true,
+        is_top,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
     let menu = builder
         .text("bot-orb:focus_main", "显示 Codev 主窗口")
         .separator()
-        .text(
-            "bot-orb:toggle_top",
-            if is_top { "✓ 始终置顶" } else { "始终置顶" },
-        )
+        .item(&toggle_top_item)
         .text("bot-orb:reset_pos", "重置位置")
-        .text("bot-orb:hide_orb", "隐藏桌面悬浮窗（移至顶栏）")
+        .text("bot-orb:hide_orb", "移至顶栏")
         .separator()
         .text("bot-orb:open_settings", "Bot 管家设置…")
         .build()
@@ -920,6 +927,10 @@ pub async fn set_bot_float_expanded(
     if !window.is_visible().unwrap_or(false) {
         let _ = window.show();
     }
+    #[cfg(target_os = "windows")]
+    if !expanded {
+        let _ = crate::window_material::clear_for_transparent_orb(&window);
+    }
     let effective_top = effective_always_on_top(expanded, current_always_on_top(&app));
     resize_anchored_bottom_right(
         &window,
@@ -929,12 +940,8 @@ pub async fn set_bot_float_expanded(
         effective_top,
     );
     #[cfg(target_os = "windows")]
-    {
-        if expanded {
-            crate::window_material::apply_cached(&window);
-        } else {
-            let _ = crate::window_material::apply(&window, false, false, false);
-        }
+    if expanded {
+        crate::window_material::apply_cached(&window);
     }
     if expanded {
         let _ = window.show();
@@ -953,11 +960,11 @@ pub async fn hide_bot_float_window(app: tauri::AppHandle) -> Result<(), String> 
         if was_expanded {
             let box_size = current_orb_box(&app);
             let effective_top = effective_always_on_top(false, current_always_on_top(&app));
-            resize_anchored_bottom_right(&window, box_size, box_size, false, effective_top);
             #[cfg(target_os = "windows")]
             {
-                let _ = crate::window_material::apply(&window, false, false, false);
+                let _ = crate::window_material::clear_for_transparent_orb(&window);
             }
+            resize_anchored_bottom_right(&window, box_size, box_size, false, effective_top);
             let _ = app.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "collapse");
         }
         window.hide().map_err(|e| e.to_string())?;

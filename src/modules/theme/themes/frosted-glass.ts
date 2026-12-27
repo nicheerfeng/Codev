@@ -12,7 +12,7 @@ const GLASS_VARIANT: ThemeVariant = {
     foreground: "#f0f0f2",
     card: "rgba(235, 235, 235, 0.05)",
     cardForeground: "#f0f0f2",
-    popover: "rgba(20, 20, 22, 0.86)",
+    popover: "transparent",
     popoverForeground: "#f0f0f2",
     primary: "#f4f4f5",
     primaryForeground: "#141416",

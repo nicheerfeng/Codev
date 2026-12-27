@@ -158,3 +158,10 @@ pub fn apply(
     );
     Ok(true)
 }
+
+/// Disable Windows Acrylic composition on a collapsed transparent orb window
+/// without touching `LAST_MATERIAL`, shadow, DWM corner preference, or native theme.
+pub fn clear_for_transparent_orb(window: &tauri::WebviewWindow) -> Result<(), String> {
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
+    set_accent_policy(hwnd, ACCENT_DISABLED, 0)
+}

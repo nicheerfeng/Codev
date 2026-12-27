@@ -5,6 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import CheckListIcon from "@hugeicons/core-free-icons/CheckListIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { uiState } from "@/lib/uiState";
@@ -234,9 +235,9 @@ export function NotepadPopover() {
   const edgeClass = (cursor: string, extra: string) =>
     `pointer-events-auto absolute z-10 border-0 bg-transparent p-0 ${cursor} ${extra}`;
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
         <div
           ref={panelElement}
           data-note-panel=""
@@ -310,6 +311,7 @@ export function NotepadPopover() {
               onPointerCancel: stopPanelDrag,
             }}
           />
-        </div>
+        </div>,
+        document.body,
   );
 }
