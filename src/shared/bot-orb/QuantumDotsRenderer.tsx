@@ -144,6 +144,7 @@ export function QuantumDotsRenderer({
   const rimId = `qdots-rim-${uid}`;
   const sheenId = `qdots-sheen-${uid}`;
   const glowId = `qdots-glow-${uid}`;
+  const clipId = `qdots-clip-${uid}`;
 
   const px = (parallax.x * 1.15).toFixed(2);
   const py = (parallax.y * 1.15).toFixed(2);
@@ -170,13 +171,17 @@ export function QuantumDotsRenderer({
         </linearGradient>
 
         <linearGradient id={sheenId} x1="50%" y1="0%" x2="50%" y2="100%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.18" />
           <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
         <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor={theme.dot} stopOpacity="0.28" />
           <stop offset="100%" stopColor={theme.dot} stopOpacity="0" />
         </radialGradient>
+        {/* Concentric inner squircle clip (inset 0.55px from 1.1px stroke) so glass reflection never overhangs or leaves a gap */}
+        <clipPath id={clipId}>
+          <rect x="3.55" y="3.55" width="36.9" height="36.9" rx="10.95" />
+        </clipPath>
       </defs>
 
       {/* Main optical-prism squircle chassis */}
@@ -191,11 +196,10 @@ export function QuantumDotsRenderer({
         strokeWidth="1.1"
       />
 
-      {/* Soft inner top dome glass reflection (replaces harsh straight line) */}
-      <path
-        d="M11 4.1 H33 C37.2 4.1 39.9 6.8 39.9 11 V14.5 C34.5 11.4 28.5 10 22 10 C15.5 10 9.5 11.4 4.1 14.5 V11 C4.1 6.8 6.8 4.1 11 4.1 Z"
-        fill={`url(#${sheenId})`}
-      />
+      {/* Clipped inner top dome glass reflection */}
+      <g clipPath={`url(#${clipId})`}>
+        <ellipse cx="22" cy="5.5" rx="23" ry="11" fill={`url(#${sheenId})`} />
+      </g>
 
       {/* Subtle ambient core energy */}
       <circle cx={hovered ? focusX : 22} cy={hovered ? focusY : 22} r="13.5" fill={`url(#${glowId})`} />

@@ -6,44 +6,56 @@ interface PlushPalette {
   stops: readonly [number, number, number, number, number];
   eye: string;
   antenna: string;
+  antennaHi: string;
+  idleBulb: string;
   glow: string;
   rimTint: string;
 }
 
 const PLUSH_PALETTES: Record<LivingSpritePaletteId, PlushPalette> = {
   graphite: {
-    stops: [0x141922, 0x2f3a4c, 0x5c6d82, 0x9eb0c4, 0xe2e8f0],
+    stops: [0x0d1118, 0x242e3d, 0x526378, 0x98abc0, 0xe2e8f0],
     eye: "#f8fafc",
     antenna: "#475569",
-    glow: "rgba(148, 163, 184, 0.28)",
-    rimTint: "rgba(226, 232, 240, 0.42)",
+    antennaHi: "#94a3b8",
+    idleBulb: "#bae6fd",
+    glow: "rgba(186, 230, 253, 0.30)",
+    rimTint: "rgba(226, 232, 240, 0.44)",
   },
   mint: {
-    stops: [0x064b44, 0x13856a, 0x22bf91, 0x52eab1, 0xbeffde],
+    stops: [0x043833, 0x0e6e58, 0x1eb589, 0x52eab1, 0xc7ffe4],
     eye: "#f7eedb",
-    antenna: "#13856a",
-    glow: "rgba(34, 191, 145, 0.30)",
-    rimTint: "rgba(190, 255, 222, 0.44)",
+    antenna: "#0f766e",
+    antennaHi: "#5eead4",
+    idleBulb: "#a7f3d0",
+    glow: "rgba(52, 211, 153, 0.32)",
+    rimTint: "rgba(199, 255, 228, 0.44)",
   },
   sky: {
-    stops: [0x0f2f5f, 0x1d63b8, 0x3b9eff, 0x7dd3fc, 0xe0f2fe],
+    stops: [0x0a2247, 0x16519e, 0x3393f5, 0x7dd3fc, 0xe0f2fe],
     eye: "#f8fafc",
-    antenna: "#1d63b8",
-    glow: "rgba(59, 158, 255, 0.30)",
+    antenna: "#1d4ed8",
+    antennaHi: "#7dd3fc",
+    idleBulb: "#bae6fd",
+    glow: "rgba(56, 189, 248, 0.32)",
     rimTint: "rgba(224, 242, 254, 0.45)",
   },
   peach: {
-    stops: [0x6b2218, 0xb84635, 0xf27457, 0xffa88a, 0xffe4d6],
+    stops: [0x541810, 0xa33a2a, 0xe86b4e, 0xffa687, 0xffe6d9],
     eye: "#fff7ed",
-    antenna: "#b84635",
-    glow: "rgba(242, 116, 87, 0.30)",
-    rimTint: "rgba(255, 228, 214, 0.44)",
+    antenna: "#b45309",
+    antennaHi: "#fdba74",
+    idleBulb: "#fed7aa",
+    glow: "rgba(251, 146, 60, 0.32)",
+    rimTint: "rgba(255, 230, 217, 0.44)",
   },
   aurora: {
-    stops: [0x2a145c, 0x5b2ca8, 0x8b5cf6, 0xc4b5fd, 0xf3e8ff],
+    stops: [0x1f0e47, 0x4c2294, 0x814ef2, 0xc4b5fd, 0xf3e8ff],
     eye: "#faf5ff",
-    antenna: "#5b2ca8",
-    glow: "rgba(139, 92, 246, 0.30)",
+    antenna: "#6d28d9",
+    antennaHi: "#c4b5fd",
+    idleBulb: "#e9d5ff",
+    glow: "rgba(192, 132, 252, 0.34)",
     rimTint: "rgba(243, 232, 255, 0.44)",
   },
 };
@@ -91,10 +103,10 @@ export function buildFiveStopLut(
 }
 
 /**
- * Recolor the grayscale wool coat and refine outer micro-fur edges:
- * - Semi-transparent boundary pixels receive a subtle backlit Fresnel wool-fuzz lift
- *   toward the palette's highlight stop, eliminating muddy dark cutout fringes.
- * - Softens the outermost 1px alpha ramp so downscaling to 40px looks plush and feathery.
+ * Recolor the grayscale wool coat with sculptural 3D depth:
+ * - 5-stop sRGB LUT mapping
+ * - Subtle lower-belly ambient occlusion so the plush sits with physical weight
+ * - Backlit Fresnel micro-fur edge lift + alpha feathering for crisp downscaling
  */
 async function renderTintedCoat(paletteId: LivingSpritePaletteId): Promise<string> {
   const existing = tintedCache.get(paletteId);
@@ -116,13 +128,15 @@ async function renderTintedCoat(paletteId: LivingSpritePaletteId): Promise<strin
   const hiG = (stops[4] >> 8) & 255;
   const hiB = stops[4] & 255;
 
-  // Snapshot original alpha for edge-neighborhood detection
   const alphaSnap = new Uint8Array(w * h);
   for (let p = 0; p < w * h; p++) {
     alphaSnap[p] = data[p * 4 + 3];
   }
 
   for (let y = 0; y < h; y++) {
+    const ny = y / h;
+    // Lower-hemisphere ambient occlusion (gentle 0..22% darkening near bottom)
+    const aoFactor = ny > 0.62 ? 1 - ((ny - 0.62) / 0.38) * 0.22 : 1;
     for (let x = 0; x < w; x++) {
       const p = y * w + x;
       const a = alphaSnap[p];
@@ -130,11 +144,10 @@ async function renderTintedCoat(paletteId: LivingSpritePaletteId): Promise<strin
       const i = p * 4;
       const lum = data[i];
       const offset = lum * 3;
-      let r = lut[offset];
-      let g = lut[offset + 1];
-      let b = lut[offset + 2];
+      let r = Math.round(lut[offset] * aoFactor);
+      let g = Math.round(lut[offset + 1] * aoFactor);
+      let b = Math.round(lut[offset + 2] * aoFactor);
 
-      // Detect fine outer rim / semi-transparent fur strands
       const isSoftAlpha = a < 235;
       let nearEdge = isSoftAlpha;
       if (!nearEdge && x > 1 && x < w - 2 && y > 1 && y < h - 2) {
@@ -149,10 +162,9 @@ async function renderTintedCoat(paletteId: LivingSpritePaletteId): Promise<strin
       }
 
       if (nearEdge) {
-        // Gentle backlit plush fuzz lift (stronger on upper-left rim)
         const rimWeight = isSoftAlpha ? 0.34 : 0.16;
-        const directional = (1 - y / h) * 0.55 + (1 - x / w) * 0.45;
-        const lift = rimWeight * (0.55 + directional * 0.45);
+        const directional = (1 - ny) * 0.65 + (1 - x / w) * 0.35;
+        const lift = rimWeight * (0.45 + directional * 0.55);
         r = Math.round(r * (1 - lift) + hiR * lift);
         g = Math.round(g * (1 - lift) + hiG * lift);
         b = Math.round(b * (1 - lift) + hiB * lift);
@@ -161,7 +173,6 @@ async function renderTintedCoat(paletteId: LivingSpritePaletteId): Promise<strin
       data[i] = r;
       data[i + 1] = g;
       data[i + 2] = b;
-      // Smooth outermost alpha feathering to prevent crisp aliasing when downscaled
       if (a < 220) {
         data[i + 3] = Math.round(a * 0.92);
       }
@@ -175,9 +186,12 @@ async function renderTintedCoat(paletteId: LivingSpritePaletteId): Promise<strin
 }
 
 /**
- * Refined 2.5D plush mascot: backlit micro-fur edge refinement, 5-stop sRGB palette LUT,
- * gentle idle breathing, autonomous idle eye glances + spring hover tracking,
- * sleek antenna jewel status indicator, and ground contact shadow.
+ * Expressive 3D-lit plush mascot with a prominent spring-physics glass lantern antenna:
+ * - Balanced proportions: compact grounded wool body (68%) + hero overhead signal lantern (30%)
+ * - Real-time overhead bounce lighting: antenna bulb illuminates the plush forehead beneath it
+ * - Inertial spring sway on hover/press/idle-glances (zero rAF when settled)
+ * - Distinct overhead mood theatre: idle firefly breath, working dual sonar waves, alert beacon arcs
+ * - Zero-Tailwind standalone CSS classes (works identically in bot-float and settings preview)
  */
 export function PlushBuddyRenderer({
   mood,
@@ -207,14 +221,31 @@ export function PlushBuddyRenderer({
 
   const gazeXRef = useRef(0);
   const gazeYRef = useRef(0);
+  const swayRef = useRef({ v: 0, vel: 0 });
   const idleGazeRef = useRef({ x: 0, y: 0 });
   const wakeRef = useRef<(() => void) | null>(null);
-  const [gaze, setGaze] = useState({ x: 0, y: 0 });
-  const targetRef = useRef({ x: 0, y: 0, hovered, mood });
+  const [anim, setAnim] = useState({ gx: 0, gy: 0, sway: 0 });
+
+  const targetRef = useRef({
+    gx: 0,
+    gy: 0,
+    sway: 0,
+    hovered,
+    pressed,
+    mood,
+  });
   targetRef.current.hovered = hovered;
+  targetRef.current.pressed = pressed;
   targetRef.current.mood = mood;
-  targetRef.current.x = hovered ? parallax.x * 6.0 : idleGazeRef.current.x;
-  targetRef.current.y = hovered ? parallax.y * 3.8 : idleGazeRef.current.y;
+  targetRef.current.gx = hovered ? parallax.x * 5.6 : idleGazeRef.current.x;
+  targetRef.current.gy = hovered ? parallax.y * 3.4 : idleGazeRef.current.y;
+  targetRef.current.sway = pressed
+    ? -11
+    : hovered
+      ? parallax.x * 15
+      : mood === "working"
+        ? 0
+        : idleGazeRef.current.x * 2.1;
 
   useEffect(() => {
     let alive = true;
@@ -273,7 +304,7 @@ export function PlushBuddyRenderer({
     };
   }, [reducedMotion]);
 
-  // Occasional autonomous idle glances (gives life even when cursor is away)
+  // Occasional autonomous idle glances + subtle antenna lean
   useEffect(() => {
     if (reducedMotion) return;
     let alive = true;
@@ -282,16 +313,17 @@ export function PlushBuddyRenderer({
       timer = window.setTimeout(() => {
         if (!alive) return;
         if (!targetRef.current.hovered && targetRef.current.mood === "idle") {
-          const glance = Math.random() < 0.62;
+          const glance = Math.random() < 0.64;
           idleGazeRef.current = glance
-            ? { x: (Math.random() - 0.5) * 4.4, y: (Math.random() - 0.5) * 2.2 }
+            ? { x: (Math.random() - 0.5) * 4.4, y: (Math.random() - 0.5) * 2.0 }
             : { x: 0, y: 0 };
-          targetRef.current.x = idleGazeRef.current.x;
-          targetRef.current.y = idleGazeRef.current.y;
+          targetRef.current.gx = idleGazeRef.current.x;
+          targetRef.current.gy = idleGazeRef.current.y;
+          targetRef.current.sway = idleGazeRef.current.x * 2.1;
           wakeRef.current?.();
         }
         schedule();
-      }, 3000 + Math.random() * 2800);
+      }, 2900 + Math.random() * 2800);
     };
     schedule();
     return () => {
@@ -300,12 +332,13 @@ export function PlushBuddyRenderer({
     };
   }, [reducedMotion]);
 
-  // Smooth spring gaze tracking: sleeps automatically once settled
+  // Single spring physics loop for gaze + inertial antenna sway (sleeps when settled)
   useEffect(() => {
     if (reducedMotion) {
       gazeXRef.current = 0;
       gazeYRef.current = 0;
-      setGaze({ x: 0, y: 0 });
+      swayRef.current = { v: 0, vel: 0 };
+      setAnim({ gx: 0, gy: 0, sway: 0 });
       return;
     }
     let alive = true;
@@ -313,19 +346,37 @@ export function PlushBuddyRenderer({
     const step = () => {
       rafId = null;
       if (!alive) return;
-      const tx = targetRef.current.hovered ? targetRef.current.x : idleGazeRef.current.x;
-      const ty = targetRef.current.hovered ? targetRef.current.y : idleGazeRef.current.y;
+      const t = targetRef.current;
+      const tx = t.hovered ? t.gx : idleGazeRef.current.x;
+      const ty = t.hovered ? t.gy : idleGazeRef.current.y;
+      const ts = t.sway;
+
       const dx = tx - gazeXRef.current;
       const dy = ty - gazeYRef.current;
       gazeXRef.current += dx * 0.2;
       gazeYRef.current += dy * 0.2;
-      if (Math.abs(dx) < 0.08 && Math.abs(dy) < 0.08) {
+
+      // Damped harmonic spring for lively antenna rebound
+      const s = swayRef.current;
+      s.vel = (s.vel + (ts - s.v) * 0.14) * 0.78;
+      s.v += s.vel;
+
+      const settled =
+        Math.abs(dx) < 0.08 &&
+        Math.abs(dy) < 0.08 &&
+        Math.abs(ts - s.v) < 0.08 &&
+        Math.abs(s.vel) < 0.08;
+
+      if (settled) {
         gazeXRef.current = tx;
         gazeYRef.current = ty;
-        setGaze({ x: tx, y: ty });
+        s.v = ts;
+        s.vel = 0;
+        setAnim({ gx: tx, gy: ty, sway: ts });
         return;
       }
-      setGaze({ x: gazeXRef.current, y: gazeYRef.current });
+
+      setAnim({ gx: gazeXRef.current, gy: gazeYRef.current, sway: s.v });
       rafId = window.requestAnimationFrame(step);
     };
     const wake = () => {
@@ -343,17 +394,25 @@ export function PlushBuddyRenderer({
 
   useEffect(() => {
     wakeRef.current?.();
-  }, [hovered, parallax.x, parallax.y, mood]);
+  }, [hovered, pressed, parallax.x, parallax.y, mood]);
 
-  const lightColor =
-    mood === "alert" ? "#fbbf24" : mood === "working" ? "#34d399" : palette.eye;
+  const bulbColor =
+    mood === "alert" ? "#fbbf24" : mood === "working" ? "#34d399" : palette.idleBulb;
+  const bulbCore =
+    mood === "alert" ? "#fef9c3" : mood === "working" ? "#ecfdf5" : "#ffffff";
   const scaleTransform = pressed
-    ? "scale(1.08, 0.88)"
+    ? "scale(1.07, 0.90)"
     : hovered
-      ? "scale(1.04, 1.02)"
+      ? "scale(1.03, 1.02)"
       : "scale(1, 1)";
   const eyeScaleY = blinking ? 0.14 : mood === "working" ? 0.88 : 1;
   const isSquint = mood === "alert";
+  const isHappy = pressed && mood === "idle" && !blinking;
+
+  const stemId = `plush-stem-${uid}`;
+  const bulbId = `plush-bulb-${uid}`;
+  const auraId = `plush-aura-${uid}`;
+  const bounceId = `plush-bounce-${uid}`;
 
   return (
     <span
@@ -365,63 +424,17 @@ export function PlushBuddyRenderer({
       }}
       aria-hidden="true"
     >
-      {/* Layer 1: soft ground shadow + ambient plush halo */}
+      {/* Layer 1: grounded contact shadow + ambient plush halo */}
       <span className="bot-plush-shadow" />
       <span
         className="bot-plush-halo"
         style={{
           background: `radial-gradient(circle, ${palette.glow} 0%, transparent 72%)`,
-          opacity: mood === "idle" ? 0.5 : 0.85,
+          opacity: mood === "idle" ? 0.45 : 0.82,
         }}
       />
 
-      {/* Layer 2: refined sleek antenna + jewel status tip */}
-      <svg viewBox="0 0 100 100" className="bot-plush-layer bot-plush-layer-overflow">
-        <defs>
-          <radialGradient id={`plush-shine-${uid}`} cx="36%" cy="22%" r="48%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.52" />
-            <stop offset="55%" stopColor="#ffffff" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <path
-          d="M50 25 Q51.5 16.5 54 13.5"
-          fill="none"
-          stroke={palette.antenna}
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        {mood !== "idle" && !reducedMotion && (
-          <circle
-            cx="54.2"
-            cy="12.5"
-            r="4.5"
-            fill="none"
-            stroke={lightColor}
-            strokeWidth="1.4"
-            opacity="0.72"
-          >
-            <animate
-              attributeName="r"
-              from="3.5"
-              to="11.5"
-              dur={mood === "alert" ? "1.1s" : "1.7s"}
-              repeatCount="indefinite"
-            />
-            <animate
-              attributeName="opacity"
-              from="0.78"
-              to="0"
-              dur={mood === "alert" ? "1.1s" : "1.7s"}
-              repeatCount="indefinite"
-            />
-          </circle>
-        )}
-        <circle cx="54.2" cy="12.5" r="3.2" fill={lightColor} />
-        <circle cx="53.3" cy="11.6" r="1.05" fill="#ffffff" opacity="0.9" />
-      </svg>
-
-      {/* Layer 3: backlit micro-fur softened 5-stop recolored plush wool coat */}
+      {/* Layer 2: sculpted 3D-shaded plush wool body (compact 68% height, anchored at bottom) */}
       {coatUrl ? (
         <img
           src={coatUrl}
@@ -429,7 +442,7 @@ export function PlushBuddyRenderer({
           draggable={false}
           className="bot-plush-coat"
           style={{
-            filter: `drop-shadow(0 0 1.4px ${palette.rimTint}) drop-shadow(0 2px 3px rgba(2,6,23,0.28))`,
+            filter: `drop-shadow(0 0 1.4px ${palette.rimTint}) drop-shadow(0 3px 4px rgba(2,6,23,0.34))`,
           }}
         />
       ) : (
@@ -439,81 +452,163 @@ export function PlushBuddyRenderer({
         />
       )}
 
-      {/* Layer 4, 5, 6: top soft shine + 3px offset eye drop shadow + floating eyes */}
-      <svg viewBox="0 0 100 100" className="bot-plush-layer"
-      >
+      {/* Layer 3: overhead lantern bounce-light illuminating the wool forehead + 2.5D floating eyes + hero spring antenna */}
+      <svg viewBox="0 0 100 100" className="bot-plush-layer bot-plush-layer-overflow">
+        <defs>
+          <linearGradient id={stemId} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={palette.antenna} />
+            <stop offset="48%" stopColor={palette.antennaHi} />
+            <stop offset="100%" stopColor={palette.antenna} />
+          </linearGradient>
+          <radialGradient id={bulbId} cx="36%" cy="32%" r="64%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="38%" stopColor={bulbCore} />
+            <stop offset="78%" stopColor={bulbColor} />
+            <stop offset="100%" stopColor={bulbColor} stopOpacity="0.88" />
+          </radialGradient>
+          <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={bulbColor} stopOpacity="0.62" />
+            <stop offset="55%" stopColor={bulbColor} stopOpacity="0.20" />
+            <stop offset="100%" stopColor={bulbColor} stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={bounceId} cx="50%" cy="22%" r="62%">
+            <stop offset="0%" stopColor={bulbColor} stopOpacity={mood === "idle" ? "0.34" : "0.56"} />
+            <stop offset="55%" stopColor={bulbColor} stopOpacity={mood === "idle" ? "0.10" : "0.18"} />
+            <stop offset="100%" stopColor={bulbColor} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Real-time overhead bounce light cast by the antenna lantern onto the wool forehead */}
         <ellipse
-          cx="45"
-          cy="38"
-          rx="22"
-          ry="11.5"
-          fill={`url(#plush-shine-${uid})`}
-          opacity="0.58"
+          cx="50"
+          cy="45"
+          rx="25"
+          ry="13"
+          fill={`url(#${bounceId})`}
+          className="bot-plush-forehead-glow"
         />
 
-        {/* 3px downward offset eye shadow for 2.5D floating-on-wool depth */}
+        {/* Recessed socket shadow where the antenna emerges from the wool */}
+        <ellipse cx="50" cy="36.5" rx="4.4" ry="1.9" fill="#020617" opacity="0.32" />
+
+        {/* Hero Spring-Sway Signal Antenna + Glass Lantern Bulb */}
         <g
-          transform={`translate(${gaze.x * 0.85}, ${gaze.y * 0.85 + 2.8})`}
+          style={{
+            transformOrigin: "50px 36.5px",
+            transform: `rotate(${anim.sway.toFixed(2)}deg)`,
+          }}
+        >
+          <g className={mood === "alert" ? "bot-plush-antenna-alert" : undefined}>
+            {/* Flexible tapered stem */}
+            <path
+              d="M50 36.5 Q50.5 26 50 18.5"
+              fill="none"
+              stroke={`url(#${stemId})`}
+              strokeWidth="3.1"
+              strokeLinecap="round"
+            />
+            {/* Small metallic collar ring right under the bulb */}
+            <ellipse cx="50" cy="20.2" rx="3.2" ry="1.35" fill={palette.antenna} />
+
+            {/* Working state: dual staggered sonar pulse waves */}
+            {mood === "working" && !reducedMotion && (
+              <>
+                <circle cx="50" cy="14" r="7" fill="none" stroke={bulbColor} strokeWidth="1.6">
+                  <animate attributeName="r" from="6.8" to="18" dur="1.6s" repeatCount="indefinite" />
+                  <animate attributeName="opacity" from="0.82" to="0" dur="1.6s" repeatCount="indefinite" />
+                </circle>
+                <circle cx="50" cy="14" r="7" fill="none" stroke={bulbColor} strokeWidth="1.3">
+                  <animate attributeName="r" from="6.8" to="18" dur="1.6s" begin="0.8s" repeatCount="indefinite" />
+                  <animate attributeName="opacity" from="0.72" to="0" dur="1.6s" begin="0.8s" repeatCount="indefinite" />
+                </circle>
+              </>
+            )}
+
+            {/* Alert state: twin upward-radiating amber signal arcs */}
+            {mood === "alert" && !reducedMotion && (
+              <g className="bot-plush-alert-arcs">
+                <path
+                  d="M39.5 11.5 Q37.5 6.5 41.5 3.5"
+                  fill="none"
+                  stroke="#fde68a"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M60.5 11.5 Q62.5 6.5 58.5 3.5"
+                  fill="none"
+                  stroke="#fde68a"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </g>
+            )}
+
+            {/* Soft luminous outer aura */}
+            <circle cx="50" cy="14" r="12.5" fill={`url(#${auraId})`} className="bot-plush-bulb-aura" />
+
+            {/* Glass lantern sphere */}
+            <circle
+              cx="50"
+              cy="14"
+              r="6.6"
+              fill={`url(#${bulbId})`}
+              stroke="#ffffff"
+              strokeOpacity="0.45"
+              strokeWidth="0.9"
+            />
+
+            {/* Crisp glass dome specular catchlights */}
+            <ellipse cx="47.7" cy="11.6" rx="2.0" ry="1.3" transform="rotate(-28 47.7 11.6)" fill="#ffffff" opacity="0.94" />
+            <circle cx="52.6" cy="16.4" r="0.8" fill="#ffffff" opacity="0.55" />
+          </g>
+        </g>
+
+        {/* 2.5D floating eyes: 2.8px downward drop shadow on the wool */}
+        <g
+          transform={`translate(${anim.gx * 0.8}, ${anim.gy * 0.8 + 2.8})`}
           opacity="0.34"
         >
           {isSquint ? (
             <>
-              <path
-                d="M34 55 L42 52 L34 49"
-                fill="none"
-                stroke="#000000"
-                strokeWidth="3.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M66 55 L58 52 L66 49"
-                fill="none"
-                stroke="#000000"
-                strokeWidth="3.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              <path d="M35 63 L42.5 60 L35 57" fill="none" stroke="#000000" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M65 63 L57.5 60 L65 57" fill="none" stroke="#000000" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          ) : isHappy ? (
+            <>
+              <path d="M35.5 61.5 Q40 56.5 44.5 61.5" fill="none" stroke="#000000" strokeWidth="3.0" strokeLinecap="round" />
+              <path d="M55.5 61.5 Q60 56.5 64.5 61.5" fill="none" stroke="#000000" strokeWidth="3.0" strokeLinecap="round" />
             </>
           ) : (
             <>
-              <ellipse cx="39" cy="53" rx="4.5" ry={6.0 * eyeScaleY} fill="#000000" />
-              <ellipse cx="61" cy="53" rx="4.5" ry={6.0 * eyeScaleY} fill="#000000" />
+              <ellipse cx="40.2" cy="60.5" rx="4.0" ry={5.3 * eyeScaleY} fill="#000000" />
+              <ellipse cx="59.8" cy="60.5" rx="4.0" ry={5.3 * eyeScaleY} fill="#000000" />
             </>
           )}
         </g>
 
         {/* Foreground cream/light eyes with dual specular catchlights */}
-        <g transform={`translate(${gaze.x * 0.85}, ${gaze.y * 0.85})`}>
+        <g transform={`translate(${anim.gx * 0.8}, ${anim.gy * 0.8})`}>
           {isSquint ? (
             <>
-              <path
-                d="M34 55 L42 52 L34 49"
-                fill="none"
-                stroke={palette.eye}
-                strokeWidth="3.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M66 55 L58 52 L66 49"
-                fill="none"
-                stroke={palette.eye}
-                strokeWidth="3.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              <path d="M35 63 L42.5 60 L35 57" fill="none" stroke={palette.eye} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M65 63 L57.5 60 L65 57" fill="none" stroke={palette.eye} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          ) : isHappy ? (
+            <>
+              <path d="M35.5 61.5 Q40 56.5 44.5 61.5" fill="none" stroke={palette.eye} strokeWidth="3.0" strokeLinecap="round" />
+              <path d="M55.5 61.5 Q60 56.5 64.5 61.5" fill="none" stroke={palette.eye} strokeWidth="3.0" strokeLinecap="round" />
             </>
           ) : (
             <>
-              <ellipse cx="39" cy="53" rx="4.5" ry={6.0 * eyeScaleY} fill={palette.eye} />
-              <ellipse cx="61" cy="53" rx="4.5" ry={6.0 * eyeScaleY} fill={palette.eye} />
+              <ellipse cx="40.2" cy="60.5" rx="4.0" ry={5.3 * eyeScaleY} fill={palette.eye} />
+              <ellipse cx="59.8" cy="60.5" rx="4.0" ry={5.3 * eyeScaleY} fill={palette.eye} />
               {!blinking && (
                 <>
-                  <circle cx="37.4" cy="50.4" r="1.4" fill="#ffffff" opacity="0.92" />
-                  <circle cx="59.4" cy="50.4" r="1.4" fill="#ffffff" opacity="0.92" />
-                  <circle cx="40.5" cy="55.2" r="0.65" fill="#ffffff" opacity="0.55" />
-                  <circle cx="62.5" cy="55.2" r="0.65" fill="#ffffff" opacity="0.55" />
+                  <circle cx="38.8" cy="58.3" r="1.25" fill="#ffffff" opacity="0.94" />
+                  <circle cx="58.4" cy="58.3" r="1.25" fill="#ffffff" opacity="0.94" />
+                  <circle cx="41.4" cy="62.4" r="0.6" fill="#ffffff" opacity="0.55" />
+                  <circle cx="61.0" cy="62.4" r="0.6" fill="#ffffff" opacity="0.55" />
                 </>
               )}
             </>
