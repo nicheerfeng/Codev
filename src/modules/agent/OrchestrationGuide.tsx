@@ -7,7 +7,7 @@ export function OrchestrationGuide() {
     <SettingSection title={t("Notes & role presets")}>
       <SettingCard
         insetDividers={false}
-        className="reader-scrollbar max-h-64 space-y-3 overflow-y-auto p-3.5 text-xs leading-relaxed text-muted-foreground"
+        className="space-y-3 p-3.5 text-xs leading-relaxed text-muted-foreground"
       >
         <section className="space-y-1.5">
           <h4 className="font-medium text-foreground">

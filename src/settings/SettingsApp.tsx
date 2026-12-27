@@ -86,13 +86,19 @@ export function SettingsApp() {
   const scrollToPanel = useCallback((id: SettingsPanelId) => {
     setPanel(id);
     const container = mainRef.current;
+    if (!container) return;
+    if (id === "general") {
+      scrollLockUntilRef.current = Date.now() + 450;
+      container.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     const target = sectionRefs.current[id];
-    if (!container || !target) return;
+    if (!target) return;
 
     scrollLockUntilRef.current = Date.now() + 450;
     const containerTop = container.getBoundingClientRect().top;
     const targetTop = target.getBoundingClientRect().top;
-    const nextScrollTop = container.scrollTop + (targetTop - containerTop) - 8;
+    const nextScrollTop = container.scrollTop + (targetTop - containerTop) - 16;
     container.scrollTo({
       top: Math.max(0, nextScrollTop),
       behavior: "smooth",
@@ -129,7 +135,9 @@ export function SettingsApp() {
     if (event.button !== 0 || !isTauri()) return;
     if (
       event.target instanceof Element &&
-      event.target.closest('button, a, input, textarea, select, [role="tab"], [data-no-drag]')
+      event.target.closest(
+        'button, a, input, textarea, select, [role="tab"], [role="slider"], [role="switch"], [data-frost="setting"], [data-no-drag]',
+      )
     ) {
       return;
     }
@@ -180,20 +188,20 @@ export function SettingsApp() {
           }
         />
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          <header
-            data-tauri-drag-region
-            onPointerDown={handleWindowDrag}
-            className="flex h-9 shrink-0 cursor-grab items-center justify-end px-3 active:cursor-grabbing"
-          >
-            <div className="h-full flex-1" data-tauri-drag-region />
-            {USE_CUSTOM_WINDOW_CONTROLS && <WindowControls closeOnly />}
-          </header>
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          {USE_CUSTOM_WINDOW_CONTROLS && (
+            <div className="pointer-events-none absolute top-0 right-0 z-20 flex h-[52px] items-center pr-3">
+              <div className="pointer-events-auto flex h-full items-center">
+                <WindowControls closeOnly />
+              </div>
+            </div>
+          )}
 
           <main
             ref={mainRef}
             onScroll={handleMainScroll}
-            className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-12 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            onPointerDown={handleWindowDrag}
+            className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-12 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-7">
               <SettingSection

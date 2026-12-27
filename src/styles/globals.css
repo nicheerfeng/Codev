@@ -134,7 +134,7 @@
     margin: 0;
     overflow: hidden;
     }
-  html, body, #root {
+  html, body, #root, #settings-root {
     height: 100%;
     }
   html {

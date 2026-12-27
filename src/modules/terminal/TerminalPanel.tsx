@@ -540,7 +540,7 @@ export function TerminalPanel({
                         className={cn(
                           "group flex min-w-0 items-center rounded-sm px-1.5 py-1 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary/60",
                           isActive
-                            ? "bg-[#7894b0]/20 text-[#5f7f9d] dark:text-[#9ab8d0]"
+                            ? "bg-accent font-medium text-accent-foreground ring-1 ring-inset ring-border/70"
                             : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                         )}
                       >
@@ -575,9 +575,9 @@ export function TerminalPanel({
                               className={cn(
                                 "flex size-3.5 shrink-0 items-center justify-center transition-colors",
                                 active
-                                  ? "animate-pulse text-[#6f95b8] dark:text-[#9ab8d0]"
+                                  ? "animate-pulse text-[var(--status-working)]"
                                   : isActive
-                                    ? "text-[#5f7f9d] dark:text-[#9ab8d0]"
+                                    ? "text-accent-foreground"
                                     : "text-muted-foreground",
                               )}
                             >

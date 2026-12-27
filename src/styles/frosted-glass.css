@@ -168,23 +168,24 @@ html[data-theme-material="frosted-glass"] [data-glass-nav-item="idle"]:hover {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%);
 }
 
-/* Crisp blue accent on checked switches + solid white thumb (never transparent from .bg-background). */
+/* Monochrome high-contrast switches matching Codev's other themes (never transparent from .bg-background). */
 html[data-theme-material="frosted-glass"] [data-slot="switch"][data-state="checked"] {
-  background-color: #60a5fa !important;
-  box-shadow: 0 0 10px rgb(96 165 250 / 35%);
+  background-color: var(--glass-pill-bg) !important;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 26%);
 }
 
 html[data-theme-material="frosted-glass"] [data-slot="switch"][data-state="unchecked"] {
-  background-color: rgb(235 235 235 / 18%) !important;
+  background-color: rgb(235 235 235 / 16%) !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 14%);
 }
 
 html[data-theme-material="frosted-glass"] [data-slot="switch-thumb"][data-state="checked"] {
-  background-color: #ffffff !important;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  background-color: var(--glass-pill-fg) !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
 }
 
 html[data-theme-material="frosted-glass"] [data-slot="switch-thumb"][data-state="unchecked"] {
-  background-color: rgb(255 255 255 / 78%) !important;
+  background-color: rgb(235 235 235 / 72%) !important;
 }
 
 /* Segmented control active pill pops cleanly on glass. */

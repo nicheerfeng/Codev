@@ -58,7 +58,7 @@ export function AgentSettingsWindow({
 
   return (
     <TooltipProvider>
-      <div className="h-full w-full overflow-hidden">
+      <div className="flex h-screen w-screen flex-col overflow-hidden">
         <AgentSettings
           open
           mode="window"

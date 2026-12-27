@@ -73,10 +73,9 @@ html *::-webkit-scrollbar {
   background: var(--background) !important;
 }
 
-/* Prevent nested scrollable containers (code blocks, popovers, dialogs, reader panes)
+/* Prevent nested scrollable containers (popovers, dialogs, reader panes)
  * from hijacking outer inertia scrolling or chaining wheel bounce unexpectedly. */
 .reader-scrollbar,
-pre,
 [data-slot="popover-content"],
 [data-slot="dropdown-menu-content"],
 [data-slot="select-content"],
@@ -84,5 +83,10 @@ pre,
 [data-slot="sheet-content"],
 [data-slot="command"] {
   overscroll-behavior: contain;
+}
+
+/* Keep horizontal code blocks from chaining horizontal swipe without trapping vertical page scroll. */
+pre {
+  overscroll-behavior-x: contain;
 }
 
