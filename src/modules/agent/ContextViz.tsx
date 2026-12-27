@@ -99,7 +99,7 @@ export function ContextViz({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 p-3 text-xs">
         <div className="mb-2 flex items-center justify-between font-medium">
-          <span>上下文窗口使用情况</span>
+          <span>上下文</span>
           {percent !== null && <span>{estimated ? "≈" : ""}{percent.toFixed(1)}%</span>}
         </div>
         {session.state === "compacting" ? (
@@ -112,7 +112,7 @@ export function ContextViz({
           <p className="mb-2 text-[11px] text-muted-foreground">上次压缩已取消</p>
         ) : pendingUsage ? (
           <p className="mb-2 text-[11px] text-muted-foreground">
-            上下文已压缩，用量将在下一次模型响应后精确更新。
+            已压缩，下次响应后更新用量。
           </p>
         ) : compact?.outcome === "completed" && compact.estimatedTokensAfter != null ? (
           <p className="mb-2 text-[11px] text-muted-foreground">

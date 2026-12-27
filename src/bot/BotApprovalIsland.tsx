@@ -122,10 +122,7 @@ export default function BotApprovalIsland({
           <div className="reader-scrollbar min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
             {openItems.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-                <p className="text-[12.5px] font-medium">当前没有待拍板事项</p>
-                <p className="text-[11px] text-muted-foreground">
-                  常规进度静默收纳，需要你确认时会在这里弹出。
-                </p>
+                <p className="text-[12.5px] font-medium text-muted-foreground">暂无待确认事项</p>
                 <div className="mt-1 flex items-center gap-2">
                   <Button
                     type="button"

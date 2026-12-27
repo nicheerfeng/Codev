@@ -584,7 +584,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
               )}
               {stats?.scan_incomplete && (
                 <div className="px-3 py-1.5 text-[10px] text-muted-foreground">
-                  当前搜索范围过大&gt;20W文件，目前搜索结果无法搜全，如需请使用everything之类的软件来定位搜索
+                  目录超过 20 万文件，结果未完整覆盖
                 </div>
               )}
             </div>

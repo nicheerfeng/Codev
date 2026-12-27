@@ -73,7 +73,7 @@ export function FanOutRunCard({
   return (
     <div className="space-y-1.5">
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl bg-muted px-3 py-2 text-[12px] leading-relaxed text-foreground">
+        <div className="max-w-[85%] rounded-lg bg-muted px-3 py-2 text-[12px] leading-relaxed text-foreground">
           <div className="mb-0.5 text-[10px] text-muted-foreground">
             你 → {recipientNames}
           </div>
@@ -167,9 +167,7 @@ export function FanOutRunCard({
                     </AgentMarkdown>
                   </div>
                 ) : isReplied ? (
-                  <span className="text-muted-foreground">
-                    已完成执行（可点右上角查看原线程完整过程）。
-                  </span>
+                  <span className="text-muted-foreground">已完成</span>
                 ) : (
                   <span className="text-muted-foreground">
                     已通过邮箱投递，正在等待 {target.displayName ?? "Bot"} 处理…

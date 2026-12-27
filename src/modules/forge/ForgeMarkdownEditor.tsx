@@ -458,7 +458,6 @@ export function ForgeMarkdownEditor({
           />
           <span>{uploading ? "上传图片中…" : "插入图片"}</span>
         </button>
-        <span className="truncate">支持粘贴 / 拖入图片 · 右下角可拖拽调高</span>
       </div>
     </div>
   );

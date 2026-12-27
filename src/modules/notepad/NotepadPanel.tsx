@@ -451,7 +451,7 @@ export function NotepadPanel({
                   singleLine
                   maxHeight={88}
                   value={draft}
-                  placeholder="速记到 tmp（Enter 提交，支持粘贴多行 - [ ] 清单）"
+                  placeholder="速记到 tmp…"
                   onChange={setDraft}
                   onConfirm={() => submitInbox()}
                   onMultiPaste={(entries) => {
@@ -486,7 +486,7 @@ export function NotepadPanel({
             <div className="flex shrink-0 items-center justify-between gap-1.5">
               <span className="text-[10px] text-muted-foreground">
                 {markdownDirty
-                  ? "有未同步修改（切回阅读视图自动保存）"
+                  ? "未保存（切回视图自动同步）"
                   : error
                     ? "未同步"
                     : saving

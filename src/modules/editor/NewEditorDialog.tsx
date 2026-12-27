@@ -82,15 +82,14 @@ export function NewEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="gap-3 p-4 sm:max-w-[360px]">
         <DialogHeader>
-          <DialogTitle className="flex gap-1.75">
-            <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.75} />
+          <DialogTitle className="flex items-center gap-1.75 text-sm">
+            <HugeiconsIcon icon={File02Icon} size={15} strokeWidth={1.75} />
             New file
           </DialogTitle>
-          <DialogDescription>
-            Filename (relative to workspace root). The extension determines the
-            language mode.
+          <DialogDescription className="sr-only">
+            Filename relative to workspace root
           </DialogDescription>
         </DialogHeader>
         <Input

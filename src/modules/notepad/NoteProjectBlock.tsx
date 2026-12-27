@@ -233,7 +233,7 @@ function NoteRow({
           <NoteInput
             value={item.text}
             inputRef={input}
-            placeholder="Enter 保存退出 · Ctrl+Enter 保存并新建下一条"
+            placeholder="输入待办…"
             onChange={(text) => setItemText(item.id, text)}
             onConfirm={() => onFinishEdit(null)}
             onConfirmAndNext={() => {

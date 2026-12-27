@@ -164,7 +164,7 @@ export function NoteTrashView() {
 
       {!hasTrash ? (
         <div className="flex flex-1 items-center justify-center py-8 text-[11px] text-muted-foreground/70">
-          回收站为空（软删除的分组和待办会保留在这里）
+          回收站为空
         </div>
       ) : (
         <div className="reader-scrollbar min-h-0 flex-1 space-y-2 overflow-auto pr-0.5">

@@ -16,7 +16,6 @@ import {
   type ForgeRepoOption,
   type ForgeTarget,
   isHostConnected,
-  normalizeVcsPath,
   useHostConnected,
 } from "@/shared/host-rpc";
 import { copyToClipboard } from "@/shared/ui-primitives";
@@ -747,7 +746,7 @@ export function ForgeInboxPanel({
             <Input
               value={imageRepoInput}
               onChange={(e) => setImageRepoInput(e.target.value)}
-              placeholder="兜底图床仓库 owner/repo（当无权写入当前仓库时自动启用）…"
+              placeholder="兜底图床 owner/repo"
               className="h-7 flex-1 text-[11px]"
             />
             <Button
@@ -782,7 +781,7 @@ export function ForgeInboxPanel({
                 void handleCreateIssue();
               }
             }}
-            placeholder="Issue 详情正文（支持 Markdown、粘贴/拖入/上传图片，Ctrl+Enter 提交）…"
+            placeholder="输入正文（支持 Markdown 与贴图）"
           />
           <div className="flex justify-end gap-1.5">
             <Button
@@ -823,8 +822,7 @@ export function ForgeInboxPanel({
 
       {!forgeTarget ? (
         <div className="p-4 text-[11px] text-muted-foreground">
-          请先打开工作区，或在左上角下拉框选择 / 输入个人 GitHub 仓库（如
-          owner/repo）。
+          请在左上角选择或输入 GitHub 仓库。
         </div>
       ) : !matchedInbox?.repo ? (
         syncing ? (
@@ -860,8 +858,8 @@ export function ForgeInboxPanel({
             <div className="text-foreground">尚未选中可用的 GitHub 仓库</div>
             <div className="text-[11px]">
               {targetRoot
-                ? `当前工作区（${normalizeVcsPath(targetRoot)}）暂未配置 GitHub 远程，或请点击左上角切换个人 GitHub 仓库。`
-                : "请点击左上角下拉框选择个人 GitHub 仓库。"}
+                ? "当前工作区未配置 GitHub 远程，可在左上角切换仓库。"
+                : "请在左上角选择 GitHub 仓库。"}
             </div>
           </div>
         )

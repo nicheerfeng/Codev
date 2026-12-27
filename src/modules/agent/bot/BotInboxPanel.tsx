@@ -103,12 +103,7 @@ export function BotInboxPanel() {
   return (
     <div className="reader-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-[13px] font-medium">Freedom 信息箱</h3>
-          <p className="text-[11px] text-muted-foreground">
-            集中处理审批与决策卡，常规汇总静默收纳。
-          </p>
-        </div>
+        <h3 className="text-[13px] font-medium">Freedom 信息箱</h3>
         <Button
           size="xs"
           variant="outline"

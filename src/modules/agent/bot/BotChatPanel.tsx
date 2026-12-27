@@ -457,7 +457,7 @@ export function BotChatPanel({
 
       {!activeBot ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-xs leading-relaxed text-muted-foreground">
-          请在 Agent 侧栏右键聊天线程选择「设为总管家」，或右键项目线程选择「绑定为项目 Bot」。
+          在 Agent 侧栏右键线程绑定总管家或项目 Bot。
         </div>
       ) : activeView ? (
         <AgentTranscript
@@ -467,7 +467,7 @@ export function BotChatPanel({
           onOpenFile={onOpenFile}
           searchOpen={false}
           onCloseSearch={() => {}}
-          emptyHint={`直接向 ${activeBot.displayName} 发消息即可对话；输入 @ 可派发给其他 Bot。`}
+          emptyHint={`向 ${activeBot.displayName} 发消息，@ 派发其他 Bot`}
           footer={
             threadFanouts.length > 0 ? (
               <div className="mt-4 space-y-3 border-t border-border/50 pt-3">

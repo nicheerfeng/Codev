@@ -480,9 +480,6 @@ export function BotSettingsPanel() {
         <SettingRow
           htmlFor="bot-auto-handoff-switch"
           title={t("Auto-handoff to a new chat at threshold")}
-          info={t(
-            "Automatically summarize and continue in a new chat at threshold",
-          )}
           control={
             <Switch
               id="bot-auto-handoff-switch"

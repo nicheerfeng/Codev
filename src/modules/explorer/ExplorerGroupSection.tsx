@@ -13,7 +13,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
+import {
+  COMPACT_CONTENT,
+  COMPACT_ITEM,
+  SettingInfoHint,
+} from "@/shared/ui-primitives";
 import {
   assignRootToGroup,
   createWorkspaceGroup,
@@ -235,14 +239,17 @@ export function ExplorerGroupEditDialog({
         if (!open) onChangeGroupEdit(null);
       }}
     >
-      <DialogContent showCloseButton={false}>
-        <DialogTitle>
-          {organization.groups.some((group) => group.id === groupEdit?.id)
-            ? "重命名项目分类"
-            : "新建项目分类"}
-        </DialogTitle>
-        <DialogDescription>
-          将工作区根目录按项目或业务分类整理，支持跨分类拖拽与排序。
+      <DialogContent className="gap-3 p-4 sm:max-w-[340px]" showCloseButton={false}>
+        <div className="flex items-center gap-1.5">
+          <DialogTitle className="text-sm">
+            {organization.groups.some((group) => group.id === groupEdit?.id)
+              ? "重命名项目分类"
+              : "新建项目分类"}
+          </DialogTitle>
+          <SettingInfoHint content="支持跨分类拖拽与排序" />
+        </div>
+        <DialogDescription className="sr-only">
+          新建或重命名工作区项目分类
         </DialogDescription>
         <form
           onSubmit={(event) => {
@@ -278,7 +285,8 @@ export function ExplorerGroupEditDialog({
           <Input
             autoFocus
             aria-label="分类名称"
-            placeholder="输入项目分类名称"
+            placeholder="分类名称"
+            className="h-8 text-xs!"
             value={groupEdit?.name ?? ""}
             onChange={(event) =>
               onChangeGroupEdit(
@@ -286,15 +294,16 @@ export function ExplorerGroupEditDialog({
               )
             }
           />
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-3 flex justify-end gap-1.5">
             <Button
               type="button"
               variant="ghost"
+              size="sm"
               onClick={() => onChangeGroupEdit(null)}
             >
               取消
             </Button>
-            <Button type="submit" disabled={!groupEdit?.name.trim()}>
+            <Button type="submit" size="sm" disabled={!groupEdit?.name.trim()}>
               保存
             </Button>
           </div>

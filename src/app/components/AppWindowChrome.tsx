@@ -43,7 +43,7 @@ export function AppWelcomeOverlay({
       data-web-overlay="true"
       className="fixed inset-0 z-[100] flex items-center justify-center bg-background"
     >
-      <div className="w-[min(640px,90vw)] rounded-2xl border bg-card p-10 text-center shadow-2xl">
+      <div className="w-[min(640px,90vw)] rounded-xl border bg-card p-10 text-center shadow-2xl">
         <h1 className="mb-5 text-3xl font-semibold tracking-tight">
           欢迎使用 Codev
         </h1>

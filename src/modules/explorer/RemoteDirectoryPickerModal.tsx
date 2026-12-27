@@ -77,8 +77,8 @@ export function RemoteDirectoryPickerModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[82dvh] flex-col sm:max-w-lg">
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>
-          浏览宿主机目录并选择要添加的工作区文件夹。
+        <DialogDescription className="sr-only">
+          浏览宿主机目录并选择工作区文件夹
         </DialogDescription>
 
         {roots.length > 0 && (

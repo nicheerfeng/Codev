@@ -1184,7 +1184,7 @@ export function AgentComposer({
                     />
                     <Input
                       autoFocus
-                      aria-label="搜索当前代理模型"
+                      aria-label="搜索模型"
                       value={filter}
                       onChange={(e) => setFilter(e.target.value)}
                       className="h-7 w-full rounded-lg pl-7 pr-2 text-xs!"
@@ -1210,7 +1210,7 @@ export function AgentComposer({
                 </div>
                 {nativePi && !session.models.length && (
                   <p className="p-1.5 text-xs text-muted-foreground">
-                    没有可用模型，请检查 Pi 的共享模型和登录配置。
+                    无可用模型，请检查模型配置。
                   </p>
                 )}
                 <div className="reader-scrollbar max-h-64 overflow-y-auto">

@@ -150,8 +150,8 @@ export function BotFallbackComposer({
           }}
           placeholder={
             activeBot
-              ? `给 ${activeBot.displayName} 发消息，或输入 @ 选择多个 Bot 并发派发…`
-              : "输入 @ 选择已绑定的 Bot…"
+              ? `给 ${activeBot.displayName} 发消息，@ 派发其他 Bot…`
+              : "输入 @ 选择 Bot…"
           }
           className="min-h-[clamp(44px,7.5dvh,72px)] flex-1 resize-none text-xs!"
           onKeyDown={(e) => {

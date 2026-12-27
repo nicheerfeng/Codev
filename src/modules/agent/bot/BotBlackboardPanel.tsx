@@ -60,8 +60,8 @@ export function BotBlackboardPanel({
             <h3 className="text-[13px] font-medium">共享信息白板</h3>
             <p className="text-[11px] text-muted-foreground">
               {isChiefView
-                ? "当前视角：总管家 / 人类（可清理与治理）"
-                : `${activeBot?.displayName}（仅可追加与标记本人误写）`}
+                ? "视角：总管家 / 人类"
+                : activeBot?.displayName}
             </p>
           </div>
           <div className="flex items-center gap-1">

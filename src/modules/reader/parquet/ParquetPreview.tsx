@@ -752,9 +752,7 @@ export const ParquetPreview = memo(
                 {detailData ? (detailData.rowIndex + 1).toLocaleString() : ""}{" "}
                 行
               </DialogTitle>
-              <DialogDescription>
-                完整字段值（仅在查看详情时按行回读，不常驻列表内存）
-              </DialogDescription>
+              <DialogDescription className="sr-only">完整字段值</DialogDescription>
             </DialogHeader>
             {detailLoading ? (
               <div className="py-8 text-center text-xs text-muted-foreground">

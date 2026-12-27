@@ -1101,8 +1101,8 @@ export function AgentTranscript({
       >
         <DialogContent className="max-w-3xl">
           <DialogTitle className="break-all text-xs">{file?.path}</DialogTitle>
-          <DialogDescription>
-            绑定工作区内的只读文件预览，最多显示 2000 行。
+          <DialogDescription className="text-[11px]">
+            只读预览（最多 2000 行）
           </DialogDescription>
           <pre className="reader-scrollbar max-h-[65vh] overflow-auto whitespace-pre-wrap text-xs">
             {file?.content}

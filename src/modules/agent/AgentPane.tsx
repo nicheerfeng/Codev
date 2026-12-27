@@ -244,9 +244,6 @@ export function AgentPane({
     syncWorkspaceTitles(state.workspaces);
   }, [state.workspaces, syncWorkspaceTitles]);
   const [creating, setCreating] = useState(false);
-  const [welcomeDismissed, setWelcomeDismissed] = useState(
-    () => readNullableString(STORAGE_KEYS.agentWelcomeDismissed) === "1",
-  );
   const [renamingSlot, setRenamingSlot] = useState<string | null>(null);
   const [slotTitle, setSlotTitle] = useState("");
   const [width, setWidth] = useState(800);
@@ -632,23 +629,6 @@ export function AgentPane({
         </Button>
       </header>
       {!mobile && <UsageDialog open={usage} onClose={() => setUsage(false)} />}
-      {!mobile && !welcomeDismissed && (
-        <div className="agent-welcome-tip" role="note">
-          <span>
-            提示：在项目上选择代理即可新建会话。输入框支持拖放图片/文件与{" "}
-            <code>Ctrl+F</code> 搜索。
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setWelcomeDismissed(true);
-              writeString(STORAGE_KEYS.agentWelcomeDismissed, "1");
-            }}
-          >
-            知道了
-          </button>
-        </div>
-      )}
       <div
         className={`agent-body ${dockSide === "left" ? "is-dock-left" : ""}`}
       >
@@ -658,7 +638,6 @@ export function AgentPane({
           state.slots.length === 1 ? (
             <div className="agent-empty">
               <h2>从一个任务开始</h2>
-              <p>选择工作目录和代理，在统一工作区中创建或恢复会话。</p>
               {!mobile && (
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button
@@ -1051,7 +1030,7 @@ export function AgentPane({
           <DialogContent
             draggable
             showCloseButton={false}
-            className="h-[min(640px,84dvh)] w-[min(820px,calc(100vw-2rem))] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-none"
+            className="h-[min(640px,84dvh)] w-[min(820px,calc(100vw-2rem))] gap-0 overflow-hidden rounded-xl p-0 sm:max-w-none"
           >
             <DialogTitle className="sr-only">Bot 管家</DialogTitle>
             <DialogDescription className="sr-only">

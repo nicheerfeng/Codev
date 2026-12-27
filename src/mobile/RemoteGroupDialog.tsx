@@ -35,19 +35,17 @@ export function RemoteGroupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="gap-3 p-4 sm:max-w-[340px]" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="text-sm">
             {mode === "create" ? "新建项目分类" : "重命名分类"}
           </DialogTitle>
-          <DialogDescription>
-            {mode === "create"
-              ? "创建一个项目分类，方便同步管理多个工作区文件夹。"
-              : "修改当前项目分类的显示名称。"}
+          <DialogDescription className="sr-only">
+            {mode === "create" ? "新建项目分类" : "重命名项目分类"}
           </DialogDescription>
         </DialogHeader>
         <form
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (!trimmed) return;
@@ -59,18 +57,20 @@ export function RemoteGroupDialog({
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="例如：核心项目"
+            placeholder="分类名称"
+            className="h-8 text-xs!"
             maxLength={40}
           />
-          <DialogFooter>
+          <DialogFooter className="gap-1.5">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
+              size="sm"
               onClick={() => onOpenChange(false)}
             >
               取消
             </Button>
-            <Button type="submit" disabled={!trimmed}>
+            <Button type="submit" size="sm" disabled={!trimmed}>
               {mode === "create" ? "创建" : "保存"}
             </Button>
           </DialogFooter>

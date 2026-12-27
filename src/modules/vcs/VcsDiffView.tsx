@@ -286,9 +286,7 @@ export function VcsDiffView({
           </div>
           <div className="col-span-2 flex min-h-0 flex-col bg-card">
             <div className="flex items-center justify-between border-b border-border/50 px-2.5 py-1 text-[10px]">
-              <span className="font-medium text-amber-300">
-                合并结果工作区（可直接手改后点右上角保存标记解决）
-              </span>
+              <span className="font-medium text-amber-300">合并结果</span>
               <span className="text-muted-foreground">共同祖先 Base：{conflictData.base.split("\n").length} 行</span>
             </div>
             <CodeMirror

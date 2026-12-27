@@ -44,12 +44,12 @@ export function AgentSidebarDialogs({
           if (!open) onCloseRemove();
         }}
       >
-        <DialogContent className="sm:max-w-sm" showCloseButton={false}>
-          <DialogTitle>移除项目“{removeTarget?.title}”？</DialogTitle>
-          <DialogDescription>
-            仅从 Agent 侧边栏移除该项目，不会删除本地目录或任何会话文件。
+        <DialogContent className="gap-3 p-4 sm:max-w-[340px]" showCloseButton={false}>
+          <DialogTitle className="text-sm">移除项目“{removeTarget?.title}”？</DialogTitle>
+          <DialogDescription className="text-xs">
+            仅从侧边栏移除，不删除本地目录或会话。
           </DialogDescription>
-          <div className="mt-2 flex justify-end gap-2">
+          <div className="mt-1 flex justify-end gap-1.5">
             <Button
               type="button"
               variant="ghost"
@@ -70,13 +70,15 @@ export function AgentSidebarDialogs({
           if (!open) onChangeGroupEdit(null);
         }}
       >
-        <DialogContent showCloseButton={false}>
-          <DialogTitle>
+        <DialogContent className="gap-3 p-4 sm:max-w-[340px]" showCloseButton={false}>
+          <DialogTitle className="text-sm">
             {organization.groups.some((group) => group.id === groupEdit?.id)
-              ? "重命名组"
-              : "新建组"}
+              ? "重命名分组"
+              : "新建分组"}
           </DialogTitle>
-          <DialogDescription>将项目整理到组中。</DialogDescription>
+          <DialogDescription className="sr-only">
+            新建或重命名项目分组
+          </DialogDescription>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -88,7 +90,9 @@ export function AgentSidebarDialogs({
           >
             <Input
               autoFocus
-              aria-label="组名称"
+              aria-label="分组名称"
+              placeholder="分组名称"
+              className="h-8 text-xs!"
               value={groupEdit?.name ?? ""}
               onChange={(event) =>
                 onChangeGroupEdit((current) =>
@@ -96,15 +100,16 @@ export function AgentSidebarDialogs({
                 )
               }
             />
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="mt-3 flex justify-end gap-1.5">
               <Button
                 type="button"
                 variant="ghost"
+                size="sm"
                 onClick={() => onChangeGroupEdit(null)}
               >
                 取消
               </Button>
-              <Button type="submit" disabled={!groupEdit?.name.trim()}>
+              <Button type="submit" size="sm" disabled={!groupEdit?.name.trim()}>
                 保存
               </Button>
             </div>
