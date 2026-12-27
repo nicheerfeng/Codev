@@ -19,6 +19,7 @@ export interface FloatOrbProps {
   activePack?: BotAppearancePack;
   onOrbHoverChange?: (hovered: boolean) => void;
   onOpen: () => void;
+  onOpenIsland?: () => void;
 }
 
 export function FloatOrb(props: FloatOrbProps) {

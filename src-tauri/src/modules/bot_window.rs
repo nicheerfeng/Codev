@@ -591,6 +591,9 @@ pub async fn open_bot_float_window(
     window.on_menu_event(move |_win, event| {
         let id = event.id().as_ref();
         match id {
+            "bot-orb:island" => {
+                let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "island");
+            }
             "bot-orb:expand" => {
                 let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "expand");
             }
@@ -841,11 +844,22 @@ pub async fn popup_bot_orb_menu(
     always_on_top: Option<bool>,
 ) -> Result<(), String> {
     let is_top = always_on_top.unwrap_or_else(|| current_always_on_top(&app));
+    let pending_count = app
+        .try_state::<BotFloatState>()
+        .and_then(|s| s.inner.lock().ok().map(|v| v.orb_status.needs_you_count))
+        .unwrap_or(0);
     let mut builder = MenuBuilder::new(&app);
     builder = if expanded {
         builder.text("bot-orb:collapse", "收起为悬浮入口")
     } else {
-        builder.text("bot-orb:expand", "打开 Bot 工作台")
+        let island_label = if pending_count > 0 {
+            format!("快速审批岛（{pending_count} 项待拍板）")
+        } else {
+            "打开快速审批岛".to_string()
+        };
+        builder
+            .text("bot-orb:island", island_label)
+            .text("bot-orb:expand", "打开 Bot 工作台")
     };
     let menu = builder
         .text("bot-orb:focus_main", "显示 Codev 主窗口")
@@ -864,12 +878,14 @@ pub async fn popup_bot_orb_menu(
     Ok(())
 }
 
-/// 单窗变形：收起态紧凑透明悬浮 ↔ 展开态 760×620 Bot 工作台，锚定右下角防跳动。
+/// 单窗变形：收起态紧凑透明悬浮 ↔ 轻审批岛（如 360×440）或展开态 760×620 Bot 工作台，锚定右下角防跳动。
 #[tauri::command]
 pub async fn set_bot_float_expanded(
     app: tauri::AppHandle,
     expanded: bool,
     orb_px: Option<f64>,
+    width: Option<f64>,
+    height: Option<f64>,
 ) -> Result<(), String> {
     if expanded {
         hide_overlay_internal(&app);
@@ -882,7 +898,15 @@ pub async fn set_bot_float_expanded(
         return Ok(());
     };
     let (target_w_logical, target_h_logical) = if expanded {
-        (EXPANDED_LOGICAL_W, EXPANDED_LOGICAL_H)
+        let w = width
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(280.0, 1200.0))
+            .unwrap_or(EXPANDED_LOGICAL_W);
+        let h = height
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(260.0, 960.0))
+            .unwrap_or(EXPANDED_LOGICAL_H);
+        (w, h)
     } else {
         let box_size = current_orb_box(&app);
         (box_size, box_size)

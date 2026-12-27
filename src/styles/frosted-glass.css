@@ -1,73 +1,141 @@
-/* Frost: one native backdrop, lightweight shared surfaces, local blur for overlays. */
+/* Frost: one native backdrop, lightweight shared surfaces, dynamic readability floor for overlays. */
 html[data-theme-material="frosted-glass"] {
-  --frost-tint: rgb(242 245 249 / 40%);
-  --frost-surface: rgb(255 255 255 / 12%);
-  --frost-raised: rgb(250 253 255 / 68%);
-  --frost-edge: rgb(255 255 255 / 58%);
-  --frost-shadow: 0 8px 32px rgb(24 45 68 / 12%);
+  --glass-alpha: 0.92;
+  --glass-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.028'/%3E%3C/svg%3E");
+  /* Light mode stays high-opacity to prevent bright wallpapers from washing out text. */
+  --frost-tint: rgb(242 245 249 / 72%);
+  --frost-surface: rgb(255 255 255 / 22%);
+  --frost-raised: rgb(250 253 255 / 84%);
+  --frost-sheet: rgb(250 253 255 / 90%);
+  --frost-edge: rgb(255 255 255 / 62%);
+  --frost-highlight: rgb(255 255 255 / 72%);
+  --frost-shadow: 0 8px 28px rgb(24 45 68 / 10%);
   --background: transparent !important;
   --card: var(--frost-surface) !important;
   --sidebar: var(--frost-surface) !important;
   --popover: var(--frost-raised) !important;
   --terminal-background: transparent !important;
-  --border: rgb(75 105 135 / 18%) !important;
+  --border: rgb(75 105 135 / 16%) !important;
   background: transparent !important;
 }
+
 html.dark[data-theme-material="frosted-glass"] {
-  --frost-tint: rgb(28 31 36 / 55%);
+  --glass-alpha: 0.85;
+  /* GLASS_FLOOR = 0.60: guarantee combined (window + overlay) opacity >= 60% at any slider value. */
+  --glass-floor-comp: calc(1 - 0.4 / max(0.01, 1 - var(--glass-alpha, 0.85)));
+  --glass-menu-alpha: max(0.28, var(--glass-floor-comp));
+  --glass-sheet-alpha: max(0.42, var(--glass-floor-comp));
+  --frost-tint: rgb(28 31 36 / calc(max(0.22, var(--glass-alpha, 0.85) * 0.62) * 100%));
   --frost-surface: transparent;
-  --frost-raised: rgb(28 35 46 / 86%);
-  --frost-edge: rgb(220 237 255 / 18%);
-  --frost-shadow: 0 8px 32px rgb(0 0 0 / 22%);
+  --frost-card-lift: rgb(235 235 235 / 6%);
+  --frost-raised: rgb(26 32 42 / calc(var(--glass-menu-alpha) * 100%));
+  --frost-sheet: rgb(24 30 40 / calc(var(--glass-sheet-alpha) * 100%));
+  --frost-edge: rgb(255 255 255 / 13%);
+  --frost-highlight: rgb(255 255 255 / 12%);
+  --frost-shadow: 0 8px 28px rgb(0 0 0 / 16%);
   --background: transparent !important;
   --card: transparent !important;
   --sidebar: transparent !important;
   --popover: var(--frost-raised) !important;
-  --border: rgb(215 233 255 / 14%) !important;
+  --border: rgb(255 255 255 / 11%) !important;
 }
+
+/* 100% dark opacity switches cleanly back to an opaque dark surface & sidebar. */
+html.dark[data-theme-material="frosted-glass"][data-glass-solid="true"] {
+  --frost-tint: #141920;
+  --frost-surface: #181e26;
+  --frost-raised: #1c2430;
+  --frost-sheet: #1a212c;
+  --background: #141920 !important;
+  --card: #181e26 !important;
+  --sidebar: #181e26 !important;
+  --terminal-background: #141920 !important;
+}
+
 html[data-theme-material="frosted-glass"] body {
   background: transparent !important;
 }
+
 html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
-  background: linear-gradient(165deg, rgb(255 255 255 / 5%), transparent 48%, rgb(0 0 0 / 3%)), var(--frost-tint) !important;
-  box-shadow: inset 0 1px 0 var(--frost-edge), inset 0 -1px 0 rgb(0 0 0 / 12%);
+  background:
+    linear-gradient(165deg, rgb(255 255 255 / 4%), transparent 48%, rgb(0 0 0 / 2%)),
+    var(--frost-tint) !important;
+  box-shadow: inset 0 1px 0 var(--frost-highlight), inset 0 -1px 0 rgb(0 0 0 / 10%);
   /* DWM owns the outer curve; a second 12px clip exposes an acrylic crescent. */
   border-radius: 0 !important;
 }
+
 html[data-theme-material="frosted-glass"] [data-frost="setting"] {
   background: var(--frost-surface);
-  box-shadow: inset 0 1px 0 var(--frost-edge), 0 2px 6px rgb(0 0 0 / 3%);
+  box-shadow: inset 0 0 0 0.5px var(--frost-edge), inset 0 1px 0 var(--frost-highlight);
 }
+
 /* A visible fallback when native translucency is unavailable. */
-html[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([data-bot-float="true"]) body {
+html[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([data-glass-solid="true"]):not([data-bot-float="true"]) body {
   background: radial-gradient(ellipse at 5% 10%, #bbd8e7, transparent 65%),
     radial-gradient(ellipse at 95% 90%, #dbceeb, transparent 65%), #e3ebee !important;
 }
-html.dark[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([data-bot-float="true"]) body {
+
+html.dark[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([data-glass-solid="true"]):not([data-bot-float="true"]) body {
   background: radial-gradient(ellipse at 5% 10%, #294653, transparent 65%),
     radial-gradient(ellipse at 95% 90%, #3c354c, transparent 65%), #18202a !important;
 }
+
 html[data-theme-material="frosted-glass"] :is(.cm-editor, .cm-scroller, .cm-gutters, .xterm, .xterm-viewport, .xterm-screen) {
   background: transparent !important;
 }
+
 html[data-theme-material="frosted-glass"] .bg-card {
   background-color: var(--frost-surface) !important;
 }
+
 html[data-theme-material="frosted-glass"] .bg-background {
   background-color: transparent !important;
 }
-html[data-theme-material="frosted-glass"] :is(.bg-muted, .bg-secondary) {
+
+html.dark[data-theme-material="frosted-glass"]:not([data-glass-solid="true"]) :is(.bg-muted, .bg-secondary) {
+  background-color: var(--frost-card-lift) !important;
+}
+
+html:not(.dark)[data-theme-material="frosted-glass"] :is(.bg-muted, .bg-secondary) {
   background-color: color-mix(in srgb, var(--frost-raised) 32%, transparent) !important;
 }
-html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="select-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"], [data-slot="command"]) {
-  background: var(--frost-raised) !important;
+
+/* Overlays: 0.5px inset ring (no blurred outer halo), 1px top specular highlight, subtle noise dither, readability floor. */
+html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="select-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"], [data-slot="command"]) {
+  background-color: var(--frost-raised) !important;
+  background-image: var(--glass-noise);
+  background-repeat: repeat;
   backdrop-filter: blur(24px) saturate(125%);
-  border: 1px solid var(--frost-edge);
-  box-shadow: var(--frost-shadow), inset 0 1px 0 var(--frost-edge);
+  border: none !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--frost-edge),
+    inset 0 1px 0 var(--frost-highlight),
+    var(--frost-shadow);
 }
+
+html[data-theme-material="frosted-glass"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"]) {
+  background-color: var(--frost-sheet) !important;
+  background-image: var(--glass-noise);
+  background-repeat: repeat;
+  backdrop-filter: blur(28px) saturate(125%);
+  border: none !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--frost-edge),
+    inset 0 1px 0 var(--frost-highlight),
+    var(--frost-shadow);
+}
+
 html[data-theme-material="frosted-glass"] [data-slot="tooltip-content"] {
   color: var(--popover-foreground) !important;
 }
+
+/* Alpha-only scroll fade so glass containers never show a solid-color seam over live wallpapers. */
+.glass-fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 86%, transparent 100%);
+}
+
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   html[data-theme-material="frosted-glass"]:not([data-bot-float="true"]) body { background: #eef2f6 !important; }
   html.dark[data-theme-material="frosted-glass"]:not([data-bot-float="true"]) body { background: #1b222b !important; }

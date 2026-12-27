@@ -14,6 +14,7 @@ import {
   isBuiltinAppearance,
 } from "./appearance";
 import { LivingSpriteRenderer } from "./LivingSpriteRenderer";
+import { PlushBuddyRenderer } from "./PlushBuddyRenderer";
 import { QuantumDotsRenderer } from "./QuantumDotsRenderer";
 import { SpritePetRenderer } from "./SpritePetRenderer";
 import type { BotOrbMood, LivingSpritePaletteId } from "./types";
@@ -84,6 +85,7 @@ export interface BotOrbViewProps {
   activePack?: BotAppearancePack;
   appearancePacks?: BotAppearancePack[];
   onOpen: () => void;
+  onOpenIsland?: () => void;
   onOrbHoverChange?: (hovered: boolean) => void;
   title?: string;
 }
@@ -107,6 +109,7 @@ export function BotOrbView({
   activePack: activePackProp,
   appearancePacks = [],
   onOpen,
+  onOpenIsland,
   onOrbHoverChange,
   title,
 }: BotOrbViewProps) {
@@ -130,15 +133,17 @@ export function BotOrbView({
           ? undefined
           : appearancePacks.find((p) => p.id === appearanceId));
   const isLivingSprite = !activePack && appearanceId === "builtin:living-sprite";
+  const isPlushBuddy = !activePack && appearanceId === "builtin:plush-buddy";
   const isQuantumDots = !activePack && appearanceId === "builtin:quantum-dots";
   const isWidgetSkin = activePack?.kind === "widget" && Boolean(activePack.htmlContent);
   const isSpritePet = activePack?.kind === "sprite";
   const isImageAvatar = activePack?.kind === "image";
-  const isFrameless = isSpritePet || isLivingSprite || isQuantumDots || isWidgetSkin;
+  const isFrameless =
+    isSpritePet || isLivingSprite || isPlushBuddy || isQuantumDots || isWidgetSkin;
   const renderSize =
     isSpritePet || appearanceId === "builtin:daoge"
       ? petSize
-      : isLivingSprite || isWidgetSkin
+      : isLivingSprite || isPlushBuddy || isWidgetSkin
         ? Math.max(40, orbSize + 10)
         : isQuantumDots
           ? Math.max(32, orbSize + 2)
@@ -317,7 +322,7 @@ export function BotOrbView({
         </svg>
       )}
 
-      {!activePack && !isLivingSprite && !isQuantumDots && (
+      {!activePack && !isLivingSprite && !isPlushBuddy && !isQuantumDots && (
         <>
           <span className="bot-orb-sheen" aria-hidden="true" />
           <StellarCoreGlyph glyphSize={glyphSize} />
@@ -326,6 +331,17 @@ export function BotOrbView({
 
       {isLivingSprite && (
         <LivingSpriteRenderer
+          mood={mood}
+          hovered={hovered}
+          pressed={pressed}
+          size={renderSize}
+          parallax={parallax}
+          paletteId={spritePalette}
+        />
+      )}
+
+      {isPlushBuddy && (
+        <PlushBuddyRenderer
           mood={mood}
           hovered={hovered}
           pressed={pressed}
@@ -381,7 +397,21 @@ export function BotOrbView({
       )}
 
       {needsYouCount > 0 && (
-        <span className="bot-orb-badge" aria-hidden="true">
+        <span
+          className="bot-orb-badge"
+          role={onOpenIsland ? "button" : undefined}
+          title={onOpenIsland ? `点击快速处理 ${needsYouCount} 项待拍板` : undefined}
+          onPointerDown={(event) => {
+            if (!onOpenIsland) return;
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            if (!onOpenIsland) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onOpenIsland();
+          }}
+        >
           {needsYouCount > 99 ? "99+" : needsYouCount}
         </span>
       )}
