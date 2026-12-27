@@ -1100,7 +1100,9 @@ export function AgentTranscript({
         }}
       >
         <DialogContent className="max-w-3xl">
-          <DialogTitle className="break-all text-xs">{file?.path}</DialogTitle>
+          <DialogTitle data-dialog-drag-handle="" className="break-all text-xs">
+            {file?.path}
+          </DialogTitle>
           <DialogDescription className="text-[11px]">
             只读预览（最多 2000 行）
           </DialogDescription>

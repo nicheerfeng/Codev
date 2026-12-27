@@ -326,7 +326,9 @@ export function UsageDialog({
       <header
         className="agent-usage-header"
         onPointerDown={handleHeaderDrag}
-        {...(isWindow ? { "data-tauri-drag-region": "" } : {})}
+        {...(isWindow
+          ? { "data-tauri-drag-region": "" }
+          : { "data-dialog-drag-handle": "" })}
       >
         <HugeiconsIcon icon={Analytics01Icon} size={18} />
         {isWindow ? (

@@ -45,7 +45,9 @@ export function AgentSidebarDialogs({
         }}
       >
         <DialogContent className="gap-3 p-4 sm:max-w-[340px]" showCloseButton={false}>
-          <DialogTitle className="text-sm">移除项目“{removeTarget?.title}”？</DialogTitle>
+          <DialogTitle data-dialog-drag-handle="" className="text-sm">
+            移除项目“{removeTarget?.title}”？
+          </DialogTitle>
           <DialogDescription className="text-xs">
             仅从侧边栏移除，不删除本地目录或会话。
           </DialogDescription>
@@ -71,7 +73,7 @@ export function AgentSidebarDialogs({
         }}
       >
         <DialogContent className="gap-3 p-4 sm:max-w-[340px]" showCloseButton={false}>
-          <DialogTitle className="text-sm">
+          <DialogTitle data-dialog-drag-handle="" className="text-sm">
             {organization.groups.some((group) => group.id === groupEdit?.id)
               ? "重命名分组"
               : "新建分组"}

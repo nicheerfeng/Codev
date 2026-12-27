@@ -1,9 +1,14 @@
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { useOverlayLock } from "@/shared/overlay-lock";
 import { useVcsStore } from "@/modules/vcs/store";
-import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
 import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -29,8 +34,6 @@ export function VcsDoctorModal({
   const [userEmail, setUserEmail] = useState("");
   const [saving, setSaving] = useState(false);
 
-  useOverlayLock(open, "vcs-doctor-modal");
-
   useEffect(() => {
     if (!open) return;
     void checkDoctor(root ?? undefined)
@@ -40,8 +43,6 @@ export function VcsDoctorModal({
       })
       .catch((e) => toast.error(String(e)));
   }, [open, root, checkDoctor]);
-
-  if (!open) return null;
 
   const applyFixes = async () => {
     setSaving(true);
@@ -62,33 +63,31 @@ export function VcsDoctorModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      data-web-backdrop="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div data-web-overlay="true" className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl">
-        <header className="flex h-11 shrink-0 items-center justify-between border-b border-border/70 px-4">
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] font-semibold">Git 环境体检与配置向导</span>
-            {doctor?.gitVersion && (
-              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                {doctor.gitVersion}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="关闭"
-          >
-            <HugeiconsIcon icon={Cancel01Icon} size={14} />
-          </button>
-        </header>
+      <DialogContent className="codev-settings-surface flex max-h-[88vh] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader
+          data-dialog-drag-handle=""
+          className="flex h-11 shrink-0 flex-row items-center gap-2 border-b border-border/70 px-4 pr-11"
+        >
+          <DialogTitle className="text-[13px] font-semibold">
+            Git 环境体检与配置向导
+          </DialogTitle>
+          {doctor?.gitVersion && (
+            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {doctor.gitVersion}
+            </span>
+          )}
+          <DialogDescription className="sr-only">
+            检查并配置 Git 身份信息、推荐默认参数与协作规范。
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 text-[12px]">
+        <div className="reader-scrollbar flex-1 space-y-4 overflow-y-auto p-4 text-[12px]">
           <section className="space-y-2 rounded-md border border-border/60 bg-background/40 p-3">
             <div className="font-medium text-foreground">提交身份与基础参数</div>
             <div className="grid grid-cols-2 gap-2">
@@ -169,7 +168,7 @@ export function VcsDoctorModal({
             {saving ? "正在写入…" : "应用身份与推荐规范"}
           </Button>
         </footer>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

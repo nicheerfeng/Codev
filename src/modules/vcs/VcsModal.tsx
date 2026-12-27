@@ -115,8 +115,11 @@ export function VcsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[78vh] max-h-[760px] w-[min(92vw,760px)] max-w-[min(92vw,760px)]! flex-col gap-0 overflow-hidden rounded-xl border border-border/70 bg-card p-0 sm:max-w-[min(92vw,760px)]">
-        <DialogHeader className="flex shrink-0 flex-row items-center gap-2 border-b border-border/60 px-3.5 py-2.5 pr-11">
+      <DialogContent className="flex h-[78vh] max-h-[760px] w-[min(92vw,760px)] max-w-[min(92vw,760px)]! flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[min(92vw,760px)]">
+        <DialogHeader
+          data-dialog-drag-handle=""
+          className="flex shrink-0 flex-row items-center gap-2 border-b border-border/60 px-3.5 py-2.5 pr-11"
+        >
           <HugeiconsIcon
             icon={GitBranchIcon}
             size={15}

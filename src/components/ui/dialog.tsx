@@ -52,7 +52,7 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
-  draggable = false,
+  draggable = true,
   ref,
   onPointerDown,
   onPointerMove,

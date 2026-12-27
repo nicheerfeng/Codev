@@ -331,7 +331,7 @@ export function DatabaseSection({ title }: { title?: string }) {
         }}
       >
         <DialogContent className="codev-settings-surface flex h-[78vh] max-h-[680px] flex-col gap-3 sm:max-w-4xl">
-          <div className="shrink-0 pr-6">
+          <div data-dialog-drag-handle="" className="shrink-0 pr-6">
             <DialogTitle className="flex items-center gap-2 text-sm">
               <span>{selectedTable ? getTableLabel(selectedTable, t) : ""}</span>
               {selectedTable && getTableLabel(selectedTable, t) !== selectedTable && (

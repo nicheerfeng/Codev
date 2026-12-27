@@ -2977,9 +2977,16 @@
   transform:translateY(-50%);
   z-index:2;
   max-width:calc(100% - 8px);
-  padding-left:14px;
-  border-radius:0 6px 6px 0;
-  background:linear-gradient(to right,transparent,var(--agent-actions-bg) 14px);
+  padding:1px 2px 1px 12px;
+  border-radius:6px;
+  background:linear-gradient(
+    to right,
+    transparent 0,
+    color-mix(in srgb, var(--glass-veil, var(--muted)) 72%, transparent) 12px,
+    color-mix(in srgb, var(--glass-veil, var(--muted)) 86%, transparent) 100%
+  );
+  -webkit-mask-image:linear-gradient(to right,transparent 0,#000 12px,#000 100%);
+  mask-image:linear-gradient(to right,transparent 0,#000 12px,#000 100%);
   pointer-events:none;
   transition:opacity .12s ease
 }
@@ -2987,7 +2994,21 @@
 .agent-project-heading:hover>.agent-project-actions,.agent-project-heading:focus-within>.agent-project-actions,.agent-chat-heading:hover>.agent-project-actions,.agent-chat-heading:focus-within>.agent-project-actions {
   opacity:1;
   visibility:visible;
-  pointer-events:auto
+  pointer-events:auto;
+  -webkit-backdrop-filter:blur(8px);
+  backdrop-filter:blur(8px)
+}
+
+/* Softly dissolve only the right portion of the row label under hovered quick-launch icons
+   so left characters stay crisp and zero strokes bleed through under glass/light/dark themes. */
+.agent-project-heading:hover .agent-project-name,.agent-project-heading:focus-within .agent-project-name {
+  -webkit-mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 134px),transparent calc(100% - 102px));
+  mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 134px),transparent calc(100% - 102px))
+}
+
+.agent-chat-heading:hover .agent-group-toggle,.agent-chat-heading:focus-within .agent-group-toggle {
+  -webkit-mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 108px),transparent calc(100% - 76px));
+  mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 108px),transparent calc(100% - 76px))
 }
 
 .agent-project-heading.is-live::before,.agent-chat-heading.is-live::before {

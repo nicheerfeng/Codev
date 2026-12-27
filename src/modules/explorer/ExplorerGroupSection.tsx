@@ -240,7 +240,7 @@ export function ExplorerGroupEditDialog({
       }}
     >
       <DialogContent className="gap-3 p-4 sm:max-w-[340px]" showCloseButton={false}>
-        <div className="flex items-center gap-1.5">
+        <div data-dialog-drag-handle="" className="flex items-center gap-1.5">
           <DialogTitle className="text-sm">
             {organization.groups.some((group) => group.id === groupEdit?.id)
               ? "重命名项目分类"
