@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import {
   closeBotFloatWindow,
   emitTauriEventTo,
+  hideBotFloatWindow,
   isTauri,
   openBotFloatWindow,
   setBotFloatAlwaysOnTop,
@@ -172,8 +173,10 @@ export function useDesktopBotFloatLifecycle({
           ]);
         })
         .catch(() => {});
-    } else {
+    } else if (!botConfig.enabled) {
       void closeBotFloatWindow().catch(() => {});
+    } else {
+      void hideBotFloatWindow().catch(() => {});
     }
   }, [hydrated, botConfig.enabled, botConfig.orbVisible]);
 

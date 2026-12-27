@@ -998,6 +998,7 @@ pub fn run() {
             modules::bot_window::sync_bot_orb_status,
             modules::bot_window::get_bot_orb_status,
             modules::bot_window::reset_bot_float_position,
+            modules::bot_window::hide_bot_float_window,
             modules::bot_window::close_bot_float_window,
             modules::bot_window::focus_main_window_from_bot,
             modules::bot_window::open_file_in_main_from_bot,

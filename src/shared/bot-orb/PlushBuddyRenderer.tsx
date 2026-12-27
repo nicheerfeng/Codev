@@ -47,7 +47,11 @@ function loadGrayscaleWool(): Promise<HTMLImageElement> {
       const img = new Image();
       img.decoding = "async";
       img.onload = () => resolve(img);
-      img.onerror = reject;
+      img.onerror = (err) => {
+        // Clear cached rejection so transient errors can retry on next mount/switch.
+        cachedMaskPromise = null;
+        reject(err);
+      };
       img.src = "/bot-pets/plush-wool.png";
     });
   }
@@ -246,7 +250,7 @@ export function PlushBuddyRenderer({
 
   return (
     <span
-      className="relative inline-flex items-center justify-center select-none"
+      className="bot-plush-root"
       style={{
         width: size,
         height: size,
@@ -258,7 +262,7 @@ export function PlushBuddyRenderer({
     >
       {/* Layer 1: breathing halo / antenna sonar pulse */}
       <span
-        className="pointer-events-none absolute inset-1 rounded-full"
+        className="bot-plush-halo"
         style={{
           background: `radial-gradient(circle, ${palette.glow} 0%, transparent 72%)`,
           opacity: mood === "idle" ? 0.55 : 0.9,
@@ -268,7 +272,7 @@ export function PlushBuddyRenderer({
       {/* Layer 2 & 3: antenna + status light + sonar ring for working/alert */}
       <svg
         viewBox="0 0 100 100"
-        className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+        className="bot-plush-svg bot-plush-svg-back"
       >
         <defs>
           <radialGradient id={`plush-shine-${uid}`} cx="38%" cy="24%" r="48%">
@@ -320,11 +324,11 @@ export function PlushBuddyRenderer({
           src={coatUrl}
           alt=""
           draggable={false}
-          className="pointer-events-none relative h-[84%] w-[94%] translate-y-[7%] object-contain"
+          className="bot-plush-coat"
         />
       ) : (
         <span
-          className="pointer-events-none relative h-[72%] w-[80%] translate-y-[8%] rounded-full"
+          className="bot-plush-coat-fallback"
           style={{ background: palette.antenna }}
         />
       )}
@@ -332,7 +336,7 @@ export function PlushBuddyRenderer({
       {/* Layer 5, 6, 7: top specular shine + 3px offset eye drop shadow + floating eyes */}
       <svg
         viewBox="0 0 100 100"
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        className="bot-plush-svg"
       >
         <ellipse
           cx="46"

@@ -579,3 +579,49 @@ html:not(.dark) .bot-orb-btn.is-stellar-tech {
 .bot-qdots-svg.is-alert .bot-qdots-node {
   animation-duration: 1.25s;
 }
+
+/* Plush Buddy (2.5D wool mascot): pure CSS so standalone `bot.html` needs zero Tailwind */
+.bot-plush-root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.bot-plush-halo {
+  pointer-events: none;
+  position: absolute;
+  inset: 4px;
+  border-radius: 999px;
+}
+
+.bot-plush-svg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bot-plush-svg-back {
+  overflow: visible;
+}
+
+.bot-plush-coat {
+  pointer-events: none;
+  position: relative;
+  width: 94%;
+  height: 84%;
+  transform: translateY(7%);
+  object-fit: contain;
+}
+
+.bot-plush-coat-fallback {
+  pointer-events: none;
+  position: relative;
+  width: 80%;
+  height: 72%;
+  transform: translateY(8%);
+  border-radius: 999px;
+}

@@ -14,9 +14,11 @@ import {
   botAppearanceImportImage,
   botAppearanceImportPetDir,
   closeBotFloatWindow,
+  emitTauriEventTo,
   isTauri,
   setBotFloatAlwaysOnTop,
   setBotFloatOrbSize,
+  TAURI_EVENTS,
 } from "@/shared/ipc";
 import {
   SettingCard,
@@ -78,6 +80,12 @@ export function BotSettingsPanel() {
         botConfig.petSize,
         appearancePacks,
       );
+      if (botConfig.orbVisible) {
+        // Explicitly push sync even when re-selecting the same id (no `storage` event fires).
+        void emitTauriEventTo("bot-float", TAURI_EVENTS.botUiSync, {
+          appearanceId: id,
+        }).catch(() => {});
+      }
       void setBotFloatOrbSize(size).catch(() => {});
     }
   };

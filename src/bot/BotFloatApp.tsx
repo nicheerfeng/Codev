@@ -19,7 +19,6 @@ import {
 } from "@/shared/bot-orb";
 import {
   botAppearancesList,
-  closeBotFloatWindow,
   getBotOrbStatus,
   hideBotOverlay,
   isTauri,
@@ -315,12 +314,6 @@ export function BotFloatApp() {
     void setBotFloatOrbSize(entrySize).catch(warnFloatIpc("setBotFloatOrbSize"));
   }, [entrySize, expanded]);
 
-  useEffect(() => {
-    if (!ui.orbVisible && isTauri()) {
-      void closeBotFloatWindow().catch(warnFloatIpc("closeBotFloatWindow"));
-    }
-  }, [ui.orbVisible]);
-
   const switchViewMode = useCallback(
     (next: BotFloatViewMode) => {
       setViewMode((prev) => {
@@ -369,9 +362,6 @@ export function BotFloatApp() {
           break;
         case "top_off":
           updateUi({ alwaysOnTop: false });
-          break;
-        case "hide_orb":
-          updateUi({ orbVisible: false });
           break;
         default:
           break;

@@ -51,6 +51,7 @@ export {
   getBotOrbStatus,
   getBotOverlayData,
   githubLatestRelease,
+  hideBotFloatWindow,
   hideBotOverlay,
   isBotFloatOpen,
   openAgentSettingsWindow,

@@ -275,6 +275,10 @@ export function botAppearanceDelete(packId: string): Promise<void> {
   return invokeIpc<void>("bot_appearance_delete", { packId });
 }
 
+export function hideBotFloatWindow(): Promise<void> {
+  return invokeIpc<void>("hide_bot_float_window");
+}
+
 export function closeBotFloatWindow(): Promise<void> {
   return invokeIpc<void>("close_bot_float_window");
 }

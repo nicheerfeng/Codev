@@ -624,7 +624,8 @@ pub async fn open_bot_float_window(
                 let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, "reset_pos");
             }
             "bot-orb:hide_orb" => {
-                let _ = handle_for_menu.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "hide_orb");
+                // Single owner: let `main` drive `orbVisible = false` -> `hide_bot_float_window`
+                // so `bot-float` and `main` never race on storage writes or window teardown.
                 let _ = handle_for_menu.emit_to("main", BOT_ACTION_EVENT, "hide_orb");
             }
             "bot-orb:open_settings" => {
@@ -939,6 +940,29 @@ pub async fn set_bot_float_expanded(
         let _ = window.show();
         let _ = window.set_focus();
     }
+    Ok(())
+}
+
+/// 隐藏桌面悬浮窗（保留 WebView 实例与外观缓存，切回显示时瞬时恢复、零竞态）。
+#[tauri::command]
+pub async fn hide_bot_float_window(app: tauri::AppHandle) -> Result<(), String> {
+    let was_expanded = is_expanded(&app);
+    set_expanded_flag(&app, false);
+    hide_overlay_internal(&app);
+    if let Some(window) = app.get_webview_window(BOT_WINDOW_LABEL) {
+        if was_expanded {
+            let box_size = current_orb_box(&app);
+            let effective_top = effective_always_on_top(false, current_always_on_top(&app));
+            resize_anchored_bottom_right(&window, box_size, box_size, false, effective_top);
+            #[cfg(target_os = "windows")]
+            {
+                let _ = crate::window_material::apply(&window, false, false, false);
+            }
+            let _ = app.emit_to(BOT_WINDOW_LABEL, BOT_ACTION_EVENT, "collapse");
+        }
+        window.hide().map_err(|e| e.to_string())?;
+    }
+    emit_visibility(&app, false);
     Ok(())
 }
 
