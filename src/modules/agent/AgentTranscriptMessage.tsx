@@ -563,11 +563,6 @@ export const Message = memo(function Message({
           )}
         </div>
       )}
-      {user && referenced?.runSeq != null && (
-        <span className="mt-0.5 text-[10px] font-mono text-muted-foreground/75">
-          #{referenced.runSeq}
-        </span>
-      )}
       {(!!userParsed?.attachments.length || !!referenced?.browser) && (
         <div className="agent-file-chips mt-1 justify-end">
           {referenced?.browser && (

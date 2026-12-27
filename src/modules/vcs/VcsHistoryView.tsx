@@ -1,10 +1,12 @@
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { buildCommitGraphLayout } from "@/modules/vcs/CommitGraph";
 import { CommitGraphRailCell, RefBadgeList } from "@/modules/vcs/CommitGraphSvg";
 import { useVcsStore } from "@/modules/vcs/store";
 import type { VcsCommit, VcsCommitDetail } from "@/modules/vcs/types";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -94,16 +96,16 @@ export function VcsHistoryView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card text-xs">
-      <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-foreground">提交历史与分支图</span>
-          <div className="flex items-center rounded border border-border/60 p-0.5 text-[10px]">
+      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/40 px-4">
+        <div className="flex items-center gap-2.5">
+          <span className="font-medium text-foreground">提交历史</span>
+          <div className="inline-flex w-fit items-center gap-0.5 rounded-md bg-muted/40 p-0.5 text-[10.5px]">
             <button
               type="button"
               onClick={() => setAllBranches(true)}
               className={cn(
-                "rounded-xs px-2 py-0.5",
-                allBranches ? "bg-accent text-foreground" : "text-muted-foreground",
+                "rounded px-2 py-0.5 transition-colors",
+                allBranches ? "bg-accent text-foreground font-medium" : "text-muted-foreground hover:text-foreground",
               )}
             >
               全部分支
@@ -112,28 +114,51 @@ export function VcsHistoryView({
               type="button"
               onClick={() => setAllBranches(false)}
               className={cn(
-                "rounded-xs px-2 py-0.5",
-                !allBranches ? "bg-accent text-foreground" : "text-muted-foreground",
+                "rounded px-2 py-0.5 transition-colors",
+                !allBranches ? "bg-accent text-foreground font-medium" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              仅当前分支
+              仅当前
             </button>
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void reload();
-            }}
-            placeholder="搜索提交信息（回车）…"
-            className="h-6 w-48 text-[11px]"
-          />
+          <div
+            data-glass-input=""
+            className="flex h-7 w-52 items-center gap-1.5 rounded-md border border-border/55 bg-input/35 px-2 transition-colors focus-within:border-ring/70"
+          >
+            <HugeiconsIcon
+              icon={Search01Icon}
+              size={12}
+              strokeWidth={1.75}
+              className="shrink-0 text-muted-foreground/75"
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void reload();
+              }}
+              placeholder="检索提交（回车）…"
+              aria-label="检索提交"
+              className="h-full min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/65"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="清空检索"
+                className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/75 hover:bg-muted hover:text-foreground"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} />
+              </button>
+            )}
+          </div>
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[11px]"
+            className="h-7 px-2 text-[11px]"
             disabled={loading}
             onClick={() => void reload()}
           >
@@ -143,11 +168,13 @@ export function VcsHistoryView({
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="min-w-0 flex-1 overflow-auto border-r border-border/60">
+        <div className="reader-scrollbar min-w-0 flex-1 overflow-auto border-r border-border/40 px-2 py-1.5">
           {layout.rows.length === 0 ? (
-            <div className="p-4 text-muted-foreground">暂无符合条件的提交记录。</div>
+            <div className="p-4 text-center text-[11px] text-muted-foreground/75">
+              暂无符合条件的提交记录
+            </div>
           ) : (
-            <div className="divide-y divide-border/30">
+            <div className="space-y-0.5">
               {layout.rows.map((row) => {
                 const active = row.commit.hash === selectedHash;
                 return (
@@ -156,8 +183,8 @@ export function VcsHistoryView({
                     type="button"
                     onClick={() => setSelectedHash(row.commit.hash)}
                     className={cn(
-                      "flex h-7 w-full items-center gap-2 px-2 text-left text-[11px] hover:bg-muted/60",
-                      active && "bg-primary/12 text-foreground",
+                      "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[11px] transition-colors hover:bg-muted/50",
+                      active && "bg-accent/55 text-foreground",
                     )}
                   >
                     <CommitGraphRailCell layout={row} maxLanes={layout.maxLanes} />
@@ -179,14 +206,14 @@ export function VcsHistoryView({
           )}
         </div>
 
-        <aside className="flex w-80 shrink-0 flex-col overflow-hidden bg-background/30">
+        <aside className="flex w-80 shrink-0 flex-col overflow-hidden bg-transparent">
           {!detail ? (
             <div className="p-4 text-[11px] text-muted-foreground">
               点击左侧提交记录查看详细改动与操作。
             </div>
           ) : (
             <>
-              <div className="space-y-2 border-b border-border/60 p-3">
+              <div className="space-y-2 border-b border-border/40 p-4">
                 <div className="font-medium leading-snug text-foreground">
                   {detail.commit.subject}
                 </div>

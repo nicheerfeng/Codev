@@ -531,6 +531,7 @@ export function StructuredRequestCard({
         >
           {request.kind === "editor" ? (
             <textarea
+              data-slot="textarea"
               rows={4}
               value={value}
               onChange={(event) => setValue(event.target.value)}

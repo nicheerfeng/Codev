@@ -24,7 +24,7 @@ const GLASS_VARIANT: ThemeVariant = {
     accentForeground: "#ffffff",
     destructive: "#f87171",
     border: "rgba(235, 235, 235, 0.10)",
-    input: "rgba(0, 0, 0, 0.24)",
+    input: "transparent",
     ring: "rgba(255, 255, 255, 0.34)",
     sidebar: "transparent",
     sidebarForeground: "#f0f0f2",

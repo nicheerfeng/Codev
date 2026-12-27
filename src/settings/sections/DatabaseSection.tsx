@@ -354,7 +354,10 @@ export function DatabaseSection({ title }: { title?: string }) {
                 setAppliedSearch(searchInput.trim());
               }}
             >
-              <div className="flex h-7 max-w-[260px] flex-1 items-center gap-1.5 rounded-md border border-border/60 bg-input/50 px-2 focus-within:border-ring">
+              <div
+                data-glass-input=""
+                className="flex h-7 max-w-[260px] flex-1 items-center gap-1.5 rounded-md border border-border/60 bg-input/50 px-2 focus-within:border-ring"
+              >
                 <HugeiconsIcon
                   icon={Search01Icon}
                   size={12}

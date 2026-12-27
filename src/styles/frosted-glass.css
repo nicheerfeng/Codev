@@ -30,9 +30,9 @@ html[data-theme-material="frosted-glass"] {
   --glass-pill-fg: #141416;
   --glass-pill-shadow: 0 2px 10px rgb(0 0 0 / 28%);
 
-  /* GLASS_FLOOR >= 0.60 readability guarantee for popovers & modals */
-  --glass-popover-bg: rgb(20 20 24 / 78%);
-  --glass-sheet-bg: rgb(18 18 22 / 74%);
+  /* Translucent glass for popovers & in-app modals (avoids double-stacking into opaque black over the main glass veil). */
+  --glass-popover-bg: rgb(20 20 24 / 76%);
+  --glass-sheet-bg: rgb(18 18 22 / 46%);
   --glass-popover-shadow: 0 14px 36px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 18%);
 
   --background: transparent !important;
@@ -61,8 +61,8 @@ html[data-theme-material="frosted-glass"][data-glass-tone="light"] {
   --glass-separator-strong: rgb(255 255 255 / 24%);
   --glass-rim: rgb(255 255 255 / 20%);
   --glass-highlight: rgb(255 255 255 / 22%);
-  --glass-popover-bg: rgb(24 24 28 / 68%);
-  --glass-sheet-bg: rgb(24 24 28 / 60%);
+  --glass-popover-bg: rgb(24 24 28 / 66%);
+  --glass-sheet-bg: rgb(22 22 26 / 34%);
 }
 
 /* Uniform global glass across the whole window (no solid opaque split). */
@@ -110,36 +110,36 @@ html[data-theme-material="frosted-glass"] [data-root-reorder-header]:hover {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
 
-/* Outer workbench inputs & selects: transparent + hairline only so both white pages and dark wallpapers stay clean. */
-html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="select-trigger"]:not(.agent-composer-select)) {
+/* Outer workbench inputs, textareas, inline search wrappers & selects: transparent + hairline only so both white pages and dark wallpapers stay clean. */
+html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="textarea"], [data-glass-input=""], [data-slot="select-trigger"]:not(.agent-composer-select)) {
   background-color: transparent !important;
   border-color: transparent !important;
   box-shadow: inset 0 0 0 0.5px var(--glass-hairline) !important;
 }
 
-html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="select-trigger"]:not(.agent-composer-select)):hover:not(:disabled) {
+html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="textarea"], [data-glass-input=""], [data-slot="select-trigger"]:not(.agent-composer-select)):hover:not(:disabled) {
   background-color: transparent !important;
   box-shadow: inset 0 0 0 0.5px var(--glass-separator-strong) !important;
 }
 
-html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="select-trigger"]:not(.agent-composer-select)):is(:focus, :focus-visible, [data-state="open"]) {
+html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="textarea"], [data-glass-input=""], [data-slot="select-trigger"]:not(.agent-composer-select)):is(:focus, :focus-visible, :focus-within, [data-state="open"]) {
   background-color: var(--glass-fill-1) !important;
   box-shadow: inset 0 0 0 1px var(--glass-separator-strong) !important;
 }
 
 /* Settings form controls: matching transparent hairline language, half-step firmer than outer chrome. */
-html[data-theme-material="frosted-glass"] :is(.codev-settings-surface, .agent-settings-main) :is([data-slot="input"], [data-slot="select-trigger"]:not(.agent-composer-select)) {
+html[data-theme-material="frosted-glass"] :is(.codev-settings-surface, .agent-settings-main) :is([data-slot="input"], [data-slot="textarea"], [data-glass-input=""], [data-slot="select-trigger"]:not(.agent-composer-select)) {
   background-color: transparent !important;
   border-color: transparent !important;
   box-shadow: inset 0 0 0 0.5px var(--glass-separator) !important;
 }
 
-html[data-theme-material="frosted-glass"] :is(.codev-settings-surface, .agent-settings-main) :is([data-slot="input"], [data-slot="select-trigger"]:not(.agent-composer-select)):hover:not(:disabled) {
+html[data-theme-material="frosted-glass"] :is(.codev-settings-surface, .agent-settings-main) :is([data-slot="input"], [data-slot="textarea"], [data-glass-input=""], [data-slot="select-trigger"]:not(.agent-composer-select)):hover:not(:disabled) {
   background-color: var(--glass-fill-1) !important;
   box-shadow: inset 0 0 0 0.5px var(--glass-separator-strong) !important;
 }
 
-html[data-theme-material="frosted-glass"] :is(.codev-settings-surface, .agent-settings-main) :is([data-slot="input"], [data-slot="select-trigger"]:not(.agent-composer-select)):is(:focus, :focus-visible, [data-state="open"]) {
+html[data-theme-material="frosted-glass"] :is(.codev-settings-surface, .agent-settings-main) :is([data-slot="input"], [data-slot="textarea"], [data-glass-input=""], [data-slot="select-trigger"]:not(.agent-composer-select)):is(:focus, :focus-visible, :focus-within, [data-state="open"]) {
   background-color: var(--glass-fill-2) !important;
   box-shadow: inset 0 0 0 1px var(--glass-separator-strong) !important;
 }
@@ -279,11 +279,17 @@ html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-c
     var(--glass-popover-shadow);
 }
 
+/* Keep modal backdrops light under glass so translucent dialogs don't stack into pitch black. */
+html[data-theme-material="frosted-glass"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"]) {
+  background-color: rgb(0 0 0 / 10%) !important;
+  backdrop-filter: blur(2px) !important;
+}
+
 html[data-theme-material="frosted-glass"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"]) {
   background-color: var(--glass-sheet-bg) !important;
   background-image: var(--glass-noise);
   background-repeat: repeat;
-  backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(135%);
   border: none !important;
   box-shadow:
     inset 0 0 0 0.5px var(--glass-separator-strong),

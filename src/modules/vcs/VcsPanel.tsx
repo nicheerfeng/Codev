@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useHostConnected } from "@/shared/host-rpc";
 import { buildCommitGraphLayout } from "./CommitGraph";
@@ -12,7 +11,6 @@ import {
   type VcsCommit,
   type VcsCommitDetail,
   type VcsEntry,
-  type VcsStashEntry,
   type VcsWorktree,
 } from "./types";
 import { VcsDoctorModal } from "./VcsDoctorModal";
@@ -20,12 +18,14 @@ import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
 import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 type VcsTab = "changes" | "history" | "branches";
@@ -33,7 +33,6 @@ type VcsTab = "changes" | "history" | "branches";
 const EMPTY_BRANCHES: VcsBranch[] = [];
 const EMPTY_COMMITS: VcsCommit[] = [];
 const EMPTY_WORKTREES: VcsWorktree[] = [];
-const EMPTY_STASHES: VcsStashEntry[] = [];
 
 export type OpenVcsDiffInput = {
   repoRoot: string;
@@ -49,6 +48,8 @@ export function VcsPanel({
   root,
   onBack,
   hideBackButton = false,
+  modalMode = false,
+  headerLeft,
   onOpenDiff,
   onOpenHistory,
   onSwitchWorkspaceRoot,
@@ -56,6 +57,8 @@ export function VcsPanel({
   root: string | null;
   onBack?: () => void;
   hideBackButton?: boolean;
+  modalMode?: boolean;
+  headerLeft?: ReactNode;
   onOpenDiff: (input: OpenVcsDiffInput) => void;
   onOpenHistory: (input: { repoRoot: string; commits: VcsCommit[] }) => void;
   onSwitchWorkspaceRoot?: (cwd: string) => void;
@@ -77,9 +80,6 @@ export function VcsPanel({
   const worktrees = useVcsStore((s) =>
     repoKey ? (s.worktrees[repoKey] ?? EMPTY_WORKTREES) : EMPTY_WORKTREES,
   );
-  const stashes = useVcsStore((s) =>
-    repoKey ? (s.stashes[repoKey] ?? EMPTY_STASHES) : EMPTY_STASHES,
-  );
 
   const refreshSnapshot = useVcsStore((s) => s.refreshSnapshot);
   const initRepo = useVcsStore((s) => s.initRepo);
@@ -94,18 +94,12 @@ export function VcsPanel({
   const loadBranches = useVcsStore((s) => s.loadBranches);
   const loadLog = useVcsStore((s) => s.loadLog);
   const loadCommitDetail = useVcsStore((s) => s.loadCommitDetail);
-  const loadStashes = useVcsStore((s) => s.loadStashes);
   const loadWorktrees = useVcsStore((s) => s.loadWorktrees);
   const checkout = useVcsStore((s) => s.checkout);
-  const createBranch = useVcsStore((s) => s.createBranch);
   const deleteBranch = useVcsStore((s) => s.deleteBranch);
   const merge = useVcsStore((s) => s.merge);
   const continueOp = useVcsStore((s) => s.continueOp);
   const abortOp = useVcsStore((s) => s.abortOp);
-  const stashPush = useVcsStore((s) => s.stashPush);
-  const stashApply = useVcsStore((s) => s.stashApply);
-  const stashDrop = useVcsStore((s) => s.stashDrop);
-  const worktreeAdd = useVcsStore((s) => s.worktreeAdd);
   const worktreeRemove = useVcsStore((s) => s.worktreeRemove);
 
   const [tab, setTab] = useState<VcsTab>("changes");
@@ -122,10 +116,9 @@ export function VcsPanel({
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
   const [commitDetail, setCommitDetail] = useState<VcsCommitDetail | null>(null);
 
-  // Branches & worktree state
-  const [newBranchName, setNewBranchName] = useState("");
-  const [createAsWorktree, setCreateAsWorktree] = useState(false);
-  const [stashMsg, setStashMsg] = useState("");
+  // Branches & worktree filter state
+  const [branchQuery, setBranchQuery] = useState("");
+  const [worktreeQuery, setWorktreeQuery] = useState("");
 
   const repoRoot = snapshot?.worktreeRoot ?? root;
 
@@ -177,7 +170,7 @@ export function VcsPanel({
         () => undefined,
       );
     } else if (tab === "branches") {
-      void Promise.all([loadBranches(r), loadWorktrees(r), loadStashes(r)]).catch(() => undefined);
+      void Promise.all([loadBranches(r), loadWorktrees(r)]).catch(() => undefined);
     }
   }, [snapshot?.worktreeRoot, snapshot?.snapshotId, tab, allBranches]);
 
@@ -205,6 +198,22 @@ export function VcsPanel({
   );
 
   const graphLayout = useMemo(() => buildCommitGraphLayout(commits), [commits]);
+
+  const filteredBranches = useMemo(() => {
+    const q = branchQuery.trim().toLowerCase();
+    if (!q) return branches;
+    return branches.filter((b) => b.name.toLowerCase().includes(q));
+  }, [branches, branchQuery]);
+
+  const filteredWorktrees = useMemo(() => {
+    const q = worktreeQuery.trim().toLowerCase();
+    if (!q) return worktrees;
+    return worktrees.filter(
+      (wt) =>
+        (wt.branch ?? wt.headOid).toLowerCase().includes(q) ||
+        wt.path.toLowerCase().includes(q),
+    );
+  }, [worktrees, worktreeQuery]);
 
   const openFileDiff = (entry: VcsEntry, isStaged: boolean) => {
     if (!repoRoot) return;
@@ -339,8 +348,14 @@ export function VcsPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card text-xs">
-      <header className="flex h-8 shrink-0 items-center gap-1 border-b border-border/60 px-2">
-        {!hideBackButton && onBack && (
+      <header
+        data-dialog-drag-handle={modalMode ? "" : undefined}
+        className={cn(
+          "flex shrink-0 items-center gap-1.5 border-b border-border/60",
+          modalMode ? "h-11 px-4 pr-11" : "h-8 px-2",
+        )}
+      >
+        {!modalMode && !hideBackButton && onBack && (
           <button
             type="button"
             onClick={onBack}
@@ -351,9 +366,29 @@ export function VcsPanel({
             <span>文件</span>
           </button>
         )}
-        <div className="min-w-0 flex-1 truncate px-1 text-[11px] font-medium text-foreground">
-          {snapshot ? snapshot.repoName : "Git 工作台"}
-        </div>
+        {modalMode && headerLeft ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {headerLeft}
+            {snapshot?.isWorktree && (
+              <span className="shrink-0 rounded bg-purple-500/15 px-1.5 py-0.5 text-[9.5px] text-purple-300">
+                WT
+              </span>
+            )}
+            {snapshot?.detached && (
+              <button
+                type="button"
+                onClick={() => setTab("branches")}
+                className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] text-amber-300"
+              >
+                游离指针
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="min-w-0 flex-1 truncate px-1 text-[11px] font-medium text-foreground">
+            {snapshot ? snapshot.repoName : "Git 工作台"}
+          </div>
+        )}
         {snapshot && (
           <div className="flex shrink-0 items-center gap-0.5">
             <button
@@ -395,7 +430,7 @@ export function VcsPanel({
         <button
           type="button"
           onClick={() => setDoctorOpen(true)}
-          className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-muted hover:text-foreground"
           title="Git 环境体检与分支图指南"
         >
           体检
@@ -443,31 +478,33 @@ export function VcsPanel({
         </div>
       ) : (
         <>
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-2.5 py-1 text-[10.5px]">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <HugeiconsIcon icon={GitBranchIcon} size={11} className="shrink-0 text-primary" />
-              <span className="truncate font-medium text-foreground">
-                {snapshot.branch}
-              </span>
-              {snapshot.isWorktree && (
-                <span className="rounded bg-purple-500/15 px-1 text-[9.5px] text-purple-300">
-                  WT
+          {!modalMode && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-2.5 py-1 text-[10.5px]">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <HugeiconsIcon icon={GitBranchIcon} size={11} className="shrink-0 text-primary" />
+                <span className="truncate font-medium text-foreground">
+                  {snapshot.branch}
                 </span>
-              )}
-              {snapshot.detached && (
-                <button
-                  type="button"
-                  onClick={() => setTab("branches")}
-                  className="rounded bg-amber-500/20 px-1 text-[9.5px] text-amber-300"
-                >
-                  游离指针
-                </button>
-              )}
+                {snapshot.isWorktree && (
+                  <span className="rounded bg-purple-500/15 px-1 text-[9.5px] text-purple-300">
+                    WT
+                  </span>
+                )}
+                {snapshot.detached && (
+                  <button
+                    type="button"
+                    onClick={() => setTab("branches")}
+                    className="rounded bg-amber-500/20 px-1 text-[9.5px] text-amber-300"
+                  >
+                    游离指针
+                  </button>
+                )}
+              </div>
+              <span className="shrink-0 truncate font-mono text-[10px] text-muted-foreground">
+                {snapshot.upstream ?? "未关联远端"}
+              </span>
             </div>
-            <span className="shrink-0 truncate font-mono text-[10px] text-muted-foreground">
-              {snapshot.upstream ?? "未关联远端"}
-            </span>
-          </div>
+          )}
 
           {errorBanner && (
             <div className="flex items-start justify-between gap-2 border-b border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[10.5px] text-destructive">
@@ -531,46 +568,67 @@ export function VcsPanel({
             </div>
           )}
 
-          <div className="grid shrink-0 grid-cols-3 border-b border-border/60 p-1 text-[11px]">
-            {(
-              [
-                ["changes", `更改 (${conflicts.length + staged.length + changes.length})`],
-                ["history", "历史"],
-                ["branches", "分支与工作区"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={cn(
-                  "rounded-sm py-1 text-center font-medium transition-colors",
-                  tab === id
-                    ? "bg-accent text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
+          <div
+            className={cn(
+              "flex shrink-0 items-center justify-between gap-2",
+              modalMode ? "px-4 pt-2.5 pb-1" : "border-b border-border/60 px-2 py-1",
+            )}
+          >
+            <div className="inline-flex w-fit items-center gap-0.5 rounded-md bg-muted/40 p-0.5 text-[11px]">
+              {(
+                [
+                  ["changes", `更改 ${conflicts.length + staged.length + changes.length}`],
+                  ["history", "历史"],
+                  ["branches", "分支"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={cn(
+                    "rounded px-2.5 py-0.5 text-center font-medium transition-colors",
+                    tab === id
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {modalMode && (
+              <span
+                className="shrink-0 truncate font-mono text-[10.5px] text-muted-foreground/60"
+                title={snapshot.worktreeRoot}
               >
-                {label}
-              </button>
-            ))}
+                {snapshot.upstream ?? "未关联远端"}
+              </span>
+            )}
           </div>
 
           {tab === "changes" && (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="space-y-1.5 border-b border-border/60 p-2">
+              <div
+                className={cn(
+                  "space-y-2",
+                  modalMode ? "px-4 py-2.5" : "border-b border-border/60 p-2",
+                )}
+              >
                 <div className="relative">
                   <textarea
+                    data-slot="textarea"
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="输入提交说明（Ctrl+Enter 提交并推送）…"
-                    rows={3}
+                    rows={2}
                     onKeyDown={(e) => {
                       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                         e.preventDefault();
                         void handleCommit(false);
                       }
                     }}
-                    className="w-full resize-none rounded border border-border/70 bg-background/60 p-2 pr-7 text-[11px] outline-none focus:border-primary/60"
+                    className="w-full resize-none rounded-md border border-border/70 bg-background/60 p-2 pr-7 text-[11px] outline-none focus:border-primary/60"
                   />
                   <button
                     type="button"
@@ -596,7 +654,7 @@ export function VcsPanel({
                       title="全部暂存，使用输入框的说明提交并推送"
                       onClick={() => void handleCommit(false)}
                     >
-                      手动提交并推送
+                      手动提交
                     </Button>
                     <Button
                       size="sm"
@@ -606,13 +664,22 @@ export function VcsPanel({
                       title={pushOnly ? "只推送已有提交" : "全部暂存，按规则生成说明并提交推送，不使用输入框草稿"}
                       onClick={() => void handleCommit(true)}
                     >
-                      {pushOnly ? "推送本地提交" : "自动提交并推送"}
+                      {pushOnly ? "推送提交" : "自动提交"}
                     </Button>
                   </div>
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-1.5">
+              {modalMode && (
+                <div className="mx-4 mb-2 shrink-0 border-b border-border/40" />
+              )}
+
+              <div
+                className={cn(
+                  "reader-scrollbar min-h-0 flex-1 space-y-2.5 overflow-y-auto",
+                  modalMode ? "px-4 pb-3" : "p-1.5",
+                )}
+              >
                 {conflicts.length > 0 && (
                   <section className="space-y-0.5 rounded border border-destructive/40 bg-destructive/5 p-1">
                     <div className="px-1 text-[10px] font-semibold text-destructive">
@@ -622,10 +689,10 @@ export function VcsPanel({
                   </section>
                 )}
 
-                <section className="space-y-0.5">
-                  <div className="flex items-center justify-between px-1 text-[10px] font-medium text-muted-foreground">
-                    <span>已暂存更改（{staged.length}）</span>
-                    {staged.length > 0 && (
+                {staged.length > 0 && (
+                  <section className="space-y-0.5">
+                    <div className="flex items-center justify-between px-1 text-[10px] font-medium text-muted-foreground">
+                      <span>已暂存（{staged.length}）</span>
                       <button
                         type="button"
                         disabled={busy}
@@ -634,10 +701,10 @@ export function VcsPanel({
                       >
                         全部取消 −
                       </button>
-                    )}
-                  </div>
-                  {staged.map((entry) => renderEntryRow(entry, true))}
-                </section>
+                    </div>
+                    {staged.map((entry) => renderEntryRow(entry, true))}
+                  </section>
+                )}
 
                 <section className="space-y-0.5">
                   <div className="flex items-center justify-between px-1 text-[10px] font-medium text-muted-foreground">
@@ -658,26 +725,65 @@ export function VcsPanel({
 
           {tab === "history" && (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="flex shrink-0 items-center gap-1 border-b border-border/50 p-1.5">
-                <Input
-                  value={historyQuery}
-                  onChange={(e) => setHistoryQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      void loadLog(snapshot.worktreeRoot, {
-                        all: allBranches,
-                        limit: 80,
-                        search: historyQuery.trim() || undefined,
-                      });
-                    }
-                  }}
-                  placeholder="搜索历史…"
-                  className="h-6 flex-1 text-[10.5px]"
-                />
+              <div
+                className={cn(
+                  "flex shrink-0 items-center gap-1.5",
+                  modalMode ? "px-4 pt-2 pb-2" : "p-2",
+                )}
+              >
+                <div
+                  data-glass-input=""
+                  className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border/55 bg-input/35 px-2 transition-colors focus-within:border-ring/70"
+                >
+                  <HugeiconsIcon
+                    icon={Search01Icon}
+                    size={12}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-muted-foreground/75"
+                  />
+                  <input
+                    type="text"
+                    value={historyQuery}
+                    onChange={(e) => setHistoryQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        void loadLog(snapshot.worktreeRoot, {
+                          all: allBranches,
+                          limit: 80,
+                          search: historyQuery.trim() || undefined,
+                        });
+                      }
+                    }}
+                    placeholder="检索历史提交（回车）…"
+                    aria-label="检索历史提交"
+                    className="h-full min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/65"
+                  />
+                  {historyQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHistoryQuery("");
+                        void loadLog(snapshot.worktreeRoot, {
+                          all: allBranches,
+                          limit: 80,
+                        });
+                      }}
+                      aria-label="清空历史检索"
+                      className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/75 hover:bg-muted hover:text-foreground"
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} />
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setAllBranches((v) => !v)}
-                  className="shrink-0 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+                  className={cn(
+                    "h-7 shrink-0 rounded-md px-2 text-[10.5px] transition-colors",
+                    allBranches
+                      ? "bg-accent/55 font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                  )}
                 >
                   {allBranches ? "全分支" : "当前分支"}
                 </button>
@@ -686,328 +792,340 @@ export function VcsPanel({
                   onClick={() =>
                     onOpenHistory({ repoRoot: snapshot.worktreeRoot, commits })
                   }
-                  className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] hover:bg-accent"
+                  className="h-7 shrink-0 rounded-md px-2 text-[10.5px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                   title="在主区打开完整 Commit Graph"
                 >
                   大图
                 </button>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-border/30">
-                {graphLayout.rows.map((row) => {
-                  const selected = selectedCommitHash === row.commit.hash;
-                  return (
-                    <div key={row.commit.hash} className="flex flex-col">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedCommitHash(selected ? null : row.commit.hash)
-                        }
-                        className={cn(
-                          "flex w-full items-center gap-1.5 px-1.5 py-1 text-left hover:bg-muted/60",
-                          selected && "bg-primary/10",
+              {modalMode && (
+                <div className="mx-4 mb-1.5 shrink-0 border-b border-border/40" />
+              )}
+
+              <div
+                className={cn(
+                  "reader-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto",
+                  modalMode ? "px-4 pb-3" : "px-1.5 pb-2",
+                )}
+              >
+                {graphLayout.rows.length === 0 ? (
+                  <div className="px-2 py-6 text-center text-[11px] text-muted-foreground/75">
+                    暂无符合条件的提交记录
+                  </div>
+                ) : (
+                  graphLayout.rows.map((row) => {
+                    const selected = selectedCommitHash === row.commit.hash;
+                    return (
+                      <div key={row.commit.hash} className="flex flex-col">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedCommitHash(selected ? null : row.commit.hash)
+                          }
+                          className={cn(
+                            "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50",
+                            selected && "bg-accent/55",
+                          )}
+                        >
+                          <CommitGraphRailCell layout={row} maxLanes={graphLayout.maxLanes} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[11px] font-medium text-foreground">
+                                {row.commit.subject}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[9.5px] text-muted-foreground/80">
+                              <span className="font-mono">{row.commit.shortHash}</span>
+                              <span>{row.commit.author}</span>
+                              <span>· {row.commit.dateDisplay}</span>
+                            </div>
+                            <RefBadgeList refs={row.commit.refs} compact />
+                          </div>
+                        </button>
+                        {selected && commitDetail?.commit.hash === row.commit.hash && (
+                          <div className="mt-0.5 mb-1.5 ml-4 space-y-0.5 rounded-md bg-muted/20 px-2.5 py-1.5 text-[10.5px]">
+                            {commitDetail.files.map((f) => (
+                              <button
+                                key={f.path}
+                                type="button"
+                                onClick={() =>
+                                  onOpenDiff({
+                                    repoRoot: snapshot.worktreeRoot,
+                                    path: f.path,
+                                    diff: "",
+                                    commitHash: row.commit.hash,
+                                  })
+                                }
+                                className="flex h-6 w-full items-center gap-1.5 rounded px-1.5 text-left hover:bg-muted/60"
+                              >
+                                <span className="w-3 font-mono text-amber-300">{f.status}</span>
+                                <span className="min-w-0 flex-1 truncate">{f.path}</span>
+                                <span className="font-mono text-emerald-400">+{f.additions}</span>
+                                <span className="font-mono text-rose-400">-{f.deletions}</span>
+                              </button>
+                            ))}
+                          </div>
                         )}
-                      >
-                        <CommitGraphRailCell layout={row} maxLanes={graphLayout.maxLanes} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1">
-                            <span className="truncate text-[11px] font-medium text-foreground">
-                              {row.commit.subject}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[9.5px] text-muted-foreground">
-                            <span className="font-mono">{row.commit.shortHash}</span>
-                            <span>{row.commit.author}</span>
-                            <span>· {row.commit.dateDisplay}</span>
-                          </div>
-                          <RefBadgeList refs={row.commit.refs} compact />
-                        </div>
-                      </button>
-                      {selected && commitDetail?.commit.hash === row.commit.hash && (
-                        <div className="space-y-1 border-t border-border/40 bg-background/50 px-3 py-1.5 text-[10.5px]">
-                          {commitDetail.files.map((f) => (
-                            <button
-                              key={f.path}
-                              type="button"
-                              onClick={() =>
-                                onOpenDiff({
-                                  repoRoot: snapshot.worktreeRoot,
-                                  path: f.path,
-                                  diff: "",
-                                  commitHash: row.commit.hash,
-                                })
-                              }
-                              className="flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-muted"
-                            >
-                              <span className="w-3 font-mono text-amber-300">{f.status}</span>
-                              <span className="min-w-0 flex-1 truncate">{f.path}</span>
-                              <span className="font-mono text-emerald-400">+{f.additions}</span>
-                              <span className="font-mono text-rose-400">-{f.deletions}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
 
           {tab === "branches" && (
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2 text-[11px]">
-              <section className="space-y-1.5 rounded border border-border/60 bg-background/40 p-2">
-                <div className="text-[10.5px] font-medium text-foreground">新建分支或并行 Worktree</div>
-                <div className="flex items-center gap-1">
-                  <Input
-                    value={newBranchName}
-                    onChange={(e) => setNewBranchName(e.target.value)}
-                    placeholder="例如：feat/new-ui"
-                    className="h-6 flex-1 text-[10.5px]"
-                  />
-                  <Button
-                    size="sm"
-                    className="h-6 px-2 text-[10.5px]"
-                    disabled={busy || !newBranchName.trim()}
-                    onClick={() => {
-                      const target = newBranchName.trim();
-                      if (createAsWorktree) {
-                        void runAction(async () => {
-                          const created = await worktreeAdd(snapshot.worktreeRoot, target, {
-                            createBranch: true,
-                          });
-                          setNewBranchName("");
-                          onSwitchWorkspaceRoot?.(created.worktree.path);
-                        }, `已创建并打开 Worktree (${target})`);
-                      } else {
-                        void runAction(async () => {
-                          await createBranch(snapshot.worktreeRoot, target, undefined, true);
-                          setNewBranchName("");
-                        }, `已创建并切换到 ${target}`);
-                      }
-                    }}
-                  >
-                    创建
-                  </Button>
+            <div
+              className={cn(
+                "min-h-0 flex-1 overflow-hidden text-[11px]",
+                modalMode
+                  ? "grid grid-cols-2 divide-x divide-border/40 px-4 pt-2 pb-3"
+                  : "flex flex-col gap-3 p-2",
+              )}
+            >
+              {/* Left column: searchable branch observation & checkout */}
+              <section
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-col gap-2",
+                  modalMode ? "pr-4" : "max-h-[48%]",
+                )}
+              >
+                <div className="flex shrink-0 items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-medium text-muted-foreground">
+                    分支（{filteredBranches.length}
+                    {branchQuery.trim() ? `/${branches.length}` : ""}）
+                  </span>
                 </div>
-                <label className="flex cursor-pointer items-center gap-1.5 text-[10px] text-muted-foreground">
+                <div
+                  data-glass-input=""
+                  className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/55 bg-input/35 px-2 transition-colors focus-within:border-ring/70"
+                >
+                  <HugeiconsIcon
+                    icon={Search01Icon}
+                    size={12}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-muted-foreground/75"
+                  />
                   <input
-                    type="checkbox"
-                    checked={createAsWorktree}
-                    onChange={(e) => setCreateAsWorktree(e.target.checked)}
-                    className="size-3"
+                    type="text"
+                    value={branchQuery}
+                    onChange={(e) => setBranchQuery(e.target.value)}
+                    placeholder="检索分支…"
+                    aria-label="检索分支"
+                    className="h-full min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/65"
                   />
-                  同时建立独立隔离 Worktree 目录（推荐用于并行开发）
-                </label>
-              </section>
-
-              <section className="space-y-1">
-                <div className="px-1 text-[10px] font-semibold text-muted-foreground">
-                  Worktree 工作树（{worktrees.length}）
+                  {branchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setBranchQuery("")}
+                      aria-label="清空分支检索"
+                      className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/75 hover:bg-muted hover:text-foreground"
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} />
+                    </button>
+                  )}
                 </div>
-                {worktrees.map((wt) => (
-                  <div
-                    key={wt.path}
-                    className="flex items-center justify-between gap-1.5 rounded border border-border/50 bg-background/30 px-2 py-1.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
-                        <span className="truncate font-medium">
-                          {wt.branch ?? wt.headOid}
-                        </span>
-                        {wt.isMain && (
-                          <span className="rounded bg-muted px-1 text-[9px] text-muted-foreground">
-                            主干
-                          </span>
-                        )}
-                        {wt.sessionIds.length > 0 && (
-                          <span className="rounded bg-primary/15 px-1 text-[9px] text-primary">
-                            {wt.sessionIds.length} 个 Agent
-                          </span>
-                        )}
-                      </div>
-                      <div className="truncate text-[9.5px] text-muted-foreground" title={wt.path}>
-                        {wt.path}
-                      </div>
+                <div className="reader-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+                  {filteredBranches.length === 0 ? (
+                    <div className="px-1.5 py-4 text-center text-[10.5px] text-muted-foreground/75">
+                      未找到匹配分支
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {onSwitchWorkspaceRoot && (
+                  ) : (
+                    filteredBranches.map((b) => (
+                      <div
+                        key={b.fullName}
+                        className={cn(
+                          "group flex h-7 items-center justify-between gap-1 rounded-md px-2 transition-colors hover:bg-muted/50",
+                          b.isCurrent && "bg-accent/55",
+                        )}
+                      >
                         <button
                           type="button"
-                          onClick={() => onSwitchWorkspaceRoot(wt.path)}
-                          className="rounded border border-border/60 px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                        >
-                          切过去
-                        </button>
-                      )}
-                      {!wt.isMain && (
-                        <button
-                          type="button"
-                          disabled={busy}
+                          disabled={busy || b.isCurrent}
                           onClick={() =>
                             void runAction(
-                              () => worktreeRemove(snapshot.worktreeRoot, wt.path, false),
-                              "已移除 Worktree",
+                              () =>
+                                checkout(
+                                  snapshot.worktreeRoot,
+                                  b.isRemote ? b.name.replace(/^[^/]+\//, "") : b.name,
+                                ),
+                              `已切换到 ${b.name}`,
                             )
                           }
-                          className="rounded px-1.5 py-0.5 text-[10px] text-rose-400 hover:bg-destructive/15"
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                         >
-                          清理
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </section>
-
-              <section className="space-y-1">
-                <div className="px-1 text-[10px] font-semibold text-muted-foreground">
-                  本地与远端分支（{branches.length}）
-                </div>
-                <div className="space-y-0.5">
-                  {branches.map((b) => (
-                    <div
-                      key={b.fullName}
-                      className={cn(
-                        "group flex items-center justify-between gap-1 rounded px-1.5 py-1 hover:bg-muted/60",
-                        b.isCurrent && "bg-primary/10",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        disabled={busy || b.isCurrent}
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              checkout(
-                                snapshot.worktreeRoot,
-                                b.isRemote ? b.name.replace(/^[^/]+\//, "") : b.name,
-                              ),
-                            `已切换到 ${b.name}`,
-                          )
-                        }
-                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                      >
-                        <span
-                          className={cn(
-                            "truncate",
-                            b.isCurrent ? "font-semibold text-primary" : "text-foreground/90",
-                          )}
-                        >
-                          {b.name}
-                        </span>
-                        {b.worktreePath && !b.isCurrent && (
-                          <span className="rounded bg-purple-500/15 px-1 text-[9px] text-purple-300">
-                            WT
-                          </span>
-                        )}
-                        {(b.ahead > 0 || b.behind > 0) && (
-                          <span className="text-[9.5px] text-muted-foreground">
-                            {b.ahead > 0 ? `↑${b.ahead}` : ""}
-                            {b.behind > 0 ? `↓${b.behind}` : ""}
-                          </span>
-                        )}
-                      </button>
-                      {!b.isCurrent && (
-                        <div className="hidden shrink-0 items-center gap-1 group-hover:flex">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void runAction(
-                                () => merge(snapshot.worktreeRoot, b.name),
-                                `已将 ${b.name} 合并到当前分支`,
-                              )
-                            }
-                            className="rounded px-1 text-[10px] text-sky-300 hover:bg-muted"
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "size-1.5 shrink-0 rounded-full",
+                              b.isCurrent ? "bg-foreground" : "bg-transparent",
+                            )}
+                          />
+                          <span
+                            className={cn(
+                              "truncate",
+                              b.isCurrent
+                                ? "font-medium text-foreground"
+                                : "text-foreground/85",
+                            )}
                           >
-                            Merge
-                          </button>
-                          {!b.isRemote && (
+                            {b.name}
+                          </span>
+                          {b.worktreePath && !b.isCurrent && (
+                            <span className="shrink-0 rounded bg-muted px-1 text-[9px] text-muted-foreground">
+                              WT
+                            </span>
+                          )}
+                          {(b.ahead > 0 || b.behind > 0) && (
+                            <span className="shrink-0 font-mono text-[9.5px] text-muted-foreground">
+                              {b.ahead > 0 ? `↑${b.ahead}` : ""}
+                              {b.behind > 0 ? `↓${b.behind}` : ""}
+                            </span>
+                          )}
+                        </button>
+                        {!b.isCurrent && (
+                          <div className="hidden shrink-0 items-center gap-1 group-hover:flex">
                             <button
                               type="button"
                               onClick={() =>
                                 void runAction(
-                                  () => deleteBranch(snapshot.worktreeRoot, b.name, false, false),
-                                  `已删除分支 ${b.name}`,
+                                  () => merge(snapshot.worktreeRoot, b.name),
+                                  `已将 ${b.name} 合并到当前分支`,
                                 )
                               }
-                              className="rounded px-1 text-[10px] text-rose-400 hover:bg-muted"
+                              className="rounded px-1 text-[10px] text-sky-300 hover:bg-muted"
                             >
-                              删
+                              Merge
                             </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                            {!b.isRemote && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runAction(
+                                    () => deleteBranch(snapshot.worktreeRoot, b.name, false, false),
+                                    `已删除分支 ${b.name}`,
+                                  )
+                                }
+                                className="rounded px-1 text-[10px] text-rose-400 hover:bg-muted"
+                              >
+                                删
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
                 </div>
               </section>
 
-              <section className="space-y-1.5">
-                <div className="flex items-center justify-between px-1 text-[10px] font-semibold text-muted-foreground">
-                  <span>暂存栈 Stash（{stashes.length}）</span>
+              {/* Right column: searchable Worktree observation & switching */}
+              <section
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-col gap-2",
+                  modalMode ? "pl-4" : "max-h-[48%]",
+                )}
+              >
+                <div className="flex shrink-0 items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-medium text-muted-foreground">
+                    Worktree（{filteredWorktrees.length}
+                    {worktreeQuery.trim() ? `/${worktrees.length}` : ""}）
+                  </span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <Input
-                    value={stashMsg}
-                    onChange={(e) => setStashMsg(e.target.value)}
-                    placeholder="Stash 备注（可选）…"
-                    className="h-6 flex-1 text-[10.5px]"
+                <div
+                  data-glass-input=""
+                  className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/55 bg-input/35 px-2 transition-colors focus-within:border-ring/70"
+                >
+                  <HugeiconsIcon
+                    icon={Search01Icon}
+                    size={12}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-muted-foreground/75"
                   />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-6 px-2 text-[10px]"
-                    disabled={busy}
-                    onClick={() =>
-                      void runAction(async () => {
-                        await stashPush(snapshot.worktreeRoot, stashMsg.trim() || undefined, true);
-                        setStashMsg("");
-                      }, "已存入 Stash 暂存栈")
-                    }
-                  >
-                    暂存工作区
-                  </Button>
+                  <input
+                    type="text"
+                    value={worktreeQuery}
+                    onChange={(e) => setWorktreeQuery(e.target.value)}
+                    placeholder="检索 Worktree 或路径…"
+                    aria-label="检索 Worktree"
+                    className="h-full min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/65"
+                  />
+                  {worktreeQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setWorktreeQuery("")}
+                      aria-label="清空 Worktree 检索"
+                      className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/75 hover:bg-muted hover:text-foreground"
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} />
+                    </button>
+                  )}
                 </div>
-                {stashes.map((st) => (
-                  <div
-                    key={st.refName}
-                    className="flex items-center justify-between gap-1.5 rounded border border-border/40 px-2 py-1"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[10.5px]">{st.message}</div>
-                      <div className="text-[9.5px] text-muted-foreground">
-                        {st.refName} · {st.dateDisplay}
+                <div className="reader-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+                  {filteredWorktrees.length === 0 ? (
+                    <div className="px-1.5 py-4 text-center text-[10.5px] text-muted-foreground/75">
+                      未找到匹配 Worktree
+                    </div>
+                  ) : (
+                    filteredWorktrees.map((wt) => (
+                      <div
+                        key={wt.path}
+                        className="group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-muted/50"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-medium text-foreground">
+                              {wt.branch ?? wt.headOid}
+                            </span>
+                            {wt.isMain && (
+                              <span className="shrink-0 rounded bg-muted px-1 text-[9px] text-muted-foreground">
+                                主干
+                              </span>
+                            )}
+                            {wt.sessionIds.length > 0 && (
+                              <span className="shrink-0 rounded bg-muted px-1 text-[9px] text-muted-foreground">
+                                {wt.sessionIds.length} Agent
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="truncate font-mono text-[9.5px] text-muted-foreground/75"
+                            title={wt.path}
+                          >
+                            {wt.path}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {onSwitchWorkspaceRoot && (
+                            <button
+                              type="button"
+                              onClick={() => onSwitchWorkspaceRoot(wt.path)}
+                              className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                            >
+                              切换
+                            </button>
+                          )}
+                          {!wt.isMain && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void runAction(
+                                  () => worktreeRemove(snapshot.worktreeRoot, wt.path, false),
+                                  "已移除 Worktree",
+                                )
+                              }
+                              className="hidden rounded px-1.5 py-0.5 text-[10px] text-rose-400 hover:bg-destructive/15 group-hover:inline-flex"
+                            >
+                              清理
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () => stashApply(snapshot.worktreeRoot, st.index, true),
-                            "已恢复并弹出 Stash",
-                          )
-                        }
-                        className="rounded px-1 text-[10px] text-emerald-400 hover:bg-muted"
-                      >
-                        Pop
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () => stashDrop(snapshot.worktreeRoot, st.index),
-                            "已移除 Stash",
-                          )
-                        }
-                        className="rounded px-1 text-[10px] text-rose-400 hover:bg-muted"
-                      >
-                        丢弃
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                    ))
+                  )}
+                </div>
               </section>
             </div>
           )}

@@ -115,44 +115,12 @@ export function VcsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[78vh] max-h-[760px] w-[min(92vw,760px)] max-w-[min(92vw,760px)]! flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[min(92vw,760px)]">
-        <DialogHeader
-          data-dialog-drag-handle=""
-          className="flex shrink-0 flex-row items-center gap-2 border-b border-border/60 px-3.5 py-2.5 pr-11"
-        >
-          <HugeiconsIcon
-            icon={GitBranchIcon}
-            size={15}
-            className="shrink-0 text-muted-foreground"
-          />
-          <DialogTitle className="text-xs font-semibold">Git 工作台</DialogTitle>
-          <DialogDescription className="sr-only">
+      <DialogContent className="flex h-[min(74vh,660px)] w-[min(92vw,720px)] max-w-[min(92vw,720px)]! flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[min(92vw,720px)]">
+        <DialogHeader className="sr-only">
+          <DialogTitle>Git 工作台</DialogTitle>
+          <DialogDescription>
             在弹窗中管理多根目录 Git 仓库、更改、历史和分支，不打断左侧文件树。
           </DialogDescription>
-          {candidates.length > 0 && activeRepoRoot && (
-            <div className="ml-2 flex min-w-0 flex-1 items-center">
-              <Select
-                value={activeRepoRoot}
-                onValueChange={(value) => setSelectedRoot(value)}
-              >
-                <SelectTrigger className="h-7 max-w-[320px] text-[11px]">
-                  <SelectValue placeholder="选择工作区目录" />
-                </SelectTrigger>
-                <SelectContent>
-                  {candidates.map((item) => (
-                    <SelectItem key={item.path} value={item.path} className="text-[11px]">
-                      {item.label}
-                      {item.branch
-                        ? ` (${item.branch})`
-                        : item.nonRepo
-                          ? " (非 Git)"
-                          : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-hidden">
@@ -164,6 +132,46 @@ export function VcsModal({
               key={activeRepoRoot ?? "none"}
               root={activeRepoRoot}
               hideBackButton
+              modalMode
+              headerLeft={
+                <div className="flex min-w-0 items-center gap-2">
+                  <HugeiconsIcon
+                    icon={GitBranchIcon}
+                    size={14}
+                    className="shrink-0 text-muted-foreground"
+                  />
+                  {candidates.length > 0 && activeRepoRoot ? (
+                    <Select
+                      value={activeRepoRoot}
+                      onValueChange={(value) => setSelectedRoot(value)}
+                    >
+                      <SelectTrigger className="h-7 max-w-[280px] text-[11.5px] font-medium">
+                        <SelectValue placeholder="选择工作区目录" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {candidates.map((item) => (
+                          <SelectItem
+                            key={item.path}
+                            value={item.path}
+                            className="text-[11px]"
+                          >
+                            {item.label}
+                            {item.branch
+                              ? ` (${item.branch})`
+                              : item.nonRepo
+                                ? " (非 Git)"
+                                : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <span className="truncate text-[12px] font-semibold">
+                      Git 工作台
+                    </span>
+                  )}
+                </div>
+              }
               onOpenDiff={(input) => {
                 onOpenDiff(input);
                 onOpenChange(false);

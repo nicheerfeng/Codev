@@ -400,7 +400,10 @@ export function NotepadPanel({
         {viewMode === "todo" ? (
           <>
             {searchOpen ? (
-              <div className="mt-1.5 flex shrink-0 items-center gap-1 rounded border border-border/70 bg-background/40 px-1.5 py-0.5">
+              <div
+                data-glass-input=""
+                className="mt-1.5 flex shrink-0 items-center gap-1 rounded border border-border/70 bg-background/40 px-1.5 py-0.5"
+              >
                 <HugeiconsIcon
                   icon={Search01Icon}
                   size={11}
@@ -466,6 +469,7 @@ export function NotepadPanel({
         ) : viewMode === "markdown" ? (
           <div className="mt-1.5 flex min-h-0 flex-1 flex-col gap-1.5">
             <textarea
+              data-slot="textarea"
               data-note-markdown=""
               value={markdownDraft}
               spellCheck={false}

@@ -218,7 +218,7 @@ export function BranchDropdown({
               value={branchInput}
               onChange={(e) => setBranchInput(e.target.value)}
               placeholder="输入新分支名（例如 codev/fix-ui）…"
-              className="h-7 rounded-lg border-border/55 bg-input/40 px-2.5 text-[11px]! md:text-[11px]! placeholder:text-[11px] placeholder:text-muted-foreground/70 focus-visible:ring-1"
+              className="h-7 rounded-lg px-2.5 text-[11px]! md:text-[11px]! placeholder:text-[11px] placeholder:text-muted-foreground/70 focus-visible:ring-1"
             />
             <div className="grid grid-cols-2 gap-1.5">
               <Button
@@ -239,7 +239,7 @@ export function BranchDropdown({
               </Button>
               <Button
                 size="xs"
-                className="h-6.5 rounded-lg px-2 text-[11px] font-medium"
+                className="h-6.5 rounded-lg px-2 text-[11px] font-medium disabled:opacity-30"
                 disabled={busy || !branchInput.trim()}
                 onClick={() =>
                   void handleAction(async () => {
@@ -275,7 +275,10 @@ export function BranchDropdown({
                     </span>
                   ) : null}
                 </span>
-                <div className="flex h-5.5 min-w-0 flex-1 max-w-44 items-center gap-1 rounded-md border border-border/55 bg-input/35 px-1.5 transition-colors focus-within:border-ring/70 focus-within:bg-background/60">
+                <div
+                  data-glass-input=""
+                  className="flex h-5.5 min-w-0 flex-1 max-w-44 items-center gap-1 rounded-md border border-border/55 bg-input/35 px-1.5 transition-colors focus-within:border-ring/70 focus-within:bg-background/60"
+                >
                   <HugeiconsIcon
                     icon={Search01Icon}
                     size={11}

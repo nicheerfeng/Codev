@@ -1047,7 +1047,10 @@ export function AgentComposer({
           >
             {pickingThread && (
               <div className="mb-1 flex shrink-0 items-center gap-3 border-b border-border/70 px-1.5 pt-1 pb-2">
-                <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 text-muted-foreground focus-within:border-ring">
+                <label
+                  data-glass-input=""
+                  className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 text-muted-foreground focus-within:border-ring"
+                >
                   <HugeiconsIcon icon={Search01Icon} size={14} className="shrink-0" />
                   <input
                     ref={threadSearch}
