@@ -586,6 +586,205 @@ async fn pi_queue_steer_projects_until_native_echo_and_restores_rejected_item() 
 }
 
 #[tokio::test]
+async fn pi_steer_succeeds_even_when_queue_paused_is_true() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "pi", "queue-paused-steer").unwrap();
+    let (runtime, rx) = attach_runtime(&host, &sid, Wire::Pi);
+    let model = json!({"provider": "openai", "id": "gpt-5", "name": "GPT-5"});
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.state = "working".into();
+        v.queue_paused = true;
+        v.model = Some(model.clone());
+        v.active_model = Some(model.clone());
+        v.runtime_models = vec![model.clone()];
+        v.models = vec![model];
+        v.capabilities.supports_queue = true;
+        v.capabilities.supports_live_steer = true;
+    });
+    host.accept_prompt(&sid, json!({"queue": true, "text": "urgent"})).unwrap();
+    let item = host.view(&sid).unwrap().queue[0].clone();
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.queue_paused = true;
+    });
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+    let send = host.dispatch(
+        &desktop,
+        Command {
+            request_id: "steer-paused".into(),
+            operation: "session.queue.steer".into(),
+            session_id: Some(sid.clone()),
+            instance_id: None,
+            payload: json!({"id": item["id"]}),
+        },
+    );
+    let respond = async {
+        tokio::task::yield_now().await;
+        let req = rx.try_recv().unwrap();
+        assert_eq!(req["type"], "steer");
+        assert_eq!(req["message"], "urgent");
+        runtime
+            .bridge
+            .resolve_test(req["id"].as_str().unwrap(), Ok(json!({"disposition": "queued"})));
+    };
+    let (result, _) = tokio::join!(biased; send, respond);
+    assert_eq!(result.unwrap(), json!({"steered": true}));
+    let view = host.view(&sid).unwrap();
+    assert!(view.queue.is_empty());
+    assert!(!view.queue_paused);
+    assert_eq!(view.messages.last().unwrap().raw_kind, "pending_steer");
+}
+
+#[tokio::test]
+async fn codex_acp_steering_rpc_injects_immediately_and_falls_back_on_prompt_required() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "acp:codex", "codex-steer").unwrap();
+    let (runtime, rx) = attach_runtime(&host, &sid, Wire::Acp);
+    runtime
+        .acp_state()
+        .unwrap()
+        .supports_prompt_steer
+        .store(true, std::sync::atomic::Ordering::Release);
+    runtime
+        .acp_state()
+        .unwrap()
+        .supports_steering_rpc
+        .store(true, std::sync::atomic::Ordering::Release);
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.state = "working".into();
+        v.capabilities.supports_queue = true;
+        v.capabilities.supports_live_steer = true;
+    });
+    host.accept_prompt(&sid, json!({"queue": true, "text": "course-correct"})).unwrap();
+    let item = host.view(&sid).unwrap().queue[0].clone();
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+
+    // Case 1: _session/steering succeeds directly.
+    let send = host.dispatch(
+        &desktop,
+        Command {
+            request_id: "codex-steer-1".into(),
+            operation: "session.queue.steer".into(),
+            session_id: Some(sid.clone()),
+            instance_id: None,
+            payload: json!({"id": item["id"]}),
+        },
+    );
+    let respond = async {
+        tokio::task::yield_now().await;
+        let req = rx.try_recv().unwrap();
+        assert_eq!(req["method"], "_session/steering");
+        assert_eq!(req["params"]["_meta"]["steering"]["idleBehavior"], "promptRequired");
+        runtime
+            .bridge
+            .resolve_test(req["id"].as_str().unwrap(), Ok(json!({"outcome": "injected"})));
+    };
+    let (result, _) = tokio::join!(biased; send, respond);
+    assert_eq!(result.unwrap(), json!({"steered": true}));
+    assert!(host.view(&sid).unwrap().queue.is_empty());
+    assert_eq!(host.view(&sid).unwrap().messages.last().unwrap().raw_kind, "pending_steer");
+
+    // Case 2: _session/steering returns promptRequired -> falls back to concurrent session/prompt.
+    host.accept_prompt(&sid, json!({"queue": true, "text": "fallback-steer"})).unwrap();
+    let item2 = host.view(&sid).unwrap().queue[0].clone();
+    let (tx_prompt, rx_prompt) = tokio::sync::oneshot::channel::<String>();
+    let bridge = runtime.bridge.clone();
+    std::thread::spawn(move || {
+        let mut tx = Some(tx_prompt);
+        while let Ok(req) = rx.recv() {
+            let id = req["id"].as_str().unwrap_or("").to_string();
+            let method = req["method"].as_str().unwrap_or("");
+            if method == "_session/steering" {
+                bridge.resolve_test(&id, Ok(json!({"outcome": "promptRequired"})));
+            } else if method == "session/prompt" {
+                let text = req["params"]["prompt"][0]["text"].as_str().unwrap_or("").to_string();
+                if let Some(sender) = tx.take() {
+                    let _ = sender.send(text);
+                }
+                bridge.resolve_test(&id, Ok(json!({})));
+                break;
+            }
+        }
+    });
+    let res2 = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "codex-steer-2".into(),
+                operation: "session.queue.steer".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({"id": item2["id"]}),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res2, json!({"steered": true}));
+    let dispatched = tokio::time::timeout(std::time::Duration::from_secs(3), rx_prompt)
+        .await
+        .expect("should fall back to session/prompt")
+        .unwrap();
+    assert!(dispatched.contains("fallback-steer"));
+}
+
+#[tokio::test]
+async fn codex_acp_queue_steer_injects_via_concurrent_prompt_when_no_rpc() {
+    let dir = TempDir::new().unwrap();
+    let host = test_host(&dir);
+    let ws = host.workspace(&dir.path().to_string_lossy()).unwrap();
+    let sid = host.create(&ws.id, "acp:codex", "codex-concurrent-steer").unwrap();
+    let (runtime, rx) = attach_runtime(&host, &sid, Wire::Acp);
+    runtime
+        .acp_state()
+        .unwrap()
+        .supports_prompt_steer
+        .store(true, std::sync::atomic::Ordering::Release);
+    host.update(&sid, Some(&runtime.instance), |v| {
+        v.state = "working".into();
+        v.capabilities.supports_queue = true;
+        v.capabilities.supports_live_steer = true;
+    });
+    host.accept_prompt(&sid, json!({"queue": true, "text": "immediate-concurrent"})).unwrap();
+    let item = host.view(&sid).unwrap().queue[0].clone();
+    let (tx_prompt, rx_prompt) = tokio::sync::oneshot::channel::<String>();
+    let bridge = runtime.bridge.clone();
+    std::thread::spawn(move || {
+        while let Ok(req) = rx.recv() {
+            if req["method"] == "session/prompt" {
+                let text = req["params"]["prompt"][0]["text"].as_str().unwrap_or("").to_string();
+                let _ = tx_prompt.send(text);
+                bridge.resolve_test(req["id"].as_str().unwrap(), Ok(json!({})));
+                break;
+            }
+        }
+    });
+    let desktop = Principal { id: "desktop".into(), desktop: true };
+    let res = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "codex-concurrent".into(),
+                operation: "session.queue.steer".into(),
+                session_id: Some(sid.clone()),
+                instance_id: None,
+                payload: json!({"id": item["id"]}),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res, json!({"steered": true}));
+    let dispatched = tokio::time::timeout(std::time::Duration::from_secs(3), rx_prompt)
+        .await
+        .expect("should immediately dispatch concurrent session/prompt")
+        .unwrap();
+    assert!(dispatched.contains("immediate-concurrent"));
+    assert!(host.view(&sid).unwrap().queue.is_empty());
+}
+
+#[tokio::test]
 async fn pi_auto_compaction_defers_settlement_until_compaction_end_then_drains_queue() {
     let dir = TempDir::new().expect("tmp");
     let host = test_host(&dir);

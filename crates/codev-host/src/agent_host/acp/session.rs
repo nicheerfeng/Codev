@@ -52,16 +52,32 @@ impl Host {
         if initialize.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
             return Err("代理返回了不兼容的协议版本".into());
         }
-        if is_antigravity {
-            let supports_steer = initialize
+        let advertises_steering_rpc = initialize
+            .pointer("/_meta/steering/supported")
+            .and_then(Value::as_bool)
+            .or_else(|| {
+                initialize
+                    .pointer("/agentCapabilities/_meta/steering/supported")
+                    .and_then(Value::as_bool)
+            })
+            .unwrap_or(false);
+        let is_codex = super::super::driver::driver_for(&harness).is_codex();
+        let supports_steer = if advertises_steering_rpc {
+            true
+        } else if is_antigravity {
+            initialize
                 .pointer("/agentInfo/version")
                 .and_then(Value::as_str)
                 .and_then(parse_semver3)
-                .is_some_and(|v| v >= (1, 5, 0));
-            if let Some(acp) = runtime.acp_state() {
-                acp.supports_prompt_steer
-                    .store(supports_steer, std::sync::atomic::Ordering::Release);
-            }
+                .is_some_and(|v| v >= (1, 5, 0))
+        } else {
+            is_codex
+        };
+        if let Some(acp) = runtime.acp_state() {
+            acp.supports_steering_rpc
+                .store(advertises_steering_rpc, std::sync::atomic::Ordering::Release);
+            acp.supports_prompt_steer
+                .store(supports_steer, std::sync::atomic::Ordering::Release);
         }
         if super::super::driver::driver_for(&harness).is_codex() {
             if let Some(provider) = providers::selected(self, &harness)? {
@@ -114,6 +130,7 @@ impl Host {
                 supports_queue: true,
                 supports_model_selection: false,
                 supports_skills: false,
+                supports_live_steer: supports_steer,
                 ..base
             };
         });

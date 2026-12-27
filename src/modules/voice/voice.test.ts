@@ -11,6 +11,7 @@ import {
   mapGeminiCloseReason,
   resampleToPcm16,
 } from "./geminiLive";
+import { createMimoVadChunker } from "./mimoVad";
 import {
   isAsrReady,
   isProviderAsrEnabled,
@@ -373,5 +374,87 @@ describe("createGeminiLiveSession", () => {
     expect(received).toEqual([]);
     expect(errors).toEqual([]);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+function makeWaveFrame(length: number, amplitude: number): Float32Array {
+  const frame = new Float32Array(length);
+  for (let i = 0; i < length; i += 1) {
+    frame[i] = amplitude * (i % 2 === 0 ? 1 : -1);
+  }
+  return frame;
+}
+
+describe("createMimoVadChunker", () => {
+  it("ignores pure silence without emitting segments", () => {
+    const emitted: Float32Array[] = [];
+    const vad = createMimoVadChunker({
+      sampleRate: 1000,
+      onSegment: (seg) => emitted.push(seg),
+    });
+    for (let i = 0; i < 20; i += 1) vad.push(makeWaveFrame(100, 0.001));
+    vad.flushFinal();
+    expect(emitted).toHaveLength(0);
+  });
+
+  it("flushes speech with pre-roll after silence threshold", () => {
+    const emitted: Float32Array[] = [];
+    const vad = createMimoVadChunker({
+      sampleRate: 1000,
+      onSegment: (seg) => emitted.push(seg),
+      speechRmsThreshold: 0.02,
+      silenceFlushMs: 500,
+      minSegmentMs: 300,
+      preRollMs: 200,
+    });
+    // 300ms silence (pre-roll keeps last 200ms)
+    vad.push(makeWaveFrame(100, 0));
+    vad.push(makeWaveFrame(100, 0));
+    vad.push(makeWaveFrame(100, 0));
+    // 300ms speech
+    vad.push(makeWaveFrame(150, 0.1));
+    vad.push(makeWaveFrame(150, 0.1));
+    expect(emitted).toHaveLength(0);
+    // 500ms trailing silence triggers flush
+    vad.push(makeWaveFrame(250, 0));
+    expect(emitted).toHaveLength(0);
+    vad.push(makeWaveFrame(250, 0));
+    expect(emitted).toHaveLength(1);
+    // 200ms pre-roll + 300ms speech + 500ms silence = 1000 samples
+    expect(emitted[0]?.length).toBe(1000);
+  });
+
+  it("splits continuous speech when maxSegmentMs is reached", () => {
+    const emitted: Float32Array[] = [];
+    const vad = createMimoVadChunker({
+      sampleRate: 1000,
+      onSegment: (seg) => emitted.push(seg),
+      maxSegmentMs: 600,
+      preRollMs: 0,
+    });
+    vad.push(makeWaveFrame(250, 0.1));
+    vad.push(makeWaveFrame(250, 0.1));
+    expect(emitted).toHaveLength(0);
+    vad.push(makeWaveFrame(200, 0.1));
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]?.length).toBe(700);
+  });
+
+  it("flushFinal emits trailing speech >= 150ms and drops tiny blips", () => {
+    const emitted: Float32Array[] = [];
+    const vad = createMimoVadChunker({
+      sampleRate: 1000,
+      onSegment: (seg) => emitted.push(seg),
+      preRollMs: 0,
+      minFinalMs: 150,
+    });
+    vad.push(makeWaveFrame(100, 0.1));
+    vad.flushFinal();
+    expect(emitted).toHaveLength(0);
+
+    vad.push(makeWaveFrame(200, 0.1));
+    vad.flushFinal();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]?.length).toBe(200);
   });
 });

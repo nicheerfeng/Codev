@@ -112,6 +112,7 @@ function makeView(overrides: Partial<SessionView> = {}): SessionView {
       providerConfigMode: "pi",
       filtersSkillSlashCommands: true,
       hidesModeConfigOption: false,
+      supportsLiveSteer: true,
     },
     messages: [],
     models: [],

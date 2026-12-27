@@ -182,6 +182,7 @@ impl HarnessDriver for PiDriver {
             provider_config_mode: "pi".into(),
             filters_skill_slash_commands: true,
             hides_mode_config_option: false,
+            supports_live_steer: true,
         }
     }
 
@@ -261,6 +262,7 @@ impl HarnessDriver for PiRustDriver {
             provider_config_mode: "pi".into(),
             filters_skill_slash_commands: false,
             hides_mode_config_option: false,
+            supports_live_steer: true,
         }
     }
 
@@ -332,6 +334,7 @@ impl HarnessDriver for CodexDriver {
             provider_config_mode: "codex".into(),
             filters_skill_slash_commands: false,
             hides_mode_config_option: true,
+            supports_live_steer: true,
         }
     }
 
@@ -461,6 +464,7 @@ impl HarnessDriver for AntigravityDriver {
             provider_config_mode: "antigravity".into(),
             filters_skill_slash_commands: false,
             hides_mode_config_option: false,
+            supports_live_steer: true,
         }
     }
 
@@ -524,6 +528,7 @@ impl HarnessDriver for GenericAcpDriver {
             provider_config_mode: String::new(),
             filters_skill_slash_commands: false,
             hides_mode_config_option: false,
+            supports_live_steer: false,
         }
     }
 

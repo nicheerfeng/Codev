@@ -67,6 +67,7 @@ function Conversation({
   onFork,
   searchOpen,
   onCloseSearch,
+  touchCompact = false,
 }: {
   id: string;
   onOpenFile?: (path: string) => void;
@@ -78,6 +79,7 @@ function Conversation({
   onFork?: (entryId: string) => void;
   searchOpen: boolean;
   onCloseSearch: () => void;
+  touchCompact?: boolean;
 }) {
   const view = useAgentStore((s) => s.views[id]);
   const summary = useAgentStore((s) => s.sessions[id]);
@@ -106,7 +108,7 @@ function Conversation({
         searchOpen={searchOpen}
         onCloseSearch={onCloseSearch}
       />
-      <AgentComposer session={view} />
+      <AgentComposer session={view} touchCompact={touchCompact} />
     </>
   );
 }
@@ -794,6 +796,7 @@ export function AgentPane({
                     {summary ? (
                       <Conversation
                         id={id}
+                        touchCompact={mobile}
                         searchOpen={searchOpen && state.selected === id}
                         onCloseSearch={() => setSearchOpen(false)}
                         onOpenFile={onOpenFile}

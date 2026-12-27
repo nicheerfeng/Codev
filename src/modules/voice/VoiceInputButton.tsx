@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
 import { Button } from "@/components/ui/button";
 import { createGeminiLiveSession, type GeminiLiveSession } from "./geminiLive";
+import { createMimoVadChunker, type MimoVadChunker } from "./mimoVad";
 import { listVoiceConfig, readVoiceGeminiSecret, startVoiceAsr } from "./native";
 import { onVoiceEvents, useVoiceConfig } from "./output";
 import { isAsrReady, resolveAsrProvider } from "./types";
@@ -40,8 +41,13 @@ type CaptureHandle = {
   context: AudioContext;
   stream: MediaStream;
   processor: ScriptProcessorNode;
-  samples: Float32Array[];
+  vad?: MimoVadChunker;
   mode: "mimo" | "gemini_live";
+};
+
+type SegmentBuffer = {
+  text: string;
+  done: boolean;
 };
 
 function releaseCapture(handle: CaptureHandle | null) {
@@ -70,12 +76,24 @@ export function VoiceInputButton({
   const [error, setError] = useState("");
   const captureRef = useRef<CaptureHandle | null>(null);
   const geminiRef = useRef<GeminiLiveSession | null>(null);
-  const activeStreamRef = useRef(0);
+  const segmentsRef = useRef<Map<number, SegmentBuffer>>(new Map());
+  const streamToSegRef = useRef<Map<number, number>>(new Map());
+  const nextSegIndexRef = useRef(0);
+  const nextEmitSegRef = useRef(0);
+  const recordingStoppedRef = useRef(false);
   const sessionSeqRef = useRef(0);
   const streamStartedRef = useRef(false);
   const mountedRef = useRef(true);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
+
+  const resetMimoPipeline = () => {
+    segmentsRef.current.clear();
+    streamToSegRef.current.clear();
+    nextSegIndexRef.current = 0;
+    nextEmitSegRef.current = 0;
+    recordingStoppedRef.current = false;
+  };
 
   const emitChunk = (text: string) => {
     if (!text) return;
@@ -89,23 +107,76 @@ export function VoiceInputButton({
     onTextRef.current(text, false);
   };
 
+  const drainCompletedSegments = () => {
+    const segments = segmentsRef.current;
+    while (true) {
+      const head = segments.get(nextEmitSegRef.current);
+      if (!head) break;
+      if (head.text) {
+        emitChunk(head.text);
+        head.text = "";
+      }
+      if (!head.done) break;
+      segments.delete(nextEmitSegRef.current);
+      nextEmitSegRef.current += 1;
+    }
+    if (recordingStoppedRef.current && segments.size === 0) {
+      streamStartedRef.current = false;
+      setPhase("idle");
+    }
+  };
+
+  const submitMimoSegment = (
+    samples: Float32Array,
+    sampleRate: number,
+    seq: number,
+  ) => {
+    if (!mountedRef.current || seq !== sessionSeqRef.current) return;
+    const segIndex = nextSegIndexRef.current++;
+    segmentsRef.current.set(segIndex, { text: "", done: false });
+    void startVoiceAsr(toWav(samples, sampleRate))
+      .then((streamId) => {
+        if (!mountedRef.current || seq !== sessionSeqRef.current) {
+          return;
+        }
+        streamToSegRef.current.set(streamId, segIndex);
+      })
+      .catch((failure: unknown) => {
+        if (!mountedRef.current || seq !== sessionSeqRef.current) return;
+        const slot = segmentsRef.current.get(segIndex);
+        if (slot) slot.done = true;
+        setError(String(failure));
+        drainCompletedSegments();
+      });
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     const stopListening = onVoiceEvents((event) => {
-      if (event.kind !== "asr" || event.streamId !== activeStreamRef.current)
-        return;
-      if (event.text) emitChunk(event.text);
+      if (event.kind !== "asr") return;
+      const segIndex = streamToSegRef.current.get(event.streamId);
+      if (segIndex === undefined) return;
+      const slot = segmentsRef.current.get(segIndex);
+      if (!slot) return;
+      if (event.text) {
+        if (segIndex === nextEmitSegRef.current) {
+          emitChunk(event.text);
+        } else {
+          slot.text += event.text;
+        }
+      }
       if (event.error) setError(event.error);
       if (event.done) {
-        activeStreamRef.current = 0;
-        streamStartedRef.current = false;
-        setPhase("idle");
+        slot.done = true;
+        streamToSegRef.current.delete(event.streamId);
+        drainCompletedSegments();
       }
     });
     return () => {
       mountedRef.current = false;
       sessionSeqRef.current += 1;
-      activeStreamRef.current = 0;
+      captureRef.current?.vad?.reset();
+      resetMimoPipeline();
       releaseCapture(captureRef.current);
       captureRef.current = null;
       geminiRef.current?.cancel();
@@ -120,7 +191,8 @@ export function VoiceInputButton({
 
   const cancelActive = () => {
     sessionSeqRef.current += 1;
-    activeStreamRef.current = 0;
+    captureRef.current?.vad?.reset();
+    resetMimoPipeline();
     streamStartedRef.current = false;
     releaseCapture(captureRef.current);
     captureRef.current = null;
@@ -159,36 +231,15 @@ export function VoiceInputButton({
       return;
     }
 
-    const chunks = current.samples.splice(0);
-    const sampleRate = current.context.sampleRate;
+    recordingStoppedRef.current = true;
+    current.vad?.flushFinal();
     releaseCapture(current);
-    const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-    if (!length) {
+    if (segmentsRef.current.size === 0) {
       streamStartedRef.current = false;
       setPhase("idle");
-      return;
+    } else {
+      setPhase("transcribing");
     }
-    const merged = new Float32Array(length);
-    let offset = 0;
-    chunks.forEach((chunk) => {
-      merged.set(chunk, offset);
-      offset += chunk.length;
-    });
-    const seq = ++sessionSeqRef.current;
-    streamStartedRef.current = false;
-    setPhase("transcribing");
-    void startVoiceAsr(toWav(merged, sampleRate))
-      .then((streamId) => {
-        if (!mountedRef.current || seq !== sessionSeqRef.current) return;
-        activeStreamRef.current = streamId;
-      })
-      .catch((failure: unknown) => {
-        if (!mountedRef.current || seq !== sessionSeqRef.current) return;
-        activeStreamRef.current = 0;
-        streamStartedRef.current = false;
-        setPhase("idle");
-        setError(String(failure));
-      });
   };
 
   const start = async () => {
@@ -280,13 +331,19 @@ export function VoiceInputButton({
           context,
           stream,
           processor,
-          samples: [],
           mode: "gemini_live",
         };
         return;
       }
 
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      resetMimoPipeline();
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       if (!mountedRef.current || seq !== sessionSeqRef.current) {
         stream.getTracks().forEach((track) => {
           track.stop();
@@ -294,13 +351,19 @@ export function VoiceInputButton({
         return;
       }
       context = new AudioContext();
+      const sampleRate = context.sampleRate;
       const source = context.createMediaStreamSource(stream);
       const sink = context.createMediaStreamDestination();
       processor = context.createScriptProcessor(4096, 1, 1);
-      const samples: Float32Array[] = [];
+      const vad = createMimoVadChunker({
+        sampleRate,
+        onSegment: (segment) => {
+          submitMimoSegment(segment, sampleRate, seq);
+        },
+      });
       processor.onaudioprocess = (event) => {
         if (captureRef.current && seq === sessionSeqRef.current) {
-          samples.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+          vad.push(event.inputBuffer.getChannelData(0));
         }
       };
       source.connect(processor);
@@ -309,7 +372,7 @@ export function VoiceInputButton({
         context,
         stream,
         processor,
-        samples,
+        vad,
         mode: "mimo",
       };
       setPhase("recording");
@@ -340,10 +403,10 @@ export function VoiceInputButton({
       : phase === "connecting"
         ? "正在连接 Gemini Live（点击取消）"
         : phase === "transcribing"
-          ? "正在流式识别（点击取消）"
+          ? "正在完成转写（点击取消）"
           : provider === "gemini_live"
             ? "语音输入（Gemini Live 实时流式）"
-            : "语音输入（小米 MiMo 流式上屏）";
+            : "语音输入（小米 MiMo 边说边转）";
 
   const handleClick = () => {
     if (phase === "recording") {

@@ -68,7 +68,7 @@ impl Host {
             } else {
                 (payload.clone(), None)
             };
-            if v.state != "working" || v.queue_paused {
+            if v.state != "working" {
                 if from_queue {
                     item["steer"] = json!(true);
                     v.queue.insert(0, item);
@@ -76,6 +76,7 @@ impl Host {
                 }
                 return;
             }
+            v.queue_paused = false;
             let key = position.and_then(|_| item["id"].as_str().map(str::to_owned)).unwrap_or_else(new_id);
             let mut tracked = item.clone();
             tracked["id"] = json!(key);

@@ -197,14 +197,128 @@ impl Host {
         item: Value,
     ) -> Result<bool, String> {
         let view = self.view(id)?;
+        if view.state != SessionPhase::Working.as_str() {
+            return Ok(false);
+        }
         let driver = driver_for_wire(runtime.bridge.wire, &view.binding.harness_id);
         if driver.is_pi_family() {
             self.steer_pi(id, runtime, &item, false).await
         } else if driver.supports_live_steer(runtime) {
-            self.schedule_prompt(id.into(), item);
-            Ok(true)
+            self.steer_acp(id, runtime, item).await
         } else {
             Ok(false)
+        }
+    }
+
+    async fn steer_acp(
+        self: &Arc<Self>,
+        id: &str,
+        runtime: &Arc<Runtime>,
+        mut item: Value,
+    ) -> Result<bool, String> {
+        let use_steering_rpc = runtime.acp_state().is_some_and(|acp| {
+            acp.supports_steering_rpc
+                .load(std::sync::atomic::Ordering::Acquire)
+        });
+        self.update(id, Some(&runtime.instance), |v| {
+            v.queue_paused = false;
+        });
+        if !use_steering_rpc {
+            self.schedule_prompt(id.into(), item);
+            return Ok(true);
+        }
+        let native = lock(&runtime.native_id)
+            .clone()
+            .ok_or("代理尚未初始化")?;
+        let key = item["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(new_id);
+        item["id"] = json!(key);
+        item["steer"] = json!(true);
+        let msg_text = text(&item, "text");
+        let images = item["images"].as_array().cloned().unwrap_or_default();
+        let mut prompt = vec![json!({"type": "text", "text": msg_text})];
+        prompt.extend(super::history::prompt_wire_images(&images));
+        self.update(id, Some(&runtime.instance), |v| {
+            v.messages.push(Message {
+                id: key.clone(),
+                role: "user".into(),
+                kind: "message".into(),
+                text: msg_text.clone(),
+                images: images.clone(),
+                created_at: now_ms(),
+                raw_kind: "pending_steer".into(),
+                status: "steering".into(),
+                optimistic_id: item
+                    .get("optimisticId")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+                ..Message::default()
+            });
+        });
+        let added = runtime.references.grant(&item);
+        self.flush();
+        let result = runtime
+            .bridge
+            .request(
+                "_session/steering",
+                json!({
+                    "sessionId": native,
+                    "prompt": prompt,
+                    "_meta": { "steering": { "idleBehavior": "promptRequired" } }
+                }),
+                Duration::from_secs(15),
+            )
+            .await;
+        match result {
+            Ok(reply) => {
+                let prompt_required = reply
+                    .get("outcome")
+                    .and_then(Value::as_str)
+                    .or_else(|| reply.get("disposition").and_then(Value::as_str))
+                    .or_else(|| {
+                        reply
+                            .pointer("/_meta/steering/outcome")
+                            .and_then(Value::as_str)
+                    })
+                    == Some("promptRequired");
+                if prompt_required {
+                    runtime.references.revoke(&added);
+                    self.update(id, Some(&runtime.instance), |v| {
+                        v.messages
+                            .retain(|m| !(m.id == key && m.raw_kind == "pending_steer"));
+                    });
+                    self.flush();
+                    self.schedule_prompt(id.into(), item);
+                }
+                Ok(true)
+            }
+            Err(error) => {
+                let lower = error.to_ascii_lowercase();
+                let method_missing = error.contains("-32601")
+                    || lower.contains("method not found")
+                    || lower.contains("unknown method");
+                runtime.references.revoke(&added);
+                self.update(id, Some(&runtime.instance), |v| {
+                    v.messages
+                        .retain(|m| !(m.id == key && m.raw_kind == "pending_steer"));
+                });
+                self.flush();
+                if method_missing {
+                    if let Some(acp) = runtime.acp_state() {
+                        acp.supports_steering_rpc
+                            .store(false, std::sync::atomic::Ordering::Release);
+                    }
+                    self.schedule_prompt(id.into(), item);
+                    Ok(true)
+                } else {
+                    Err(error)
+                }
+            }
         }
     }
 

@@ -204,6 +204,7 @@ impl Host {
                 fs_approvals: Mutex::new(HashMap::new()),
                 session_auto_write: AtomicBool::new(false),
                 supports_prompt_steer: AtomicBool::new(false),
+                supports_steering_rpc: AtomicBool::new(false),
                 update_steps_calls: Mutex::new(HashSet::new()),
                 agy_relay,
             })

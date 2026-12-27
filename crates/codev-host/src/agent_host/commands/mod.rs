@@ -335,13 +335,14 @@ impl Host {
                 if !view.busy() {
                     self.apply_pending_config(id, &runtime).await?;
                 }
-                if runtime.bridge.wire == Wire::Pi && view.state == "working" && !view.queue_paused && payload["steer"] == true {
+                if view.state == "working" && payload["steer"] == true {
                     let images = payload["images"].as_array().map(Vec::as_slice).unwrap_or(&[]);
                     validate_prompt_payload(&text(payload, "text"), images)?;
                     if !images.is_empty() && !view.capabilities.supports_images {
                         return Err("当前代理没有声明图片能力".into());
                     }
                     if self.adapter_steer_prompt(id, &runtime, payload.clone()).await? {
+                        self.flush();
                         return Ok(json!({"accepted": true}));
                     }
                 }
@@ -510,7 +511,10 @@ impl Host {
                 };
                 if let Some(runtime) = active_runtime.as_ref() {
                     match self.adapter_steer_prompt(id, runtime, item.clone()).await {
-                        Ok(true) => return Ok(json!({"steered": true})),
+                        Ok(true) => {
+                            self.flush();
+                            return Ok(json!({"steered": true}));
+                        }
                         Ok(false) => {}
                         Err(error) => {
                             self.update(id, None, |v| v.queue.insert(position.min(v.queue.len()), item));

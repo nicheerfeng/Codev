@@ -64,6 +64,8 @@ pub struct Capabilities {
     pub filters_skill_slash_commands: bool,
     #[serde(default)]
     pub hides_mode_config_option: bool,
+    #[serde(default)]
+    pub supports_live_steer: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]

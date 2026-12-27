@@ -7,28 +7,15 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useT } from "@/lib/i18n";
 import { folderIconUrl, useFileIconsReady } from "@/shared/file-icons";
 import { COMPACT_CONTENT, COMPACT_ITEM } from "@/shared/ui-primitives";
 import {
   collapseAllWorkspaceGroups,
-  DEFAULT_WORKSPACE_GROUP_ID,
-  dissolveWorkspaceGroup,
   expandAllWorkspaceGroups,
   rootBasename as basename,
   rootColor,
   type WorkspaceOrganization,
-  type WorkspaceProjectGroup,
 } from "@/shared/workspace-org";
 import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
 import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
@@ -42,14 +29,11 @@ type ExplorerToolbarProps = {
   roots: string[];
   activeRoot: string | null;
   organization: WorkspaceOrganization;
-  visibleGroups: WorkspaceProjectGroup[];
-  rootsByGroup: Map<string, string[]>;
   pasteAvailable: boolean;
   activeGitHandler?: (root: string) => void;
   onFocusSearch: () => void;
   onOpenCreateGroupDialog: (initialAssignRoot?: string) => void;
   onRequestAddFolder: (defaultPath?: unknown, targetGroupId?: string) => void;
-  onEditGroup: (group: WorkspaceProjectGroup) => void;
   onUpdateOrganization: (
     updater:
       | WorkspaceOrganization
@@ -63,14 +47,11 @@ export function ExplorerToolbar({
   roots,
   activeRoot,
   organization,
-  visibleGroups,
-  rootsByGroup,
   pasteAvailable,
   activeGitHandler,
   onFocusSearch,
   onOpenCreateGroupDialog,
   onRequestAddFolder,
-  onEditGroup,
   onUpdateOrganization,
   onPasteClipboard,
   onRemoveRoot,
@@ -102,92 +83,20 @@ export function ExplorerToolbar({
           >
             <HugeiconsIcon icon={Search01Icon} size={13} strokeWidth={2} />
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 text-muted-foreground hover:text-foreground"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => event.stopPropagation()}
-                title="项目管理"
-                aria-label="项目管理"
-              >
-                <HugeiconsIcon icon={Layers01Icon} size={13} strokeWidth={2} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className={COMPACT_CONTENT}>
-              <DropdownMenuItem
-                className={COMPACT_ITEM}
-                onSelect={() => onOpenCreateGroupDialog()}
-              >
-                <HugeiconsIcon icon={Layers01Icon} size={13} strokeWidth={2} />
-                <span>新建项目分类…</span>
-              </DropdownMenuItem>
-              {organization.groups.length > 0 ? (
-                <>
-                  <DropdownMenuSeparator className="my-0.5" />
-                  <DropdownMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() =>
-                      onUpdateOrganization(expandAllWorkspaceGroups)
-                    }
-                  >
-                    全部展开分类
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() =>
-                      onUpdateOrganization(collapseAllWorkspaceGroups)
-                    }
-                  >
-                    全部折叠分类
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator className="my-0.5" />
-                  {visibleGroups
-                    .filter((group) => group.id !== DEFAULT_WORKSPACE_GROUP_ID)
-                    .map((group) => (
-                      <DropdownMenuSub key={group.id}>
-                        <DropdownMenuSubTrigger className={COMPACT_ITEM}>
-                          <span className="min-w-0 flex-1 truncate">
-                            {group.name}
-                          </span>
-                          <span className="ml-2 text-[10px] tabular-nums text-muted-foreground">
-                            {(rootsByGroup.get(group.id) ?? []).length}
-                          </span>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent className={COMPACT_CONTENT}>
-                          <DropdownMenuItem
-                            className={COMPACT_ITEM}
-                            onSelect={() =>
-                              onRequestAddFolder(undefined, group.id)
-                            }
-                          >
-                            添加文件夹到此分类…
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className={COMPACT_ITEM}
-                            onSelect={() => onEditGroup(group)}
-                          >
-                            重命名分类
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className={COMPACT_ITEM}
-                            onSelect={() =>
-                              onUpdateOrganization((prev) =>
-                                dissolveWorkspaceGroup(prev, group.id),
-                              )
-                            }
-                          >
-                            解散分类（保留文件夹）
-                          </DropdownMenuItem>
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
-                    ))}
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-6 text-muted-foreground hover:text-foreground"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenCreateGroupDialog();
+            }}
+            title="新建项目分类"
+            aria-label="新建项目分类"
+          >
+            <HugeiconsIcon icon={Layers01Icon} size={13} strokeWidth={2} />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -244,6 +153,22 @@ export function ExplorerToolbar({
         >
           新建项目分类…
         </ContextMenuItem>
+        {organization.groups.length > 0 ? (
+          <>
+            <ContextMenuItem
+              className={COMPACT_ITEM}
+              onSelect={() => onUpdateOrganization(expandAllWorkspaceGroups)}
+            >
+              全部展开分类
+            </ContextMenuItem>
+            <ContextMenuItem
+              className={COMPACT_ITEM}
+              onSelect={() => onUpdateOrganization(collapseAllWorkspaceGroups)}
+            >
+              全部折叠分类
+            </ContextMenuItem>
+          </>
+        ) : null}
         {roots.length > 0 ? (
           <>
             <ContextMenuSeparator className="my-0.5" />

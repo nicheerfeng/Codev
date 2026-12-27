@@ -20,6 +20,8 @@ import type { AgentImage, SessionView } from "./types";
 export interface AgentComposerQueueProps {
   session: SessionView;
   busy: boolean;
+  busySendMode?: "queue" | "steer";
+  onBusySendModeChange?: (mode: "queue" | "steer") => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onAction: (operation: HostOperation, payload?: unknown) => Promise<unknown>;
   onUpdateDraft: (patch: Partial<Draft>) => void;
@@ -29,12 +31,16 @@ export interface AgentComposerQueueProps {
 export function AgentComposerQueue({
   session,
   busy,
+  busySendMode,
+  onBusySendModeChange,
   inputRef,
   onAction,
   onUpdateDraft,
   onReport,
 }: AgentComposerQueueProps) {
   if (!session.queue.length) return null;
+
+  const supportsLiveSteer = Boolean(session.capabilities.supportsLiveSteer);
 
   return (
     <div className="agent-queue-card" data-testid="agent-queue-card">
@@ -44,6 +50,20 @@ export function AgentComposerQueue({
           {session.queue.length}
         </span>
         <div className="agent-queue-head-actions">
+          {busy && supportsLiveSteer && onBusySendModeChange && (
+            <button
+              type="button"
+              className="agent-queue-head-btn"
+              title="切换运行中默认发送方式"
+              onClick={() =>
+                onBusySendModeChange(
+                  busySendMode === "steer" ? "queue" : "steer",
+                )
+              }
+            >
+              {busySendMode === "steer" ? "默认：插队" : "默认：排队"}
+            </button>
+          )}
           {!busy && (
             <button
               type="button"
@@ -66,6 +86,10 @@ export function AgentComposerQueue({
         const firstImage = item.images?.[0];
         const firstImagePayload =
           firstImage?.thumbnailData || firstImage?.data;
+        const steerTitle =
+          busy && supportsLiveSteer
+            ? "立即插入当前轮次（插队）"
+            : "移到队首优先发送";
         return (
           <div
             className="agent-queue-row"
@@ -79,7 +103,11 @@ export function AgentComposerQueue({
               />
             )}
             <div className="agent-queue-text">
-              {item.steer && <span className="agent-queue-badge">插队</span>}
+              {item.steer && (
+                <span className="agent-queue-badge">
+                  {supportsLiveSteer ? "插队" : "优先"}
+                </span>
+              )}
               <span>
                 {item.sessionRefs?.map((r) => `@${r.title} `)}
                 {(() => {
@@ -95,8 +123,8 @@ export function AgentComposerQueue({
             <div className="agent-queue-actions">
               <button
                 type="button"
-                title="插队优先发送"
-                aria-label="插队优先发送"
+                title={steerTitle}
+                aria-label={steerTitle}
                 disabled={
                   session.state === "stopping" ||
                   Boolean(item.steer && idx === 0 && !busy)

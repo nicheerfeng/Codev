@@ -105,6 +105,7 @@ pub struct AcpRuntimeState {
     pub fs_approvals: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
     pub session_auto_write: AtomicBool,
     pub supports_prompt_steer: AtomicBool,
+    pub supports_steering_rpc: AtomicBool,
     pub update_steps_calls: Mutex<HashSet<String>>,
     pub agy_relay: Option<Arc<super::providers::LoopbackRelay>>,
 }
