@@ -304,7 +304,7 @@ export function UsageDialog({
         if (!value) onClose();
       }}
     >
-      <DialogContent className="agent-usage-dialog sm:max-w-none">
+      <DialogContent className="codev-settings-surface agent-usage-dialog sm:max-w-none">
         <header className="agent-usage-header">
           <HugeiconsIcon icon={Analytics01Icon} size={20} />
           <DialogTitle>用量统计</DialogTitle>

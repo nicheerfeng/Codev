@@ -1,3 +1,6 @@
+import { getI18nLocale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n/types";
+
 export type CronUiMode =
   | "daily"
   | "weekdays"
@@ -231,30 +234,57 @@ export function switchCronUiMode(
   };
 }
 
+const WEEKDAY_EN_BY_VALUE: Record<string, string> = {
+  "1": "Mon",
+  "2": "Tue",
+  "3": "Wed",
+  "4": "Thu",
+  "5": "Fri",
+  "6": "Sat",
+  "0": "Sun",
+};
+
 export function formatScheduleSummary(
   kind: string,
   expr: string,
   now = new Date(),
+  locale: Locale = getI18nLocale(),
 ): string {
   const trimmed = expr.trim();
   const parsed = parseScheduleToUi(kind, trimmed);
+  const isEn = locale === "en";
 
   switch (parsed.mode) {
     case "daily":
-      return `每天 ${parsed.time}`;
+      return isEn ? `Daily ${parsed.time}` : `每天 ${parsed.time}`;
     case "weekdays":
-      return `工作日 ${parsed.time}`;
+      return isEn ? `Weekdays ${parsed.time}` : `工作日 ${parsed.time}`;
     case "weekly": {
+      if (isEn) {
+        const label = WEEKDAY_EN_BY_VALUE[parsed.weekday] ?? "Mon";
+        return `Every ${label} ${parsed.time}`;
+      }
       const label = WEEKDAY_LABEL_BY_VALUE[parsed.weekday] ?? "周一";
       return `每${label} ${parsed.time}`;
     }
     case "monthly":
-      return `每月 ${parsed.dayOfMonth} 日 ${parsed.time}`;
+      return isEn
+        ? `Monthly day ${parsed.dayOfMonth} ${parsed.time}`
+        : `每月 ${parsed.dayOfMonth} 日 ${parsed.time}`;
     case "interval":
-      if (parsed.intervalUnit === "m") return `每 ${parsed.intervalValue} 分钟`;
-      if (parsed.intervalUnit === "h") return `每 ${parsed.intervalValue} 小时`;
-      return parsed.intervalValue === 1
-        ? "每天"
+      if (parsed.intervalUnit === "m") {
+        return isEn
+          ? `Every ${parsed.intervalValue} min`
+          : `每 ${parsed.intervalValue} 分钟`;
+      }
+      if (parsed.intervalUnit === "h") {
+        return isEn
+          ? `Every ${parsed.intervalValue} hr`
+          : `每 ${parsed.intervalValue} 小时`;
+      }
+      if (parsed.intervalValue === 1) return isEn ? "Daily" : "每天";
+      return isEn
+        ? `Every ${parsed.intervalValue} days`
         : `每 ${parsed.intervalValue} 天`;
     case "once": {
       const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(
@@ -269,9 +299,17 @@ export function formatScheduleSummary(
     case "custom": {
       if (kind === "cron") {
         const everyMin = /^\*\/(\d+)\s+\*\s+\*\s+\*\s+\*$/.exec(trimmed);
-        if (everyMin) return `每 ${Number(everyMin[1])} 分钟`;
+        if (everyMin) {
+          return isEn
+            ? `Every ${Number(everyMin[1])} min`
+            : `每 ${Number(everyMin[1])} 分钟`;
+        }
         const everyHour = /^0\s+\*\/(\d+)\s+\*\s+\*\s+\*$/.exec(trimmed);
-        if (everyHour) return `每 ${Number(everyHour[1])} 小时`;
+        if (everyHour) {
+          return isEn
+            ? `Every ${Number(everyHour[1])} hr`
+            : `每 ${Number(everyHour[1])} 小时`;
+        }
       }
       return trimmed;
     }

@@ -180,7 +180,7 @@ export function AgentSidebarSessionRow({
                   <span
                     className={`bot-sidebar-badge ${boundBot.role === "chief" ? "is-chief" : ""}`}
                   >
-                    {boundBot.role === "chief" ? "总管家" : "Bot"}
+                    {boundBot.role === "chief" ? "Master" : "Bot"}
                   </span>
                 )}
               </button>

@@ -1,3 +1,4 @@
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { SettingCountBadge } from "@/shared/ui-primitives";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
@@ -44,6 +45,7 @@ export function ProviderCardItem({
   actions?: ReactNode;
   children?: ReactNode;
 }) {
+  const t = useT();
   return (
     <li
       data-provider-id={orderId}
@@ -61,8 +63,8 @@ export function ProviderCardItem({
       <div className="flex items-center gap-1.5 px-2.5 py-1.5">
         <button
           type="button"
-          aria-label={`拖拽排序 ${name}`}
-          title="按住拖拽排序"
+          aria-label={t("Drag to reorder {name}").replace("{name}", name)}
+          title={t("Drag to reorder")}
           className="flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/35 transition-colors hover:bg-muted/40 hover:text-muted-foreground/80 active:cursor-grabbing"
           {...dragHandleProps}
         >
@@ -107,8 +109,14 @@ export function ProviderCardItem({
             {modelCount !== undefined && modelCount > 0 && (
               <SettingCountBadge
                 count={modelCount}
-                title={`${modelCount} 个模型`}
-                ariaLabel={`${modelCount} 个模型`}
+                title={t("{count} models").replace(
+                  "{count}",
+                  String(modelCount),
+                )}
+                ariaLabel={t("{count} models").replace(
+                  "{count}",
+                  String(modelCount),
+                )}
               />
             )}
           </div>

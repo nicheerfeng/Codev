@@ -1,6 +1,7 @@
-import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import {
   SettingSegmentedControl,
+  SettingStatusDot,
   SettingsSidebarNav,
   type SettingsSidebarNavSection,
 } from "@/shared/ui-primitives";
@@ -24,16 +25,16 @@ export const HARNESS_PANELS = [
 ] as const;
 
 export const CAPABILITY_PANELS = [
-  { id: "bot", label: "Bot 管家", icon: BotIcon },
-  { id: "orchestration", label: "智能体编排", icon: WorkflowSquare01Icon },
-  { id: "cron", label: "定时任务", icon: Clock01Icon },
-  { id: "skills", label: "内置技能", icon: SparklesIcon },
+  { id: "bot", label: "Bot Steward", icon: BotIcon },
+  { id: "orchestration", label: "Agent Orchestration", icon: WorkflowSquare01Icon },
+  { id: "cron", label: "Scheduled Tasks", icon: Clock01Icon },
+  { id: "skills", label: "Built-in Skills", icon: SparklesIcon },
 ] as const;
 
 export const WORKSPACE_PANELS = [
-  { id: "voice", label: "语音", icon: VolumeHighIcon },
-  { id: "remote", label: "远程连接", icon: Wifi01Icon },
-  { id: "general", label: "环境感知（+Web）", icon: Globe02Icon },
+  { id: "voice", label: "Voice", icon: VolumeHighIcon },
+  { id: "remote", label: "Remote Access", icon: Wifi01Icon },
+  { id: "general", label: "Environment (+Web)", icon: Globe02Icon },
 ] as const;
 
 export const EVOLUTION_PANELS = [
@@ -58,61 +59,53 @@ export function AgentSettingsNavigation({
   voiceEnabled?: boolean;
   onSelect: (id: AgentSettingsPanelId) => void;
 }) {
+  const t = useT();
   const sections = useMemo<SettingsSidebarNavSection[]>(
     () => [
       {
-        label: "智能体",
+        label: t("Agents"),
         items: HARNESS_PANELS.map(({ id, label }) => ({
           id,
           label,
           icon: <HarnessIcon harnessId={id} size={15} />,
           trailing: diagnoses[id] ? (
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                verdictMeta(diagnoses[id]).dot,
-              )}
-            />
+            <SettingStatusDot tone={verdictMeta(diagnoses[id], t).tone} />
           ) : undefined,
         })),
       },
       {
-        label: "智能体增强",
+        label: t("Agent Enhancements"),
         items: CAPABILITY_PANELS.map(({ id, label, icon }) => ({
           id,
-          label,
+          label: t(label),
           icon: <HugeiconsIcon icon={icon} size={15} />,
         })),
       },
       {
-        label: "智能体连接",
+        label: t("Agent Connections"),
         items: WORKSPACE_PANELS.map(({ id, label, icon }) => ({
           id,
-          label,
+          label: t(label),
           icon: <HugeiconsIcon icon={icon} size={15} />,
           trailing:
             id === "remote" && remoteEnabled ? (
-              <span
-                title="远程连接已开启"
-                className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+              <SettingStatusDot
+                tone="active"
+                title={t("Remote access is enabled")}
               />
             ) : id === "voice" && voiceEnabled ? (
-              <span
-                title="语音已启用"
-                className="size-1.5 shrink-0 rounded-full bg-emerald-500"
-              />
+              <SettingStatusDot tone="active" title={t("Voice is enabled")} />
             ) : undefined,
         })),
       },
     ],
-    [diagnoses, remoteEnabled, voiceEnabled],
+    [diagnoses, remoteEnabled, voiceEnabled, t],
   );
 
   return (
     <SettingsSidebarNav
-      title="Agent 设置"
-      ariaLabel="Agent 设置导航"
+      title={t("Agent Settings")}
+      ariaLabel={t("Agent settings navigation")}
       sections={sections}
       activeId={panel}
       onSelect={(id) => onSelect(id as AgentSettingsPanelId)}

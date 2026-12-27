@@ -70,11 +70,10 @@ export function EditorSection() {
           title={t("Wrap column")}
           control={
             <SettingNumberInput
-              width="compact"
+              width="default"
               min={EDITOR_WORD_WRAP_COLUMN_MIN}
               max={EDITOR_WORD_WRAP_COLUMN_MAX}
               clamp={clampEditorWordWrapColumn}
-              unit="列"
               value={editorWordWrapColumn}
               onChange={(value) => void setEditorWordWrapColumn(value)}
             />
@@ -110,7 +109,7 @@ export function EditorSection() {
       {editorAutoSave && (
         <SettingRow
           indented
-          title={t("Auto save delay")}
+          title={t("Auto save delay (ms)")}
           control={
             <SettingNumberInput
               width="default"
@@ -118,7 +117,6 @@ export function EditorSection() {
               max={AUTO_SAVE_DELAY_MAX}
               step={AUTO_SAVE_STEP}
               clamp={clampAutoSaveDelay}
-              unit="ms"
               value={editorAutoSaveDelay}
               onChange={(value) => void setEditorAutoSaveDelay(value)}
             />

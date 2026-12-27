@@ -1,7 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { SettingSecretInput, SettingSelect } from "@/shared/ui-primitives";
+import {
+  SettingSecretInput,
+  SettingSelect,
+  SettingStatusDot,
+} from "@/shared/ui-primitives";
 import { json } from "@codemirror/lang-json";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
@@ -65,6 +70,7 @@ export function PiProviderConfigSection({
   onPatchConfig: (updater: (next: JsonObject) => void) => void;
   onSave: () => void;
 }) {
+  const t = useT();
   const editorRef = useRef<ReactCodeMirrorRef>(null);
 
   const apiOptions =
@@ -104,21 +110,24 @@ export function PiProviderConfigSection({
           className="flex items-center gap-1.5 text-left"
         >
           <span className="text-[11px] font-medium text-muted-foreground hover:text-foreground">
-            供应商配置
+            {t("Provider config")}
           </span>
-          {dirty && (
-            <span
-              className="size-1.5 rounded-full bg-[#8eacc9]"
-              title="未保存"
-            />
-          )}
+          {dirty && <SettingStatusDot tone="dirty" title={t("Unsaved")} />}
         </button>
         <div className="flex items-center gap-1">
           <Button
             size="icon-xs"
             variant="ghost"
-            title={collapsed ? "展开供应商配置" : "折叠供应商配置"}
-            aria-label={collapsed ? "展开供应商配置" : "折叠供应商配置"}
+            title={
+              collapsed
+                ? t("Expand provider config")
+                : t("Collapse provider config")
+            }
+            aria-label={
+              collapsed
+                ? t("Expand provider config")
+                : t("Collapse provider config")
+            }
             onClick={onToggleCollapse}
           >
             <HugeiconsIcon
@@ -131,8 +140,16 @@ export function PiProviderConfigSection({
             variant="ghost"
             disabled={!parsedConfig && mode === "json"}
             className={cn(mode === "json" && "bg-accent/70 text-foreground")}
-            title={mode === "json" ? "切换为表单视图" : "切换为 JSON 编辑"}
-            aria-label={mode === "json" ? "切换为表单视图" : "切换为 JSON 编辑"}
+            title={
+              mode === "json"
+                ? t("Switch to form view")
+                : t("Switch to JSON editor")
+            }
+            aria-label={
+              mode === "json"
+                ? t("Switch to form view")
+                : t("Switch to JSON editor")
+            }
             onClick={() => {
               if (collapsed) onToggleCollapse();
               onModeChange(mode === "form" ? "json" : "form");
@@ -144,8 +161,8 @@ export function PiProviderConfigSection({
             size="icon-xs"
             variant="ghost"
             disabled={busy || !dirty}
-            title="保存供应商配置"
-            aria-label="保存供应商配置"
+            title={t("Save provider config")}
+            aria-label={t("Save provider config")}
             onClick={onSave}
           >
             <HugeiconsIcon icon={FloppyDiskIcon} size={13} />
@@ -160,10 +177,10 @@ export function PiProviderConfigSection({
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <label className="space-y-1">
                   <span className="block text-[11px] text-muted-foreground">
-                    名称
+                    {t("Name")}
                   </span>
                   <Input
-                    aria-label="供应商名称"
+                    aria-label={t("Provider name")}
                     disabled={busy}
                     value={providerName}
                     className="px-2.5 text-[11px]"
@@ -207,11 +224,11 @@ export function PiProviderConfigSection({
                 </label>
                 <div className="space-y-1">
                   <span className="block text-[11px] text-muted-foreground">
-                    协议
+                    {t("Protocol")}
                   </span>
                   <SettingSelect
                     value={currentApi || "openai-completions"}
-                    ariaLabel="协议"
+                    ariaLabel={t("Protocol")}
                     className="w-full"
                     disabled={busy}
                     options={apiOptions}
@@ -231,7 +248,10 @@ export function PiProviderConfigSection({
                   className="flex w-full items-center justify-between gap-2 rounded-md border border-border/40 bg-muted/20 px-2.5 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:border-border/70 hover:text-foreground"
                 >
                   <span className="truncate">
-                    高级字段：{extraKeys.join("、")}
+                    {t("Advanced fields: {fields}").replace(
+                      "{fields}",
+                      extraKeys.join(", "),
+                    )}
                   </span>
                   <span className="shrink-0 font-mono">JSON</span>
                 </button>

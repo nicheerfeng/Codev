@@ -1,6 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/lib/i18n";
 import type { DbSqlResult } from "@/shared/ipc";
+import { SettingNote } from "@/shared/ui-primitives";
 import { SQL_PRESETS } from "./databaseMeta";
 import { DatabaseTableGrid } from "./DatabaseTableGrid";
 
@@ -19,13 +21,14 @@ export function DatabaseSqlPanel({
   sqlError: string | null;
   onRun: (query?: string) => void;
 }) {
+  const t = useT();
   return (
     <>
       <div className="flex shrink-0 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-1">
           {SQL_PRESETS.map((preset) => (
             <Button
-              key={preset.label}
+              key={preset.labelKey}
               variant="outline"
               size="xs"
               className="h-5 px-2 text-[10px]"
@@ -34,7 +37,7 @@ export function DatabaseSqlPanel({
                 onRun(preset.sql);
               }}
             >
-              {preset.label}
+              {t(preset.labelKey)}
             </Button>
           ))}
         </div>
@@ -47,34 +50,49 @@ export function DatabaseSqlPanel({
               onRun();
             }
           }}
-          placeholder="输入单条只读 SQL（SELECT / WITH / EXPLAIN / PRAGMA），Ctrl+Enter 执行"
+          placeholder={t(
+            "Enter a single read-only SQL query (SELECT / WITH / EXPLAIN / PRAGMA), Ctrl+Enter to run",
+          )}
           className="min-h-[72px] resize-y font-mono text-[11px] select-text"
         />
-        <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
+        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
           <span>
             {sqlResult
-              ? `返回 ${sqlResult.rows.length} 行${sqlResult.truncated ? "（已截断，上限 200 行）" : ""} · ${sqlResult.elapsedMs} ms`
-              : "仅允许单条只读查询，超时上限 3 秒"}
+              ? t("Returned {count} rows{truncated} · {ms} ms")
+                  .replace("{count}", String(sqlResult.rows.length))
+                  .replace(
+                    "{truncated}",
+                    sqlResult.truncated ? t(" (truncated at 200 rows)") : "",
+                  )
+                  .replace("{ms}", String(sqlResult.elapsedMs))
+              : t("Single read-only query only, 3s timeout")}
           </span>
           <Button
             size="xs"
-            className="h-6 px-2.5 text-[11px]"
             disabled={sqlLoading || !sqlText.trim()}
             onClick={() => onRun()}
           >
-            {sqlLoading ? "查询中…" : "执行查询"}
+            {sqlLoading ? t("Querying…") : t("Execute query")}
           </Button>
         </div>
         {sqlError && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive select-text">
+          <SettingNote
+            tone="destructive"
+            role="alert"
+            className="shrink-0 py-1.5 select-text"
+          >
             {sqlError}
-          </div>
+          </SettingNote>
         )}
       </div>
       <DatabaseTableGrid
         columns={sqlResult?.columns ?? []}
         rows={sqlResult?.rows ?? []}
-        emptyText={sqlLoading ? "查询中…" : "点击「执行查询」或选择上方预设"}
+        emptyText={
+          sqlLoading
+            ? t("Querying…")
+            : t('Click "Execute query" or pick a preset above')
+        }
       />
     </>
   );

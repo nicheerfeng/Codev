@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -40,6 +41,7 @@ import { useAgentStore } from "./store";
 import {
   SettingNote,
   SettingSectionHeader,
+  SettingStatusDot,
   usePointerReorder,
 } from "@/shared/ui-primitives";
 import { HOST_OPS } from "@/shared/host-rpc";
@@ -48,21 +50,21 @@ type ModelFile = { path: string; content: string | null };
 
 function tryParseObject(text: string): JsonObject | null {
   try {
-    return parseConfigObject(text, "服务商配置");
+    return parseConfigObject(text, "Provider config");
   } catch {
     return null;
   }
 }
 
 function publicConfig(provider: ProviderDraft) {
-  const config = parseConfigObject(provider.text, "服务商配置");
+  const config = parseConfigObject(provider.text, "Provider config");
   delete config.name;
   if (typeof config.apiKey === "string") delete config.apiKey;
   return JSON.stringify(config, null, 2);
 }
 
 function apiKey(provider: ProviderDraft) {
-  const value = parseConfigObject(provider.text, "服务商配置").apiKey;
+  const value = parseConfigObject(provider.text, "Provider config").apiKey;
   return typeof value === "string" ? value : undefined;
 }
 
@@ -71,6 +73,7 @@ export function PiModelsPanel({
 }: {
   onDirtyChange: (dirty: boolean) => void;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState<ModelDashboard | null>(null);
   const [saved, setSaved] = useState<ModelDashboard | null>(null);
   const [expandedKey, setExpandedKey] = useState("");
@@ -209,8 +212,11 @@ export function PiModelsPanel({
     setSaved(next);
     setMessage(
       result.catalogError
-        ? `已保存，但模型目录刷新失败：${result.catalogError}`
-        : "已保存",
+        ? t("Saved, but failed to refresh model catalog: {error}").replace(
+            "{error}",
+            result.catalogError,
+          )
+        : t("Saved"),
     );
   };
 
@@ -229,9 +235,11 @@ export function PiModelsPanel({
       }
       const config = parseConfigObject(
         configs[providerKey] ?? "{}",
-        "服务商配置",
+        t("Provider config"),
       );
-      if ("models" in config) throw new Error("models 请在模型区编辑");
+      if ("models" in config) {
+        throw new Error(t("Edit models in the Models section"));
+      }
       delete config.name;
       const secret = keys[providerKey];
       if (secret !== undefined) config.apiKey = secret;
@@ -282,12 +290,12 @@ export function PiModelsPanel({
     if (!modelKey) {
       const target = draft.providers.find((item) => item.key === providerKey);
       const confirmed = await confirmDialog(
-        `确定删除供应商“${target?.name ?? ""}”？`,
+        t('Delete provider "{name}"?').replace("{name}", target?.name ?? ""),
         {
-          title: "删除供应商",
+          title: t("Delete provider"),
           kind: "warning",
-          okLabel: "删除",
-          cancelLabel: "取消",
+          okLabel: t("Delete"),
+          cancelLabel: t("Cancel"),
         },
       );
       if (!confirmed) return;
@@ -351,13 +359,15 @@ export function PiModelsPanel({
       )
       .find((item) => item.model.key === modelKey);
     if (!job) {
-      setMessage("请先保存需要测试的模型");
+      setMessage(t("Please save the model before testing"));
       return;
     }
     setTesting(true);
     try {
-      const modelId = String(parseConfigObject(job.model.text, "模型").id ?? "");
-      setTestResults((value) => ({ ...value, [modelKey]: "测试中…" }));
+      const modelId = String(
+        parseConfigObject(job.model.text, t("Model")).id ?? "",
+      );
+      setTestResults((value) => ({ ...value, [modelKey]: t("Testing…") }));
       const result = await useAgentStore
         .getState()
         .command<{ elapsedMs: number }>(HOST_OPS.piModelsTest, {
@@ -366,12 +376,15 @@ export function PiModelsPanel({
         });
       setTestResults((value) => ({
         ...value,
-        [modelKey]: `可用 · ${result.elapsedMs} ms`,
+        [modelKey]: t("Available · {ms} ms").replace(
+          "{ms}",
+          String(result.elapsedMs),
+        ),
       }));
     } catch (error) {
       setTestResults((value) => ({
         ...value,
-        [modelKey]: `失败 · ${String(error)}`,
+        [modelKey]: t("Failed · {error}").replace("{error}", String(error)),
       }));
     } finally {
       setTesting(false);
@@ -446,14 +459,14 @@ export function PiModelsPanel({
     if (!trimmedUrl) {
       setDiscoverErrorMap((prev) => ({
         ...prev,
-        [providerKey]: "请先填写 Base URL",
+        [providerKey]: t("Please fill in Base URL first"),
       }));
       return;
     }
     if (!trimmedKey) {
       setDiscoverErrorMap((prev) => ({
         ...prev,
-        [providerKey]: "请先填写明文 API Key",
+        [providerKey]: t("Please enter a plaintext API Key first"),
       }));
       return;
     }
@@ -485,12 +498,14 @@ export function PiModelsPanel({
   };
 
   if (!draft || !saved)
-    return <SettingNote>{message || "正在读取模型配置…"}</SettingNote>;
+    return (
+      <SettingNote>{message || t("Loading model configuration…")}</SettingNote>
+    );
 
   return (
     <section className="space-y-4">
       <SettingSectionHeader
-        title="供应商与模型"
+        title={t("Providers & models")}
         info="~/.pi/agent/models.json"
         actions={
           <div className="flex items-center gap-1.5">
@@ -498,17 +513,20 @@ export function PiModelsPanel({
               size="icon-sm"
               variant="ghost"
               disabled={busy || testing}
-              title="重新读取配置"
-              aria-label="重新读取配置"
+              title={t("Reload config")}
+              aria-label={t("Reload config")}
               onClick={() => {
                 if (!dirty) {
                   setReloadSeq((value) => value + 1);
                   return;
                 }
-                void confirmDialog("重新读取会放弃未保存的模型配置，继续？", {
-                  title: "重新读取配置",
-                  kind: "warning",
-                }).then((confirmed) => {
+                void confirmDialog(
+                  t("Reloading will discard unsaved model changes. Continue?"),
+                  {
+                    title: t("Reload config"),
+                    kind: "warning",
+                  },
+                ).then((confirmed) => {
                   if (confirmed) setReloadSeq((value) => value + 1);
                 });
               }}
@@ -522,7 +540,7 @@ export function PiModelsPanel({
               onClick={addProvider}
             >
               <HugeiconsIcon icon={PlusSignIcon} size={13} />
-              添加供应商
+              {t("Add provider")}
             </Button>
           </div>
         }
@@ -531,7 +549,11 @@ export function PiModelsPanel({
       {message && <SettingNote role="status">{message}</SettingNote>}
 
       {draft.providers.length === 0 ? (
-        <SettingNote>暂无供应商，点击右上角「添加供应商」创建配置</SettingNote>
+        <SettingNote>
+          {t(
+            'No providers yet. Click "Add provider" in the top right to create one.',
+          )}
+        </SettingNote>
       ) : (
         <ul ref={listRef} className="space-y-2">
           {orderedProviders.map((provider, providerIndex) => {
@@ -556,9 +578,9 @@ export function PiModelsPanel({
             const anyDirty = providerDirty || hasModelDirty;
             const parsedConfig = tryParseObject(configs[provider.key] ?? "{}");
             const configError = !parsedConfig
-              ? "供应商配置：JSON 格式错误"
+              ? t("Provider config: invalid JSON")
               : "models" in parsedConfig
-                ? "models 请在模型区编辑"
+                ? t("Edit models in the Models section")
                 : "";
             const mode: "form" | "json" = parsedConfig
               ? (providerModes[provider.key] ?? "form")
@@ -602,11 +624,10 @@ export function PiModelsPanel({
                 }
                 titleMeta={
                   anyDirty ? (
-                    <span
-                      role="img"
-                      aria-label="未保存"
-                      title="未保存"
-                      className="size-1.5 shrink-0 rounded-full bg-[#8eacc9]"
+                    <SettingStatusDot
+                      tone="dirty"
+                      title={t("Unsaved")}
+                      ariaLabel={t("Unsaved")}
                     />
                   ) : undefined
                 }
@@ -617,8 +638,11 @@ export function PiModelsPanel({
                         size="icon-sm"
                         variant="ghost"
                         disabled={busy || testing}
-                        aria-label={`${provider.name} 的更多操作`}
-                        title="更多操作"
+                        aria-label={t("More actions for {name}").replace(
+                          "{name}",
+                          provider.name,
+                        )}
+                        title={t("More actions")}
                         className="shrink-0 text-muted-foreground/70 hover:text-foreground"
                       >
                         ···
@@ -630,7 +654,7 @@ export function PiModelsPanel({
                         variant="destructive"
                         onSelect={() => void remove(provider.key)}
                       >
-                        删除供应商
+                        {t("Delete provider")}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -685,7 +709,7 @@ export function PiModelsPanel({
                     <div className="space-y-2.5 border-t border-border/35 pt-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-medium text-muted-foreground">
-                          模型清单
+                          {t("Model list")}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <Button
@@ -699,8 +723,8 @@ export function PiModelsPanel({
                             }
                             title={
                               !baseUrl.trim()
-                                ? "请先填写 Base URL"
-                                : "从上游获取可用模型清单"
+                                ? t("Please fill in Base URL first")
+                                : t("Fetch available models from upstream")
                             }
                             onClick={() =>
                               void discoverModels(
@@ -721,8 +745,8 @@ export function PiModelsPanel({
                               }
                             />
                             {discoveringKey === provider.key
-                              ? "获取中…"
-                              : "获取模型"}
+                              ? t("Fetching…")
+                              : t("Fetch models")}
                           </Button>
                           <Button
                             size="xs"
@@ -741,7 +765,7 @@ export function PiModelsPanel({
                             }}
                           >
                             <HugeiconsIcon icon={PlusSignIcon} size={12} />
-                            新增模型
+                            {t("Add model")}
                           </Button>
                         </div>
                       </div>
@@ -803,7 +827,9 @@ export function PiModelsPanel({
 
                       {provider.models.length === 0 ? (
                         <p className="py-1 text-[11px] text-muted-foreground/70">
-                          暂无模型，点击右侧「新增模型」或「获取模型」添加
+                          {t(
+                            'No models yet. Click "Add model" or "Fetch models" on the right.',
+                          )}
                         </p>
                       ) : (
                         <div className="space-y-1.5">
@@ -813,7 +839,7 @@ export function PiModelsPanel({
                             return (
                               <PiModelCard
                                 key={model.key}
-                                label={`模型 ${label.detail}`}
+                                label={`${t("Model")} ${label.detail}`}
                                 expanded={modelExpanded}
                                 onToggleExpand={() =>
                                   setExpandedModelKey((prev) =>

@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { Locale } from "./types";
+import { ZH_SETTINGS } from "./zhSettings";
 
 let currentLocale: Locale = "zh";
 const localeListeners = new Set<() => void>();
@@ -17,9 +18,10 @@ function subscribeI18nLocale(listener: () => void): () => void {
   };
 }
 
-const getI18nLocale = (): Locale => currentLocale;
+export const getI18nLocale = (): Locale => currentLocale;
 
 const ZH: Record<string, string> = {
+  ...ZH_SETTINGS,
   About: "关于",
   Appearance: "外观",
   "Follow system or choose light and dark mode":
@@ -327,6 +329,7 @@ const ZH: Record<string, string> = {
   "Automatically save files after a delay when changes are detected":
     "检测到修改后延迟自动保存文件",
   "Auto save delay": "自动保存延迟",
+  "Auto save delay (ms)": "自动保存延迟（ms）",
   "Delay before unsaved changes are saved automatically":
     "未保存修改自动保存前的等待时间",
   "Soft-wrap at this column, or earlier when the editor is narrower.":
@@ -566,12 +569,17 @@ function translate(locale: Locale, text: string): string {
   return locale === "zh" ? (ZH[text] ?? text) : text;
 }
 
-/** 返回响应语言偏好的轻量翻译函数。 */
-export function useT(): (text: string) => string {
-  const locale = useSyncExternalStore(
+/** 返回响应语言偏好的当前 locale（zh / en）。 */
+export function useLocale(): Locale {
+  return useSyncExternalStore(
     subscribeI18nLocale,
     getI18nLocale,
     getI18nLocale,
   );
+}
+
+/** 返回响应语言偏好的轻量翻译函数。 */
+export function useT(): (text: string) => string {
+  const locale = useLocale();
   return useCallback((text: string) => translate(locale, text), [locale]);
 }

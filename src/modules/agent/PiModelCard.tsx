@@ -20,8 +20,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useEditorThemeExt } from "@/modules/editor";
+import { SettingStatusDot } from "@/shared/ui-primitives";
 import { parseConfigObject, type JsonObject } from "./modelDashboard";
 
 const MODEL_FORM_KEYS = new Set([
@@ -35,7 +37,7 @@ const MODEL_FORM_KEYS = new Set([
 
 function tryParseObject(text: string): JsonObject | null {
   try {
-    return parseConfigObject(text, "模型");
+    return parseConfigObject(text, "Model");
   } catch {
     return null;
   }
@@ -62,14 +64,19 @@ export function ModelRemoveButton({
   disabled: boolean;
   onRemove: () => void;
 }) {
+  const t = useT();
   const [armed, setArmed] = useState(false);
   return (
     <Button
       variant="ghost"
       size={armed ? "xs" : "icon-xs"}
       disabled={disabled}
-      aria-label={armed ? `确认${label}` : label}
-      title={armed ? `再次点击${label}` : label}
+      aria-label={
+        armed ? t("Confirm {label}").replace("{label}", label) : label
+      }
+      title={
+        armed ? t("Click again to {label}").replace("{label}", label) : label
+      }
       onBlur={() => setArmed(false)}
       onClick={() => {
         if (armed) {
@@ -78,7 +85,7 @@ export function ModelRemoveButton({
         } else setArmed(true);
       }}
     >
-      {armed ? "确认删除" : <HugeiconsIcon icon={Delete02Icon} size={13} />}
+      {armed ? t("Confirm delete") : <HugeiconsIcon icon={Delete02Icon} size={13} />}
     </Button>
   );
 }
@@ -115,6 +122,7 @@ export function PiModelCard({
   onTest?: () => void;
   testStatus?: string;
 }) {
+  const t = useT();
   const editor = useRef<ReactCodeMirrorRef>(null);
   const theme = useEditorThemeExt();
   const [mode, setMode] = useState<"form" | "json">("form");
@@ -219,11 +227,10 @@ export function PiModelCard({
             </div>
           )}
           {dirty && (
-            <span
-              role="img"
-              className="size-1.5 shrink-0 rounded-full bg-[#8eacc9]"
-              title="未保存"
-              aria-label="未保存"
+            <SettingStatusDot
+              tone="dirty"
+              title={t("Unsaved")}
+              ariaLabel={t("Unsaved")}
             />
           )}
         </button>
@@ -239,10 +246,14 @@ export function PiModelCard({
                   effectiveMode === "json" && "bg-accent/70 text-foreground",
                 )}
                 aria-label={
-                  effectiveMode === "json" ? "切换为表单视图" : "切换为 JSON 编辑"
+                  effectiveMode === "json"
+                    ? t("Switch to form view")
+                    : t("Switch to JSON editor")
                 }
                 title={
-                  effectiveMode === "json" ? "切换为表单视图" : "切换为 JSON 编辑"
+                  effectiveMode === "json"
+                    ? t("Switch to form view")
+                    : t("Switch to JSON editor")
                 }
                 onClick={() =>
                   setMode((current) => (current === "form" ? "json" : "form"))
@@ -254,8 +265,8 @@ export function PiModelCard({
                 variant="ghost"
                 size="icon-xs"
                 disabled={busy || !dirty}
-                aria-label={`保存${label}`}
-                title="保存此模型"
+                aria-label={t("Save {label}").replace("{label}", label)}
+                title={t("Save this model")}
                 onClick={onSave}
               >
                 <HugeiconsIcon icon={FloppyDiskIcon} size={13} />
@@ -267,8 +278,8 @@ export function PiModelCard({
               variant="ghost"
               size="icon-xs"
               disabled={busy}
-              aria-label={`测试${label}`}
-              title="测试模型连接"
+              aria-label={t("Test {label}").replace("{label}", label)}
+              title={t("Test model connection")}
               onClick={onTest}
             >
               <HugeiconsIcon icon={FlashIcon} size={13} />
@@ -279,8 +290,8 @@ export function PiModelCard({
               variant="ghost"
               size="icon-xs"
               disabled={busy}
-              aria-label={`复制${label}`}
-              title="复制为新模型"
+              aria-label={t("Duplicate {label}").replace("{label}", label)}
+              title={t("Duplicate as new model")}
               onClick={onDuplicate}
             >
               <HugeiconsIcon icon={Copy01Icon} size={13} />
@@ -292,8 +303,8 @@ export function PiModelCard({
                 variant="ghost"
                 size="icon-xs"
                 disabled={busy}
-                aria-label={`${label} 的更多操作`}
-                title="更多操作"
+                aria-label={t("More actions for {name}").replace("{name}", label)}
+                title={t("More actions")}
                 className="text-muted-foreground/70 hover:text-foreground"
               >
                 ···
@@ -305,7 +316,7 @@ export function PiModelCard({
                 variant="destructive"
                 onSelect={onRemove}
               >
-                删除模型
+                {t("Delete model")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -320,13 +331,13 @@ export function PiModelCard({
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <label className="space-y-1">
                   <span className="block text-[10px] text-muted-foreground">
-                    模型 ID
+                    {t("Model ID")}
                   </span>
                   <Input
-                    aria-label="模型 ID"
+                    aria-label={t("Model ID")}
                     disabled={busy}
                     value={typeof parsed.id === "string" ? parsed.id : ""}
-                    placeholder="例如 gpt-5.4 / deepseek-chat"
+                    placeholder={t("e.g. gpt-5.4 / deepseek-chat")}
                     className="h-7 font-mono text-[11px]"
                     onChange={(event) =>
                       applyPatch((next) => {
@@ -338,13 +349,13 @@ export function PiModelCard({
 
                 <label className="space-y-1">
                   <span className="block text-[10px] text-muted-foreground">
-                    显示名称
+                    {t("Display name")}
                   </span>
                   <Input
-                    aria-label="显示名称"
+                    aria-label={t("Display name")}
                     disabled={busy}
                     value={typeof parsed.name === "string" ? parsed.name : ""}
-                    placeholder="留空则使用模型 ID"
+                    placeholder={t("Leave blank to use model ID")}
                     className="h-7 text-[11px]"
                     onChange={(event) =>
                       applyPatch((next) => {
@@ -360,14 +371,14 @@ export function PiModelCard({
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="space-y-1">
                   <span className="block text-[10px] text-muted-foreground">
-                    上下文窗口
+                    {t("Context window")}
                   </span>
                   <Input
-                    aria-label="上下文窗口"
+                    aria-label={t("Context window")}
                     disabled={busy}
                     inputMode="numeric"
                     value={contextWindow}
-                    placeholder="例如 128000"
+                    placeholder={t("e.g. 128000")}
                     className="h-7 font-mono text-[11px]"
                     onChange={(event) => {
                       const raw = event.target.value.trim();
@@ -381,14 +392,14 @@ export function PiModelCard({
                 </label>
                 <label className="space-y-1">
                   <span className="block text-[10px] text-muted-foreground">
-                    最大输出
+                    {t("Max output")}
                   </span>
                   <Input
-                    aria-label="最大输出"
+                    aria-label={t("Max output")}
                     disabled={busy}
                     inputMode="numeric"
                     value={maxTokens}
-                    placeholder="例如 16384"
+                    placeholder={t("e.g. 16384")}
                     className="h-7 font-mono text-[11px]"
                     onChange={(event) => {
                       const raw = event.target.value.trim();
@@ -404,12 +415,14 @@ export function PiModelCard({
 
               <div className="grid grid-cols-1 gap-2 border-t border-border/35 pt-2.5 sm:grid-cols-2 sm:gap-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-foreground/85">支持推理</span>
+                  <span className="text-[11px] text-foreground/85">
+                    {t("Supports reasoning")}
+                  </span>
                   <Switch
                     size="sm"
                     disabled={busy}
                     checked={reasoning}
-                    aria-label="支持推理"
+                    aria-label={t("Supports reasoning")}
                     onCheckedChange={(checked) =>
                       applyPatch((next) => {
                         if (checked) next.reasoning = true;
@@ -419,12 +432,14 @@ export function PiModelCard({
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-foreground/85">支持图片输入</span>
+                  <span className="text-[11px] text-foreground/85">
+                    {t("Supports image input")}
+                  </span>
                   <Switch
                     size="sm"
                     disabled={busy}
                     checked={supportsImage}
-                    aria-label="支持图片输入"
+                    aria-label={t("Supports image input")}
                     onCheckedChange={(checked) =>
                       applyPatch((next) => {
                         const current = Array.isArray(next.input)
@@ -452,7 +467,10 @@ export function PiModelCard({
                   className="flex w-full items-center justify-between gap-2 rounded-md border border-border/40 bg-muted/20 px-2.5 py-1.5 text-left text-[10px] text-muted-foreground transition-colors hover:border-border/70 hover:text-foreground"
                 >
                   <span className="truncate">
-                    高级字段：{extraKeys.join("、")}
+                    {t("Advanced fields: {fields}").replace(
+                      "{fields}",
+                      extraKeys.join(", "),
+                    )}
                   </span>
                   <span className="shrink-0 font-mono">JSON</span>
                 </button>

@@ -3,13 +3,18 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { SettingCountBadge } from "./SettingBadges";
+
+/** 统一设置卡片外框表面常量（单一真相源），供 SettingCard / SettingDisclosure 与特例面板复用。 */
+export const SETTING_CARD_SURFACE_CLASS =
+  "overflow-hidden rounded-xl border border-border/45 bg-card/45";
 
 const INSET_DIVIDERS =
   "[&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:top-0 [&>*+*]:before:right-3.5 [&>*+*]:before:left-3.5 [&>*+*]:before:h-px [&>*+*]:before:bg-border/35 [&>*+*]:before:content-['']";
@@ -24,6 +29,7 @@ export function SettingInfoHint({
   content: ReactNode;
   className?: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const closeTimer = useRef<number | null>(null);
@@ -62,7 +68,7 @@ export function SettingInfoHint({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label="查看说明"
+          aria-label={t("View details")}
           onMouseEnter={handleEnter}
           onMouseLeave={handleLeave}
           onClick={(event) => {
@@ -99,12 +105,14 @@ export function SettingInfoHint({
 }
 
 /**
- * 统一设置分组卡片：弱外框 + 内缩细分隔线，全局复用于主设置与 Agent 设置。
+ * 统一设置分组卡片：弱外框 + 可选内缩细分隔线，全局复用于主设置与 Agent 设置。
  */
 export function SettingCard({
+  insetDividers = true,
   className,
   children,
 }: {
+  insetDividers?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -112,8 +120,8 @@ export function SettingCard({
     <div
       data-frost="setting"
       className={cn(
-        "overflow-hidden rounded-xl border border-border/45 bg-card/45",
-        INSET_DIVIDERS,
+        SETTING_CARD_SURFACE_CLASS,
+        insetDividers && INSET_DIVIDERS,
         className,
       )}
     >
@@ -264,6 +272,112 @@ export function SettingSectionHeader({
 }
 
 /**
+ * 分区容器：统一外层间距与可选页眉（支持 React 19 ref 透传以配合滚动定位）。
+ */
+export function SettingSection({
+  ref,
+  title,
+  info,
+  count,
+  description,
+  actions,
+  className,
+  children,
+}: {
+  ref?: Ref<HTMLElement>;
+  title?: ReactNode;
+  info?: ReactNode;
+  count?: number;
+  description?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section ref={ref} className={cn("space-y-2.5", className)}>
+      {title !== undefined && (
+        <SettingSectionHeader
+          title={title}
+          info={info}
+          count={count}
+          description={description}
+          actions={actions}
+        />
+      )}
+      {children}
+    </section>
+  );
+}
+
+/**
+ * 卡片内紧凑可展开列表行（与独立外框折叠卡 SettingDisclosure 明确分工）。
+ * 右侧 actions / trailing 与展开按钮为兄弟节点，杜绝嵌套 button。
+ */
+export function SettingAccordionRow({
+  expanded,
+  onToggle,
+  leading,
+  title,
+  meta,
+  actions,
+  trailing,
+  bodyClassName,
+  children,
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+  leading?: ReactNode;
+  title: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  trailing?: ReactNode;
+  bodyClassName?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <div className="flex min-h-[40px] items-center gap-2 px-3.5 py-1.5 transition-colors hover:bg-accent/25">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <HugeiconsIcon
+            icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
+            size={12}
+            className="shrink-0 text-muted-foreground/70"
+          />
+          {leading}
+          <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
+            {title}
+          </span>
+          {meta}
+        </button>
+
+        {(actions || trailing) && (
+          <div className="flex shrink-0 items-center gap-2">
+            {actions}
+            {trailing}
+          </div>
+        )}
+      </div>
+
+      {expanded && (
+        <div
+          className={cn(
+            "space-y-2.5 border-t border-border/30 bg-muted/15 px-3.5 py-3",
+            bodyClassName,
+          )}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * 独立折叠卡片（手风琴）：与 `SettingCard` 共用同一外框材质，展开后子项直接平铺在卡内，不再套内层卡片。
  * - `variant="rows"`（默认）：直接放置 `SettingRow` 或平铺分区块，自动带内缩细分隔线。
  * - `variant="content"`：放置自定义内容区（如提示词列表 / SKILL.md），仅保留顶部分隔线与内边距。
@@ -306,10 +420,7 @@ export function SettingDisclosure({
   return (
     <div
       data-frost="setting"
-      className={cn(
-        "overflow-hidden rounded-xl border border-border/45 bg-card/45",
-        className,
-      )}
+      className={cn(SETTING_CARD_SURFACE_CLASS, className)}
     >
       <div className="flex min-h-[42px] w-full items-center transition-colors hover:bg-accent/30">
         <button

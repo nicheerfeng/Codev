@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { useLocale, useT } from "@/lib/i18n";
 import {
   agentClient,
   type CronSettings,
@@ -13,13 +13,16 @@ import {
   type ScheduleRunEntry,
 } from "@/shared/host-rpc";
 import {
-  SettingBadge,
+  SettingAccordionRow,
   SettingCard,
   SettingNote,
   SettingNumberInput,
   SettingRow,
   SettingSegmentedControl,
   SettingSelect,
+  SettingStatusDot,
+  SettingStatusText,
+  type SettingStatusTone,
 } from "@/shared/ui-primitives";
 import {
   DAY_OF_MONTH_OPTIONS,
@@ -33,8 +36,6 @@ import {
   type CronUiMode,
   type IntervalUnit,
 } from "./cronScheduleUi";
-import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
-import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import FlashIcon from "@hugeicons/core-free-icons/FlashIcon";
 import PauseIcon from "@hugeicons/core-free-icons/PauseIcon";
@@ -80,23 +81,28 @@ function formatTime(ms: number | null): string {
   }
 }
 
-function targetLabel(job: ScheduleRow): string {
-  if (job.targetKind === "inbox") return "信息箱";
-  if (job.targetKind === "bot") return job.targetId === "bot:chief" ? "总管家" : "Bot";
-  return "线程";
+function targetLabel(job: ScheduleRow, t: (text: string) => string): string {
+  if (job.targetKind === "inbox") return t("Inbox");
+  if (job.targetKind === "bot") {
+    return job.targetId === "bot:chief" ? t("Chief") : "Bot";
+  }
+  return t("Thread");
 }
 
-function statusMeta(job: ScheduleRow): { label: string; dot: string } {
+function statusMeta(
+  job: ScheduleRow,
+  t: (text: string) => string,
+): { label: string; tone: SettingStatusTone } {
   if (!job.enabled || job.status === "paused") {
-    return { label: "已暂停", dot: "bg-muted-foreground/45" };
+    return { label: t("Paused"), tone: "muted" };
   }
   if (job.status === "completed") {
-    return { label: "已完成", dot: "bg-sky-500" };
+    return { label: t("Completed"), tone: "info" };
   }
   if (job.status === "error" || job.lastStatus === "error") {
-    return { label: "异常", dot: "bg-destructive" };
+    return { label: t("Error"), tone: "danger" };
   }
-  return { label: "运行中", dot: "bg-emerald-500" };
+  return { label: t("Running"), tone: "active" };
 }
 
 function parseRuns(raw: string): ScheduleRunEntry[] {
@@ -128,7 +134,9 @@ function CronJobRow({
     successMessage?: string,
   ) => Promise<boolean>;
 }) {
-  const meta = statusMeta(job);
+  const t = useT();
+  const locale = useLocale();
+  const meta = statusMeta(job, t);
   const runs = parseRuns(job.recentRunsJson);
   const paused = !job.enabled || job.status === "paused";
 
@@ -165,51 +173,77 @@ function CronJobRow({
       payload: draftPayload,
     };
     if (!protectedJob) payload.title = draftTitle;
-    void onMutate(HOST_OPS.cronUpdate, payload, job.id, "已保存");
+    void onMutate(HOST_OPS.cronUpdate, payload, job.id, t("Saved"));
   };
 
   const frequencyOptions: Array<{ value: CronUiMode; label: string }> = [
-    { value: "daily", label: "每天" },
-    { value: "weekdays", label: "工作日" },
-    { value: "weekly", label: "每周" },
-    { value: "monthly", label: "每月" },
-    { value: "interval", label: "每隔" },
+    { value: "daily", label: t("Daily") },
+    { value: "weekdays", label: t("Weekdays") },
+    { value: "weekly", label: t("Weekly") },
+    { value: "monthly", label: t("Monthly") },
+    { value: "interval", label: t("Every") },
   ];
   if (!protectedJob || scheduleDraft.mode === "once") {
-    frequencyOptions.push({ value: "once", label: "指定时间" });
+    frequencyOptions.push({ value: "once", label: t("Once at") });
   }
-  frequencyOptions.push({ value: "custom", label: "高级（Cron）" });
+  frequencyOptions.push({ value: "custom", label: t("Advanced (Cron)") });
+
+  const weekdayOptions = WEEKDAY_OPTIONS.map((item) => ({
+    value: item.value,
+    label:
+      locale === "en"
+        ? (
+            {
+              "1": "Mon",
+              "2": "Tue",
+              "3": "Wed",
+              "4": "Thu",
+              "5": "Fri",
+              "6": "Sat",
+              "0": "Sun",
+            } as Record<string, string>
+          )[item.value] ?? item.label
+        : item.label,
+  }));
+
+  const dayOfMonthOptions = DAY_OF_MONTH_OPTIONS.map((item) => ({
+    value: item.value,
+    label: t("Day {n}").replace("{n}", item.value),
+  }));
+
+  const intervalUnitOptions = INTERVAL_UNIT_OPTIONS.map((item) => ({
+    value: item.value,
+    label: t(
+      item.value === "m" ? "minutes" : item.value === "h" ? "hours" : "days",
+    ),
+  }));
 
   return (
-    <div>
-      <div className="flex min-h-[40px] items-center gap-2 px-3.5 py-1.5 transition-colors hover:bg-accent/25">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-          onClick={onToggleExpand}
+    <SettingAccordionRow
+      expanded={expanded}
+      onToggle={onToggleExpand}
+      leading={
+        <SettingStatusDot
+          tone={meta.tone}
+          title={meta.label}
+          ariaLabel={meta.label}
+        />
+      }
+      title={job.title}
+      meta={
+        <span
+          title={`${job.scheduleKind}:${job.scheduleExpr}`}
+          className="ml-auto shrink-0 pl-2 text-[11px] tabular-nums text-muted-foreground/75"
         >
-          <HugeiconsIcon
-            icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
-            size={12}
-            className="shrink-0 text-muted-foreground/70"
-          />
-          <span
-            title={meta.label}
-            aria-label={meta.label}
-            className={cn("size-1.5 shrink-0 rounded-full", meta.dot)}
-          />
-          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
-            {job.title}
-          </span>
-          <span
-            title={`${job.scheduleKind}:${job.scheduleExpr}`}
-            className="shrink-0 pl-2 text-[11px] tabular-nums text-muted-foreground/75"
-          >
-            {formatScheduleSummary(job.scheduleKind, job.scheduleExpr)}
-          </span>
-        </button>
-
+          {formatScheduleSummary(
+            job.scheduleKind,
+            job.scheduleExpr,
+            new Date(),
+            locale,
+          )}
+        </span>
+      }
+      actions={
         <div className="flex shrink-0 items-center gap-0.5">
           {job.status !== "completed" && (
             <Button
@@ -217,8 +251,8 @@ function CronJobRow({
               size="icon-xs"
               variant="ghost"
               disabled={busy}
-              title={paused ? "恢复" : "暂停"}
-              aria-label={paused ? "恢复" : "暂停"}
+              title={paused ? t("Resume") : t("Pause")}
+              aria-label={paused ? t("Resume") : t("Pause")}
               onClick={() => {
                 void onMutate(
                   paused ? HOST_OPS.cronResume : HOST_OPS.cronPause,
@@ -235,8 +269,8 @@ function CronJobRow({
             size="icon-xs"
             variant="ghost"
             disabled={busy}
-            title="立即执行"
-            aria-label="立即执行"
+            title={t("Run now")}
+            aria-label={t("Run now")}
             onClick={() => {
               void onMutate(HOST_OPS.cronRun, { id: job.id }, job.id);
             }}
@@ -250,8 +284,8 @@ function CronJobRow({
               variant="ghost"
               disabled={busy}
               className="text-muted-foreground hover:text-destructive"
-              title="删除"
-              aria-label="删除"
+              title={t("Delete")}
+              aria-label={t("Delete")}
               onClick={() => {
                 void onMutate(HOST_OPS.cronDelete, { id: job.id }, job.id);
               }}
@@ -260,18 +294,22 @@ function CronJobRow({
             </Button>
           )}
         </div>
-      </div>
-
-      {expanded && (
-        <div className="space-y-3 border-t border-border/30 bg-muted/15 px-3.5 py-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      }
+      bodyClassName="space-y-3"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
             <span>{meta.label}</span>
             <span>·</span>
-            <span>{targetLabel(job)}</span>
+            <span>{targetLabel(job, t)}</span>
             <span>·</span>
-            <span>下次：{formatTime(job.nextRunAt)}</span>
+            <span>
+              {t("Next:")} {formatTime(job.nextRunAt)}
+            </span>
             <span>·</span>
-            <span>累计：{job.runCount} 次</span>
+            <span>
+              {t("Total:")}{" "}
+              {t("{count} runs").replace("{count}", String(job.runCount))}
+            </span>
             {job.lastError && (
               <span className="truncate text-destructive">{job.lastError}</span>
             )}
@@ -281,7 +319,7 @@ function CronJobRow({
             {!protectedJob && (
               <label className="block space-y-1">
                 <span className="block text-[11px] text-muted-foreground">
-                  标题
+                  {t("Title")}
                 </span>
                 <Input
                   value={draftTitle}
@@ -294,12 +332,12 @@ function CronJobRow({
 
             <div className="space-y-1">
               <span className="block text-[11px] text-muted-foreground">
-                执行频率
+                {t("Frequency")}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <SettingSelect<CronUiMode>
                   width="medium"
-                  ariaLabel="执行频率"
+                  ariaLabel={t("Frequency")}
                   disabled={busy}
                   value={scheduleDraft.mode}
                   onValueChange={(nextMode) =>
@@ -319,7 +357,7 @@ function CronJobRow({
                   scheduleDraft.mode === "weekdays") && (
                   <Input
                     type="time"
-                    aria-label="执行时间"
+                    aria-label={t("Run time")}
                     disabled={busy}
                     value={scheduleDraft.time}
                     onChange={(e) =>
@@ -332,18 +370,18 @@ function CronJobRow({
                 {scheduleDraft.mode === "weekly" && (
                   <>
                     <SettingSelect
-                      ariaLabel="星期"
+                      ariaLabel={t("Weekday")}
                       disabled={busy}
                       value={scheduleDraft.weekday}
                       onValueChange={(weekday) =>
                         setScheduleDraft((cur) => ({ ...cur, weekday }))
                       }
-                      options={WEEKDAY_OPTIONS}
+                      options={weekdayOptions}
                       className="w-20"
                     />
                     <Input
                       type="time"
-                      aria-label="执行时间"
+                      aria-label={t("Run time")}
                       disabled={busy}
                       value={scheduleDraft.time}
                       onChange={(e) =>
@@ -357,18 +395,18 @@ function CronJobRow({
                 {scheduleDraft.mode === "monthly" && (
                   <>
                     <SettingSelect
-                      ariaLabel="每月日期"
+                      ariaLabel={t("Day of month")}
                       disabled={busy}
                       value={scheduleDraft.dayOfMonth}
                       onValueChange={(dayOfMonth) =>
                         setScheduleDraft((cur) => ({ ...cur, dayOfMonth }))
                       }
-                      options={DAY_OF_MONTH_OPTIONS}
+                      options={dayOfMonthOptions}
                       className="w-20"
                     />
                     <Input
                       type="time"
-                      aria-label="执行时间"
+                      aria-label={t("Run time")}
                       disabled={busy}
                       value={scheduleDraft.time}
                       onChange={(e) =>
@@ -386,7 +424,7 @@ function CronJobRow({
                       integer
                       min={1}
                       max={9999}
-                      ariaLabel="间隔数值"
+                      ariaLabel={t("Interval value")}
                       disabled={busy}
                       value={scheduleDraft.intervalValue}
                       onChange={(intervalValue) =>
@@ -394,13 +432,13 @@ function CronJobRow({
                       }
                     />
                     <SettingSelect<IntervalUnit>
-                      ariaLabel="间隔单位"
+                      ariaLabel={t("Interval unit")}
                       disabled={busy}
                       value={scheduleDraft.intervalUnit}
                       onValueChange={(intervalUnit) =>
                         setScheduleDraft((cur) => ({ ...cur, intervalUnit }))
                       }
-                      options={INTERVAL_UNIT_OPTIONS}
+                      options={intervalUnitOptions}
                       className="w-20"
                     />
                   </>
@@ -409,7 +447,7 @@ function CronJobRow({
                 {scheduleDraft.mode === "once" && (
                   <Input
                     type="datetime-local"
-                    aria-label="指定执行时间"
+                    aria-label={t("Scheduled date & time")}
                     disabled={busy}
                     value={scheduleDraft.onceAt}
                     onChange={(e) =>
@@ -421,7 +459,7 @@ function CronJobRow({
 
                 {scheduleDraft.mode === "custom" && (
                   <Input
-                    aria-label="Cron 表达式"
+                    aria-label={t("Cron expression")}
                     disabled={busy}
                     value={scheduleDraft.customExpr}
                     placeholder="0 6 * * *"
@@ -439,7 +477,7 @@ function CronJobRow({
 
             <label className="block space-y-1">
               <span className="block text-[11px] text-muted-foreground">
-                任务内容
+                {t("Task prompt")}
               </span>
               <Textarea
                 rows={4}
@@ -459,7 +497,7 @@ function CronJobRow({
                   disabled={busy}
                   onClick={resetDraft}
                 >
-                  取消
+                  {t("Cancel")}
                 </Button>
               )}
               <Button
@@ -468,7 +506,7 @@ function CronJobRow({
                 disabled={busy || !dirty}
                 onClick={handleSave}
               >
-                保存
+                {t("Save")}
               </Button>
             </div>
           </div>
@@ -484,13 +522,12 @@ function CronJobRow({
               ))}
             </div>
           )}
-        </div>
-      )}
-    </div>
+    </SettingAccordionRow>
   );
 }
 
 export function CronSettingsCard() {
+  const t = useT();
   const [snapshot, setSnapshot] = useState<CronSnapshot>({
     settings: { enabled: true },
     jobs: [],
@@ -552,13 +589,17 @@ export function CronSettingsCard() {
       <SettingCard>
         <SettingRow
           htmlFor="agent-cron-enabled-switch"
-          title="启用内置 Cron"
+          title={t("Enable built-in Cron")}
           control={
             <div className="flex items-center gap-2.5">
               {activeCount > 0 && (
-                <SettingBadge tone="success">
-                  {activeCount} 个运行中
-                </SettingBadge>
+                <SettingStatusText
+                  tone="active"
+                  label={t("{count} running").replace(
+                    "{count}",
+                    String(activeCount),
+                  )}
+                />
               )}
               <Switch
                 id="agent-cron-enabled-switch"
@@ -575,23 +616,25 @@ export function CronSettingsCard() {
 
       <div className="space-y-3" data-cron-section={tab}>
         <SettingSegmentedControl<"builtin" | "custom">
-          ariaLabel="定时任务分类"
+          ariaLabel={t("Scheduled task categories")}
           value={tab}
           onChange={(next) => {
             setTab(next);
             setExpandedJobId(null);
           }}
           options={[
-            { value: "builtin", label: "系统内置" },
-            { value: "custom", label: "自定义" },
+            { value: "builtin", label: t("Built-in") },
+            { value: "custom", label: t("Custom") },
           ]}
         />
 
         {visibleJobs.length === 0 ? (
           <SettingNote>
             {tab === "builtin"
-              ? "暂无系统内置定时任务"
-              : "暂无自定义定时任务，可在对话中说「每天早上 9 点提醒我…」创建"}
+              ? t("No built-in scheduled tasks")
+              : t(
+                  'No custom scheduled tasks. Ask in chat (e.g. "Remind me every day at 9 AM…") to create one.',
+                )}
           </SettingNote>
         ) : (
           <SettingCard>

@@ -1,14 +1,13 @@
 import { useT } from "@/lib/i18n";
-import { SettingSectionHeader } from "@/shared/ui-primitives";
+import { SettingCard, SettingSection } from "@/shared/ui-primitives";
 
 export function OrchestrationGuide() {
   const t = useT();
   return (
-    <div className="space-y-3">
-      <SettingSectionHeader title={t("Notes & role presets")} />
-      <div
-        data-frost="setting"
-        className="reader-scrollbar max-h-64 space-y-3 overflow-y-auto rounded-xl border border-border/45 bg-card/45 p-3.5 text-xs leading-relaxed text-muted-foreground"
+    <SettingSection title={t("Notes & role presets")}>
+      <SettingCard
+        insetDividers={false}
+        className="reader-scrollbar max-h-64 space-y-3 overflow-y-auto p-3.5 text-xs leading-relaxed text-muted-foreground"
       >
         <section className="space-y-1.5">
           <h4 className="font-medium text-foreground">
@@ -68,7 +67,7 @@ instructions: |
             </li>
           </ul>
         </section>
-      </div>
-    </div>
+      </SettingCard>
+    </SettingSection>
   );
 }

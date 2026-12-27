@@ -33,7 +33,7 @@ function makeJob(id: string, createdBy: string): ScheduleRow {
 describe("Cron settings tab & job partitioning", () => {
   it("registers standalone 定时任务 panel under EVOLUTION_PANELS", () => {
     const entry = EVOLUTION_PANELS.find((p) => p.id === "cron");
-    expect(entry?.label).toBe("定时任务");
+    expect(entry?.label).toBe("Scheduled Tasks");
   });
 
   it("partitions jobs into 系统内置 and 自定义", () => {

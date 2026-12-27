@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
 import { HOST_OPS } from "@/shared/host-rpc";
 import { SettingRow } from "@/shared/ui-primitives";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
@@ -17,6 +18,7 @@ export function HarnessRuntimeUpdateRow({
   info?: string;
   onUpdated?: () => void | Promise<void>;
 }) {
+  const t = useT();
   const [status, setStatus] = useState<HarnessRuntimeStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -70,13 +72,13 @@ export function HarnessRuntimeUpdateRow({
         });
       if (!mountedRef.current) return;
       setStatus(next);
-      toast.success("运行时更新完成");
+      toast.success(t("Runtime update complete"));
       await onUpdated?.();
     } catch (err) {
       if (!mountedRef.current) return;
       const message = err instanceof Error ? err.message : String(err);
       setError(message);
-      toast.error(`更新失败：${message}`);
+      toast.error(t("Update failed: {error}").replace("{error}", message));
     } finally {
       if (mountedRef.current) setUpdating(false);
     }
@@ -90,10 +92,10 @@ export function HarnessRuntimeUpdateRow({
     status?.components.find((c) => c.currentVersion)?.currentVersion ??
     null;
   const currentVersionLabel = primaryVersion
-    ? `当前 ${primaryVersion}`
+    ? t("Current {version}").replace("{version}", primaryVersion)
     : status
-      ? "未安装"
-      : "检测中…";
+      ? t("Not installed")
+      : t("Detecting…");
   const isBusy = checking || updating || status?.updating === true;
   const checkError = error || status?.checkError;
 
@@ -101,7 +103,9 @@ export function HarnessRuntimeUpdateRow({
   if (info) infoParts.push(info);
   if ((status?.components.length ?? 0) > 1 && status) {
     for (const comp of status.components) {
-      const ver = comp.currentVersion ?? (comp.installed ? "已安装" : "未安装");
+      const ver =
+        comp.currentVersion ??
+        (comp.installed ? t("Installed") : t("Not installed"));
       const src = comp.sourceLabel ? ` (${comp.sourceLabel})` : "";
       infoParts.push(`${comp.label}: ${ver}${src}`);
     }
@@ -112,7 +116,7 @@ export function HarnessRuntimeUpdateRow({
     <SettingRow
       title={
         <span className="inline-flex items-baseline gap-2">
-          <span>版本与更新</span>
+          <span>{t("Version & updates")}</span>
           <span className="font-mono text-[11px] font-normal text-muted-foreground/70">
             {currentVersionLabel}
           </span>
@@ -130,7 +134,7 @@ export function HarnessRuntimeUpdateRow({
         <div className="flex items-center gap-2">
           {status?.checkedRemote && !status.updateAvailable && !error && (
             <span className="text-[11px] text-muted-foreground/55">
-              已是最新
+              {t("Already up to date")}
             </span>
           )}
           <Button
@@ -139,8 +143,8 @@ export function HarnessRuntimeUpdateRow({
             variant="ghost"
             disabled={isBusy}
             onClick={() => void fetchStatus(true)}
-            title="检查更新"
-            aria-label="检查更新"
+            title={t("Check for updates")}
+            aria-label={t("Check for updates")}
           >
             <HugeiconsIcon
               icon={Refresh01Icon}
@@ -157,10 +161,10 @@ export function HarnessRuntimeUpdateRow({
               onClick={() => void handleUpdate()}
             >
               {updating
-                ? "正在更新…"
+                ? t("Updating…")
                 : singleLatest
-                  ? `更新至 ${singleLatest}`
-                  : "一键更新"}
+                  ? t("Update to {version}").replace("{version}", singleLatest)
+                  : t("Update now")}
             </Button>
           )}
         </div>

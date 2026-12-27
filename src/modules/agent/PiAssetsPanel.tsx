@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { useT } from "@/lib/i18n";
 import { HOST_OPS } from "@/shared/host-rpc";
 import {
   SettingCard,
@@ -23,6 +24,7 @@ import {
 import { useAgentStore } from "./store";
 
 export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
+  const t = useT();
   const [items, setItems] = useState<AgentAssetItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,10 +50,10 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
 
   const install = async (name: string) => {
     if (
-      !(await confirmDialog(`安装插件 ${name}？`, {
-        title: "安装插件",
-        okLabel: "安装",
-        cancelLabel: "取消",
+      !(await confirmDialog(t("Install plugin {name}?").replace("{name}", name), {
+        title: t("Install plugin"),
+        okLabel: t("Install"),
+        cancelLabel: t("Cancel"),
       }))
     )
       return;
@@ -67,7 +69,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     }
   };
 
-  const groups = useMemo(() => groupAssetsBySource(items), [items]);
+  const groups = useMemo(() => groupAssetsBySource(items, t), [items, t]);
   const activeSkillSource =
     groups.some(([source]) => source === skillSource)
       ? skillSource
@@ -76,7 +78,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
     kind === "skills" && activeSkillSource
       ? (groups.find(([source]) => source === activeSkillSource)?.[1] ?? [])
       : items;
-  const title = kind === "skills" ? "技能" : "插件";
+  const title = t(kind === "skills" ? "Skills" : "Plugins");
 
   return (
     <section className="space-y-4">
@@ -86,7 +88,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
           <>
             {kind === "skills" && groups.length > 1 && (
               <SettingSegmentedControl
-                ariaLabel="技能来源"
+                ariaLabel={t("Skill source")}
                 value={activeSkillSource}
                 onChange={setSkillSource}
                 options={groups.map(([source]) => ({
@@ -97,12 +99,12 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
             )}
             {kind === "plugins" && (
               <SettingSegmentedControl<"installed" | "recommended">
-                ariaLabel="插件视图"
+                ariaLabel={t("Plugin view")}
                 value={tab}
                 onChange={setTab}
                 options={[
-                  { value: "installed", label: "已安装" },
-                  { value: "recommended", label: "推荐安装" },
+                  { value: "installed", label: t("Installed") },
+                  { value: "recommended", label: t("Recommended") },
                 ]}
               />
             )}
@@ -110,8 +112,8 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
               size="icon-sm"
               variant="ghost"
               disabled={busy}
-              title="刷新"
-              aria-label="刷新"
+              title={t("Refresh")}
+              aria-label={t("Refresh")}
               onClick={() => void refresh()}
             >
               <HugeiconsIcon
@@ -149,7 +151,7 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
                     disabled={busy || installed}
                     onClick={() => void install(plugin.package)}
                   >
-                    {installed ? "已安装" : "安装"}
+                    {installed ? t("Installed") : t("Install")}
                   </Button>
                 }
               />
@@ -158,7 +160,9 @@ export function PiAssetsPanel({ kind }: { kind: "skills" | "plugins" }) {
         </SettingCard>
       ) : (
         <>
-          {!items.length && !busy && <SettingNote>暂无{title}</SettingNote>}
+          {!items.length && !busy && (
+            <SettingNote>{t("No {title}").replace("{title}", title)}</SettingNote>
+          )}
           {kind === "skills" ? (
             visibleItems.length > 0 && <AssetListCard items={visibleItems} />
           ) : (

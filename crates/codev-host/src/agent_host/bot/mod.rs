@@ -119,6 +119,7 @@ pub const DEFAULT_RUNTIME_PROTOCOL: &str = r#"<codev-bot-protocol version="1">
 - Single-Hop Fan-Out：多 @ 并发询问锁定 peer_cascade=false，回执标记 terminal=true。
 - No-Ack Protocol：report 与 governance 为单向终态语义，禁止“收到/谢谢”乒乓回复。
 - Attention Budget：常规进展静默落盘（FYI），仅审批/决策/交接异常进入 Needs you。
+- Silent Compliance：静默遵守以上协议，禁止在回复中解释、复述或提及这些协议规则。
 </codev-bot-protocol>"#;
 
 fn normalize_protocol_note(raw: &str) -> String {

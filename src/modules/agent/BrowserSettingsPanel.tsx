@@ -6,12 +6,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { useT } from "@/lib/i18n";
 import { SettingCard, SettingRow } from "@/shared/ui-primitives";
 import { useState } from "react";
 import { useAgentStore } from "./store";
 
 /** 嵌入式「启用浏览器协作」设置行，使用说明收进轻量弹窗。 */
 export function BrowserSettingsRow() {
+  const t = useT();
   const enabled = useAgentStore((s) => s.browserEnabled);
   const setEnabled = useAgentStore((s) => s.setBrowserEnabled);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -20,7 +22,7 @@ export function BrowserSettingsRow() {
     <>
       <SettingRow
         htmlFor="agent-browser-switch"
-        title="启用浏览器协作"
+        title={t("Enable browser collaboration")}
         control={
           <div className="flex items-center gap-2">
             <Button
@@ -30,7 +32,7 @@ export function BrowserSettingsRow() {
               className="text-muted-foreground hover:text-foreground"
               onClick={() => setGuideOpen(true)}
             >
-              说明
+              {t("Guide")}
             </Button>
             <Switch
               id="agent-browser-switch"
@@ -42,21 +44,37 @@ export function BrowserSettingsRow() {
       />
 
       <Dialog open={guideOpen} onOpenChange={setGuideOpen}>
-        <DialogContent draggable className="sm:max-w-md">
+        <DialogContent draggable className="codev-settings-surface sm:max-w-md">
           <DialogTitle
             data-dialog-drag-handle=""
             className="cursor-grab text-[13px] font-semibold select-none active:cursor-grabbing"
           >
-            浏览器协作说明
+            {t("Browser collaboration guide")}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            内嵌浏览器协作入口与使用方式
+            {t("Entry points and usage for built-in browser collaboration")}
           </DialogDescription>
           <ol className="list-decimal space-y-2 pl-4 text-[11.5px] leading-relaxed text-muted-foreground">
-            <li>点击输入框 🌐 或网页工具栏「交给 Agent」指定当前页面</li>
-            <li>点击「指给 Agent」点选页面元素，自动加入消息草稿</li>
-            <li>需登录或手动操作时点「我来操作」，完成后点「继续任务」</li>
-            <li>点「结束」撤销授权并保留网页；关闭开关不影响已接入会话</li>
+            <li>
+              {t(
+                'Click 🌐 in the composer or "Hand to Agent" on the web toolbar to share the current page',
+              )}
+            </li>
+            <li>
+              {t(
+                'Click "Point to Agent" to pick page elements and attach them to your draft',
+              )}
+            </li>
+            <li>
+              {t(
+                'Click "Take over" for login or manual steps, then "Resume" when done',
+              )}
+            </li>
+            <li>
+              {t(
+                'Click "End" to revoke access while keeping the page open; turning this off does not affect active sessions',
+              )}
+            </li>
           </ol>
         </DialogContent>
       </Dialog>

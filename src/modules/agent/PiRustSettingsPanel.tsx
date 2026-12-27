@@ -32,14 +32,14 @@ const installStageLabels: Record<
   NonNullable<PiRustStatus["progress"]>["stage"],
   string
 > = {
-  starting: "准备安装…",
-  connecting: "正在连接下载源…",
-  downloading: "正在下载安装包…",
-  verifying: "正在校验安装包…",
-  extracting: "正在解压文件…",
-  probing: "正在启动 Pi Rust 临时版本检查进程…",
-  publishing: "正在安装 Pi Rust…",
-  cleaning: "正在清理安装暂存文件…",
+  starting: "Preparing installation…",
+  connecting: "Connecting to download source…",
+  downloading: "Downloading installer…",
+  verifying: "Verifying installer…",
+  extracting: "Extracting files…",
+  probing: "Probing Pi Rust version…",
+  publishing: "Installing Pi Rust binary…",
+  cleaning: "Cleaning up staging files…",
 };
 
 function formatBytes(value: number): string {
@@ -138,7 +138,12 @@ export function PiRustSettingsPanel() {
             })
             .catch(() => {});
           await checkRuntimeUpdate();
-          toast.success(`Pi Rust ${next.version} 已就绪`);
+          toast.success(
+            t("Pi Rust {version} is ready").replace(
+              "{version}",
+              next.version ?? "",
+            ),
+          );
         } else {
           setRuntimeStatus(undefined);
         }
@@ -157,21 +162,22 @@ export function PiRustSettingsPanel() {
     status?.state === "notInstalled" || status?.state === "broken";
   const latestVersion = runtimeStatus?.components[0]?.latestVersion;
   const updateAvailable = ready && runtimeStatus?.updateAvailable === true;
-  const label = t(
+  const label =
     status?.state === "installing" && status.progress
-      ? `${installStageLabels[status.progress.stage]}${
+      ? `${t(installStageLabels[status.progress.stage])}${
           status.progress.stage === "downloading"
             ? status.progress.totalBytes > 0
               ? ` ${formatBytes(status.progress.receivedBytes)} / ${formatBytes(status.progress.totalBytes)}`
               : ` ${formatBytes(status.progress.receivedBytes)}`
             : ""
         }`
-      : status
-        ? statusLabels[status.state]
-        : installed
-          ? statusLabels.ready
-          : "Loading Pi Rust installation status…",
-  );
+      : t(
+          status
+            ? statusLabels[status.state]
+            : installed
+              ? statusLabels.ready
+              : "Loading Pi Rust installation status…",
+        );
   const description = ready ? undefined : label;
 
   return (
@@ -179,7 +185,7 @@ export function PiRustSettingsPanel() {
       <SettingCard>
         {ready && (
           <SettingRow
-            title="集成到Agent项目"
+            title={t("Integrate into Agent projects")}
             htmlFor="pi-rust-quick-create"
             control={
               <Switch
@@ -204,7 +210,7 @@ export function PiRustSettingsPanel() {
               <span>Pi Rust</span>
               {ready && status.version && (
                 <span className="font-mono text-[11px] font-normal text-muted-foreground/70">
-                  当前 {status.version}
+                  {t("Current {version}").replace("{version}", status.version)}
                 </span>
               )}
             </span>
@@ -217,7 +223,7 @@ export function PiRustSettingsPanel() {
                 runtimeStatus?.checkedRemote &&
                 !runtimeStatus.checkError && (
                   <span className="text-[11px] text-muted-foreground/55">
-                    已是最新
+                    {t("Already up to date")}
                   </span>
                 )}
               {ready && (
@@ -225,8 +231,8 @@ export function PiRustSettingsPanel() {
                   size="icon-sm"
                   variant="ghost"
                   disabled={unavailable || checkingUpdate}
-                  title="检查更新"
-                  aria-label="检查更新"
+                  title={t("Check for updates")}
+                  aria-label={t("Check for updates")}
                   onClick={() => void checkRuntimeUpdate()}
                 >
                   <HugeiconsIcon
@@ -254,7 +260,12 @@ export function PiRustSettingsPanel() {
                     void changeInstallation(HOST_OPS.piRustInstall);
                   }}
                 >
-                  {latestVersion ? `更新至 ${latestVersion}` : "更新"}
+                  {latestVersion
+                    ? t("Update to {version}").replace(
+                        "{version}",
+                        latestVersion,
+                      )
+                    : t("Update now")}
                 </Button>
               )}
               {needsInstall && status.installEnabled && (
@@ -290,7 +301,7 @@ export function PiRustSettingsPanel() {
                     disabled={unavailable}
                     onClick={() => setUninstallConfirm(true)}
                   >
-                    卸载
+                    {t("Uninstall")}
                   </Button>
                 )}
             </>
@@ -303,15 +314,19 @@ export function PiRustSettingsPanel() {
         </SettingNote>
       )}
       {needsInstall && !status.installEnabled && (
-        <SettingNote>安装入口在独立审核窗口开放</SettingNote>
+        <SettingNote>
+          {t("Installation is available in the standalone review window")}
+        </SettingNote>
       )}
       <Dialog open={uninstallConfirm} onOpenChange={setUninstallConfirm}>
-        <DialogContent draggable>
+        <DialogContent draggable className="codev-settings-surface">
           <DialogTitle data-dialog-drag-handle="" className="cursor-grab select-none active:cursor-grabbing">
-            卸载 Pi Rust
+            {t("Uninstall Pi Rust")}
           </DialogTitle>
           <DialogDescription>
-            程序移入回收站，独立模型同步配置与会话记录保留，不影响原版 Pi
+            {t(
+              "Move the binary to Trash while keeping synced model config and session history. Original Pi is unaffected.",
+            )}
           </DialogDescription>
           <div className="flex justify-end gap-2">
             <Button
@@ -319,7 +334,7 @@ export function PiRustSettingsPanel() {
               size="sm"
               onClick={() => setUninstallConfirm(false)}
             >
-              取消
+              {t("Cancel")}
             </Button>
             <Button
               variant="destructive"
@@ -329,7 +344,7 @@ export function PiRustSettingsPanel() {
                 void changeInstallation(HOST_OPS.piRustUninstall);
               }}
             >
-              卸载
+              {t("Uninstall")}
             </Button>
           </div>
         </DialogContent>

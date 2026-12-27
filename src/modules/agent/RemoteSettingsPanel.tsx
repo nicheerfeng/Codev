@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   HOST_OPS,
@@ -22,6 +23,7 @@ import {
   SettingRow,
   SettingSectionHeader,
   SettingSelect,
+  SettingStatusText,
 } from "@/shared/ui-primitives";
 import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
@@ -103,8 +105,9 @@ export function RemoteSettingsPanel({
     payload?: Record<string, unknown>,
   ) => Promise<unknown>;
 }) {
+  const t = useT();
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  const [tokenDeviceName, setTokenDeviceName] = useState("新设备");
+  const [tokenDeviceName, setTokenDeviceName] = useState(() => t("New device"));
   const [issuedToken, setIssuedToken] = useState<CreatedDeviceToken | null>(
     null,
   );
@@ -121,7 +124,7 @@ export function RemoteSettingsPanel({
   const copyValue = (key: string, text: string, label: string) => {
     void copyToClipboard(text);
     setCopiedKey(key);
-    toast.success(`已复制${label}`);
+    toast.success(t("Copied {label}").replace("{label}", label));
     window.setTimeout(() => {
       setCopiedKey((current) => (current === key ? null : current));
     }, 1500);
@@ -129,8 +132,8 @@ export function RemoteSettingsPanel({
 
   const addressLabel = (url: string) => {
     if (tsIp && url.includes(tsIp)) return "Tailscale";
-    if (url.includes("127.0.0.1")) return "本机";
-    return "局域网";
+    if (url.includes("127.0.0.1")) return t("Local");
+    return t("LAN");
   };
 
   const handleGenerateToken = async () => {
@@ -158,28 +161,32 @@ export function RemoteSettingsPanel({
           setTokenDialogOpen(nextOpen);
           if (!nextOpen) {
             setIssuedToken(null);
-            setTokenDeviceName("新设备");
+            setTokenDeviceName(t("New device"));
           }
         }}
       >
-        <DialogContent draggable className="sm:max-w-md">
+        <DialogContent draggable className="codev-settings-surface sm:max-w-md">
           <DialogTitle
             data-dialog-drag-handle=""
             className="cursor-grab text-sm font-semibold select-none active:cursor-grabbing"
           >
-            颁发设备令牌
+            {t("Issue device token")}
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            生成长期令牌，可随时在设备列表撤销
+            {t(
+              "Generate a long-lived token that can be revoked anytime from the device list",
+            )}
           </DialogDescription>
           {issuedToken ? (
             <div className="space-y-3 pt-1">
-              <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
-                令牌仅显示一次，请立即复制并在目标设备的「使用访问令牌直连」中粘贴
-              </div>
+              <SettingNote tone="warning">
+                {t(
+                  'This token is shown only once. Copy it now and paste it into "Connect with access token" on the target device.',
+                )}
+              </SettingNote>
               <div className="space-y-1.5">
                 <span className="text-[11px] text-muted-foreground">
-                  设备：{issuedToken.name}
+                  {t("Device: {name}").replace("{name}", issuedToken.name)}
                 </span>
                 <div className="flex items-center gap-2">
                   <Input
@@ -191,7 +198,11 @@ export function RemoteSettingsPanel({
                     type="button"
                     size="sm"
                     onClick={() =>
-                      copyValue("issued-token", issuedToken.token, "访问令牌")
+                      copyValue(
+                        "issued-token",
+                        issuedToken.token,
+                        t("Access token"),
+                      )
                     }
                   >
                     <HugeiconsIcon
@@ -201,7 +212,7 @@ export function RemoteSettingsPanel({
                       size={14}
                     />
                     <span>
-                      {copiedKey === "issued-token" ? "已复制" : "复制"}
+                      {copiedKey === "issued-token" ? t("Copied") : t("Copy")}
                     </span>
                   </Button>
                 </div>
@@ -213,7 +224,7 @@ export function RemoteSettingsPanel({
                   variant="outline"
                   onClick={() => setTokenDialogOpen(false)}
                 >
-                  完成
+                  {t("Done")}
                 </Button>
               </div>
             </div>
@@ -223,13 +234,15 @@ export function RemoteSettingsPanel({
                 htmlFor="remote-token-device-name"
                 className="flex flex-col gap-1.5 text-xs"
               >
-                <span className="text-muted-foreground">设备名称</span>
+                <span className="text-muted-foreground">
+                  {t("Device name")}
+                </span>
                 <Input
                   id="remote-token-device-name"
                   value={tokenDeviceName}
                   maxLength={80}
                   onChange={(e) => setTokenDeviceName(e.target.value)}
-                  placeholder="例如：笔记本 / 平板"
+                  placeholder={t("e.g. Laptop / Tablet")}
                 />
               </label>
               <div className="flex justify-end gap-2">
@@ -239,7 +252,7 @@ export function RemoteSettingsPanel({
                   variant="outline"
                   onClick={() => setTokenDialogOpen(false)}
                 >
-                  取消
+                  {t("Cancel")}
                 </Button>
                 <Button
                   type="button"
@@ -247,7 +260,7 @@ export function RemoteSettingsPanel({
                   disabled={!tokenDeviceName.trim() || creatingToken}
                   onClick={() => void handleGenerateToken()}
                 >
-                  {creatingToken ? "生成中…" : "生成令牌"}
+                  {creatingToken ? t("Generating…") : t("Generate token")}
                 </Button>
               </div>
             </div>
@@ -260,17 +273,14 @@ export function RemoteSettingsPanel({
           htmlFor="agent-remote-switch"
           title={
             <span className="inline-flex flex-wrap items-center gap-2.5">
-              <span>允许远程连接</span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground/80">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    tsIp ? "bg-emerald-500/80" : "bg-muted-foreground/40",
-                  )}
-                />
-                {tsIp ? `Tailscale · ${tsIp}` : "Tailscale 未连接"}
-              </span>
+              <span>{t("Allow remote connections")}</span>
+              <SettingStatusText
+                tone={tsIp ? "active" : "muted"}
+                label={
+                  tsIp ? `Tailscale · ${tsIp}` : t("Tailscale not connected")
+                }
+                className="font-normal text-muted-foreground/80"
+              />
             </span>
           }
           control={
@@ -280,8 +290,8 @@ export function RemoteSettingsPanel({
                 size="icon-sm"
                 variant="ghost"
                 className="text-muted-foreground"
-                title="刷新 Tailscale 与服务状态"
-                aria-label="刷新远程连接状态"
+                title={t("Refresh Tailscale and service status")}
+                aria-label={t("Refresh remote access status")}
                 onClick={onRefreshStatus}
               >
                 <HugeiconsIcon icon={Refresh01Icon} size={13} />
@@ -309,30 +319,36 @@ export function RemoteSettingsPanel({
 
         {remote.enabled && (
           <SettingRow
-            title="访问入口"
+            title={t("Access endpoints")}
             info={
               <div className="space-y-1">
                 <div>
-                  <strong className="font-medium">配对码：</strong>
-                  5 分钟一次性 6 位码与二维码，需本机点「允许」确认，适合临时扫码
+                  <strong className="font-medium">
+                    {t("Pairing code:")}
+                  </strong>
+                  {t(
+                    "5-minute one-time 6-digit code and QR code, requiring local approval. Best for temporary scanning.",
+                  )}
                 </div>
                 <div>
-                  <strong className="font-medium">令牌：</strong>
-                  长期访问令牌，免确认直连，适合固定设备；两者均可随时撤销
+                  <strong className="font-medium">{t("Token:")}</strong>
+                  {t(
+                    "Long-lived access token for direct connection without approval. Best for trusted devices; revocable anytime.",
+                  )}
                 </div>
               </div>
             }
             control={
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button variant="outline" size="xs" onClick={onStartPair}>
-                  生成配对码
+                  {t("Generate pairing code")}
                 </Button>
                 <Button
                   variant="outline"
                   size="xs"
                   onClick={() => setTokenDialogOpen(true)}
                 >
-                  颁发令牌
+                  {t("Issue token")}
                 </Button>
               </div>
             }
@@ -366,9 +382,9 @@ export function RemoteSettingsPanel({
                     <button
                       type="button"
                       className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                      title="复制访问地址"
-                      aria-label={`复制 ${fullUrl}`}
-                      onClick={() => copyValue(key, fullUrl, "访问地址")}
+                      title={t("Copy access URL")}
+                      aria-label={`${t("Copy")} ${fullUrl}`}
+                      onClick={() => copyValue(key, fullUrl, t("Access URL"))}
                     >
                       <HugeiconsIcon
                         icon={copied ? Tick02Icon : Copy01Icon}
@@ -385,12 +401,12 @@ export function RemoteSettingsPanel({
       </SettingCard>
 
       <SettingDisclosure
-        title="自定义远程连接"
-        summary={`${bindMode === "all" ? "所有网卡" : "仅 Tailscale"} · 端口 ${displayPort}${autoStart ? " · 自启" : ""}`}
+        title={t("Custom remote access")}
+        summary={`${bindMode === "all" ? t("All interfaces") : t("Tailscale only")} · ${t("Port {port}").replace("{port}", String(displayPort))}${autoStart ? ` · ${t("Auto-start")}` : ""}`}
       >
         <SettingRow
           htmlFor="agent-remote-ts-sso"
-          title="同 Tailscale 账号免配对直连"
+          title={t("Passwordless direct connect for same Tailscale account")}
           control={
             <Switch
               id="agent-remote-ts-sso"
@@ -403,7 +419,7 @@ export function RemoteSettingsPanel({
         />
         <SettingRow
           htmlFor="agent-remote-autostart"
-          title="启动时自动开启"
+          title={t("Start automatically on launch")}
           control={
             <Switch
               id="agent-remote-autostart"
@@ -415,28 +431,34 @@ export function RemoteSettingsPanel({
           }
         />
         <SettingRow
-          title="监听范围"
+          title={t("Listen scope")}
           control={
             <SettingSelect
               value={bindMode}
               width="wide"
-              ariaLabel="远程服务监听范围"
+              ariaLabel={t("Remote service listen scope")}
               onValueChange={(value) => {
                 if (value === "tailscale" || value === "all") {
                   void onSaveConfig({ bindMode: value });
                 }
               }}
               options={[
-                { value: "tailscale", label: "仅 Tailscale 与本机（推荐）" },
-                { value: "all", label: "所有网络接口 (0.0.0.0)" },
+                {
+                  value: "tailscale",
+                  label: t("Tailscale & localhost only (recommended)"),
+                },
+                {
+                  value: "all",
+                  label: t("All network interfaces (0.0.0.0)"),
+                },
               ]}
             />
           }
         />
         <SettingRow
           htmlFor="agent-remote-port"
-          title="监听端口"
-          info={remote.enabled ? "关闭服务后可修改" : undefined}
+          title={t("Listen port")}
+          info={remote.enabled ? t("Stop the service to modify") : undefined}
           control={
             <SettingNumberInput
               id="agent-remote-port"
@@ -456,8 +478,10 @@ export function RemoteSettingsPanel({
           }
         />
         <SettingRow
-          title="清空远程配置"
-          info="停止服务并清空所有已配对设备与配置"
+          title={t("Clear remote configuration")}
+          info={t(
+            "Stop the service and clear all paired devices and settings",
+          )}
           control={
             <Button
               type="button"
@@ -466,7 +490,7 @@ export function RemoteSettingsPanel({
               className="text-destructive hover:text-destructive"
               onClick={onReset}
             >
-              清空配置
+              {t("Clear config")}
             </Button>
           }
         />
@@ -474,8 +498,9 @@ export function RemoteSettingsPanel({
 
       {remote.enabled && bindMode === "all" && !tsIp && (
         <SettingNote tone="warning">
-          当前监听所有网络接口 (0.0.0.0) 且未检测到
-          Tailscale，请勿将本机端口直接暴露在公网
+          {t(
+            "Currently listening on all interfaces (0.0.0.0) without Tailscale detected. Do not expose this port directly to the public internet.",
+          )}
         </SettingNote>
       )}
 
@@ -486,7 +511,7 @@ export function RemoteSettingsPanel({
               <div className="shrink-0 overflow-hidden rounded-lg border border-border bg-white p-1.5">
                 <img
                   src={qr}
-                  alt="用手机扫描连接二维码"
+                  alt={t("Scan with your phone to pair")}
                   width={156}
                   height={156}
                 />
@@ -495,7 +520,7 @@ export function RemoteSettingsPanel({
             <div className="min-w-0 flex-1 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] text-muted-foreground">
-                  配对验证码
+                  {t("Pairing code")}
                 </span>
                 <strong className="agent-pair-code text-foreground">
                   {pair.code}
@@ -504,13 +529,17 @@ export function RemoteSettingsPanel({
                   type="button"
                   size="xs"
                   variant="outline"
-                  onClick={() => copyValue("pair-code", pair.code, "配对码")}
+                  onClick={() =>
+                    copyValue("pair-code", pair.code, t("Pairing code"))
+                  }
                 >
                   <HugeiconsIcon
                     icon={copiedKey === "pair-code" ? Tick02Icon : Copy01Icon}
                     size={12}
                   />
-                  <span>{copiedKey === "pair-code" ? "已复制" : "复制"}</span>
+                  <span>
+                    {copiedKey === "pair-code" ? t("Copied") : t("Copy")}
+                  </span>
                 </Button>
                 {pairLink && (
                   <Button
@@ -518,7 +547,7 @@ export function RemoteSettingsPanel({
                     size="xs"
                     variant="outline"
                     onClick={() =>
-                      copyValue("pair-link", pairLink, "配对链接")
+                      copyValue("pair-link", pairLink, t("Pairing link"))
                     }
                   >
                     <HugeiconsIcon
@@ -526,26 +555,30 @@ export function RemoteSettingsPanel({
                       size={12}
                     />
                     <span>
-                      {copiedKey === "pair-link" ? "已复制" : "复制链接"}
+                      {copiedKey === "pair-link" ? t("Copied") : t("Copy link")}
                     </span>
                   </Button>
                 )}
               </div>
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                在目标设备输入 6 位验证码或直接扫码连接，有效期至{" "}
-                {new Date(pair.expiresAt * 1000).toLocaleTimeString()}
+                {t(
+                  "Enter the 6-digit code or scan the QR code on the target device. Valid until {time}",
+                ).replace(
+                  "{time}",
+                  new Date(pair.expiresAt * 1000).toLocaleTimeString(),
+                )}
               </p>
               <label
                 htmlFor="agent-pair-address"
                 className="flex flex-col gap-1 text-[11px] text-muted-foreground"
               >
-                <span>连接地址</span>
+                <span>{t("Connection URL")}</span>
                 <Input
                   id="agent-pair-address"
                   value={address}
                   onChange={(e) => onAddressChange(e.target.value)}
                   placeholder="http://100.x.x.x:7331"
-                  aria-label="连接地址"
+                  aria-label={t("Connection URL")}
                 />
               </label>
             </div>
@@ -556,14 +589,17 @@ export function RemoteSettingsPanel({
       {devices.pending.length > 0 && (
         <div className="space-y-2.5">
           <SettingSectionHeader
-            title="待批准连接"
+            title={t("Pending approvals")}
             count={devices.pending.length}
           />
           <SettingCard>
             {devices.pending.map((device) => (
               <SettingRow
                 key={device.id}
-                title={`${device.name} 请求连接`}
+                title={t("{name} requests connection").replace(
+                  "{name}",
+                  device.name,
+                )}
                 control={
                   <div className="flex gap-2">
                     <Button
@@ -574,7 +610,7 @@ export function RemoteSettingsPanel({
                         })
                       }
                     >
-                      允许
+                      {t("Allow")}
                     </Button>
                     <Button
                       size="sm"
@@ -583,7 +619,7 @@ export function RemoteSettingsPanel({
                         void onAct(HOST_OPS.hostDeviceDeny, { id: device.id })
                       }
                     >
-                      拒绝
+                      {t("Deny")}
                     </Button>
                   </div>
                 }
@@ -595,7 +631,10 @@ export function RemoteSettingsPanel({
 
       {(activeDevices.length > 0 || remote.enabled) && (
         <div className="space-y-2.5">
-          <SettingSectionHeader title="已配对设备" count={activeDevices.length} />
+          <SettingSectionHeader
+            title={t("Paired devices")}
+            count={activeDevices.length}
+          />
           {activeDevices.length > 0 ? (
             <SettingCard>
               {activeDevices.map((device) => {
@@ -610,7 +649,10 @@ export function RemoteSettingsPanel({
                       <div className="flex items-center gap-1.5">
                         <SettingSelect<"rw" | "ro">
                           width="default"
-                          ariaLabel={`${device.name} 权限`}
+                          ariaLabel={t("{name} permission").replace(
+                            "{name}",
+                            device.name,
+                          )}
                           value={isReadOnly ? "ro" : "rw"}
                           onValueChange={(next) =>
                             void onAct(HOST_OPS.hostDeviceWrite, {
@@ -619,15 +661,18 @@ export function RemoteSettingsPanel({
                             })
                           }
                           options={[
-                            { value: "rw", label: "完整读写" },
-                            { value: "ro", label: "仅只读" },
+                            { value: "rw", label: t("Full read/write") },
+                            { value: "ro", label: t("Read-only") },
                           ]}
                         />
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          title="撤销设备"
-                          aria-label={`撤销 ${device.name}`}
+                          title={t("Revoke device")}
+                          aria-label={t("Revoke {name}").replace(
+                            "{name}",
+                            device.name,
+                          )}
                           className="text-muted-foreground hover:text-destructive"
                           onClick={() =>
                             void onAct(HOST_OPS.hostDeviceRevoke, {
@@ -644,7 +689,7 @@ export function RemoteSettingsPanel({
               })}
             </SettingCard>
           ) : (
-            <SettingNote>暂无已配对设备</SettingNote>
+            <SettingNote>{t("No paired devices yet")}</SettingNote>
           )}
         </div>
       )}

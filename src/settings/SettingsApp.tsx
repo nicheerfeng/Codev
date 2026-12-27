@@ -6,6 +6,7 @@ import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { usePreferencesStore } from "@/modules/settings";
 import { isTauri } from "@/shared/ipc";
 import {
+  SettingSection,
   SettingsSidebarNav,
   type SettingsSidebarNavSection,
 } from "@/shared/ui-primitives";
@@ -138,7 +139,7 @@ export function SettingsApp() {
   const navSections = useMemo<SettingsSidebarNavSection[]>(
     () => [
       {
-        label: "偏好",
+        label: t("Preferences"),
         items: PREFERENCE_PANELS.map(({ id, labelKey, icon }) => ({
           id,
           label: labelKey === "Git" ? "Git" : t(labelKey),
@@ -146,7 +147,7 @@ export function SettingsApp() {
         })),
       },
       {
-        label: "扩展与系统",
+        label: t("Extensions & System"),
         items: SYSTEM_PANELS.map(({ id, labelKey, icon }) => ({
           id,
           label: t(labelKey),
@@ -195,53 +196,41 @@ export function SettingsApp() {
             className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-12 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-7">
-              <section
+              <SettingSection
                 ref={(el) => {
                   sectionRefs.current.general = el;
                 }}
-                className="space-y-2"
+                title={t("General")}
               >
-                <h3 className="px-0.5 text-[13px] font-medium text-foreground/85">
-                  {t("General")}
-                </h3>
                 <GeneralSection />
-              </section>
+              </SettingSection>
 
-              <section
+              <SettingSection
                 ref={(el) => {
                   sectionRefs.current.editor = el;
                 }}
-                className="space-y-2"
+                title={t("Editor")}
               >
-                <h3 className="px-0.5 text-[13px] font-medium text-foreground/85">
-                  {t("Editor")}
-                </h3>
                 <EditorSection />
-              </section>
+              </SettingSection>
 
-              <section
+              <SettingSection
                 ref={(el) => {
                   sectionRefs.current.git = el;
                 }}
-                className="space-y-2"
+                title="Git"
               >
-                <h3 className="px-0.5 text-[13px] font-medium text-foreground/85">
-                  Git
-                </h3>
                 <GitSection />
-              </section>
+              </SettingSection>
 
-              <section
+              <SettingSection
                 ref={(el) => {
                   sectionRefs.current.plugins = el;
                 }}
-                className="space-y-2"
+                title={t("Plugins")}
               >
-                <h3 className="px-0.5 text-[13px] font-medium text-foreground/85">
-                  {t("Plugins")}
-                </h3>
                 <PluginsSection />
-              </section>
+              </SettingSection>
 
               <section
                 ref={(el) => {
@@ -251,17 +240,14 @@ export function SettingsApp() {
                 <DatabaseSection title={t("Database")} />
               </section>
 
-              <section
+              <SettingSection
                 ref={(el) => {
                   sectionRefs.current.version = el;
                 }}
-                className="space-y-2"
+                title={t("Version")}
               >
-                <h3 className="px-0.5 text-[13px] font-medium text-foreground/85">
-                  {t("Version")}
-                </h3>
                 <VersionSection />
-              </section>
+              </SettingSection>
             </div>
           </main>
         </div>

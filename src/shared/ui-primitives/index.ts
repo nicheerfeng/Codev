@@ -1,9 +1,10 @@
 export { copyToClipboard, writeClipboardText } from "./clipboard";
 export { COMPACT_CONTENT, COMPACT_ITEM } from "./menuItemClass";
 export {
-  SettingBadge,
-  type SettingBadgeTone,
   SettingCountBadge,
+  SettingStatusDot,
+  SettingStatusText,
+  type SettingStatusTone,
 } from "./settings/SettingBadges";
 export {
   SettingNumberInput,
@@ -15,11 +16,14 @@ export {
   SettingSlider,
 } from "./settings/SettingControls";
 export {
+  SETTING_CARD_SURFACE_CLASS,
+  SettingAccordionRow,
   SettingCard,
   SettingDisclosure,
   SettingInfoHint,
   SettingNote,
   SettingRow,
+  SettingSection,
   SettingSectionHeader,
 } from "./settings/SettingLayout";
 export {

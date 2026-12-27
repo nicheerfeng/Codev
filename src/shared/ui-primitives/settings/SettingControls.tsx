@@ -8,6 +8,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import ViewIcon from "@hugeicons/core-free-icons/ViewIcon";
 import ViewOffIcon from "@hugeicons/core-free-icons/ViewOffIcon";
@@ -154,7 +155,6 @@ export function SettingNumberInput({
   step,
   integer = false,
   clamp,
-  unit,
   width = "default",
   disabled,
   ariaLabel,
@@ -168,7 +168,6 @@ export function SettingNumberInput({
   step?: number;
   integer?: boolean;
   clamp?: (value: number) => number;
-  unit?: string;
   width?: keyof typeof SETTING_NUMBER_WIDTHS;
   disabled?: boolean;
   ariaLabel?: string;
@@ -196,31 +195,26 @@ export function SettingNumberInput({
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
-      <Input
-        id={id}
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-        }}
-        className={cn(
-          SETTING_NUMBER_WIDTHS[width],
-          "px-2 text-right text-[11px] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
-          className,
-        )}
-      />
-      {unit && (
-        <span className="text-[11px] text-muted-foreground">{unit}</span>
+    <Input
+      id={id}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+      className={cn(
+        SETTING_NUMBER_WIDTHS[width],
+        "shrink-0 px-2 text-right text-[11px] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+        className,
       )}
-    </div>
+    />
   );
 }
 
@@ -302,6 +296,7 @@ export function SettingSecretInput({
   onToggleShow?: () => void;
   className?: string;
 }) {
+  const t = useT();
   const [internalShow, setInternalShow] = useState(false);
   const visible = show ?? internalShow;
   const toggle = () => {
@@ -309,12 +304,11 @@ export function SettingSecretInput({
     else setInternalShow((prev) => !prev);
   };
   const label = toggleLabel
-    ? visible
-      ? `隐藏 ${toggleLabel}`
-      : `显示 ${toggleLabel}`
-    : visible
-      ? "隐藏密钥"
-      : "显示密钥";
+    ? t(visible ? "Hide {label}" : "Show {label}").replace(
+        "{label}",
+        toggleLabel,
+      )
+    : t(visible ? "Hide key" : "Show key");
 
   return (
     <div className="relative min-w-0 flex-1">

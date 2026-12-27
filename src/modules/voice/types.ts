@@ -41,7 +41,7 @@ export type VoiceStreamEvent = {
 };
 
 export const VOICE_OPTIONS = [
-  ["mimo_default", "默认"],
+  ["mimo_default", "Default"],
   ["冰糖", "冰糖"],
   ["茉莉", "茉莉"],
   ["苏打", "苏打"],

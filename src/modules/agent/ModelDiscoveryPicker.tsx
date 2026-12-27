@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/lib/i18n";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 
@@ -25,6 +26,7 @@ export function ModelDiscoveryPicker({
   onAdd: (modelId: string) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const normalizedQuery = query.trim().toLowerCase();
   const filtered = normalizedQuery
     ? models.filter((id) => id.toLowerCase().includes(normalizedQuery))
@@ -35,23 +37,23 @@ export function ModelDiscoveryPicker({
     <div className="space-y-2 rounded-lg border border-border/45 bg-muted/20 p-2.5">
       <div className="flex items-center gap-2">
         <Input
-          aria-label="搜索模型 ID"
+          aria-label={t("Search model ID")}
           value={query}
-          placeholder="搜索模型 ID…"
+          placeholder={t("Search model ID…")}
           className="flex-1 px-2.5 font-mono text-[11px]"
           onChange={(event) => onQueryChange(event.target.value)}
         />
         {!loading && !error && (
           <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
-            可选 {filtered.length}
+            {t("Available {count}").replace("{count}", String(filtered.length))}
           </span>
         )}
         <Button
           type="button"
           size="icon-xs"
           variant="ghost"
-          aria-label="关闭候选模型"
-          title="关闭"
+          aria-label={t("Close suggestions")}
+          title={t("Close")}
           onClick={onClose}
         >
           <HugeiconsIcon icon={Cancel01Icon} size={12} />
@@ -63,15 +65,15 @@ export function ModelDiscoveryPicker({
         </p>
       ) : loading ? (
         <p className="text-[11px] text-muted-foreground/70">
-          正在从上游获取模型清单…
+          {t("Fetching model list from upstream…")}
         </p>
       ) : filtered.length === 0 ? (
         <p className="text-[11px] text-muted-foreground/70">
           {effectiveTotal === 0
-            ? "未获取到可用模型"
+            ? t("No available models returned")
             : normalizedQuery
-              ? "没有匹配的未添加模型"
-              : "返回的模型均已添加"}
+              ? t("No matching unadded models")
+              : t("All returned models are already added")}
         </p>
       ) : (
         <div className="reader-scrollbar flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">

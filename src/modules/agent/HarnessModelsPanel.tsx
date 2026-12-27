@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { useT } from "@/lib/i18n";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
@@ -18,6 +19,7 @@ import {
   SettingNote,
   SettingSecretInput,
   SettingSectionHeader,
+  SettingStatusDot,
   usePointerReorder,
 } from "@/shared/ui-primitives";
 import { ModelDiscoveryPicker } from "./ModelDiscoveryPicker";
@@ -60,7 +62,11 @@ function modelNames(model: string, models: string[] = []) {
   return Array.from(new Set([model, ...models].filter(Boolean)));
 }
 
-function getResources(data: Inventory, codex: boolean): Resource[] {
+function getResources(
+  data: Inventory,
+  codex: boolean,
+  t: (text: string) => string,
+): Resource[] {
   const resources: Resource[] = [];
   const native = data.native;
   const hasNativeRoute = native?.status === "read" &&
@@ -70,7 +76,7 @@ function getResources(data: Inventory, codex: boolean): Resource[] {
       id: hasNativeRoute ? OFFICIAL : "",
       kind: "official",
       name: "OpenAI Official",
-      description: "使用 Codex CLI 登录账号",
+      description: t("Use Codex CLI login account"),
       baseUrl: "",
       model: !hasNativeRoute ? native?.model ?? "" : "",
       models: [],
@@ -80,9 +86,12 @@ function getResources(data: Inventory, codex: boolean): Resource[] {
       resources.push({
         id: "",
         kind: "native",
-        name: native.providerName || native.providerId || "Codex 原生资源",
+        name:
+          native.providerName ||
+          native.providerId ||
+          t("Codex native resource"),
         baseUrl: native.baseUrl ?? "",
-        description: "来自 Codex 原生配置",
+        description: t("From native Codex config"),
         model: native.model ?? "",
         models: modelNames(native.model ?? "", native.models),
         hasKey: !!native.hasKey,
@@ -104,6 +113,7 @@ export function HarnessModelsPanel({
   harnessId: string;
   onDirtyChange: (dirty: boolean) => void;
 }) {
+  const t = useT();
   const [data, setData] = useState<Inventory | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [modelInput, setModelInput] = useState("");
@@ -183,11 +193,11 @@ export function HarnessModelsPanel({
   const openEditor = async (resource: Resource | null) => {
     if (
       dirty &&
-      !(await confirmDialog("编辑内容还未保存，确定放弃？", {
-        title: "未保存的更改",
+      !(await confirmDialog(t("Unsaved edits will be discarded. Continue?"), {
+        title: t("Unsaved changes title"),
         kind: "warning",
-        okLabel: "放弃",
-        cancelLabel: "取消",
+        okLabel: t("Discard"),
+        cancelLabel: t("Cancel"),
       }))
     )
       return;
@@ -222,7 +232,10 @@ export function HarnessModelsPanel({
     const { resource, fields, apiKey } = draft;
     const extra = modelInput.trim();
     const model = fields.model || extra;
-    if (!model) { notice(resource.id, "请添加至少一个模型", true); return; }
+    if (!model) {
+      notice(resource.id, t("Please add at least one model"), true);
+      return;
+    }
     const payload = { ...fields, apiKey, model, models: modelNames(model, [...fields.models, extra]) };
     const result = await run<Inventory>(resource.id, resource.kind === "native" ? "native.save" : "save",
       resource.kind === "native" ? { ...payload, providerId: data.native?.providerId, revision: data.native?.revision } :
@@ -236,7 +249,7 @@ export function HarnessModelsPanel({
     if (resource.id !== NEW && (codex ? result.active === id : true)) {
       setPendingApply((previous) => Array.from(new Set([...previous, id])));
     }
-    notice(id, "已保存");
+    notice(id, t("Saved"));
   };
 
   const activateResource = async (resource: Resource) => {
@@ -254,14 +267,22 @@ export function HarnessModelsPanel({
     const result = await run<{ count: number }>(resource.id, "reconnect", { id: resource.id });
     if (!result) return;
     setPendingApply((previous) => previous.filter((id) => id !== resource.id));
-    notice(resource.id, result.count ? `已重新连接 ${result.count} 个线程` : "配置将用于下次连接");
+    notice(
+      resource.id,
+      result.count
+        ? t("Reconnected {count} threads").replace(
+            "{count}",
+            String(result.count),
+          )
+        : t("Changes will apply on next connection"),
+    );
   };
 
   const probe = async (resource: Resource) => {
     const editor = draft?.resource.id === resource.id ? draft : null;
     const apiKey = editor?.apiKey.trim();
     if (editor && !apiKey && (resource.id === NEW || editor.fields.baseUrl.trim() !== resource.baseUrl.trim())) {
-      notice(resource.id, "请填写当前地址的 API Key", true);
+      notice(resource.id, t("Enter API Key for this URL"), true);
       return;
     }
     const payload = editor && apiKey
@@ -272,22 +293,34 @@ export function HarnessModelsPanel({
     setProbing(false);
     if (!result || (!editor && !(await openEditor(resource)))) return;
     setDiscovered(modelNames("", result.models));
-    notice(resource.id, `共获取 ${result.models.length} 个模型`);
+    notice(
+      resource.id,
+      t("Fetched {count} models").replace(
+        "{count}",
+        String(result.models.length),
+      ),
+    );
   };
 
   const duplicate = async (resource: Resource) => {
     const result = await run<Inventory>(resource.id, "duplicate", { id: resource.id });
-    if (result) { setData(result); notice(resource.id, "已创建副本"); }
+    if (result) {
+      setData(result);
+      notice(resource.id, t("Copy created"));
+    }
   };
 
   const remove = async (resource: Resource) => {
     if (
-      !(await confirmDialog(`删除资源“${resource.name}”？`, {
-        title: "删除资源",
-        kind: "warning",
-        okLabel: "删除",
-        cancelLabel: "取消",
-      }))
+      !(await confirmDialog(
+        t('Delete resource "{name}"?').replace("{name}", resource.name),
+        {
+          title: t("Delete resource"),
+          kind: "warning",
+          okLabel: t("Delete"),
+          cancelLabel: t("Cancel"),
+        },
+      ))
     )
       return;
     const result = await run<Inventory>(resource.id, "remove", { id: resource.id });
@@ -298,7 +331,10 @@ export function HarnessModelsPanel({
 
   const importLegacy = async () => {
     const result = await run<Inventory>("@catalog", "import");
-    if (result) { setData(result); notice("@catalog", "已导入历史资源"); }
+    if (result) {
+      setData(result);
+      notice("@catalog", t("Legacy resources imported"));
+    }
   };
 
   const renderNotice = (id: string) => {
@@ -339,7 +375,7 @@ export function HarnessModelsPanel({
         {resource.id === NEW && (
           <div className="mb-3 flex items-center justify-between gap-2">
             <span className="text-[12px] font-medium text-foreground/90">
-              新增供应商
+              {t("New provider")}
             </span>
           </div>
         )}
@@ -347,12 +383,12 @@ export function HarnessModelsPanel({
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="space-y-1">
               <span className="block text-[11px] text-muted-foreground">
-                名称
+                {t("Name")}
               </span>
               <Input
                 id="agent-resource-name"
                 required
-                placeholder="例如：中转站 / 公司网关"
+                placeholder={t("e.g. relay / company gateway")}
                 className="px-2.5 text-[11px]"
                 value={fields.name}
                 onChange={(e) => setFields({ name: e.target.value })}
@@ -366,7 +402,11 @@ export function HarnessModelsPanel({
                 id="agent-resource-key"
                 toggleLabel="API Key"
                 required={needsKey}
-                placeholder={fields.hasKey && !needsKey ? "已存储，留空保留原密钥" : "输入 API Key"}
+                placeholder={
+                  fields.hasKey && !needsKey
+                    ? t("Stored; leave blank to keep existing key")
+                    : t("Enter API Key")
+                }
                 value={draft.apiKey}
                 show={showKey}
                 onToggleShow={() => setShowKey((prev) => !prev)}
@@ -393,11 +433,11 @@ export function HarnessModelsPanel({
           <div className="space-y-2.5 border-t border-border/35 pt-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-muted-foreground">
-                模型清单
+                {t("Model list")}
               </span>
               <Button type="button" size="xs" variant="outline" disabled={!canProbe || busy}
                 onClick={() => void probe(resource)}>
-                {probing ? "获取中…" : "获取模型列表"}
+                {probing ? t("Fetching…") : t("Fetch model list")}
               </Button>
             </div>
 
@@ -423,14 +463,20 @@ export function HarnessModelsPanel({
                           onClick={() => setFields({ model })}
                         >
                           {isDefault && <HugeiconsIcon icon={Tick02Icon} size={12} />}
-                          {isDefault ? "默认" : "设为默认"}
+                          {isDefault ? t("Default") : t("Set as default")}
                         </Button>
                         <Button
                           type="button"
                           size="icon-xs"
                           variant="ghost"
-                          aria-label={`移除模型 ${model}`}
-                          title={`移除模型 ${model}`}
+                          aria-label={t("Remove model {model}").replace(
+                            "{model}",
+                            model,
+                          )}
+                          title={t("Remove model {model}").replace(
+                            "{model}",
+                            model,
+                          )}
                           onClick={() => {
                             const models = fields.models.filter((value) => value !== model);
                             setFields({ models, model: isDefault ? models[0] ?? "" : fields.model });
@@ -445,15 +491,27 @@ export function HarnessModelsPanel({
               </div>
             ) : (
               <p className="py-1 text-[11px] text-muted-foreground">
-                {codex ? "获取模型列表后点击添加，或直接输入模型 ID" : "上游目录可能不完整，可直接输入模型 ID，无需获取列表"}
+                {codex
+                  ? t(
+                      "Fetch models and click to add, or enter a model ID directly",
+                    )
+                  : t(
+                      "Upstream catalog may be incomplete; you can enter a model ID directly",
+                    )}
               </p>
             )}
 
             <div className="flex items-center gap-2">
               <Input
-                aria-label="添加模型"
+                aria-label={t("Add model")}
                 value={modelInput}
-                placeholder={codex ? "输入模型 ID（回车快速添加）" : "输入模型 ID 或显示名（如 gemini-4-hydrogen）"}
+                placeholder={
+                  codex
+                    ? t("Enter model ID (press Enter to add)")
+                    : t(
+                        "Enter model ID or display name (e.g. gemini-4-hydrogen)",
+                      )
+                }
                 onChange={(e) => setModelInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -470,7 +528,7 @@ export function HarnessModelsPanel({
                 onClick={() => addModel(modelInput)}
               >
                 <HugeiconsIcon icon={PlusSignIcon} size={13} />
-                添加模型
+                {t("Add model")}
               </Button>
             </div>
 
@@ -490,10 +548,10 @@ export function HarnessModelsPanel({
 
           <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-3">
             <Button type="button" size="sm" variant="ghost" onClick={() => void openEditor(null)}>
-              取消
+              {t("Cancel")}
             </Button>
             <Button type="submit" size="sm" disabled={!dirty}>
-              保存资源
+              {t("Save resource")}
             </Button>
           </div>
         </fieldset>
@@ -502,8 +560,8 @@ export function HarnessModelsPanel({
   };
 
   const rawResources = useMemo(
-    () => (data ? getResources(data, codex) : []),
-    [data, codex],
+    () => (data ? getResources(data, codex, t) : []),
+    [data, codex, t],
   );
   const resourceOrderKey = useCallback(
     (resource: Resource) =>
@@ -543,22 +601,26 @@ export function HarnessModelsPanel({
   return (
     <section className="space-y-4">
       <SettingSectionHeader
-        title="供应商与模型"
+        title={t("Providers & models")}
         info={
           codex
-            ? "切换 Codex 激活的供应商，修改保存后应用到线程"
-            : "仅支持第三方中转资源，保存在 ~/.gemini/antigravity-cli"
+            ? t(
+                "Switch the active Codex provider; changes apply to threads after saving",
+              )
+            : t(
+                "Third-party relays only, stored in ~/.gemini/antigravity-cli",
+              )
         }
         actions={
           <>
             {data?.canImport && (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void importLegacy()}>
-                导入旧版
+                {t("Import legacy")}
               </Button>
             )}
             <Button size="sm" variant="outline" disabled={busy || !data} onClick={addResource}>
               <HugeiconsIcon icon={PlusSignIcon} size={13} />
-              添加供应商
+              {t("Add provider")}
             </Button>
           </>
         }
@@ -576,10 +638,10 @@ export function HarnessModelsPanel({
       {!data && (
         <SettingNote tone={loadError ? "destructive" : "default"} role={loadError ? "alert" : "status"}>
           <div className="flex items-center justify-between gap-3">
-            <span>{loadError || "正在读取供应商资源…"}</span>
+            <span>{loadError || t("Loading provider resources…")}</span>
             {loadError && (
               <Button size="xs" variant="outline" onClick={() => { setLoadError(""); setReload((value) => value + 1); }}>
-                重试
+                {t("Retry")}
               </Button>
             )}
           </div>
@@ -588,7 +650,9 @@ export function HarnessModelsPanel({
 
       {data && codex && (data.native?.status === "invalid" || data.native?.status === "unavailable") && (
         <SettingNote tone="warning" role="alert">
-          {data.native.status === "invalid" ? "Codex 原生配置格式无效，请检查 ~/.codex/config.toml" : "无法读取 Codex 原生配置"}
+          {data.native.status === "invalid"
+            ? t("Invalid native Codex config; please check ~/.codex/config.toml")
+            : t("Unable to read native Codex config")}
         </SettingNote>
       )}
 
@@ -606,10 +670,14 @@ export function HarnessModelsPanel({
       {data && !codex && resources.length === 0 && draft?.resource.id !== NEW && (
         <SettingNote role="status">
           <div className="flex items-center justify-between gap-3">
-            <span>已禁用个人 Google 账号登录，请添加至少一个第三方中转资源后再使用 Antigravity</span>
+            <span>
+              {t(
+                "Personal Google sign-in is disabled. Add at least one third-party relay to use Antigravity.",
+              )}
+            </span>
             <Button size="xs" variant="outline" disabled={busy} onClick={addResource}>
               <HugeiconsIcon icon={PlusSignIcon} size={12} />
-              添加资源
+              {t("Add resource")}
             </Button>
           </div>
         </SettingNote>
@@ -647,21 +715,21 @@ export function HarnessModelsPanel({
               onToggleExpand={() => void openEditor(editing ? null : resource)}
               leadingDot={
                 current ? (
-                  <span
-                    aria-label={codex ? "使用中" : "新线程默认"}
-                    title={codex ? "使用中" : "新线程默认"}
-                    className="size-1.5 shrink-0 rounded-full bg-emerald-500/80"
+                  <SettingStatusDot
+                    tone="active"
+                    title={codex ? t("In use") : t("New thread default")}
+                    ariaLabel={codex ? t("In use") : t("New thread default")}
                   />
                 ) : undefined
               }
               titleMeta={
                 resource.kind === "official" ? (
                   <span className="shrink-0 text-[11px] text-muted-foreground/60">
-                    官方登录
+                    {t("Official login")}
                   </span>
                 ) : resource.kind === "native" ? (
                   <span className="shrink-0 text-[11px] text-muted-foreground/60">
-                    原生配置
+                    {t("Native config")}
                   </span>
                 ) : undefined
               }
@@ -669,12 +737,12 @@ export function HarnessModelsPanel({
                 <>
                   {!current && (
                     <Button size="xs" variant="outline" disabled={busy} onClick={() => void activateResource(resource)}>
-                      使用
+                      {t("Use")}
                     </Button>
                   )}
                   {applicable && (
                     <Button size="xs" variant="secondary" disabled={busy || editing} onClick={() => void apply(resource)}>
-                      应用
+                      {t("Apply")}
                     </Button>
                   )}
                   {editable && (
@@ -684,8 +752,11 @@ export function HarnessModelsPanel({
                           size="icon-sm"
                           variant="ghost"
                           disabled={busy}
-                          aria-label={`${resource.name} 的更多操作`}
-                          title="更多操作"
+                          aria-label={t("More actions for {name}").replace(
+                            "{name}",
+                            resource.name,
+                          )}
+                          title={t("More actions")}
                           className="shrink-0 text-muted-foreground/70 hover:text-foreground"
                         >
                           ···
@@ -693,10 +764,10 @@ export function HarnessModelsPanel({
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="min-w-36 rounded-lg">
                         <DropdownMenuItem className="text-xs" onSelect={() => void probe(resource)}>
-                          获取模型列表
+                          {t("Fetch model list")}
                         </DropdownMenuItem>
                         <DropdownMenuItem className="text-xs" onSelect={() => void duplicate(resource)}>
-                          复制供应商
+                          {t("Duplicate provider")}
                         </DropdownMenuItem>
                         {resource.kind === "managed" && (
                           <>
@@ -707,7 +778,9 @@ export function HarnessModelsPanel({
                               disabled={current}
                               onSelect={() => void remove(resource)}
                             >
-                              {current ? "使用中不可删除" : "删除供应商"}
+                              {current
+                                ? t("Cannot delete active provider")
+                                : t("Delete provider")}
                             </DropdownMenuItem>
                           </>
                         )}

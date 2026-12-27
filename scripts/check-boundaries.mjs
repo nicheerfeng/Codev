@@ -9,6 +9,7 @@
  * 5. Raw `@tauri-apps/api/event` imports are restricted to `src/shared/ipc/`.
  * 6. Raw string/template RPC calls (`.command("...")`, `.request("...")`, `command("...")`) are restricted to `src/shared/host-rpc/`.
  * 7. Non-test `.ts/.tsx` business files must not exceed 1500 lines (permanent static-data exemption for `fileIcons.ts`).
+ * 8. Settings-style guard: enforce shared primitives, restrained status dots, and single-source CSS surface.
  */
 
 import fs from "node:fs";
@@ -66,13 +67,34 @@ const rawInvokeIpcRe = /\binvokeIpc\s*(?:<[^>]*>)?\s*\(/m;
 const rawEventImportRe = /from\s*["']@tauri-apps\/api\/event["']|import\s*\(\s*["']@tauri-apps\/api\/event["']\s*\)/m;
 const rawRpcStringRe = /(?:\.|\b)(?:command|request)\s*(?:<[^>]*>)?\s*\(\s*["'`]/m;
 
+const agentSettingsFileRe =
+  /(Settings|ModelsPanel|AssetsPanel|CronSettings|BuiltinSkills|OrchestrationGuide|ProviderCard|PiProvider|PiModelCard|ModelDiscovery|assetListShared|BotManual)/;
+const settingsRawControlRe = /<Select\b|<Slider\b|type="number"/;
+const settingsHardcodedBadgeRe =
+  /bg-\[#8eacc9\]|\bborder-(?:emerald|sky|green|blue)-\d+/;
+const settingsDeprecatedRe =
+  /\bSettingBadge\b|\bSettingInlineDisclosure\b|variant="surface"/;
+
 const layeringErrors = [];
 const deepImportErrors = [];
 const rawInvokeErrors = [];
 const rawEventErrors = [];
 const rawRpcErrors = [];
 const fileSizeErrors = [];
+const settingsStyleErrors = [];
 const graph = new Map();
+
+function isSettingsStyleTarget(relFile) {
+  if (relFile.startsWith("settings/")) return true;
+  if (relFile === "modules/voice/VoiceSettingsPanel.tsx") return true;
+  if (
+    relFile.startsWith("modules/agent/") &&
+    agentSettingsFileRe.test(path.basename(relFile))
+  ) {
+    return true;
+  }
+  return false;
+}
 
 for (const file of walk(srcRoot)) {
   const fromDomain = domainOf(file);
@@ -111,6 +133,28 @@ for (const file of walk(srcRoot)) {
     if (lineCount > MAX_BUSINESS_FILE_LINES) {
       fileSizeErrors.push(`${relFile} (${lineCount} lines > ${MAX_BUSINESS_FILE_LINES})`);
     }
+  }
+
+  // Rule 8: Settings-style guard (shared controls, status dots, deprecated APIs)
+  if (isSettingsStyleTarget(relFile)) {
+    const lines = content.split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (settingsRawControlRe.test(line)) {
+        settingsStyleErrors.push(
+          `${relFile}:${idx + 1} (use SettingSelect / SettingSlider / SettingNumberInput from @/shared/ui-primitives)`,
+        );
+      }
+      if (settingsHardcodedBadgeRe.test(line)) {
+        settingsStyleErrors.push(
+          `${relFile}:${idx + 1} (use SettingStatusDot / SettingStatusText instead of hardcoded hex or colored pill borders)`,
+        );
+      }
+      if (settingsDeprecatedRe.test(line)) {
+        settingsStyleErrors.push(
+          `${relFile}:${idx + 1} (deprecated settings API; remove SettingBadge / SettingInlineDisclosure / variant="surface")`,
+        );
+      }
+    });
   }
 
   const specs = [];
@@ -192,6 +236,37 @@ for (const node of checkedNodes) {
   if (!visited.has(node)) dfs(node);
 }
 
+// Rule 8 (CSS): single-source settings surface checks
+const agentCssPath = path.join(srcRoot, "modules/agent/agent.css");
+if (fs.existsSync(agentCssPath)) {
+  const agentCssLines = fs.readFileSync(agentCssPath, "utf8").split(/\r?\n/);
+  agentCssLines.forEach((line, idx) => {
+    if (/\.agent-settings-|\.agent-usage-dialog\s+\[data-slot=/.test(line)) {
+      settingsStyleErrors.push(
+        `modules/agent/agent.css:${idx + 1} (settings surface/shell rules must live in src/styles/settings-surface.css)`,
+      );
+    }
+  });
+}
+
+const settingsCssPath = path.join(srcRoot, "styles/settings-surface.css");
+if (fs.existsSync(settingsCssPath)) {
+  const settingsCssStripped = fs
+    .readFileSync(settingsCssPath, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\r\n]/g, ""));
+  const settingsCssLines = settingsCssStripped.split(/\r?\n/);
+  let inToastRule = false;
+  settingsCssLines.forEach((line, idx) => {
+    if (line.includes("[data-sonner-toast]")) inToastRule = true;
+    if (!inToastRule && line.includes("!important")) {
+      settingsStyleErrors.push(
+        `styles/settings-surface.css:${idx + 1} (!important is only allowed inside [data-sonner-toast] rules)`,
+      );
+    }
+    if (inToastRule && line.includes("}")) inToastRule = false;
+  });
+}
+
 const groups = [
   ["Layering Violations", layeringErrors],
   ["Deep Import Violations", deepImportErrors],
@@ -200,6 +275,7 @@ const groups = [
   ["Raw Tauri Event Violations", rawEventErrors],
   ["Raw Host RPC String Violations", rawRpcErrors],
   ["Business File Size (>1500L) Violations", fileSizeErrors],
+  ["Settings Style Violations", settingsStyleErrors],
 ];
 
 if (groups.some(([, list]) => list.length > 0)) {
@@ -212,5 +288,5 @@ if (groups.some(([, list]) => list.length > 0)) {
 }
 
 console.log(
-  `check-boundaries passed: 0 layering, 0 deep imports, 0 cycles, 0 raw invoke, 0 raw event, 0 raw RPC strings, 0 >${MAX_BUSINESS_FILE_LINES}L leaks (${checkedNodes.length} domains checked).`,
+  `check-boundaries passed: 0 layering, 0 deep imports, 0 cycles, 0 raw invoke, 0 raw event, 0 raw RPC strings, 0 >${MAX_BUSINESS_FILE_LINES}L leaks, 0 settings-style violations (${checkedNodes.length} domains checked).`,
 );

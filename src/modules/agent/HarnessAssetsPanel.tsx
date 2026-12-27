@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
 import { HOST_OPS } from "@/shared/host-rpc";
 import {
   SettingCard,
@@ -29,6 +30,7 @@ export function HarnessAssetsPanel({
   harnessId: string;
   kind: "models" | "skills" | "plugins";
 }) {
+  const t = useT();
   const [items, setItems] = useState<AgentAssetItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -63,11 +65,11 @@ export function HarnessAssetsPanel({
   }, [refresh]);
 
   const groups = useMemo(() => {
-    const grouped = groupAssetsBySource(items);
+    const grouped = groupAssetsBySource(items, t);
     if (kind !== "models") return grouped;
     const order = loadProviderOrder(getProviderOrderStorageKey("pi"));
     return sortByProviderOrder(grouped, ([provider]) => provider, order);
-  }, [items, kind]);
+  }, [items, kind, t]);
   const isModelGroups = kind === "models" && groups.length > 0;
   const useSegmented =
     (kind === "skills" || kind === "plugins") && groups.length > 1;
@@ -78,7 +80,9 @@ export function HarnessAssetsPanel({
   const visibleItems = useSegmented
     ? (groups.find(([source]) => source === selectedSource)?.[1] ?? [])
     : items;
-  const title = { models: "模型", skills: "技能", plugins: "插件" }[kind];
+  const title = t(
+    { models: "Models", skills: "Skills", plugins: "Plugins" }[kind],
+  );
 
   return (
     <section className="space-y-4">
@@ -88,7 +92,7 @@ export function HarnessAssetsPanel({
           <>
             {useSegmented && (
               <SettingSegmentedControl
-                ariaLabel={`${title}来源`}
+                ariaLabel={t("{title} source").replace("{title}", title)}
                 value={selectedSource}
                 onChange={setActiveSource}
                 options={groups.map(([source]) => ({
@@ -101,8 +105,8 @@ export function HarnessAssetsPanel({
               size="icon-sm"
               variant="ghost"
               disabled={busy}
-              title="刷新"
-              aria-label="刷新"
+              title={t("Refresh")}
+              aria-label={t("Refresh")}
               onClick={() => void refresh()}
             >
               <HugeiconsIcon
@@ -120,7 +124,11 @@ export function HarnessAssetsPanel({
         </SettingNote>
       )}
       {!error && !items.length && (
-        <SettingNote>{busy ? "正在读取…" : `暂无${title}`}</SettingNote>
+        <SettingNote>
+          {busy
+            ? t("Loading items…")
+            : t("No {title}").replace("{title}", title)}
+        </SettingNote>
       )}
       {isModelGroups ? (
         <SettingCard>
@@ -136,8 +144,14 @@ export function HarnessAssetsPanel({
                 </span>
                 <SettingCountBadge
                   count={models.length}
-                  title={`${models.length} 个模型`}
-                  ariaLabel={`${models.length} 个模型`}
+                  title={t("{count} models").replace(
+                    "{count}",
+                    String(models.length),
+                  )}
+                  ariaLabel={t("{count} models").replace(
+                    "{count}",
+                    String(models.length),
+                  )}
                 />
                 <span
                   title={modelNames}

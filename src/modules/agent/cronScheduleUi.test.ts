@@ -53,6 +53,19 @@ describe("cronScheduleUi", () => {
     expect(formatScheduleSummary("cron", "0 9,18 * * 1,3,5", now)).toBe("0 9,18 * * 1,3,5");
   });
 
+  it("formats natural English summaries when locale is en", () => {
+    const now = new Date(2026, 0, 1, 8, 0);
+    expect(formatScheduleSummary("cron", "0 6 * * *", now, "en")).toBe("Daily 06:00");
+    expect(formatScheduleSummary("cron", "30 9 * * 1-5", now, "en")).toBe("Weekdays 09:30");
+    expect(formatScheduleSummary("cron", "0 9 * * 1", now, "en")).toBe("Every Mon 09:00");
+    expect(formatScheduleSummary("cron", "0 9 1 * *", now, "en")).toBe("Monthly day 1 09:00");
+    expect(formatScheduleSummary("every", "30m", now, "en")).toBe("Every 30 min");
+    expect(formatScheduleSummary("every", "2h", now, "en")).toBe("Every 2 hr");
+    expect(formatScheduleSummary("every", "1d", now, "en")).toBe("Daily");
+    expect(formatScheduleSummary("cron", "*/15 * * * *", now, "en")).toBe("Every 15 min");
+    expect(formatScheduleSummary("cron", "0 */3 * * *", now, "en")).toBe("Every 3 hr");
+  });
+
   it("switches modes cleanly without leaking cron syntax into interval", () => {
     const initial = parseScheduleToUi("cron", "0 6 * * *");
     const interval = switchCronUiMode(initial, "interval", "cron", "0 6 * * *");

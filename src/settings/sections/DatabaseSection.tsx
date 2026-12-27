@@ -6,6 +6,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   appDbInspectOverview,
@@ -15,7 +16,9 @@ import {
   type DbTableSummary,
 } from "@/shared/ipc";
 import {
+  SettingCard,
   SettingNote,
+  SettingSectionHeader,
   SettingSegmentedControl,
   writeClipboardText,
 } from "@/shared/ui-primitives";
@@ -36,14 +39,16 @@ import { DatabaseTableGrid } from "./DatabaseTableGrid";
 const PAGE_SIZE = 100;
 
 const SHORT_GROUP_LABELS: Record<string, string> = {
-  agent: "Agent 与协作",
-  workbench: "工作台",
-  system: "系统",
-  internal: "系统内部",
-  other: "其他",
+  agent: "Agent & Collaboration",
+  workbench: "Workbench",
+  system: "System",
+  internal: "Internal",
+  other: "Other",
 };
 
-export function DatabaseSection({ title = "数据库" }: { title?: string }) {
+export function DatabaseSection({ title }: { title?: string }) {
+  const t = useT();
+  const resolvedTitle = title ?? t("Database");
   const [overview, setOverview] = useState<DbOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -123,20 +128,20 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
 
     const groups = CATEGORY_ORDER.map((cat) => ({
       id: cat.id as string,
-      label: SHORT_GROUP_LABELS[cat.id] ?? (cat.label as string),
+      label: t(SHORT_GROUP_LABELS[cat.id] ?? cat.labelKey),
       tables: byCat.get(cat.id) ?? [],
     })).filter((g) => g.tables.length > 0);
 
     if (internal.length > 0) {
       groups.push({
         id: "internal",
-        label: SHORT_GROUP_LABELS.internal,
+        label: t(SHORT_GROUP_LABELS.internal),
         tables: internal,
       });
     }
 
     return groups;
-  }, [overview]);
+  }, [overview, t]);
 
   const currentGroup = useMemo(() => {
     if (tableGroups.length === 0) return null;
@@ -194,8 +199,8 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
   const handleCopyPath = () => {
     if (!overview?.dbPath) return;
     void writeClipboardText(overview.dbPath).then(
-      () => toast.success("已复制数据库路径"),
-      () => toast.error("复制失败"),
+      () => toast.success(t("Database path copied")),
+      () => toast.error(t("Copy failed")),
     );
   };
 
@@ -210,48 +215,51 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
   const totalGridRows = Math.ceil(tables.length / 2);
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-1.5">
-          <h3 className="text-[13px] font-medium text-foreground/85">{title}</h3>
-          {overview?.dbPath && (
+    <div className="space-y-2.5">
+      <SettingSectionHeader
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            <span>{resolvedTitle}</span>
+            {overview?.dbPath && (
+              <button
+                type="button"
+                onClick={handleCopyPath}
+                title={`${t("Copy database path")} (${overview.dbPath})`}
+                aria-label={t("Copy database path")}
+                className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/35 transition-colors hover:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <HugeiconsIcon icon={Copy01Icon} size={11} />
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleCopyPath}
-              title={`复制数据库路径 (${overview.dbPath})`}
-              aria-label="复制数据库路径"
-              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/35 transition-colors hover:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              onClick={handleRefresh}
+              disabled={loadingOverview || loadingPage}
+              title={t("Refresh tables")}
+              aria-label={t("Refresh tables")}
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/35 transition-colors hover:text-muted-foreground/80 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <HugeiconsIcon icon={Copy01Icon} size={11} />
+              <HugeiconsIcon
+                icon={Refresh01Icon}
+                size={11}
+                className={loadingOverview ? "animate-spin" : undefined}
+              />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={loadingOverview || loadingPage}
-            title="刷新数据表"
-            aria-label="刷新数据表"
-            className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/35 transition-colors hover:text-muted-foreground/80 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <HugeiconsIcon
-              icon={Refresh01Icon}
-              size={11}
-              className={loadingOverview ? "animate-spin" : undefined}
+          </span>
+        }
+        actions={
+          tableGroups.length > 1 && currentGroup ? (
+            <SettingSegmentedControl
+              value={currentGroup.id}
+              onChange={setActiveGroupId}
+              options={tableGroups.map((group) => ({
+                value: group.id,
+                label: group.label,
+              }))}
             />
-          </button>
-        </div>
-
-        {tableGroups.length > 1 && currentGroup && (
-          <SettingSegmentedControl
-            value={currentGroup.id}
-            onChange={setActiveGroupId}
-            options={tableGroups.map((group) => ({
-              value: group.id,
-              label: group.label,
-            }))}
-          />
-        )}
-      </div>
+          ) : undefined
+        }
+      />
 
       {overviewError && (
         <SettingNote tone="destructive" role="alert" className="select-text">
@@ -260,15 +268,15 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
       )}
 
       {tables.length > 0 && (
-        <div
-          data-frost="setting"
+        <SettingCard
+          insetDividers={false}
           className={cn(
-            "grid overflow-hidden rounded-xl border border-border/45 bg-card/45",
+            "grid",
             isSingle ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2",
           )}
         >
           {tables.map((table, index) => {
-            const label = getTableLabel(table.name);
+            const label = getTableLabel(table.name, t);
             const isLastMobile = index === tables.length - 1;
             const isInLastDesktopRow =
               Math.floor(index / 2) === totalGridRows - 1;
@@ -305,12 +313,15 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
                   </span>
                 </div>
                 <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {table.rowCount} 行
+                  {t("{count} rows").replace(
+                    "{count}",
+                    String(table.rowCount),
+                  )}
                 </span>
               </div>
             );
           })}
-        </div>
+        </SettingCard>
       )}
 
       <Dialog
@@ -319,18 +330,18 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
           if (!open) setSelectedTable(null);
         }}
       >
-        <DialogContent className="flex h-[78vh] max-h-[680px] flex-col gap-3 sm:max-w-4xl">
+        <DialogContent className="codev-settings-surface flex h-[78vh] max-h-[680px] flex-col gap-3 sm:max-w-4xl">
           <div className="shrink-0 pr-6">
             <DialogTitle className="flex items-center gap-2 text-sm">
-              <span>{selectedTable ? getTableLabel(selectedTable) : ""}</span>
-              {selectedTable && getTableLabel(selectedTable) !== selectedTable && (
+              <span>{selectedTable ? getTableLabel(selectedTable, t) : ""}</span>
+              {selectedTable && getTableLabel(selectedTable, t) !== selectedTable && (
                 <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground">
                   {selectedTable}
                 </code>
               )}
             </DialogTitle>
             <DialogDescription className="sr-only">
-              数据表只读明细查看
+              {t("Read-only table details")}
             </DialogDescription>
           </div>
 
@@ -352,7 +363,7 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
                 <input
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="搜索当前表（Enter）"
+                  placeholder={t("Search current table (Enter)")}
                   className="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-muted-foreground select-text"
                 />
               </div>
@@ -360,15 +371,14 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
-                  className="h-7 px-2 text-[11px]"
+                  size="sm"
                   onClick={() => {
                     setSearchInput("");
                     setAppliedSearch("");
                     setOffset(0);
                   }}
                 >
-                  清除
+                  {t("Clear")}
                 </Button>
               )}
               {page && page.maskedColumns.length > 0 && (
@@ -376,7 +386,7 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
                   variant="outline"
                   className="h-5 px-1.5 text-[10px] text-muted-foreground"
                 >
-                  已脱敏: {page.maskedColumns.join(", ")}
+                  {t("Masked:")} {page.maskedColumns.join(", ")}
                 </Badge>
               )}
             </form>
@@ -384,38 +394,40 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <span className="font-mono tabular-nums">
                 {loadingPage
-                  ? "读取中…"
+                  ? t("Loading table…")
                   : totalRows === 0
-                    ? "0 行"
+                    ? t("0 rows")
                     : `${startRow}-${endRow} / ${totalRows}`}
               </span>
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
-                className="h-7 px-2 text-[11px]"
+                size="sm"
                 disabled={!canPrev || loadingPage}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
               >
-                上一页
+                {t("Previous")}
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
-                className="h-7 px-2 text-[11px]"
+                size="sm"
                 disabled={!canNext || loadingPage}
                 onClick={() => setOffset(offset + PAGE_SIZE)}
               >
-                下一页
+                {t("Next")}
               </Button>
             </div>
           </div>
 
           {pageError && (
-            <div className="shrink-0 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive select-text">
+            <SettingNote
+              tone="destructive"
+              role="alert"
+              className="shrink-0 py-1.5 select-text"
+            >
               {pageError}
-            </div>
+            </SettingNote>
           )}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -426,7 +438,11 @@ export function DatabaseSection({ title = "数据库" }: { title?: string }) {
               sortBy={sortBy}
               sortDesc={sortDesc}
               onSort={handleSort}
-              emptyText={loadingPage ? "正在读取数据…" : "当前表无匹配记录"}
+              emptyText={
+                loadingPage
+                  ? t("Loading data…")
+                  : t("No matching records in this table")
+              }
             />
           </div>
         </DialogContent>

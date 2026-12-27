@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useState, type RefObject } from "react";
 import { confirmDialog } from "@/lib/confirmDialog";
-import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import { HugeiconsIcon } from "@hugeicons/react";
 import FloppyDiskIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
@@ -14,6 +14,7 @@ import {
   SettingSecretInput,
   SettingSectionHeader,
   SettingSelect,
+  SettingStatusText,
 } from "@/shared/ui-primitives";
 import {
   listVoiceConfig,
@@ -39,26 +40,6 @@ export type VoiceSettingsHandle = {
   save: () => void;
 };
 
-function ProviderStatus({ active, label }: { active: boolean; label: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-[11px]",
-        active ? "text-foreground/75" : "text-muted-foreground/60",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-1.5 shrink-0 rounded-full",
-          active ? "bg-emerald-500/80" : "bg-muted-foreground/40",
-        )}
-      />
-      {label}
-    </span>
-  );
-}
-
 export function VoiceSettingsPanel({
   embedded = false,
   hideHeader = false,
@@ -72,6 +53,7 @@ export function VoiceSettingsPanel({
   onDirtyChange?: (dirty: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const t = useT();
   const [value, setValue] = useState<VoiceConfigView | null>(null);
   const [draft, setDraft] = useState<VoiceConfigInput | null>(null);
   const [key, setKey] = useState("");
@@ -153,7 +135,7 @@ export function VoiceSettingsPanel({
       setSavedGeminiKey(gSecret);
       setShowGeminiKey(false);
       setError("");
-      toast.success("语音配置已保存");
+      toast.success(t("Voice config saved"));
     } catch (err) {
       setError(String(err));
     } finally {
@@ -166,8 +148,8 @@ export function VoiceSettingsPanel({
       void load();
       return;
     }
-    void confirmDialog("有未保存的语音设置，确定刷新？", {
-      title: "未保存的更改",
+    void confirmDialog(t("You have unsaved voice settings. Reload anyway?"), {
+      title: t("Unsaved changes title"),
       kind: "warning",
     }).then((confirmed) => {
       if (confirmed) void load();
@@ -182,7 +164,7 @@ export function VoiceSettingsPanel({
   if (!value || !draft) {
     return (
       <div className="p-4 text-xs text-muted-foreground">
-        正在读取语音配置…
+        {t("Reading voice config…")}
       </div>
     );
   }
@@ -231,26 +213,26 @@ export function VoiceSettingsPanel({
   const mimoActive = mimoAsrOn || draft.tts.enabled;
   const mimoStatusLabel =
     mimoAsrOn && draft.tts.enabled
-      ? "当前输入 · 朗读已开"
+      ? t("Active input · playback on")
       : mimoAsrOn
-        ? "当前输入"
+        ? t("Active input")
         : draft.tts.enabled
-          ? "朗读已开"
-          : "未启用";
+          ? t("Playback on")
+          : t("Disabled");
 
   const content = (
     <div className="space-y-3">
       {!hideHeader && (
         <SettingSectionHeader
-          title="语音"
+          title={t("Voice")}
           actions={
             <div className="flex items-center gap-1.5">
               <Button
                 size="icon-sm"
                 variant="ghost"
                 disabled={busy}
-                title="刷新"
-                aria-label="刷新"
+                title={t("Refresh")}
+                aria-label={t("Refresh")}
                 onClick={confirmRefresh}
               >
                 <HugeiconsIcon
@@ -265,7 +247,7 @@ export function VoiceSettingsPanel({
                 onClick={() => void save()}
               >
                 <HugeiconsIcon icon={FloppyDiskIcon} size={13} />
-                保存
+                {t("Save")}
               </Button>
             </div>
           }
@@ -279,16 +261,21 @@ export function VoiceSettingsPanel({
       )}
 
       <SettingDisclosure
-        title="小米 MiMo"
+        title={t("Xiaomi MiMo")}
         defaultOpen={mimoActive || !geminiAsrOn}
-        summary={<ProviderStatus active={mimoActive} label={mimoStatusLabel} />}
+        summary={
+          <SettingStatusText
+            tone={mimoActive ? "active" : "muted"}
+            label={mimoStatusLabel}
+          />
+        }
       >
         <SettingRow htmlFor="voice-mimo-key" title="API Key">
           <SettingSecretInput
             id="voice-mimo-key"
             toggleLabel="API Key"
             value={key}
-            placeholder="输入 API Key"
+            placeholder={t("Enter API Key")}
             show={showKey}
             disabled={busy}
             onChange={setKey}
@@ -297,7 +284,7 @@ export function VoiceSettingsPanel({
         </SettingRow>
         <SettingRow
           htmlFor="voice-mimo-asr-switch"
-          title="语音输入"
+          title={t("Voice input")}
           control={
             <Switch
               id="voice-mimo-asr-switch"
@@ -310,24 +297,24 @@ export function VoiceSettingsPanel({
                 )
               }
               disabled={busy}
-              aria-label="启用小米 MiMo 语音输入"
+              aria-label={t("Enable Xiaomi MiMo voice input")}
             />
           }
         />
         {mimoAsrOn && (
           <SettingRow
             indented
-            title="识别语言"
+            title={t("Recognition language")}
             control={
               <SettingSelect<AsrConfig["language"]>
                 value={draft.asr.language}
-                ariaLabel="识别语言"
+                ariaLabel={t("Recognition language")}
                 disabled={busy}
                 onValueChange={(language) => updateAsr({ language })}
                 options={[
-                  { value: "zh", label: "中文" },
-                  { value: "en", label: "英文" },
-                  { value: "auto", label: "自动检测" },
+                  { value: "zh", label: t("Chinese") },
+                  { value: "en", label: t("English") },
+                  { value: "auto", label: t("Auto detect") },
                 ]}
               />
             }
@@ -335,14 +322,14 @@ export function VoiceSettingsPanel({
         )}
         <SettingRow
           htmlFor="voice-mimo-tts-switch"
-          title="语音播放"
+          title={t("Voice playback")}
           control={
             <Switch
               id="voice-mimo-tts-switch"
               checked={draft.tts.enabled}
               onCheckedChange={(enabled) => updateTts({ enabled })}
               disabled={busy}
-              aria-label="启用语音播放"
+              aria-label={t("Enable voice playback")}
             />
           }
         />
@@ -350,32 +337,32 @@ export function VoiceSettingsPanel({
           <>
             <SettingRow
               indented
-              title="朗读音色"
+              title={t("Playback voice")}
               control={
                 <SettingSelect
                   value={draft.tts.voice}
-                  ariaLabel="朗读音色"
+                  ariaLabel={t("Playback voice")}
                   disabled={busy}
                   onValueChange={(voice) => updateTts({ voice })}
                   options={VOICE_OPTIONS.map(([id, label]) => ({
                     value: id,
-                    label,
+                    label: id === "mimo_default" ? t(label) : label,
                   }))}
                 />
               }
             />
             <SettingRow
               indented
-              title="播放方式"
+              title={t("Playback mode")}
               control={
                 <SettingSelect<TtsConfig["mode"]>
                   value={draft.tts.mode}
-                  ariaLabel="播放方式"
+                  ariaLabel={t("Playback mode")}
                   disabled={busy}
                   onValueChange={(mode) => updateTts({ mode })}
                   options={[
-                    { value: "manual", label: "点击播放" },
-                    { value: "auto", label: "自动播放" },
+                    { value: "manual", label: t("Click to play") },
+                    { value: "auto", label: t("Auto play") },
                   ]}
                 />
               }
@@ -388,9 +375,9 @@ export function VoiceSettingsPanel({
         title="Gemini Live"
         defaultOpen={geminiAsrOn || Boolean(geminiKey)}
         summary={
-          <ProviderStatus
-            active={geminiAsrOn}
-            label={geminiAsrOn ? "当前输入" : "未启用"}
+          <SettingStatusText
+            tone={geminiAsrOn ? "active" : "muted"}
+            label={geminiAsrOn ? t("Active input") : t("Disabled")}
           />
         }
       >
@@ -399,7 +386,7 @@ export function VoiceSettingsPanel({
             id="voice-gemini-key"
             toggleLabel="API Key"
             value={geminiKey}
-            placeholder="输入 API Key"
+            placeholder={t("Enter API Key")}
             show={showGeminiKey}
             disabled={busy}
             onChange={setGeminiKey}
@@ -408,8 +395,10 @@ export function VoiceSettingsPanel({
         </SettingRow>
         <SettingRow
           htmlFor="voice-gemini-asr-switch"
-          title="语音输入"
-          info="实时流式转写，自动检测语言"
+          title={t("Voice input")}
+          info={t(
+            "Realtime streaming transcription with auto language detection",
+          )}
           control={
             <Switch
               id="voice-gemini-asr-switch"
@@ -422,7 +411,7 @@ export function VoiceSettingsPanel({
                 )
               }
               disabled={busy}
-              aria-label="启用 Gemini Live 语音输入"
+              aria-label={t("Enable Gemini Live voice input")}
             />
           }
         />

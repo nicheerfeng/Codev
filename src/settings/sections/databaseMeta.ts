@@ -1,43 +1,43 @@
 import type { DbColumnInfo, DbTableSummary } from "@/shared/ipc";
 
 export const CATEGORY_ORDER = [
-  { id: "workbench", label: "工作台与记事本" },
-  { id: "agent", label: "Agent 与协作" },
-  { id: "system", label: "系统与设备" },
-  { id: "other", label: "其他" },
+  { id: "workbench", labelKey: "Workbench & Notepad" },
+  { id: "agent", labelKey: "Agent & Collaboration" },
+  { id: "system", labelKey: "System & Devices" },
+  { id: "other", labelKey: "Other" },
 ] as const;
 
 export const TABLE_LABELS: Record<string, string> = {
-  agent_actors: "Agent 角色",
-  agent_messages: "Agent 邮箱",
-  bot_blackboard: "共享白板",
-  bot_doc_snapshots: "文档快照",
-  bot_harvest_packets: "管家汇总包",
-  freedom_inbox: "决策收件箱",
-  host_sessions: "Agent 会话",
-  host_workspaces: "Agent 工作区",
-  schedules: "定时任务",
-  host_preferences: "宿主偏好",
-  agent_usage_records: "用量流水（近60天）",
-  agent_usage_cursors: "用量扫描游标",
-  notepad_projects: "记事本分组",
-  notepad_items: "记事本条目",
-  ui_state_kv: "界面状态",
-  app_cache_meta: "迁移缓存标记",
-  host_devices: "配对设备",
+  agent_actors: "Agent Actors",
+  agent_messages: "Agent Mailbox",
+  bot_blackboard: "Shared Blackboard",
+  bot_doc_snapshots: "Document Snapshots",
+  bot_harvest_packets: "Harvest Packets",
+  freedom_inbox: "Decision Inbox",
+  host_sessions: "Agent Sessions",
+  host_workspaces: "Agent Workspaces",
+  schedules: "Scheduled Tasks",
+  host_preferences: "Host Preferences",
+  agent_usage_records: "Usage Records (60d)",
+  agent_usage_cursors: "Usage Cursors",
+  notepad_projects: "Notepad Groups",
+  notepad_items: "Notepad Items",
+  ui_state_kv: "UI State",
+  app_cache_meta: "Migration Cache Meta",
+  host_devices: "Paired Devices",
 };
 
 export const SQL_PRESETS = [
   {
-    label: "最近 50 条邮箱消息",
+    labelKey: "Latest 50 mailbox messages",
     sql: "SELECT id, from_session_id, to_session_id, kind, status, created_at FROM agent_messages ORDER BY created_at DESC LIMIT 50",
   },
   {
-    label: "各模型 Token 汇总",
+    labelKey: "Token summary by model",
     sql: "SELECT model, COUNT(*) AS calls, SUM(input) AS input_tokens, SUM(output) AS output_tokens FROM agent_usage_records GROUP BY model ORDER BY input_tokens DESC",
   },
   {
-    label: "最大 UI KV 项",
+    labelKey: "Largest UI KV entries",
     sql: "SELECT key, category, value_len, updated_at FROM ui_state_kv ORDER BY value_len DESC LIMIT 50",
   },
 ] as const;
@@ -50,8 +50,13 @@ const DEFAULT_SORT_CANDIDATES = [
   "paired_at",
 ] as const;
 
-export function getTableLabel(name: string): string {
-  return TABLE_LABELS[name] ?? name;
+export function getTableLabel(
+  name: string,
+  t?: (text: string) => string,
+): string {
+  const key = TABLE_LABELS[name];
+  if (!key) return name;
+  return t ? t(key) : key;
 }
 
 export function pickDefaultSortColumn(

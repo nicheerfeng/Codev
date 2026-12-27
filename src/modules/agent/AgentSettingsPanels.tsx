@@ -3,6 +3,7 @@ import FloppyDiskIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/lib/i18n";
 import type { Harness } from "@/shared/host-rpc";
 import {
   SettingCard,
@@ -10,6 +11,8 @@ import {
   SettingNote,
   SettingRow,
   SettingSelect,
+  SettingStatusDot,
+  type SettingStatusTone,
 } from "@/shared/ui-primitives";
 
 import { HarnessRuntimeUpdateRow } from "./HarnessRuntimeUpdateRow";
@@ -52,37 +55,38 @@ export type PolicyEntry = {
 
 export type PolicyMap = Record<string, PolicyEntry>;
 
-export function verdictMeta(diagnosis?: Diagnosis) {
+export function verdictMeta(
+  diagnosis?: Diagnosis,
+  t: (text: string) => string = (text) => text,
+): {
+  label: string;
+  tone: SettingStatusTone;
+} {
   switch (diagnosis?.verdict) {
     case "ready":
       return {
-        label: "程序已定位",
-        dot: "bg-emerald-500",
-        pill: "border-emerald-500/35 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
+        label: t("Executable located"),
+        tone: "active",
       };
     case "needs_auth":
       return {
-        label: "未检测到常见凭据",
-        dot: "bg-amber-500",
-        pill: "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+        label: t("No common credentials detected"),
+        tone: "warning",
       };
     case "needs_config":
       return {
-        label: "未检测到 models.json",
-        dot: "bg-amber-500",
-        pill: "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+        label: t("models.json not detected"),
+        tone: "warning",
       };
     case "missing_binary":
       return {
-        label: "未定位程序",
-        dot: "bg-destructive",
-        pill: "border-destructive/35 bg-destructive/10 text-destructive",
+        label: t("Executable not found"),
+        tone: "danger",
       };
     default:
       return {
-        label: "正在检查…",
-        dot: "bg-muted-foreground/45",
-        pill: "border-border/70 bg-muted/50 text-muted-foreground",
+        label: t("Checking status…"),
+        tone: "muted",
       };
   }
 }
@@ -103,6 +107,7 @@ export function HarnessDocumentEditor({
 }: {
   config: HarnessDocumentConfig;
 }) {
+  const t = useT();
   const dirty = !config.disabled && config.value !== (config.savedValue ?? "");
   return (
     <SettingCard>
@@ -113,10 +118,10 @@ export function HarnessDocumentEditor({
           <span className="inline-flex items-center gap-1.5">
             <span>{config.label}</span>
             {dirty && (
-              <span
-                className="size-1.5 rounded-full bg-amber-500"
-                title="未保存"
-                aria-label="未保存"
+              <SettingStatusDot
+                tone="dirty"
+                title={t("Unsaved")}
+                ariaLabel={t("Unsaved")}
               />
             )}
           </span>
@@ -127,8 +132,8 @@ export function HarnessDocumentEditor({
             size="icon-sm"
             variant="ghost"
             disabled={!dirty}
-            title="保存"
-            aria-label="保存"
+            title={t("Save")}
+            aria-label={t("Save")}
             className={dirty ? "text-foreground" : "text-muted-foreground/60"}
             onClick={config.onSave}
           >
@@ -140,7 +145,9 @@ export function HarnessDocumentEditor({
           id={config.id}
           disabled={config.disabled}
           value={config.value}
-          placeholder="在此输入该代理的全局附加系统指令（Markdown）…"
+          placeholder={t(
+            "Enter global appended system instructions (Markdown) for this agent…",
+          )}
           className="reader-scrollbar h-[180px] resize-none overflow-y-auto bg-background/80 font-mono text-xs leading-relaxed"
           onChange={(event) => config.onChange(event.target.value)}
         />
@@ -170,30 +177,31 @@ export function HarnessGeneralPanel({
   onSavePolicy: (harnessId: string, patch: PolicyEntry) => Promise<void>;
   onRefresh?: () => void | Promise<void>;
 }) {
+  const t = useT();
   const readMode = typeof policy?.read === "string" ? policy.read : "allow";
   const permissionMode = policy?.permission ?? "allow_all";
   const writeMode = policy?.write ?? "allow";
   const allowOutside = policy?.allowOutsideWorkspace ?? true;
   const permissionLabelMap: Record<string, string> = {
-    ask: "执行前询问",
-    allow_read: "自动允许读取",
-    allow_all: "全部自动允许",
-    deny: "自动拒绝",
+    ask: t("Ask before running"),
+    allow_read: t("Auto-allow reads"),
+    allow_all: t("Auto-allow all"),
+    deny: t("Auto-deny"),
   };
   const writeLabelMap: Record<string, string> = {
-    allow: "允许写入",
-    ask: "写入前询问",
-    deny: "禁止写入",
+    allow: t("Allow writes"),
+    ask: t("Ask before writing"),
+    deny: t("Deny writes"),
   };
   const permissionSummary = [
     permissionLabelMap[permissionMode] ?? permissionMode,
-    allowOutside ? "跨目录" : "仅工作区",
+    allowOutside ? t("Cross-directory") : t("Workspace only"),
     writeLabelMap[writeMode] ?? writeMode,
   ].join(" · ");
 
   const runtimeInfoParts: string[] = [
     diagnosis?.resolvedPath ||
-      (diagnosis ? "未找到启动程序" : "正在定位程序…"),
+      (diagnosis ? t("Launcher not found") : t("Locating executable…")),
   ];
   if (
     harness.capabilities?.providerConfigMode === "codex" &&
@@ -203,7 +211,7 @@ export function HarnessGeneralPanel({
       .filter(Boolean)
       .join(" ");
     runtimeInfoParts.push(
-      `生效 Codex 内核${meta ? `（${meta}）` : ""}：${diagnosis.codexBinary.path}`,
+      `${t("Active Codex kernel")}${meta ? `（${meta}）` : ""}：${diagnosis.codexBinary.path}`,
     );
   }
   if (
@@ -211,7 +219,7 @@ export function HarnessGeneralPanel({
     diagnosis?.codexCliPath &&
     diagnosis.codexCliPath !== diagnosis?.codexBinary?.path
   ) {
-    runtimeInfoParts.push(`本机全局 CLI：${diagnosis.codexCliPath}`);
+    runtimeInfoParts.push(`${t("Local global CLI")}：${diagnosis.codexCliPath}`);
   }
   const runtimeInfo = runtimeInfoParts.join("\n");
 
@@ -220,7 +228,7 @@ export function HarnessGeneralPanel({
       <SettingCard>
         <SettingRow
           htmlFor={`agent-quick-create-${harness.id}`}
-          title="集成到Agent项目"
+          title={t("Integrate into Agent projects")}
           control={
             <Switch
               id={`agent-quick-create-${harness.id}`}
@@ -237,15 +245,18 @@ export function HarnessGeneralPanel({
       </SettingCard>
 
       {harness.kind === "acp" && (
-        <SettingDisclosure title="权限策略" summary={permissionSummary}>
+        <SettingDisclosure
+          title={t("Permission policy")}
+          summary={permissionSummary}
+        >
           <SettingRow
-            title="权限审批"
-            info="工具、命令与跨目录访问策略"
+            title={t("Permission approval")}
+            info={t("Tool, command, and cross-directory access policy")}
             control={
               <SettingSelect
                 value={permissionMode}
                 width="medium"
-                ariaLabel={`${harness.displayName} 权限审批`}
+                ariaLabel={`${harness.displayName} ${t("Permission approval")}`}
                 onValueChange={(value) =>
                   void onSavePolicy(harness.id, {
                     read: readMode,
@@ -258,17 +269,17 @@ export function HarnessGeneralPanel({
                   })
                 }
                 options={[
-                  { value: "ask", label: "执行前询问" },
-                  { value: "allow_read", label: "自动允许读取" },
-                  { value: "allow_all", label: "全部自动允许" },
-                  { value: "deny", label: "自动拒绝" },
+                  { value: "ask", label: t("Ask before running") },
+                  { value: "allow_read", label: t("Auto-allow reads") },
+                  { value: "allow_all", label: t("Auto-allow all") },
+                  { value: "deny", label: t("Auto-deny") },
                 ]}
               />
             }
           />
           <SettingRow
             htmlFor={`agent-outside-ws-${harness.id}`}
-            title="允许跨工作区文件读写"
+            title={t("Allow cross-workspace file access")}
             control={
               <Switch
                 id={`agent-outside-ws-${harness.id}`}
@@ -285,12 +296,12 @@ export function HarnessGeneralPanel({
             }
           />
           <SettingRow
-            title="写文件策略"
+            title={t("Write file policy")}
             control={
               <SettingSelect
                 value={writeMode}
                 width="medium"
-                ariaLabel={`${harness.displayName} 写文件策略`}
+                ariaLabel={`${harness.displayName} ${t("Write file policy")}`}
                 onValueChange={(value) =>
                   void onSavePolicy(harness.id, {
                     read: readMode,
@@ -300,9 +311,9 @@ export function HarnessGeneralPanel({
                   })
                 }
                 options={[
-                  { value: "allow", label: "自动允许" },
-                  { value: "ask", label: "执行前询问" },
-                  { value: "deny", label: "禁止写入" },
+                  { value: "allow", label: t("Auto-allow") },
+                  { value: "ask", label: t("Ask before running") },
+                  { value: "deny", label: t("Deny writes") },
                 ]}
               />
             }

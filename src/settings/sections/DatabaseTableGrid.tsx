@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
 import type { DbColumnInfo } from "@/shared/ipc";
 import { writeClipboardText } from "@/shared/ui-primitives";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
@@ -56,6 +57,7 @@ function formatCellPreview(value: unknown, column: string): {
 function formatCellDetail(
   value: unknown,
   column: string,
+  t: (text: string) => string,
 ): { text: string; isJson: boolean } {
   if (value === null || value === undefined) {
     return { text: "NULL", isJson: false };
@@ -63,7 +65,10 @@ function formatCellDetail(
   if (typeof value === "number" && isTimestampColumn(column)) {
     const formatted = formatUnixTimestamp(value);
     if (formatted) {
-      return { text: `${formatted}\n原始时间戳: ${value}`, isJson: false };
+      return {
+        text: `${formatted}\n${t("Raw timestamp")}: ${value}`,
+        isJson: false,
+      };
     }
   }
   if (typeof value === "string") {
@@ -96,7 +101,7 @@ export function DatabaseTableGrid({
   sortBy,
   sortDesc,
   onSort,
-  emptyText = "暂无记录",
+  emptyText,
 }: {
   columns: string[];
   columnMeta?: DbColumnInfo[];
@@ -106,6 +111,8 @@ export function DatabaseTableGrid({
   onSort?: (column: string) => void;
   emptyText?: string;
 }) {
+  const t = useT();
+  const resolvedEmpty = emptyText ?? t("No records");
   const [selected, setSelected] = useState<SelectedCell | null>(null);
 
   const metaByName = useMemo(() => {
@@ -116,22 +123,22 @@ export function DatabaseTableGrid({
 
   const detail = useMemo(
     () =>
-      selected ? formatCellDetail(selected.value, selected.column) : null,
-    [selected],
+      selected ? formatCellDetail(selected.value, selected.column, t) : null,
+    [selected, t],
   );
 
   const handleCopyDetail = () => {
     if (!detail) return;
     void writeClipboardText(detail.text).then(
-      () => toast.success("已复制单元格内容"),
-      () => toast.error("复制失败"),
+      () => toast.success(t("Cell content copied")),
+      () => toast.error(t("Copy failed")),
     );
   };
 
   if (columns.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center text-[11px] text-muted-foreground">
-        {emptyText}
+        {resolvedEmpty}
       </div>
     );
   }
@@ -196,7 +203,7 @@ export function DatabaseTableGrid({
                   colSpan={columns.length + 1}
                   className="px-3 py-8 text-center font-sans text-[11px] text-muted-foreground"
                 >
-                  {emptyText}
+                  {resolvedEmpty}
                 </td>
               </tr>
             ) : (
@@ -249,7 +256,7 @@ export function DatabaseTableGrid({
                 {selected.column}
               </span>
               <span className="text-[10px] text-muted-foreground">
-                第 {selected.rowIndex + 1} 行
+                {t("Row {n}").replace("{n}", String(selected.rowIndex + 1))}
               </span>
               {detail.isJson && (
                 <span className="rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
@@ -265,13 +272,13 @@ export function DatabaseTableGrid({
                 onClick={handleCopyDetail}
               >
                 <HugeiconsIcon icon={Copy01Icon} size={11} />
-                复制
+                {t("Copy")}
               </Button>
               <Button
                 variant="ghost"
                 size="icon-xs"
                 className="h-5 w-5"
-                title="关闭详情"
+                title={t("Close details")}
                 onClick={() => setSelected(null)}
               >
                 <HugeiconsIcon icon={Cancel01Icon} size={11} />

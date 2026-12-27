@@ -29,76 +29,77 @@ export function SettingCountBadge({
   );
 }
 
-export type SettingBadgeTone =
-  | "neutral"
-  | "success"
-  | "info"
+export type SettingStatusTone =
+  | "active"
   | "warning"
-  | "destructive";
+  | "info"
+  | "dirty"
+  | "danger"
+  | "muted";
 
-const BADGE_TONE_CLASSES: Record<
-  SettingBadgeTone,
-  { container: string; dot: string }
-> = {
-  neutral: {
-    container: "border-border/60 bg-muted/50 text-muted-foreground",
-    dot: "bg-muted-foreground/50",
-  },
-  success: {
-    container:
-      "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-    dot: "bg-emerald-500",
-  },
-  info: {
-    container:
-      "border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300",
-    dot: "bg-sky-500",
-  },
-  warning: {
-    container:
-      "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300",
-    dot: "bg-amber-500",
-  },
-  destructive: {
-    container:
-      "border-destructive/30 bg-destructive/10 text-destructive",
-    dot: "bg-destructive",
-  },
+const STATUS_DOT_CLASSES: Record<SettingStatusTone, string> = {
+  active: "bg-[var(--setting-dot-active)]",
+  warning: "bg-[var(--setting-dot-warning)]",
+  info: "bg-[var(--setting-dot-info)]",
+  dirty: "bg-[var(--setting-dot-dirty)]",
+  danger: "bg-[var(--setting-dot-danger)]",
+  muted: "bg-[var(--setting-dot-muted)]",
 };
 
 /**
- * 统一语义状态徽标：收口主设置、语音、定时任务、内置技能与远程连接的状态标签配色。
+ * 统一克制 6px 状态圆点：桥接 settings-surface.css 中的 --setting-dot-* 令牌，禁止裸写颜色或带框胶囊。
  */
-export function SettingBadge({
-  children,
-  tone = "neutral",
-  dot = false,
-  pill = true,
+export function SettingStatusDot({
+  tone = "muted",
+  title,
+  ariaLabel,
   className,
 }: {
-  children: ReactNode;
-  tone?: SettingBadgeTone;
-  dot?: boolean;
-  pill?: boolean;
+  tone?: SettingStatusTone;
+  title?: string;
+  ariaLabel?: string;
   className?: string;
 }) {
-  const styles = BADGE_TONE_CLASSES[tone];
   return (
     <span
+      role={ariaLabel ? "img" : undefined}
+      aria-label={ariaLabel}
+      aria-hidden={ariaLabel ? undefined : true}
+      title={title}
       className={cn(
-        "inline-flex h-[18px] shrink-0 items-center gap-1 border px-1.5 text-[11px] leading-none font-medium whitespace-nowrap",
-        pill ? "rounded-full" : "rounded",
-        styles.container,
+        "size-1.5 shrink-0 rounded-full",
+        STATUS_DOT_CLASSES[tone],
+        className,
+      )}
+    />
+  );
+}
+
+/**
+ * 统一无框状态文本（6px 圆点 + 11px 文案）：用于技能、语音、定时任务、远程连接等低噪音状态展示。
+ */
+export function SettingStatusText({
+  tone = "muted",
+  label,
+  title,
+  className,
+}: {
+  tone?: SettingStatusTone;
+  label: ReactNode;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap",
+        tone === "muted" ? "text-muted-foreground/60" : "text-foreground/75",
         className,
       )}
     >
-      {dot && (
-        <span
-          aria-hidden="true"
-          className={cn("size-1.5 shrink-0 rounded-full", styles.dot)}
-        />
-      )}
-      {children}
+      <SettingStatusDot tone={tone} />
+      {label}
     </span>
   );
 }

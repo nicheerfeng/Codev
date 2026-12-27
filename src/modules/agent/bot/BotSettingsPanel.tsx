@@ -5,6 +5,7 @@ import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
+import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,9 +38,9 @@ import { CHIEF_BOT_ID, useBotStore } from "./store";
 import type { BotOrbMood } from "./types";
 
 const PREVIEW_MOODS: ReadonlyArray<readonly [BotOrbMood, string]> = [
-  ["idle", "空闲"],
-  ["working", "运行中"],
-  ["alert", "待拍板"],
+  ["idle", "Idle"],
+  ["working", "Running"],
+  ["alert", "Needs decision"],
 ];
 
 type PromptKey =
@@ -52,6 +53,7 @@ type PromptKey =
   | "heartbeat";
 
 export function BotSettingsPanel() {
+  const t = useT();
   const botConfig = useBotStore((s) => s.botConfig);
   const chiefName = useBotStore((s) => s.bots[CHIEF_BOT_ID]?.displayName);
   const appearancePacks = useBotStore((s) => s.appearancePacks);
@@ -83,12 +85,12 @@ export function BotSettingsPanel() {
   const handleUploadImage = async () => {
     if (!isTauri()) return;
     const selected = await openDialog({
-      title: "选择 Bot 外观图片（PNG / WebP / GIF / SVG）",
+      title: t("Select Bot avatar image (PNG / WebP / GIF / SVG)"),
       multiple: false,
       directory: false,
       filters: [
         {
-          name: "图片 / 动图",
+          name: t("Images / Animations"),
           extensions: ["png", "webp", "gif", "jpg", "jpeg", "svg"],
         },
       ],
@@ -99,7 +101,9 @@ export function BotSettingsPanel() {
       await refreshAppearancePacks();
       updateBotConfig({ appearanceId: pack.id });
       void setBotFloatOrbSize(botConfig.petSize).catch(() => {});
-      toast.success(`已导入 Bot 外观：${pack.displayName}`);
+      toast.success(
+        t("Bot appearance imported: {name}").replace("{name}", pack.displayName),
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -108,7 +112,7 @@ export function BotSettingsPanel() {
   const handleImportPetDir = async () => {
     if (!isTauri()) return;
     const selected = await openDialog({
-      title: "选择桌宠包目录（包含 pet.json 与精灵图）",
+      title: t("Select pet pack folder (with pet.json and sprites)"),
       multiple: false,
       directory: true,
     });
@@ -118,7 +122,9 @@ export function BotSettingsPanel() {
       await refreshAppearancePacks();
       updateBotConfig({ appearanceId: pack.id });
       void setBotFloatOrbSize(botConfig.petSize).catch(() => {});
-      toast.success(`已导入桌宠包：${pack.displayName}`);
+      toast.success(
+        t("Pet pack imported: {name}").replace("{name}", pack.displayName),
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -131,7 +137,7 @@ export function BotSettingsPanel() {
         updateBotConfig({ appearanceId: "builtin:stellar-core" });
       }
       await refreshAppearancePacks();
-      toast.success(`已移除外观：${name}`);
+      toast.success(t("Appearance removed: {name}").replace("{name}", name));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -139,8 +145,8 @@ export function BotSettingsPanel() {
 
   const copyText = (text: string, label: string) => {
     void writeClipboardText(text)
-      .then(() => toast.success(`已复制${label}`))
-      .catch(() => toast.error("复制失败"));
+      .then(() => toast.success(t("Copied {label}").replace("{label}", label)))
+      .catch(() => toast.error(t("Copy failed")));
   };
 
   const activePack = isBuiltinAppearance(botConfig.appearanceId)
@@ -164,45 +170,45 @@ export function BotSettingsPanel() {
   }> = [
     {
       key: "protocol",
-      title: "运行时 <codev-bot> 协议声明",
+      title: t("Runtime <codev-bot> protocol declaration"),
       value: botConfig.runtimeProtocolNote,
       onChange: (runtimeProtocolNote) => updateBotConfig({ runtimeProtocolNote }),
     },
     {
       key: "chief",
-      title: "总管家 SOUL.md 模板",
+      title: t("Chief SOUL.md template"),
       path: "<appData>/bots/chief/SOUL.md",
       value: botConfig.chiefSoulTemplate,
       onChange: (chiefSoulTemplate) => updateBotConfig({ chiefSoulTemplate }),
     },
     {
       key: "project",
-      title: "项目 Bot SOUL.md 模板",
+      title: t("Project Bot SOUL.md template"),
       path: "<workspace>/.agents/.codev/bot/SOUL.md",
       value: botConfig.projectSoulTemplate,
       onChange: (projectSoulTemplate) => updateBotConfig({ projectSoulTemplate }),
     },
     {
       key: "projectInit",
-      title: "项目 Bot 首次初始化提示词",
+      title: t("Project Bot initial setup prompt"),
       value: botConfig.projectInitPrompt,
       onChange: (projectInitPrompt) => updateBotConfig({ projectInitPrompt }),
     },
     {
       key: "projectDistill",
-      title: "项目 Bot 日常 / 06:00 自我蒸馏提示词",
+      title: t("Project Bot daily / 06:00 self-distill prompt"),
       value: botConfig.projectDistillPrompt,
       onChange: (projectDistillPrompt) => updateBotConfig({ projectDistillPrompt }),
     },
     {
       key: "chiefReflect",
-      title: "总管家跨项目收菜提示词",
+      title: t("Chief cross-project harvest prompt"),
       value: botConfig.chiefReflectPrompt,
       onChange: (chiefReflectPrompt) => updateBotConfig({ chiefReflectPrompt }),
     },
     {
       key: "heartbeat",
-      title: "心跳自检默认提示词",
+      title: t("Heartbeat self-check default prompt"),
       value: botConfig.heartbeatPrompt,
       onChange: (heartbeatPrompt) => updateBotConfig({ heartbeatPrompt }),
     },
@@ -214,7 +220,7 @@ export function BotSettingsPanel() {
       <SettingCard>
         <SettingRow
           htmlFor="bot-enabled-switch"
-          title="启用 Bot 管家"
+          title={t("Enable Bot Steward")}
           control={
             <Switch
               id="bot-enabled-switch"
@@ -233,7 +239,7 @@ export function BotSettingsPanel() {
           }
         />
 
-        <SettingRow title="Bot 形象">
+        <SettingRow title={t("Bot Avatar")}>
           <div className="flex flex-wrap items-center gap-1.5">
             {BUILTIN_APPEARANCES.map((preset) => {
               const active = botConfig.appearanceId === preset.id;
@@ -272,19 +278,22 @@ export function BotSettingsPanel() {
                   >
                     {pack.displayName}
                   </button>
-                  <span className="rounded bg-muted px-1 text-[9px] leading-3.5 text-muted-foreground">
+                  <span className="rounded bg-muted px-1 text-[10px] leading-3.5 text-muted-foreground">
                     {pack.source === "codex"
                       ? "Codex"
                       : pack.kind === "widget"
-                        ? "代码皮肤"
+                        ? t("Code skin")
                         : pack.kind === "sprite"
-                          ? "桌宠"
-                          : "图片"}
+                          ? t("Pet")
+                          : t("Image")}
                   </span>
                   {pack.source === "managed" && (
                     <button
                       type="button"
-                      aria-label={`删除 ${pack.displayName}`}
+                      aria-label={t("Remove {name}").replace(
+                        "{name}",
+                        pack.displayName,
+                      )}
                       onClick={() => void handleDeletePack(pack.id, pack.displayName)}
                       className="text-muted-foreground hover:text-foreground"
                     >
@@ -298,7 +307,9 @@ export function BotSettingsPanel() {
           {(botConfig.appearanceId === "builtin:living-sprite" ||
             botConfig.appearanceId === "builtin:quantum-dots") && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-muted-foreground">配色主题：</span>
+              <span className="text-[11px] text-muted-foreground">
+                {t("Color theme:")}
+              </span>
               {LIVING_SPRITE_PALETTES.map((p) => {
                 const active =
                   (botConfig.spritePalette ?? DEFAULT_SPRITE_PALETTE) === p.id;
@@ -329,8 +340,8 @@ export function BotSettingsPanel() {
 
       {/* Collapsible section 1: custom Bot appearance */}
       <SettingDisclosure
-        title="自定义 Bot 外观"
-        summary={`${activeEntrySize}px · 空闲 ${Math.round(botConfig.idleOpacity * 100)}%${botConfig.orbVisible ? "" : " · 悬浮已关闭"}`}
+        title={t("Custom Bot Appearance")}
+        summary={`${activeEntrySize}px · ${t("Idle")} ${Math.round(botConfig.idleOpacity * 100)}%${botConfig.orbVisible ? "" : ` · ${t("Float hidden")}`}`}
       >
         <div className="flex items-center justify-between gap-4 bg-muted/15 px-3.5 py-2.5">
           <div className="flex min-w-16 items-center justify-center">
@@ -353,14 +364,14 @@ export function BotSettingsPanel() {
             onChange={setPreviewMood}
             options={PREVIEW_MOODS.map(([mood, label]) => ({
               value: mood,
-              label,
+              label: t(label),
             }))}
           />
         </div>
 
         {isTauri() && (
           <SettingRow
-            title="导入自定义外观"
+            title={t("Import custom appearance")}
             control={
               <div className="flex shrink-0 items-center gap-1.5">
                 <Button
@@ -369,7 +380,7 @@ export function BotSettingsPanel() {
                   variant="outline"
                   onClick={() => void handleUploadImage()}
                 >
-                  上传图片…
+                  {t("Upload image…")}
                 </Button>
                 <Button
                   type="button"
@@ -377,7 +388,7 @@ export function BotSettingsPanel() {
                   variant="outline"
                   onClick={() => void handleImportPetDir()}
                 >
-                  导入桌宠包…
+                  {t("Import pet pack…")}
                 </Button>
               </div>
             }
@@ -386,7 +397,7 @@ export function BotSettingsPanel() {
 
         <SettingRow
           htmlFor="bot-size-range"
-          title="桌宠尺寸"
+          title={t("Pet size")}
           control={
             <SettingSlider
               id="bot-size-range"
@@ -405,7 +416,7 @@ export function BotSettingsPanel() {
         />
         <SettingRow
           htmlFor="bot-idle-opacity"
-          title="桌宠空闲透明度"
+          title={t("Pet idle opacity")}
           control={
             <SettingSlider
               id="bot-idle-opacity"
@@ -424,7 +435,7 @@ export function BotSettingsPanel() {
         />
         <SettingRow
           htmlFor="bot-always-on-top-switch"
-          title="始终置顶"
+          title={t("Always on top")}
           control={
             <Switch
               id="bot-always-on-top-switch"
@@ -440,7 +451,7 @@ export function BotSettingsPanel() {
         />
         <SettingRow
           htmlFor="bot-codex-pets-switch"
-          title="自动识别本机 ~/.codex/pets"
+          title={t("Auto-detect local ~/.codex/pets")}
           control={
             <Switch
               id="bot-codex-pets-switch"
@@ -455,17 +466,22 @@ export function BotSettingsPanel() {
 
       {/* Collapsible section 2: auto handoff policy */}
       <SettingDisclosure
-        title="上下文自动交接（Handoff）"
+        title={t("Auto context handoff (Handoff)")}
         summary={
           botConfig.autoHandoff
-            ? `已开启 · ${botConfig.handoffThresholdPercent}%`
-            : "已关闭"
+            ? t("Enabled · {pct}%").replace(
+                "{pct}",
+                String(botConfig.handoffThresholdPercent),
+              )
+            : t("Disabled")
         }
       >
         <SettingRow
           htmlFor="bot-auto-handoff-switch"
-          title="达阈值自动交接新对话"
-          info="达到阈值后自动生成摘要并续接新对话"
+          title={t("Auto-handoff to a new chat at threshold")}
+          info={t(
+            "Automatically summarize and continue in a new chat at threshold",
+          )}
           control={
             <Switch
               id="bot-auto-handoff-switch"
@@ -476,8 +492,8 @@ export function BotSettingsPanel() {
         />
         <SettingRow
           htmlFor="bot-handoff-threshold"
-          title="自动交接触发阈值"
-          info="推荐 70%"
+          title={t("Auto-handoff trigger threshold")}
+          info={t("Recommended: 70%")}
           control={
             <SettingSlider
               id="bot-handoff-threshold"
@@ -497,7 +513,7 @@ export function BotSettingsPanel() {
 
       {/* Collapsible section 3: prompts & protocol declarations */}
       <SettingDisclosure
-        title="提示词与协议声明"
+        title={t("Prompts & protocol declarations")}
         headerActions={(open) =>
           open ? (
             <Button
@@ -506,10 +522,10 @@ export function BotSettingsPanel() {
               variant="ghost"
               onClick={() => {
                 resetBotPrompts();
-                toast.success("已恢复默认提示词与协议");
+                toast.success(t("Default prompts and protocol restored"));
               }}
             >
-              恢复默认
+              {t("Reset to defaults")}
             </Button>
           ) : null
         }
@@ -553,7 +569,7 @@ export function BotSettingsPanel() {
                       variant="outline"
                       onClick={() => copyText(item.value, item.title)}
                     >
-                      复制内容
+                      {t("Copy content")}
                     </Button>
                   </div>
                 </div>
