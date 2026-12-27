@@ -1,9 +1,11 @@
 import type {
   Capabilities,
   ForgeInboxSnapshot,
+  HarnessDescriptor,
   PendingRequest,
   SubagentMeta,
   VcsSnapshot,
+  Workspace as GeneratedWorkspace,
 } from "./generated/contracts";
 export type {
   BlackboardRow,
@@ -53,14 +55,8 @@ export type {
 
 export type ConnectionOptions = { endpoint: string; token: string };
 
-export type Harness = {
-  id: string;
-  displayName: string;
+export type Harness = Omit<HarnessDescriptor, "kind"> & {
   kind: "nativePi" | "acp";
-  command: string;
-  args: string[];
-  installed: boolean;
-  capabilities: Capabilities;
 };
 
 export function isPiHarness(
@@ -74,10 +70,7 @@ export function isPiHarness(
   return harnessOrId === "pi" || harnessOrId === "pi-rust";
 }
 
-export type Workspace = {
-  id: string;
-  cwd: string;
-  title: string;
+export type Workspace = Omit<GeneratedWorkspace, "manual" | "kind"> & {
   manual?: boolean;
   kind?: "regular" | "chat";
 };

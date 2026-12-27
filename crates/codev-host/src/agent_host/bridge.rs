@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 pub fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(|e| e.into_inner())
+    crate::util::lock_or_recover(value)
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Wire {

@@ -10,6 +10,7 @@ use prompt::validate_prompt_payload;
 use super::{
     adapter::{SessionPhase, QUERY_TIMEOUT},
     bridge::{lock, Bridge, Wire},
+    contracts::is_read_only_operation,
     coordinator::{CachedRequest, Host, Runtime},
     driver::{driver_for, driver_for_wire},
     protocol::*,
@@ -913,58 +914,5 @@ impl Host {
         }
         result
     }
-}
-
-fn is_read_only_operation(operation: &str) -> bool {
-    matches!(
-        operation,
-        "client.hello"
-            | "host.snapshot"
-            | "host.resync"
-            | "workspace.list"
-            | "workspace.skills"
-            | "harness.list"
-            | "harness.diagnose"
-            | "harness.runtime.status"
-            | "harness.pi_rust.status"
-            | "harness.docs.read"
-            | "pi.models.read"
-            | "pi.assets.list"
-            | "harness.assets.list"
-            | "harness.providers.list"
-            | "host.project_harnesses.get"
-            | "host.policy.get"
-            | "session.list"
-            | "session.open"
-            | "runtime.subscribe"
-            | "session.history"
-            | "session.models.refresh"
-            | "session.file.read"
-            | "session.image.read"
-            | "host.remote.status"
-            | "host.devices"
-            | "vcs.snapshot"
-            | "vcs.diff"
-            | "vcs.branches"
-            | "vcs.log"
-            | "vcs.commit.detail"
-            | "vcs.commit.diff"
-            | "vcs.stash.list"
-            | "vcs.worktree.list"
-            | "vcs.conflict.versions"
-            | "vcs.doctor.check"
-            | "vcs.turn.diff"
-            | "forge.repos"
-            | "forge.inbox"
-            | "forge.issue.get"
-            | "forge.comments"
-            | "forge.pr.checks"
-            | "forge.pr.files"
-            | "forge.auth.status"
-            | "forge.image"
-            | "bot.snapshot"
-            | "bot.files.ensure"
-            | "cron.snapshot"
-    )
 }
 

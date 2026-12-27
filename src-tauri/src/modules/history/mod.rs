@@ -57,7 +57,7 @@ fn fish_histfile(home: Option<&PathBuf>) -> Option<PathBuf> {
 }
 
 fn ensure<'a>(state: &'a HistoryState) -> std::sync::MutexGuard<'a, Option<Index>> {
-    let mut guard = state.inner.lock().unwrap();
+    let mut guard = codev_host::util::lock_or_recover(&state.inner);
     if guard.is_none() {
         let raw = read_histories();
         *guard = Some(Index {

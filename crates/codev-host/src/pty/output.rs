@@ -1,4 +1,5 @@
 use super::{da_filter::DaFilter, PtyOutputEvent, PtyRingBuffer};
+use crate::util::lock_or_recover;
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -42,12 +43,12 @@ pub(super) fn start(
                 };
                 out.clear();
                 filter.process(&buf[..n], &mut out, |response| {
-                    let _ = writer.lock().unwrap().write_all(response);
+                    let _ = lock_or_recover(&writer).write_all(response);
                 });
                 if out.is_empty() {
                     continue;
                 }
-                let mut p = lock.lock().unwrap();
+                let mut p = lock_or_recover(lock);
                 if p.exit.is_some() {
                     break;
                 }
@@ -58,7 +59,7 @@ pub(super) fn start(
                 p.data.extend_from_slice(&out);
                 cv.notify_all();
             }
-            lock.lock().unwrap().eof = true;
+            lock_or_recover(lock).eof = true;
             cv.notify_all();
         })?;
     let wait_pending = pending.clone();
@@ -67,14 +68,16 @@ pub(super) fn start(
         .spawn(move || {
             let code = wait();
             let (lock, cv) = &*wait_pending;
-            let p = lock.lock().unwrap();
+            let p = lock_or_recover(lock);
             #[cfg(windows)]
             let mut p = cv
                 .wait_timeout_while(p, Duration::from_millis(50), |p| !p.eof)
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .0;
             #[cfg(not(windows))]
-            let mut p = cv.wait_while(p, |p| !p.eof).unwrap();
+            let mut p = cv
+                .wait_while(p, |p| !p.eof)
+                .unwrap_or_else(|e| e.into_inner());
             if !p.eof {
                 log::warn!("PTY read drain timed out");
             }
@@ -87,21 +90,21 @@ pub(super) fn start(
             let (lock, cv) = &*pending;
             loop {
                 let p = cv
-                    .wait_while(lock.lock().unwrap(), |p| {
+                    .wait_while(lock_or_recover(lock), |p| {
                         p.data.is_empty() && p.exit.is_none()
                     })
-                    .unwrap();
+                    .unwrap_or_else(|e| e.into_inner());
                 let mut p = cv
                     .wait_timeout_while(p, Duration::from_millis(4), |p| {
                         !p.eof && p.exit.is_none() && p.data.len() < CHUNK
                     })
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .0;
                 let data = std::mem::take(&mut p.data);
                 let exit = p.exit;
                 drop(p);
                 for chunk in data.chunks(CHUNK) {
-                    let end_seq = ring.lock().unwrap().push(chunk);
+                    let end_seq = lock_or_recover(&ring).push(chunk);
                     let _ = tx.send(PtyOutputEvent::Data {
                         end_seq,
                         bytes: Arc::from(chunk),

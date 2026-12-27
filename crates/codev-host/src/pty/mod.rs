@@ -12,6 +12,7 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
+use crate::util::{lock_or_recover, read_or_recover, write_or_recover};
 use crate::workspace::{to_canon, WorkspaceEnv, WorkspaceRegistry};
 
 /// Bounded per-session history ring buffer (256 KiB).
@@ -167,9 +168,9 @@ impl Drop for HostPtySession {
 
 impl HostPtySession {
     pub fn info(&self) -> PtySessionInfo {
-        let owner = self.active_controller.lock().unwrap();
-        let (cols, rows) = *self.size.lock().unwrap();
-        let total_written_bytes = self.ring.lock().unwrap().end_seq();
+        let owner = lock_or_recover(&self.active_controller);
+        let (cols, rows) = *lock_or_recover(&self.size);
+        let total_written_bytes = lock_or_recover(&self.ring).end_seq();
         let exit_code = *self.exit_code.borrow();
         PtySessionInfo {
             origin: self.origin,
@@ -191,7 +192,7 @@ impl HostPtySession {
     }
 
     pub fn release_control(&self, client: &str) {
-        let mut owner = self.active_controller.lock().unwrap();
+        let mut owner = lock_or_recover(&self.active_controller);
         if owner.as_deref() == Some(client) {
             *owner = None;
             let _ = self.tx.send(PtyOutputEvent::Control);
@@ -199,17 +200,15 @@ impl HostPtySession {
     }
 
     pub fn resize(&self, cols: u16, rows: u16, client: &str, force: bool) -> Result<bool, String> {
-        let mut owner = self.active_controller.lock().unwrap();
+        let mut owner = lock_or_recover(&self.active_controller);
         let changing = owner.as_deref() != Some(client);
         if changing && !force {
             return Ok(false);
         }
-        let mut size = self.size.lock().unwrap();
+        let mut size = lock_or_recover(&self.size);
         let next = (cols.clamp(1, 1000), rows.clamp(1, 500));
         if *size != next {
-            self.master
-                .lock()
-                .unwrap()
+            lock_or_recover(&self.master)
                 .resize(PtySize {
                     cols: next.0,
                     rows: next.1,
@@ -234,7 +233,7 @@ impl HostPtySession {
     ) -> (Vec<u8>, u64, bool, broadcast::Receiver<PtyOutputEvent>) {
         // Subscribe BEFORE snapshotting ring so no bytes are missed between replay and live stream.
         let rx = self.tx.subscribe();
-        let (bytes, end_seq, truncated) = self.ring.lock().unwrap().replay_from(cursor);
+        let (bytes, end_seq, truncated) = lock_or_recover(&self.ring).replay_from(cursor);
         (bytes, end_seq, truncated, rx)
     }
 }
@@ -272,10 +271,7 @@ impl PtyManager {
     }
 
     pub fn list(&self) -> Vec<PtySessionInfo> {
-        let mut items: Vec<PtySessionInfo> = self
-            .sessions
-            .read()
-            .unwrap()
+        let mut items: Vec<PtySessionInfo> = read_or_recover(&self.sessions)
             .values()
             .map(|s| s.info())
             .collect();
@@ -284,11 +280,11 @@ impl PtyManager {
     }
 
     pub fn get(&self, id: u32) -> Option<Arc<HostPtySession>> {
-        self.sessions.read().unwrap().get(&id).cloned()
+        read_or_recover(&self.sessions).get(&id).cloned()
     }
 
     pub fn attach(&self, id: u32) -> Option<RemoteView> {
-        let sessions = self.sessions.read().unwrap();
+        let sessions = read_or_recover(&self.sessions);
         let session = sessions.get(&id)?.clone();
         session.viewers.fetch_add(1, Ordering::AcqRel);
         Some(RemoteView {
@@ -322,7 +318,7 @@ impl PtyManager {
     }
 
     fn remove(&self, id: u32) -> Option<Arc<HostPtySession>> {
-        let session = self.sessions.write().unwrap().remove(&id);
+        let session = write_or_recover(&self.sessions).remove(&id);
         if session.is_some() {
             self.changed.send_replace(());
         }
@@ -353,10 +349,7 @@ impl PtyManager {
     }
 
     fn close_matching(&self, should_close: impl Fn(&HostPtySession) -> bool) -> usize {
-        let drained: Vec<_> = self
-            .sessions
-            .write()
-            .unwrap()
+        let drained: Vec<_> = write_or_recover(&self.sessions)
             .extract_if(|_, s| should_close(s))
             .collect();
         if !drained.is_empty() {
@@ -378,7 +371,7 @@ impl PtyManager {
 
 fn drop_host_session(session: Arc<HostPtySession>) {
     #[cfg(windows)]
-    let _guard = CONPTY_LIFECYCLE_LOCK.lock().unwrap();
+    let _guard = lock_or_recover(&CONPTY_LIFECYCLE_LOCK);
     drop(session);
 }
 

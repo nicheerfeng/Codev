@@ -53,7 +53,7 @@ async fn pty_connection(
     let session = &view.session;
     let client = view.client.as_str();
     let (mut send, mut receive) = socket.split();
-    let mut cursor = cursor.min(session.ring.lock().unwrap().end_seq());
+    let mut cursor = cursor.min(crate::util::lock_or_recover(&session.ring).end_seq());
     let mut acked = cursor;
     let mut exit = session.exit_code.clone();
     let mut tick = tokio::time::interval(Duration::from_secs(15));
@@ -78,7 +78,7 @@ async fn pty_connection(
         cursor = end;
         let finished = *exit.borrow_and_update();
         if let Some(code) = finished {
-            let (tail, end, cut) = session.ring.lock().unwrap().replay_from(cursor);
+            let (tail, end, cut) = crate::util::lock_or_recover(&session.ring).replay_from(cursor);
             if cut {
                 continue;
             }

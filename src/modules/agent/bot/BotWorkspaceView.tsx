@@ -17,6 +17,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
 import { usePointerResize } from "@/shared/ui-primitives";
 import { BotAvatar } from "./BotAvatar";
 import { BotBlackboardPanel } from "./BotBlackboardPanel";
@@ -31,7 +32,7 @@ import {
 } from "./store";
 import "./bot.css";
 
-const SIDEBAR_STORAGE_KEY = "codev.bot.sidebar.v1";
+const SIDEBAR_STORAGE_KEY = STORAGE_KEYS.botSidebar;
 const SIDEBAR_DEFAULT_WIDTH = 196;
 const SIDEBAR_MIN_WIDTH = 140;
 const SIDEBAR_MAX_WIDTH = 300;
@@ -57,26 +58,19 @@ export function resolveSidebarDrag(
 }
 
 function readSidebarLayout(): SidebarLayout {
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    if (!raw) return { collapsed: false, width: SIDEBAR_DEFAULT_WIDTH };
-    const parsed = JSON.parse(raw) as Partial<SidebarLayout>;
-    const width =
-      typeof parsed.width === "number" && Number.isFinite(parsed.width)
-        ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(parsed.width)))
-        : SIDEBAR_DEFAULT_WIDTH;
-    return { collapsed: Boolean(parsed.collapsed), width };
-  } catch {
+  const parsed = readJson<Partial<SidebarLayout> | null>(SIDEBAR_STORAGE_KEY, null);
+  if (!parsed || typeof parsed !== "object") {
     return { collapsed: false, width: SIDEBAR_DEFAULT_WIDTH };
   }
+  const width =
+    typeof parsed.width === "number" && Number.isFinite(parsed.width)
+      ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(parsed.width)))
+      : SIDEBAR_DEFAULT_WIDTH;
+  return { collapsed: Boolean(parsed.collapsed), width };
 }
 
 function writeSidebarLayout(next: SidebarLayout) {
-  try {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* ignore */
-  }
+  writeJson(SIDEBAR_STORAGE_KEY, next);
 }
 
 interface BotWorkspaceViewProps {

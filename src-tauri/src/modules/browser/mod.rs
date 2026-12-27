@@ -54,7 +54,7 @@ pub fn browser_control(webview: tauri::Webview, state: State<'_, AgentHostState>
 pub fn browser_tab_ready(webview: tauri::Webview, state: State<'_, BrowserWindows>, request: String, tab_id: i64) -> Result<(), String> {
     trusted(&webview)?;
     #[cfg(windows)]
-    if let Some(tx) = state.requests.lock().unwrap().remove(&request) {
+    if let Some(tx) = codev_host::util::lock_or_recover(&state.requests).remove(&request) {
         let _ = tx.send(tab_id);
     }
     #[cfg(not(windows))]
@@ -142,7 +142,7 @@ impl DesktopBrowser for Browser {
             let event = BrowserOpen { request: request.clone(), url: url.clone(), tab_id, close };
             let state = app.state::<BrowserWindows>();
             let (tx, rx) = oneshot::channel();
-            state.requests.lock().unwrap().insert(request.clone(), tx);
+            codev_host::util::lock_or_recover(&state.requests).insert(request.clone(), tx);
             let result = async {
                 app.emit_to("main", "codev:browser-open", event).map_err(|e| e.to_string())?;
                 let id = tokio::time::timeout(Duration::from_secs(6), rx).await
@@ -176,7 +176,7 @@ impl DesktopBrowser for Browser {
                 }
                 Err("网页未就绪，请检查网络并保持网页可见".into())
             }.await;
-            state.requests.lock().unwrap().remove(&request);
+            codev_host::util::lock_or_recover(&state.requests).remove(&request);
             result
         })
     }

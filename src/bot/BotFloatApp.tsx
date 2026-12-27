@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { STORAGE_KEYS } from "@/lib/clientStorage";
+import { readNullableString, STORAGE_KEYS } from "@/lib/clientStorage";
 import {
   BOT_UI_STORAGE_KEY,
   effectiveEntrySize,
@@ -36,20 +36,23 @@ import { FloatOrb } from "./FloatOrb";
 
 const THEME_STORAGE_KEY = STORAGE_KEYS.themeFastMode;
 
+function warnFloatIpc(action: string) {
+  return (err: unknown) => {
+    console.warn(`[bot-float] ${action} failed:`, err);
+  };
+}
+
 function syncThemeClass() {
-  try {
-    const t = window.localStorage.getItem(THEME_STORAGE_KEY);
-    const resolved =
-      t === "light" || t === "dark"
-        ? t
-        : window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light";
-    document.documentElement.classList.toggle("dark", resolved === "dark");
-    document.documentElement.classList.toggle("light", resolved === "light");
-  } catch {
-    /* ignore */
-  }
+  const t = readNullableString(THEME_STORAGE_KEY);
+  const resolved =
+    t === "light" || t === "dark"
+      ? t
+      : typeof window !== "undefined" &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+  document.documentElement.classList.toggle("dark", resolved === "dark");
+  document.documentElement.classList.toggle("light", resolved === "light");
 }
 
 const LazyWorkspaceShell = lazy(() => import("./BotFloatWorkspaceShell"));
@@ -142,7 +145,7 @@ export function BotFloatApp() {
     }
     toastActiveRef.current = false;
     if (isTauri()) {
-      void hideBotOverlay().catch(() => {});
+      void hideBotOverlay().catch(warnFloatIpc("hideBotOverlay"));
     }
   }, []);
 
@@ -154,7 +157,7 @@ export function BotFloatApp() {
           hoverTimerRef.current = null;
         }
         if (!toastActiveRef.current && isTauri()) {
-          void hideBotOverlay().catch(() => {});
+          void hideBotOverlay().catch(warnFloatIpc("hideBotOverlay"));
         }
         return;
       }
@@ -174,7 +177,7 @@ export function BotFloatApp() {
           text: "双击打开 · 按住拖动 · 右键菜单",
           mood: status.mood,
           statusText,
-        }).catch(() => {});
+        }).catch(warnFloatIpc("showBotOverlay(hover)"));
       }, HOVER_TOOLTIP_DELAY_MS);
     },
     [expanded, badgeCount, chiefName, status.mood],
@@ -200,7 +203,7 @@ export function BotFloatApp() {
         title: status.previewTitle?.trim() || chiefName,
         text: ptext,
         mood: status.mood,
-      }).catch(() => {});
+      }).catch(warnFloatIpc("showBotOverlay(toast)"));
     }
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
@@ -209,7 +212,7 @@ export function BotFloatApp() {
       toastTimerRef.current = null;
       toastActiveRef.current = false;
       if (isTauri()) {
-        void hideBotOverlay().catch(() => {});
+        void hideBotOverlay().catch(warnFloatIpc("hideBotOverlay(toast-timeout)"));
       }
     }, 6000);
   }, [
@@ -271,7 +274,7 @@ export function BotFloatApp() {
       .then((list) => {
         if (alive) setPacks(list);
       })
-      .catch(() => {});
+      .catch(warnFloatIpc("botAppearancesList"));
     return () => {
       alive = false;
     };
@@ -284,7 +287,7 @@ export function BotFloatApp() {
       .then((initial) => {
         if (alive && initial) setStatus(initial);
       })
-      .catch(() => {});
+      .catch(warnFloatIpc("getBotOrbStatus"));
     const unlisten = listenTauriEvent<BotOrbStatusPayload>(TAURI_EVENTS.botOrbStatus, (event) => {
       if (event.payload) setStatus(event.payload);
     });
@@ -309,12 +312,12 @@ export function BotFloatApp() {
 
   useEffect(() => {
     if (!isTauri() || expanded) return;
-    void setBotFloatOrbSize(entrySize).catch(() => {});
+    void setBotFloatOrbSize(entrySize).catch(warnFloatIpc("setBotFloatOrbSize"));
   }, [entrySize, expanded]);
 
   useEffect(() => {
     if (!ui.orbVisible && isTauri()) {
-      void closeBotFloatWindow().catch(() => {});
+      void closeBotFloatWindow().catch(warnFloatIpc("closeBotFloatWindow"));
     }
   }, [ui.orbVisible]);
 
@@ -340,7 +343,7 @@ export function BotFloatApp() {
     (next: boolean) => {
       updateUi({ alwaysOnTop: next });
       if (isTauri()) {
-        void setBotFloatAlwaysOnTop(next).catch(() => {});
+        void setBotFloatAlwaysOnTop(next).catch(warnFloatIpc("setBotFloatAlwaysOnTop"));
       }
     },
     [updateUi],

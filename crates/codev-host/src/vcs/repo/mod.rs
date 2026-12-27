@@ -646,7 +646,7 @@ fn slugify_branch_segment(raw: &str) -> String {
 
 impl VcsService {
     fn write_slot(&self, common_git_dir: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut slots = self.write_slots.lock().unwrap();
+        let mut slots = crate::util::lock_or_recover(&self.write_slots);
         slots
             .entry(common_git_dir.to_string())
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
@@ -654,14 +654,15 @@ impl VcsService {
     }
 
     pub fn cached_snapshots(&self) -> Vec<VcsSnapshot> {
-        self.snapshots.lock().unwrap().values().cloned().collect()
+        crate::util::lock_or_recover(&self.snapshots)
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub fn cached_snapshot_for(&self, root: &str) -> Option<VcsSnapshot> {
         let ctx = resolve_repo_context(Path::new(root)).ok().flatten()?;
-        self.snapshots
-            .lock()
-            .unwrap()
+        crate::util::lock_or_recover(&self.snapshots)
             .get(&path_key(Path::new(&ctx.worktree_root)))
             .cloned()
     }
@@ -672,10 +673,7 @@ impl VcsService {
         common_git_dir: &str,
     ) -> (Vec<VcsRemoteInfo>, bool) {
         let now = std::time::Instant::now();
-        if let Some(cached) = self
-            .repo_meta_cache
-            .lock()
-            .unwrap()
+        if let Some(cached) = crate::util::lock_or_recover(&self.repo_meta_cache)
             .get(common_git_dir)
             .filter(|entry| entry.expires_at > now)
             .cloned()
@@ -685,7 +683,7 @@ impl VcsService {
         let remotes = parse_remotes(repo);
         let author_configured = read_git_config(Some(repo), "user.name").is_some()
             && read_git_config(Some(repo), "user.email").is_some();
-        self.repo_meta_cache.lock().unwrap().insert(
+        crate::util::lock_or_recover(&self.repo_meta_cache).insert(
             common_git_dir.to_string(),
             CachedRepoMeta {
                 remotes: remotes.clone(),
@@ -699,14 +697,11 @@ impl VcsService {
     pub fn invalidate_repo_meta(&self, root: Option<&str>) {
         if let Some(r) = root {
             if let Ok(Some(ctx)) = resolve_repo_context(Path::new(r)) {
-                self.repo_meta_cache
-                    .lock()
-                    .unwrap()
-                    .remove(&ctx.common_git_dir);
+                crate::util::lock_or_recover(&self.repo_meta_cache).remove(&ctx.common_git_dir);
                 return;
             }
         }
-        self.repo_meta_cache.lock().unwrap().clear();
+        crate::util::lock_or_recover(&self.repo_meta_cache).clear();
     }
 
     pub fn snapshot(&self, root: &str) -> Result<Option<VcsSnapshot>, String> {
@@ -754,9 +749,7 @@ impl VcsService {
             author_configured,
             truncated: parsed.truncated,
         };
-        self.snapshots
-            .lock()
-            .unwrap()
+        crate::util::lock_or_recover(&self.snapshots)
             .insert(path_key(Path::new(&snapshot.worktree_root)), snapshot.clone());
         Ok(Some(snapshot))
     }

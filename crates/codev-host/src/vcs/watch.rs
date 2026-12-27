@@ -82,7 +82,7 @@ impl VcsWatcher {
     where
         F: Fn(String) + Send + 'static,
     {
-        let mut guard = self.tx.lock().unwrap();
+        let mut guard = crate::util::lock_or_recover(&self.tx);
         if guard.is_some() {
             return;
         }
@@ -210,13 +210,13 @@ impl VcsWatcher {
     }
 
     pub fn sync_roots(&self, cwds: Vec<String>) {
-        if let Some(ref tx) = *self.tx.lock().unwrap() {
+        if let Some(ref tx) = *crate::util::lock_or_recover(&self.tx) {
             let _ = tx.send(WatchMsg::SyncRoots(cwds));
         }
     }
 
     pub fn shutdown(&self) {
-        if let Some(ref tx) = *self.tx.lock().unwrap() {
+        if let Some(ref tx) = *crate::util::lock_or_recover(&self.tx) {
             let _ = tx.send(WatchMsg::Shutdown);
         }
     }

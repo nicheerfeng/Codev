@@ -8,7 +8,7 @@ impl HostPtySession {
     pub fn has_foreground_job(&self) -> bool {
         #[cfg(unix)]
         {
-            let leader = self.master.lock().unwrap().process_group_leader();
+            let leader = crate::util::lock_or_recover(&self.master).process_group_leader();
             self.shell_pid != 0
                 && matches!(leader, Some(pid) if pid > 0 && pid as u32 != self.shell_pid)
         }

@@ -125,17 +125,17 @@ fn probe_git_binary() -> String {
 }
 
 pub fn git_binary() -> String {
-    if let Some(cached) = CACHED_GIT_BIN.lock().unwrap().as_ref() {
+    if let Some(cached) = crate::util::lock_or_recover(&CACHED_GIT_BIN).as_ref() {
         return cached.clone();
     }
     let resolved = probe_git_binary();
-    *CACHED_GIT_BIN.lock().unwrap() = Some(resolved.clone());
+    *crate::util::lock_or_recover(&CACHED_GIT_BIN) = Some(resolved.clone());
     resolved
 }
 
 pub fn refresh_git_binary() -> String {
     let resolved = probe_git_binary();
-    *CACHED_GIT_BIN.lock().unwrap() = Some(resolved.clone());
+    *crate::util::lock_or_recover(&CACHED_GIT_BIN) = Some(resolved.clone());
     resolved
 }
 

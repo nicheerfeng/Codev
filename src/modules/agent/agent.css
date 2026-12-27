@@ -252,11 +252,11 @@
   display:flex;
   align-items:center;
   gap:4px;
-  min-height:30px;
-  padding:4px 7px;
+  min-height:28px;
+  padding:3px 6px;
   color:var(--muted-foreground);
   font-size:11px;
-  border-radius:5px
+  border-radius:6px
 }
 
 .agent-project-heading.is-selected {
@@ -302,8 +302,8 @@
 .agent-session-row {
   display:flex;
   align-items:center;
-  min-height:30px;
-  border-radius:5px;
+  min-height:26px;
+  border-radius:6px;
   position:relative;
   margin-left:3px
 }
@@ -2758,12 +2758,20 @@
 
 .agent-project-group {
   position:relative;
-  margin:0 2px 10px
+  margin:0 4px
+}
+
+.agent-project-group+.agent-project-group,.agent-project-group[data-agent-chat-section] {
+  margin-top:10px;
+  padding-top:10px;
+  border-top:1px solid color-mix(in srgb,var(--border) 65%,transparent)
 }
 
 .agent-sidebar-root {
-  padding:3px 6px;
-  gap:2px
+  min-height:26px;
+  padding:2px 6px;
+  gap:2px;
+  margin-bottom:2px
 }
 
 .agent-sidebar-root.is-drop-target {
@@ -2791,10 +2799,10 @@
 
 .agent-chat-heading {
   position:relative;
-  min-height:32px;
+  min-height:28px;
   gap:4px;
-  padding:4px 6px;
-  border-radius:7px;
+  padding:3px 6px;
+  border-radius:6px;
   transition:background-color .12s ease
 }
 
@@ -2829,15 +2837,23 @@
 
 .agent-project {
   position:relative;
-  margin:2px 4px
+  margin:2px 2px 4px
+}
+
+.agent-project:has(.agent-session-row) {
+  margin-bottom:8px
+}
+
+.agent-project:last-child {
+  margin-bottom:0
 }
 
 .agent-project-heading {
   position:relative;
-  min-height:32px;
+  min-height:28px;
   gap:4px;
-  padding:4px 5px;
-  border-radius:7px
+  padding:3px 5px;
+  border-radius:6px
 }
 
 .agent-project-heading>button:nth-child(2) {
@@ -2848,16 +2864,17 @@
 }
 
 .agent-session-row {
-  margin-left:15px;
-  border-left:1px solid color-mix(in srgb,var(--border) 50%,transparent);
+  min-height:26px;
+  margin:1px 0 0 14px;
   border-radius:6px
 }
 
 .agent-session-select {
-  min-height:34px;
-  gap:8px;
-  padding:7px 8px;
+  min-height:26px;
+  gap:7px;
+  padding:3px 7px;
   font-size:12px;
+  line-height:1.35;
   touch-action:none
 }
 

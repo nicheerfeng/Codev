@@ -1,4 +1,4 @@
-import { STORAGE_KEYS } from "@/lib/clientStorage";
+import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
 import {
   DEFAULT_APPEARANCE_ID,
   DEFAULT_SPRITE_PALETTE,
@@ -94,45 +94,31 @@ export function migratePersistedBotUi(
 export function readBotOrbUiConfig(
   fallback: BotOrbUiConfig = DEFAULT_BOT_ORB_UI_CONFIG,
 ): BotOrbUiConfig {
-  try {
-    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
-      return fallback;
-    }
-    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as {
-      ui?: Partial<BotOrbUiConfig>;
-      uiSchemaVersion?: number;
-    };
-    const { ui, migrated } = migratePersistedBotUi(parsed, fallback);
-    if (migrated) {
-      window.localStorage.setItem(
-        BOT_UI_STORAGE_KEY,
-        JSON.stringify({ ...parsed, uiSchemaVersion: BOT_UI_SCHEMA_VERSION, ui }),
-      );
-    }
-    return ui;
-  } catch {
-    return fallback;
+  const parsed = readJson<{
+    ui?: Partial<BotOrbUiConfig>;
+    uiSchemaVersion?: number;
+  } | null>(BOT_UI_STORAGE_KEY, null);
+  if (!parsed || typeof parsed !== "object") return fallback;
+  const { ui, migrated } = migratePersistedBotUi(parsed, fallback);
+  if (migrated) {
+    writeJson(BOT_UI_STORAGE_KEY, {
+      ...parsed,
+      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
+      ui,
+    });
   }
+  return ui;
 }
 
 export function writeBotOrbUiPatch(patch: Partial<BotOrbUiConfig>): void {
-  try {
-    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
-      return;
-    }
-    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
-    const parsed = raw
-      ? (JSON.parse(raw) as { ui?: Record<string, unknown>; uiSchemaVersion?: number })
-      : {};
-    const next = {
-      ...parsed,
-      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
-      ui: { ...(parsed.ui ?? {}), ...patch },
-    };
-    window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* ignore quota / restricted storage errors */
-  }
+  const parsed = readJson<{
+    ui?: Record<string, unknown>;
+    uiSchemaVersion?: number;
+  }>(BOT_UI_STORAGE_KEY, {});
+  const next = {
+    ...parsed,
+    uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
+    ui: { ...(parsed.ui ?? {}), ...patch },
+  };
+  writeJson(BOT_UI_STORAGE_KEY, next);
 }

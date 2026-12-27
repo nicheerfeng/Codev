@@ -20,6 +20,7 @@ type State = Preferences & {
 };
 
 let initPromise: Promise<void> | null = null;
+let unlistenPrefsChange: (() => void) | null = null;
 
 function mirrorBgFastPath(
   kind: Preferences["backgroundKind"],
@@ -53,7 +54,7 @@ export const usePreferencesStore = create<State>((set) => ({
         setI18nLocale(prefs.locale);
         set({ ...prefs, hydrated: true });
         mirrorBgFastPath(prefs.backgroundKind, prefs.backgroundImageId);
-        void onPreferencesChange((key, value) => {
+        const unlisten = await onPreferencesChange((key, value) => {
           if (key === "locale" && (value === "zh" || value === "en")) {
             setI18nLocale(value);
           }
@@ -63,6 +64,8 @@ export const usePreferencesStore = create<State>((set) => ({
             mirrorBgFastPath(s.backgroundKind, s.backgroundImageId);
           }
         });
+        unlistenPrefsChange?.();
+        unlistenPrefsChange = unlisten;
       } catch (e) {
         initPromise = null;
         throw e;
@@ -71,3 +74,25 @@ export const usePreferencesStore = create<State>((set) => ({
     return initPromise;
   },
 }));
+
+// If Vite HMR recreates this module (e.g. after editing clientStorage.ts) while
+// the app is already mounted, `useSpacesBoot` won't re-run its one-shot init.
+// Clean up the previous listener and immediately re-hydrate from Tauri store.
+if (import.meta.hot) {
+  import.meta.hot.dispose((data) => {
+    data.wasInitialized = Boolean(initPromise);
+    unlistenPrefsChange?.();
+    unlistenPrefsChange = null;
+  });
+  if (
+    typeof document !== "undefined" &&
+    (import.meta.hot.data?.wasInitialized ||
+      (document.getElementById("root")?.childElementCount ?? 0) > 0 ||
+      (document.getElementById("settings-root")?.childElementCount ?? 0) > 0)
+  ) {
+    void usePreferencesStore
+      .getState()
+      .init()
+      .catch(() => {});
+  }
+}

@@ -160,8 +160,8 @@ impl VcsService {
     }
 
     pub fn begin_turn_baseline(&self, session_id: &str, turn_id: &str, cwd: &str) -> bool {
-        self.suppressed_turns.lock().unwrap().remove(session_id);
-        self.turn_baselines.lock().unwrap().remove(session_id);
+        crate::util::lock_or_recover(&self.suppressed_turns).remove(session_id);
+        crate::util::lock_or_recover(&self.turn_baselines).remove(session_id);
         let Some(snap) = self.cached_snapshot_for(cwd) else {
             return false;
         };
@@ -170,9 +170,7 @@ impl VcsService {
     }
 
     pub fn suppress_turn_baseline(&self, session_id: &str, turn_id: &str) {
-        self.suppressed_turns
-            .lock()
-            .unwrap()
+        crate::util::lock_or_recover(&self.suppressed_turns)
             .insert(session_id.to_string(), turn_id.to_string());
     }
 
@@ -182,10 +180,7 @@ impl VcsService {
         turn_id: &str,
         snap: VcsSnapshot,
     ) {
-        if self
-            .suppressed_turns
-            .lock()
-            .unwrap()
+        if crate::util::lock_or_recover(&self.suppressed_turns)
             .get(session_id)
             .is_some_and(|suppressed| suppressed == turn_id)
         {
@@ -197,7 +192,7 @@ impl VcsService {
             .map(|e| (e.path, format!("{}{}", e.index_status, e.worktree_status)))
             .collect::<HashMap<_, _>>();
         let dirty_before = dirty_paths.len();
-        self.turn_baselines.lock().unwrap().insert(
+        crate::util::lock_or_recover(&self.turn_baselines).insert(
             session_id.to_string(),
             TurnBaselineRecord {
                 turn_id: turn_id.to_string(),
@@ -210,7 +205,7 @@ impl VcsService {
     }
 
     pub fn capture_turn_baseline(&self, session_id: &str, turn_id: &str, cwd: &str) {
-        self.suppressed_turns.lock().unwrap().remove(session_id);
+        crate::util::lock_or_recover(&self.suppressed_turns).remove(session_id);
         let Ok(Some(snap)) = self.snapshot(cwd) else {
             return;
         };
@@ -227,15 +222,10 @@ impl VcsService {
         session_id: &str,
         cwd: &str,
     ) -> Option<(VcsTurnDiffSummary, VcsSnapshot)> {
-        let baseline = self
-            .turn_baselines
-            .lock()
-            .unwrap()
+        let baseline = crate::util::lock_or_recover(&self.turn_baselines)
             .get(session_id)?
             .clone();
-        self.suppressed_turns
-            .lock()
-            .unwrap()
+        crate::util::lock_or_recover(&self.suppressed_turns)
             .insert(session_id.to_string(), baseline.turn_id.clone());
         let snap = self.snapshot(cwd).ok().flatten()?;
         if snap.worktree_root != baseline.worktree_root {

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { STORAGE_KEYS } from "@/lib/clientStorage";
+import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
 import {
   BOT_UI_SCHEMA_VERSION,
   migratePersistedBotUi,
@@ -77,14 +77,6 @@ export const BOT_UI_STORAGE_KEY = STORAGE_KEYS.botUi;
 export const BOT_QUEUE_STORAGE_KEY = STORAGE_KEYS.botQueue;
 export const BOT_FANOUT_STORAGE_KEY = STORAGE_KEYS.botFanouts;
 
-function canUseLocalStorage(): boolean {
-  try {
-    return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
-  } catch {
-    return false;
-  }
-}
-
 interface PersistedUi {
   uiSchemaVersion?: number;
   ui: BotUiConfig;
@@ -110,88 +102,65 @@ function readUiState(): PersistedUi {
     activeBotId: CHIEF_BOT_ID,
     activeTab: "chat",
   };
-  if (!canUseLocalStorage()) return fallback;
-  try {
-    const raw = window.localStorage.getItem(BOT_UI_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PersistedUi>;
-    const fp = parsed.floatPos;
-    const { ui, migrated } = migratePersistedBotUi(parsed, fallback.ui);
-    const result: PersistedUi = {
-      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
-      ui,
-      floatPos:
-        fp &&
-        typeof fp.x === "number" &&
-        Number.isFinite(fp.x) &&
-        typeof fp.y === "number" &&
-        Number.isFinite(fp.y)
-          ? { x: Math.round(fp.x), y: Math.round(fp.y) }
-          : null,
-      activeBotId:
-        typeof parsed.activeBotId === "string" || parsed.activeBotId === null
-          ? parsed.activeBotId
-          : CHIEF_BOT_ID,
-      activeTab:
-        parsed.activeTab === "chat" ||
-        parsed.activeTab === "inbox" ||
-        parsed.activeTab === "board"
-          ? parsed.activeTab
-          : "chat",
-    };
-    if (migrated) {
-      window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(result));
-    }
-    return result;
-  } catch {
-    return fallback;
+  const parsed = readJson<Partial<PersistedUi> | null>(BOT_UI_STORAGE_KEY, null);
+  if (!parsed || typeof parsed !== "object") return fallback;
+  const fp = parsed.floatPos;
+  const { ui, migrated } = migratePersistedBotUi(parsed, fallback.ui);
+  const result: PersistedUi = {
+    uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
+    ui,
+    floatPos:
+      fp &&
+      typeof fp.x === "number" &&
+      Number.isFinite(fp.x) &&
+      typeof fp.y === "number" &&
+      Number.isFinite(fp.y)
+        ? { x: Math.round(fp.x), y: Math.round(fp.y) }
+        : null,
+    activeBotId:
+      typeof parsed.activeBotId === "string" || parsed.activeBotId === null
+        ? parsed.activeBotId
+        : CHIEF_BOT_ID,
+    activeTab:
+      parsed.activeTab === "chat" ||
+      parsed.activeTab === "inbox" ||
+      parsed.activeTab === "board"
+        ? parsed.activeTab
+        : "chat",
+  };
+  if (migrated) {
+    writeJson(BOT_UI_STORAGE_KEY, result);
   }
+  return result;
 }
 
 function writeUiState(state: BotStoreState) {
-  if (!canUseLocalStorage()) return;
-  try {
-    const payload: PersistedUi = {
-      uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
-      ui: {
-        orbVisible: state.botConfig.orbVisible,
-        alwaysOnTop: state.botConfig.alwaysOnTop,
-        appearanceId: state.botConfig.appearanceId,
-        spritePalette: state.botConfig.spritePalette,
-        orbSize: state.botConfig.orbSize,
-        petSize: state.botConfig.petSize,
-        idleOpacity: state.botConfig.idleOpacity,
-        includeCodexPets: state.botConfig.includeCodexPets,
-      },
-      floatPos: state.floatPos,
-      activeBotId: state.activeBotId,
-      activeTab: state.activeTab,
-    };
-    window.localStorage.setItem(BOT_UI_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    /* ignore quota */
-  }
+  const payload: PersistedUi = {
+    uiSchemaVersion: BOT_UI_SCHEMA_VERSION,
+    ui: {
+      orbVisible: state.botConfig.orbVisible,
+      alwaysOnTop: state.botConfig.alwaysOnTop,
+      appearanceId: state.botConfig.appearanceId,
+      spritePalette: state.botConfig.spritePalette,
+      orbSize: state.botConfig.orbSize,
+      petSize: state.botConfig.petSize,
+      idleOpacity: state.botConfig.idleOpacity,
+      includeCodexPets: state.botConfig.includeCodexPets,
+    },
+    floatPos: state.floatPos,
+    activeBotId: state.activeBotId,
+    activeTab: state.activeTab,
+  };
+  writeJson(BOT_UI_STORAGE_KEY, payload);
 }
 
 function readPendingQueue(): PendingBotAction[] {
-  if (!canUseLocalStorage()) return [];
-  try {
-    const raw = window.localStorage.getItem(BOT_QUEUE_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  const parsed = readJson<unknown>(BOT_QUEUE_STORAGE_KEY, []);
+  return Array.isArray(parsed) ? (parsed as PendingBotAction[]) : [];
 }
 
 function writePendingQueue(queue: PendingBotAction[]) {
-  if (!canUseLocalStorage()) return;
-  try {
-    window.localStorage.setItem(BOT_QUEUE_STORAGE_KEY, JSON.stringify(queue));
-  } catch {
-    /* ignore */
-  }
+  writeJson(BOT_QUEUE_STORAGE_KEY, queue);
 }
 
 function mapFanOutRuns(raw: unknown): BotFanOutRun[] {

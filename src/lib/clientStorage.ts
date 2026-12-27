@@ -35,6 +35,7 @@ export const STORAGE_KEYS = {
   botUi: "codev.bot.ui.v1",
   botQueue: "codev.bot.pending.v1",
   botFanouts: "codev.bot.fanouts.v1",
+  botSidebar: "codev.bot.sidebar.v1",
 } as const;
 
 export function readString(key: string, fallback = ""): string {

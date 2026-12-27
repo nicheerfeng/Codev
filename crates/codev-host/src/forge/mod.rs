@@ -3,6 +3,7 @@ pub mod types;
 
 use super::vcs::VcsSnapshot;
 use crate::agent_host::protocol::now;
+use crate::util::lock_or_recover;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -36,38 +37,38 @@ impl ForgeService {
         read_ids: Vec<String>,
         image_repo: Option<String>,
     ) {
-        *self.pat_token.lock().unwrap() = pat.filter(|s| !s.trim().is_empty());
-        *self.image_repo.lock().unwrap() = image_repo
+        *lock_or_recover(&self.pat_token) = pat.filter(|s| !s.trim().is_empty());
+        *lock_or_recover(&self.image_repo) = image_repo
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        *self.auth_cache.lock().unwrap() = None;
-        *self.local_read_ids.lock().unwrap() = read_ids;
+        *lock_or_recover(&self.auth_cache) = None;
+        *lock_or_recover(&self.local_read_ids) = read_ids;
     }
 
     pub fn set_pat(&self, token: Option<String>) {
-        *self.pat_token.lock().unwrap() = token
+        *lock_or_recover(&self.pat_token) = token
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        *self.auth_cache.lock().unwrap() = None;
+        *lock_or_recover(&self.auth_cache) = None;
     }
 
     pub fn set_image_repo(&self, repo: Option<String>) {
-        *self.image_repo.lock().unwrap() = repo
+        *lock_or_recover(&self.image_repo) = repo
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        *self.auth_cache.lock().unwrap() = None;
+        *lock_or_recover(&self.auth_cache) = None;
     }
 
     pub fn get_image_repo(&self) -> Option<String> {
-        self.image_repo.lock().unwrap().clone()
+        lock_or_recover(&self.image_repo).clone()
     }
 
     pub fn cached_image(&self, url: &str) -> Option<String> {
-        self.image_cache.lock().unwrap().get(url).cloned()
+        lock_or_recover(&self.image_cache).get(url).cloned()
     }
 
     pub fn cache_image(&self, url: &str, data_url: String) {
-        let mut cache = self.image_cache.lock().unwrap();
+        let mut cache = lock_or_recover(&self.image_cache);
         if cache.len() >= MAX_CACHED_IMAGES && !cache.contains_key(url) {
             cache.clear();
         }
@@ -75,7 +76,7 @@ impl ForgeService {
     }
 
     pub fn mark_local_read(&self, id: &str) -> Vec<String> {
-        let mut ids = self.local_read_ids.lock().unwrap();
+        let mut ids = lock_or_recover(&self.local_read_ids);
         if !ids.iter().any(|x| x == id) {
             ids.push(id.to_string());
             if ids.len() > 200 {
@@ -83,7 +84,7 @@ impl ForgeService {
                 ids.drain(0..drain);
             }
         }
-        for inbox in self.cached.lock().unwrap().values_mut() {
+        for inbox in lock_or_recover(&self.cached).values_mut() {
             for n in &mut inbox.notifications {
                 if n.id == id {
                     n.unread = false;
@@ -95,14 +96,14 @@ impl ForgeService {
     }
 
     pub fn resolve_token(&self) -> (ForgeAuthStatus, Option<String>) {
-        let saved_pat = self.pat_token.lock().unwrap().clone();
-        let saved_image_repo = self.image_repo.lock().unwrap().clone();
+        let saved_pat = lock_or_recover(&self.pat_token).clone();
+        let saved_image_repo = lock_or_recover(&self.image_repo).clone();
         let pat_key = format!(
             "{}::{}",
             saved_pat.clone().unwrap_or_default(),
             saved_image_repo.clone().unwrap_or_default()
         );
-        if let Some(cached) = self.auth_cache.lock().unwrap().as_ref() {
+        if let Some(cached) = lock_or_recover(&self.auth_cache).as_ref() {
             if cached.pat_key == pat_key && cached.resolved_at.elapsed() < AUTH_CACHE_TTL {
                 return (cached.auth.clone(), cached.token.clone());
             }
@@ -149,7 +150,7 @@ impl ForgeService {
             )
         };
 
-        *self.auth_cache.lock().unwrap() = Some(CachedAuth {
+        *lock_or_recover(&self.auth_cache) = Some(CachedAuth {
             resolved_at: Instant::now(),
             pat_key,
             auth: auth.clone(),
@@ -159,7 +160,7 @@ impl ForgeService {
     }
 
     pub fn update_cached_issue(&self, repo_full_name: &str, issue: &ForgeIssue) {
-        let mut cached = self.cached.lock().unwrap();
+        let mut cached = lock_or_recover(&self.cached);
         for snap in cached.values_mut() {
             let same_repo = snap
                 .repo
@@ -199,11 +200,11 @@ impl ForgeService {
         state_filter: &str,
     ) -> Option<ForgeInboxSnapshot> {
         let key = Self::cache_key(repo_full_name, state_filter);
-        self.cached.lock().unwrap().get(&key).cloned()
+        lock_or_recover(&self.cached).get(&key).cloned()
     }
 
     pub fn all_cached(&self) -> Vec<ForgeInboxSnapshot> {
-        self.cached.lock().unwrap().values().cloned().collect()
+        lock_or_recover(&self.cached).values().cloned().collect()
     }
 
     pub fn sync_repo(&self, repo: Option<ForgeRepoRef>, state_filter: &str) -> ForgeInboxSnapshot {
@@ -222,7 +223,7 @@ impl ForgeService {
         };
 
         let tok_ref = token.as_deref();
-        let read_ids = self.local_read_ids.lock().unwrap().clone();
+        let read_ids = lock_or_recover(&self.local_read_ids).clone();
         let mut error_notes: Vec<String> = Vec::new();
         let viewer_login = auth.login.as_deref();
 
@@ -288,7 +289,7 @@ impl ForgeService {
             last_synced_at: now(),
             error: (!error_notes.is_empty()).then(|| error_notes.join("；")),
         };
-        self.cached.lock().unwrap().insert(
+        lock_or_recover(&self.cached).insert(
             Self::cache_key(&repo_ref.full_name, state_filter),
             snap.clone(),
         );

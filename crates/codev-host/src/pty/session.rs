@@ -38,7 +38,7 @@ impl PtyManager {
         let owner_client_id = (origin == PtyOrigin::Desktop).then(|| DESKTOP.to_owned());
         let shell_program = cmd.get_argv()[0].to_string_lossy().into_owned();
         #[cfg(windows)]
-        let _conpty_guard = CONPTY_LIFECYCLE_LOCK.lock().unwrap();
+        let _conpty_guard = lock_or_recover(&CONPTY_LIFECYCLE_LOCK);
 
         let pty_system = native_pty_system();
         let pair = pty_system
@@ -99,7 +99,7 @@ impl PtyManager {
 
         #[cfg(windows)]
         drop(_conpty_guard);
-        self.sessions.write().unwrap().insert(id, session.clone());
+        write_or_recover(&self.sessions).insert(id, session.clone());
         let manager = Arc::downgrade(self);
         let tx = session.tx.clone();
         let ring = session.ring.clone();

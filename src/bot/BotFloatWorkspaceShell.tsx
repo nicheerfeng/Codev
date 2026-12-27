@@ -23,6 +23,12 @@ export interface BotFloatWorkspaceShellProps {
   onCollapse: () => void;
 }
 
+function warnShellIpc(action: string) {
+  return (err: unknown) => {
+    console.warn(`[bot-float-shell] ${action} failed:`, err);
+  };
+}
+
 export default function BotFloatWorkspaceShell({
   alwaysOnTop,
   onToggleAlwaysOnTop,
@@ -31,7 +37,7 @@ export default function BotFloatWorkspaceShell({
   useEffect(() => {
     const unsub = subscribeBotStorageSync();
     if (isTauri()) {
-      void useAgentStore.getState().initDesktop().catch(() => {});
+      void useAgentStore.getState().initDesktop().catch(warnShellIpc("initDesktop"));
     }
     return () => {
       unsub();
@@ -53,13 +59,13 @@ export default function BotFloatWorkspaceShell({
             onToggleAlwaysOnTop={onToggleAlwaysOnTop}
             onClose={onCollapse}
             onOpenSettings={() => {
-              if (isTauri()) void openBotSettingsInMain().catch(() => {});
+              if (isTauri()) void openBotSettingsInMain().catch(warnShellIpc("openBotSettingsInMain"));
             }}
             onOpenFile={(path) => {
-              if (isTauri()) void openFileInMainFromBot(path).catch(() => {});
+              if (isTauri()) void openFileInMainFromBot(path).catch(warnShellIpc("openFileInMainFromBot"));
             }}
             onJumpToSession={(sessionId) => {
-              if (isTauri()) void focusSessionInMainFromBot(sessionId).catch(() => {});
+              if (isTauri()) void focusSessionInMainFromBot(sessionId).catch(warnShellIpc("focusSessionInMainFromBot"));
             }}
           />
         </div>

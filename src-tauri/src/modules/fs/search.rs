@@ -32,42 +32,8 @@ pub struct SearchResult {
     pub matched: usize,
 }
 
-/// Hard cap on entries the walker is allowed to visit before bailing. Protects
-/// against pathological roots like $HOME where there's no .gitignore and the
-/// tree is effectively unbounded.
-const MAX_SCANNED: usize = 200_000;
-
-/// Directory names pruned unconditionally — they're rarely useful in a
-/// file-explorer search and they dominate scan time when present.
-const PRUNE_DIRS: &[&str] = &[
-    "node_modules",
-    ".git",
-    "target",
-    "dist",
-    "build",
-    "out",
-    ".next",
-    ".turbo",
-    ".cache",
-    ".venv",
-    "__pycache__",
-    ".ruff_cache",
-    "vendor",
-    "artifacts",
-    ".reference-cache",
-    ".playwright-cli",
-    "output",
-];
-
-fn keep_search_entry(dent: &ignore::DirEntry) -> bool {
-    if dent.depth() == 0 {
-        return true;
-    }
-    dent.file_name()
-        .to_str()
-        .map(|name| !PRUNE_DIRS.contains(&name))
-        .unwrap_or(true)
-}
+use codev_host::fs::{keep_search_entry, MAX_SCANNED};
+use codev_host::util::lock_or_recover;
 
 /// 单根搜索请求的取消标志，仅在请求执行期间保留。
 #[derive(Default)]
@@ -78,7 +44,7 @@ pub struct SearchState {
 /// 停止已被新输入替代的搜索。
 #[tauri::command]
 pub fn fs_search_cancel(state: tauri::State<'_, SearchState>, request_id: String) {
-    if let Some(cancel) = state.requests.lock().unwrap().get(&request_id) {
+    if let Some(cancel) = lock_or_recover(&state.requests).get(&request_id) {
         cancel.store(true, Ordering::Relaxed);
     }
 }
@@ -94,11 +60,7 @@ pub async fn fs_search_query(
     workspace: Option<WorkspaceEnv>,
 ) -> Result<SearchResult, String> {
     let cancel = Arc::new(AtomicBool::new(false));
-    state
-        .requests
-        .lock()
-        .unwrap()
-        .insert(request_id.clone(), cancel.clone());
+    lock_or_recover(&state.requests).insert(request_id.clone(), cancel.clone());
     let result = tauri::async_runtime::spawn_blocking(move || {
         search_walk(
             vec![root],
@@ -114,7 +76,7 @@ pub async fn fs_search_query(
     })
     .await
     .map_err(|error| error.to_string());
-    state.requests.lock().unwrap().remove(&request_id);
+    lock_or_recover(&state.requests).remove(&request_id);
     result?
 }
 

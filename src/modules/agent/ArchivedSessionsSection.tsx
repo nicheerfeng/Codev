@@ -37,10 +37,10 @@ export function ArchivedSessionsSection({
   onDelete: (sessionId: string) => void;
 }) {
   return (
-    <section className="mx-1.5 mt-2 border-t border-border pt-2">
+    <section className="mx-1 mt-2.5 border-t border-border/65 pt-2.5">
       <button
         type="button"
-        className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="flex min-h-[26px] w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
         aria-expanded={archive}
         onClick={onToggleArchive}
       >

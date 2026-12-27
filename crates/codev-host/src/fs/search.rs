@@ -1,4 +1,5 @@
 use super::FsService;
+use crate::util::lock_or_recover;
 use crate::workspace::to_canon;
 use grep_regex::RegexMatcherBuilder;
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
@@ -7,6 +8,41 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::Arc;
+
+/// Hard cap on entries a search/grep walker may visit before bailing. Protects
+/// against pathological roots like $HOME where there's no .gitignore.
+pub const MAX_SCANNED: usize = 200_000;
+
+/// Directory names pruned unconditionally during explorer/host search & grep.
+pub const PRUNE_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    "target",
+    "dist",
+    "build",
+    "out",
+    ".next",
+    ".turbo",
+    ".cache",
+    ".venv",
+    "__pycache__",
+    ".ruff_cache",
+    "vendor",
+    "artifacts",
+    ".reference-cache",
+    ".playwright-cli",
+    "output",
+];
+
+pub fn keep_search_entry(dent: &ignore::DirEntry) -> bool {
+    if dent.depth() == 0 {
+        return true;
+    }
+    dent.file_name()
+        .to_str()
+        .map(|name| !PRUNE_DIRS.contains(&name))
+        .unwrap_or(true)
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -57,7 +93,7 @@ impl Sink for MatchSink<'_> {
 
 impl FsService {
     pub fn cancel_search(&self, request_id: &str) {
-        if let Some(flag) = self.search_cancels.lock().unwrap().remove(request_id) {
+        if let Some(flag) = lock_or_recover(&self.search_cancels).remove(request_id) {
             flag.store(true, AtomicOrdering::Release);
         }
     }
@@ -71,18 +107,17 @@ impl FsService {
     ) -> Result<Vec<SearchHit>, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         if let Some(rid) = request_id {
-            self.search_cancels
-                .lock()
-                .unwrap()
-                .insert(rid.to_string(), cancel.clone());
+            lock_or_recover(&self.search_cancels).insert(rid.to_string(), cancel.clone());
         }
         let needle = query.trim().to_ascii_lowercase();
         let cap = limit.clamp(1, 500);
         let mut hits = Vec::new();
+        let mut scanned: usize = 0;
         let walker = WalkBuilder::new(root)
             .hidden(false)
             .git_ignore(true)
             .max_depth(Some(12))
+            .filter_entry(keep_search_entry)
             .build();
         for entry in walker.flatten() {
             if cancel.load(AtomicOrdering::Acquire) {
@@ -90,6 +125,10 @@ impl FsService {
             }
             if entry.depth() == 0 {
                 continue;
+            }
+            scanned += 1;
+            if scanned > MAX_SCANNED {
+                break;
             }
             let path = entry.path();
             let rel = path.strip_prefix(root).unwrap_or(path);
@@ -111,7 +150,7 @@ impl FsService {
             }
         }
         if let Some(rid) = request_id {
-            self.search_cancels.lock().unwrap().remove(rid);
+            lock_or_recover(&self.search_cancels).remove(rid);
         }
         Ok(hits)
     }
@@ -139,10 +178,7 @@ impl FsService {
             .map_err(|e| format!("无效匹配表达式：{e}"))?;
         let cancel = Arc::new(AtomicBool::new(false));
         if let Some(rid) = request_id {
-            self.search_cancels
-                .lock()
-                .unwrap()
-                .insert(rid.to_string(), cancel.clone());
+            lock_or_recover(&self.search_cancels).insert(rid.to_string(), cancel.clone());
         }
         let mut searcher = SearcherBuilder::new()
             .binary_detection(BinaryDetection::quit(0))
@@ -150,10 +186,12 @@ impl FsService {
             .build();
         let cap = limit.clamp(1, 500);
         let mut matches = Vec::new();
+        let mut scanned: usize = 0;
         let walker = WalkBuilder::new(root)
             .hidden(false)
             .git_ignore(true)
             .max_depth(Some(12))
+            .filter_entry(keep_search_entry)
             .build();
         for entry in walker.flatten() {
             if cancel.load(AtomicOrdering::Acquire) || matches.len() >= cap {
@@ -161,6 +199,10 @@ impl FsService {
             }
             if !entry.file_type().is_some_and(|ft| ft.is_file()) {
                 continue;
+            }
+            scanned += 1;
+            if scanned > MAX_SCANNED {
+                break;
             }
             let path = entry.path();
             let mut sink = MatchSink {
@@ -179,7 +221,7 @@ impl FsService {
             }
         }
         if let Some(rid) = request_id {
-            self.search_cancels.lock().unwrap().remove(rid);
+            lock_or_recover(&self.search_cancels).remove(rid);
         }
         Ok(matches)
     }
@@ -272,5 +314,24 @@ mod tests {
         let next = read_text_line_previews_sync(&file, 2, page.next_offset, 1, 0).unwrap();
         assert_eq!(next.lines[0].preview, "end");
         assert!(!next.has_more);
+    }
+
+    #[test]
+    fn prunes_heavy_dirs_even_without_gitignore() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "needle_here").unwrap();
+        std::fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        std::fs::write(root.join("node_modules/pkg/main.rs"), "needle_here").unwrap();
+        std::fs::create_dir_all(root.join("target/debug")).unwrap();
+        std::fs::write(root.join("target/debug/main.rs"), "needle_here").unwrap();
+        let fs = FsService::new();
+        let files = fs.search_files(root, "main.rs", 20, None).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].rel_path, "src/main.rs");
+        let greps = fs.grep(root, "needle_here", false, false, 20, None).unwrap();
+        assert_eq!(greps.len(), 1);
+        assert!(greps[0].path.ends_with("src/main.rs"));
     }
 }

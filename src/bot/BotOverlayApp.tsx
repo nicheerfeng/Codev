@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { STORAGE_KEYS } from "@/lib/clientStorage";
+import { readNullableString, STORAGE_KEYS } from "@/lib/clientStorage";
 import {
   getBotOverlayData,
   hideBotOverlay,
@@ -13,20 +13,23 @@ import "./orb.css";
 
 const THEME_STORAGE_KEY = STORAGE_KEYS.themeFastMode;
 
+function warnOverlayIpc(action: string) {
+  return (err: unknown) => {
+    console.warn(`[bot-overlay] ${action} failed:`, err);
+  };
+}
+
 function syncThemeClass() {
-  try {
-    const t = window.localStorage.getItem(THEME_STORAGE_KEY);
-    const resolved =
-      t === "light" || t === "dark"
-        ? t
-        : window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light";
-    document.documentElement.classList.toggle("dark", resolved === "dark");
-    document.documentElement.classList.toggle("light", resolved === "light");
-  } catch {
-    /* ignore */
-  }
+  const t = readNullableString(THEME_STORAGE_KEY);
+  const resolved =
+    t === "light" || t === "dark"
+      ? t
+      : typeof window !== "undefined" &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+  document.documentElement.classList.toggle("dark", resolved === "dark");
+  document.documentElement.classList.toggle("light", resolved === "light");
 }
 
 export function BotOverlayApp() {
@@ -48,7 +51,7 @@ export function BotOverlayApp() {
       .then((initial) => {
         if (alive && initial) setData(initial);
       })
-      .catch(() => {});
+      .catch(warnOverlayIpc("getBotOverlayData"));
     const unlisten = listenTauriEvent<BotOverlayPayload>(
       TAURI_EVENTS.botOverlayData,
       (event) => {
@@ -74,7 +77,7 @@ export function BotOverlayApp() {
           role="status"
           className={`bot-float-toast-bubble is-${data.mood}`}
           onClick={() => {
-            void openBotFromOverlay().catch(() => {});
+            void openBotFromOverlay().catch(warnOverlayIpc("openBotFromOverlay"));
           }}
         >
           <div className="bot-float-toast-head">
@@ -88,7 +91,7 @@ export function BotOverlayApp() {
               className="bot-float-toast-close"
               onClick={(e) => {
                 e.stopPropagation();
-                void hideBotOverlay().catch(() => {});
+                void hideBotOverlay().catch(warnOverlayIpc("hideBotOverlay"));
               }}
             >
               ×

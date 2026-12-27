@@ -4,7 +4,7 @@
 pub mod text_codec;
 pub mod text_rows;
 mod search;
-pub use search::{GrepMatch, SearchHit};
+pub use search::{keep_search_entry, GrepMatch, SearchHit, MAX_SCANNED, PRUNE_DIRS};
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
