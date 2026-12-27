@@ -70,7 +70,7 @@ export function SpritePetRenderer({
   const cols = Math.max(1, pack.cols ?? 8);
   const spriteVersion = pack.spriteVersion ?? 1;
   const rows = Math.max(1, pack.rows ?? (spriteVersion >= 2 ? 11 : 9));
-  const fps = Math.max(1, Math.min(24, pack.fps ?? 8));
+  const baseFps = Math.max(1, Math.min(16, pack.fps ?? 5));
   const src =
     pack.assetPath.startsWith("/") ||
     pack.assetPath.startsWith("http://") ||
@@ -132,12 +132,22 @@ export function SpritePetRenderer({
       setFrame(0);
       return;
     }
-    const intervalMs = Math.round(1000 / (mood === "working" ? Math.min(24, fps + 2) : fps));
+    // Gentle desktop-pet pacing: calm slow breathing in idle, moderate lift on hover/working/alert
+    // so Codex sprite packs and built-in "刀哥" never strobe or twitch frantically.
+    const effectiveFps =
+      mood === "working"
+        ? Math.max(2.8, Math.min(5.5, baseFps * 0.8))
+        : mood === "alert"
+          ? Math.max(2.5, Math.min(5.0, baseFps * 0.7))
+          : hovered
+            ? Math.max(2.2, Math.min(4.5, baseFps * 0.65))
+            : Math.max(1.5, Math.min(3.0, baseFps * 0.45));
+    const intervalMs = Math.round(1000 / effectiveFps);
     const timer = window.setInterval(() => {
       setFrame((cur) => (cur + 1) % rowFrames);
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [rowFrames, fps, mood, reducedMotion]);
+  }, [rowFrames, baseFps, mood, hovered, reducedMotion]);
 
   const col = resolveSpriteCol(frame, rowFrames, pointerAngleDeg, safeRow >= 9);
   const posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;

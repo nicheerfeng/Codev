@@ -110,7 +110,7 @@ export const BUILTIN_DAOGE_PACK: BotAppearancePack = {
   spriteVersion: 1,
   cols: 8,
   rows: 9,
-  fps: 8,
+  fps: 4,
   pixelated: false,
 };
 

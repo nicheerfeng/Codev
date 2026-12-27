@@ -395,7 +395,7 @@ fn load_codex_pet_pack(
         cols,
         dims,
     );
-    let fps = manifest.fps.unwrap_or(8).clamp(2, 16);
+    let fps = manifest.fps.unwrap_or(5).clamp(2, 12);
     let id = id_override.unwrap_or_else(|| {
         let base = manifest.id.unwrap_or_else(|| folder_name.clone());
         if source == "codex" {

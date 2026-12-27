@@ -18,7 +18,7 @@ import { normalizeVcsPath, type VcsCommit } from "@/modules/vcs/types";
 import { type OpenVcsDiffInput, VcsPanel } from "@/modules/vcs/VcsPanel";
 import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 function folderLabel(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
@@ -44,10 +44,16 @@ export function VcsModal({
   onSwitchWorkspaceRoot?: (cwd: string) => void;
 }) {
   const snapshots = useVcsStore((s) => s.snapshots);
+  const nonRepoRoots = useVcsStore((s) => s.nonRepoRoots);
 
   const candidates = useMemo(() => {
     const seen = new Set<string>();
-    const list: Array<{ path: string; label: string; branch?: string }> = [];
+    const list: Array<{
+      path: string;
+      label: string;
+      branch?: string;
+      nonRepo?: boolean;
+    }> = [];
     for (const root of workspaceRoots) {
       const key = normalizeVcsPath(root);
       if (!key || seen.has(key)) continue;
@@ -60,6 +66,7 @@ export function VcsModal({
         path: root,
         label: folderLabel(root),
         branch: snap?.branch,
+        nonRepo: !snap && Boolean(nonRepoRoots[key]),
       });
     }
     if (initialRoot) {
@@ -69,24 +76,40 @@ export function VcsModal({
         list.unshift({
           path: initialRoot,
           label: folderLabel(initialRoot),
+          nonRepo: Boolean(nonRepoRoots[key]),
         });
       }
     }
     return list;
-  }, [workspaceRoots, snapshots, initialRoot]);
+  }, [workspaceRoots, snapshots, nonRepoRoots, initialRoot]);
 
   const [selectedRoot, setSelectedRoot] = useState<string | null>(
     initialRoot ?? workspaceRoots[0] ?? null,
   );
+  const wasOpenRef = useRef(false);
 
+  // Only seed selectedRoot when opening the modal (or when caller explicitly opens with a new initialRoot);
+  // never overwrite user's dropdown switch when `candidates`/`snapshots` update in the background.
   useEffect(() => {
-    if (!open) return;
-    if (initialRoot) {
-      setSelectedRoot(initialRoot);
+    if (!open) {
+      wasOpenRef.current = false;
       return;
     }
-    setSelectedRoot((cur) => cur ?? candidates[0]?.path ?? null);
-  }, [open, initialRoot, candidates]);
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    if (justOpened) {
+      setSelectedRoot(initialRoot ?? workspaceRoots[0] ?? null);
+    }
+  }, [open, initialRoot, workspaceRoots]);
+
+  // If the currently selected folder is removed from workspace, fall back to the first remaining candidate.
+  useEffect(() => {
+    if (!open || candidates.length === 0) return;
+    setSelectedRoot((cur) => {
+      if (cur && candidates.some((item) => item.path === cur)) return cur;
+      return candidates[0]?.path ?? null;
+    });
+  }, [open, candidates]);
 
   const activeRepoRoot = selectedRoot ?? candidates[0]?.path ?? null;
 
@@ -116,7 +139,11 @@ export function VcsModal({
                   {candidates.map((item) => (
                     <SelectItem key={item.path} value={item.path} className="text-[11px]">
                       {item.label}
-                      {item.branch ? ` (${item.branch})` : ""}
+                      {item.branch
+                        ? ` (${item.branch})`
+                        : item.nonRepo
+                          ? " (非 Git)"
+                          : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>

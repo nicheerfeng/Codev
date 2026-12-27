@@ -265,6 +265,14 @@ fn keep_main_webview_on_minimize(
                     }
                 }
             }
+            tauri::WindowEvent::Destroyed => {
+                let app_handle = window.app_handle();
+                for label in ["settings", AGENT_SETTINGS_WINDOW_LABEL] {
+                    if let Some(sub) = app_handle.get_webview_window(label) {
+                        let _ = sub.close();
+                    }
+                }
+            }
             _ => {}
         }
     });
@@ -650,16 +658,19 @@ fn set_window_material(
     }
 }
 
-/// 打开并居中单页面设置窗口。
+/// 打开并居中单页面设置窗口（普通平级顶层窗口：最新点击者自然置顶，不压住主窗口右键弹窗/模态框）。
 #[tauri::command]
 async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     let url_path = "settings.html".to_string();
 
     if let Some(window) = app.get_webview_window("settings") {
-        let _ = window.set_always_on_top(true);
+        let was_visible = window.is_visible().unwrap_or(false);
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
-        let _ = window.center();
+        if !was_visible {
+            let _ = window.center();
+        }
         return Ok(());
     }
 
@@ -668,20 +679,7 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
         .inner_size(760.0, 620.0)
         .min_inner_size(680.0, 500.0)
         .resizable(true)
-        .visible(false)
-        // Keep settings above the main app window so it doesn't get hidden
-        // when the user clicks back into the editor or terminal (#33).
-        .always_on_top(true);
-
-    // Tie lifecycle to the main window so settings minimizes/closes with it.
-    // macOS: skip parent() — child + always_on_top leaves the settings webview
-    // behind the main window except while the parent is being dragged (#33).
-    #[cfg(not(target_os = "macos"))]
-    let builder = if let Some(main) = app.get_webview_window("main") {
-        builder.parent(&main).map_err(|e| e.to_string())?
-    } else {
-        builder
-    };
+        .visible(false);
 
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -747,7 +745,7 @@ fn sanitize_agent_settings_panel(panel: Option<&str>) -> String {
     }
 }
 
-/// 打开独立的 Agent 设置透明玻璃窗口（与系统设置窗口同构，支持拖出主窗口）。
+/// 打开独立的 Agent 设置透明玻璃窗口（普通平级顶层窗口：最新点击者自然置顶，支持拖出主窗口）。
 pub(crate) async fn open_agent_settings_window_impl(
     app: &tauri::AppHandle,
     panel: Option<&str>,
@@ -761,7 +759,7 @@ pub(crate) async fn open_agent_settings_window_impl(
             AGENT_SETTINGS_PANEL_EVENT,
             &panel_id,
         );
-        let _ = window.set_always_on_top(true);
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
         if !was_visible {
@@ -780,15 +778,7 @@ pub(crate) async fn open_agent_settings_window_impl(
     .inner_size(980.0, 680.0)
     .min_inner_size(760.0, 520.0)
     .resizable(true)
-    .visible(false)
-    .always_on_top(true);
-
-    #[cfg(not(target_os = "macos"))]
-    let builder = if let Some(main) = app.get_webview_window("main") {
-        builder.parent(&main).map_err(|e| e.to_string())?
-    } else {
-        builder
-    };
+    .visible(false);
 
     #[cfg(target_os = "macos")]
     let builder = builder

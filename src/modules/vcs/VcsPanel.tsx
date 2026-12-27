@@ -61,11 +61,13 @@ export function VcsPanel({
   onSwitchWorkspaceRoot?: (cwd: string) => void;
 }) {
   const snapshot = useVcsStore((s) => findSnapshotForPath(s.snapshots, root));
+  const normalizedRoot = root ? normalizeVcsPath(root) : "";
+  const isKnownNonRepo = useVcsStore((s) =>
+    normalizedRoot ? Boolean(s.nonRepoRoots[normalizedRoot]) : false,
+  );
   const repoKey = snapshot
     ? normalizeVcsPath(snapshot.worktreeRoot)
-    : root
-      ? normalizeVcsPath(root)
-      : "";
+    : normalizedRoot;
   const branches = useVcsStore((s) =>
     repoKey ? (s.branches[repoKey] ?? EMPTY_BRANCHES) : EMPTY_BRANCHES,
   );
@@ -146,11 +148,26 @@ export function VcsPanel({
   );
 
   const agentConnected = useHostConnected();
+  const [probing, setProbing] = useState(false);
 
   useEffect(() => {
-    if (!root || !agentConnected) return;
-    void refreshSnapshot(root).catch(() => undefined);
-  }, [root, agentConnected, refreshSnapshot]);
+    if (!root || !agentConnected) {
+      setProbing(false);
+      return;
+    }
+    let alive = true;
+    if (!snapshot && !isKnownNonRepo) {
+      setProbing(true);
+    }
+    void refreshSnapshot(root)
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setProbing(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [root, agentConnected, refreshSnapshot, snapshot, isKnownNonRepo]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -388,6 +405,11 @@ export function VcsPanel({
       {!root ? (
         <div className="p-4 text-[11px] text-muted-foreground">
           请先在文件树中打开或添加一个项目文件夹。
+        </div>
+      ) : !snapshot && probing ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center text-[11px] text-muted-foreground">
+          <HugeiconsIcon icon={GitBranchIcon} size={20} className="animate-pulse text-muted-foreground/70" />
+          <div>正在检测当前目录的 Git 状态…</div>
         </div>
       ) : !snapshot ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-5 text-center">
