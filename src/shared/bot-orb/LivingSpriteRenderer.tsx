@@ -38,6 +38,7 @@ export function LivingSpriteRenderer({
   const palette = resolveLivingSpritePalette(paletteId);
   const [blinking, setBlinking] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const wakeRef = useRef<(() => void) | null>(null);
   const [anim, setAnim] = useState({
     gazeX: 0,
     gazeY: 0,
@@ -129,6 +130,7 @@ export function LivingSpriteRenderer({
           targetRef.current.idleGazeX = 0;
           targetRef.current.idleGazeY = 0;
         }
+        wakeRef.current?.();
         scheduleGlance();
       }, 2600 + Math.random() * 3400);
     };
@@ -141,16 +143,27 @@ export function LivingSpriteRenderer({
 
   useEffect(() => {
     if (reducedMotion) {
+      wakeRef.current = null;
       setAnim({ gazeX: 0, gazeY: 0, scaleX: 1, scaleY: 1, earTilt: 0 });
       return;
     }
+    let alive = true;
     let raf = 0;
     const gaze: Spring2D = { x: 0, y: 0, vx: 0, vy: 0 };
     const sx: Spring1D = { v: 1, vel: 0 };
     const sy: Spring1D = { v: 1, vel: 0 };
     const ear: Spring1D = { v: 0, vel: 0 };
 
+    const isSettled = (
+      pos: number,
+      target: number,
+      vel: number,
+      eps: number,
+    ) => Math.abs(target - pos) < eps && Math.abs(vel) < eps;
+
     const step = () => {
+      raf = 0;
+      if (!alive) return;
       const t = targetRef.current;
       const targetGx = t.hovered ? t.gazeX : t.idleGazeX;
       const targetGy = t.hovered ? t.gazeY : t.idleGazeY;
@@ -171,6 +184,26 @@ export function LivingSpriteRenderer({
       ear.vel = (ear.vel + (targetEar - ear.v) * 0.2) * 0.72;
       ear.v += ear.vel;
 
+      const settled =
+        isSettled(gaze.x, targetGx, gaze.vx, 0.004) &&
+        isSettled(gaze.y, targetGy, gaze.vy, 0.004) &&
+        isSettled(sx.v, targetSx, sx.vel, 0.002) &&
+        isSettled(sy.v, targetSy, sy.vel, 0.002) &&
+        isSettled(ear.v, targetEar, ear.vel, 0.04);
+
+      if (settled) {
+        gaze.x = targetGx;
+        gaze.y = targetGy;
+        gaze.vx = 0;
+        gaze.vy = 0;
+        sx.v = targetSx;
+        sx.vel = 0;
+        sy.v = targetSy;
+        sy.vel = 0;
+        ear.v = targetEar;
+        ear.vel = 0;
+      }
+
       setAnim({
         gazeX: gaze.x,
         gazeY: gaze.y,
@@ -178,11 +211,29 @@ export function LivingSpriteRenderer({
         scaleY: sy.v,
         earTilt: ear.v,
       });
+
+      if (!settled) {
+        raf = window.requestAnimationFrame(step);
+      }
+    };
+
+    const wake = () => {
+      if (!alive || raf !== 0) return;
       raf = window.requestAnimationFrame(step);
     };
-    raf = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(raf);
+
+    wakeRef.current = wake;
+    wake();
+    return () => {
+      alive = false;
+      wakeRef.current = null;
+      if (raf !== 0) window.cancelAnimationFrame(raf);
+    };
   }, [reducedMotion]);
+
+  useEffect(() => {
+    wakeRef.current?.();
+  }, [hovered, pressed, mood, parallax.x, parallax.y]);
 
   const pupilDx = anim.gazeX * 2.1;
   const pupilDy = anim.gazeY * 1.55;

@@ -379,7 +379,6 @@
   border-right-color:transparent;
   border-bottom-color:transparent;
   border-radius:50%;
-  will-change:transform;
   animation:agent-running-spin 1s linear infinite;
   pointer-events:none
 }
@@ -582,7 +581,6 @@
 }
 
 .agent-stop-pulse>span {
-  will-change:transform,opacity;
   animation:agent-stop-pulse 2.2s ease-in-out infinite
 }
 
@@ -3000,7 +2998,6 @@
   background-color:rgb(71 127 175 / 12%);
   opacity:0;
   pointer-events:none;
-  will-change:opacity;
   animation:agent-project-breathe 2.4s ease-in-out infinite
 }
 
@@ -3165,7 +3162,6 @@
   width:65%;
   background:linear-gradient(110deg,transparent 0%,rgb(160 212 255 / 44%) 50%,transparent 100%);
   transform:translateX(-120%);
-  will-change:transform;
   pointer-events:none;
   animation:agent-viewport-pill-shimmer 1.8s linear infinite
 }

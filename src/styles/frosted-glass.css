@@ -244,7 +244,7 @@ html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-c
   background-color: var(--glass-popover-bg) !important;
   background-image: var(--glass-noise);
   background-repeat: repeat;
-  backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(120%);
   border: none !important;
   box-shadow:
     inset 0 0 0 0.5px var(--glass-separator-strong),
@@ -256,7 +256,7 @@ html[data-theme-material="frosted-glass"] :is([data-slot="dialog-content"], [dat
   background-color: var(--glass-sheet-bg) !important;
   background-image: var(--glass-noise);
   background-repeat: repeat;
-  backdrop-filter: blur(28px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(120%);
   border: none !important;
   box-shadow:
     inset 0 0 0 0.5px var(--glass-separator-strong),

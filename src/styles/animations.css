@@ -155,7 +155,6 @@
   background: #22c55e;
   transform-origin: center;
   transform: scaleY(0.3);
-  will-change: transform;
   animation: voice-wave 0.9s ease-in-out infinite;
 }
 .voice-wave i:nth-child(2) { animation-delay: 0.12s; }

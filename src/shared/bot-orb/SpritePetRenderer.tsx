@@ -143,10 +143,29 @@ export function SpritePetRenderer({
             ? Math.max(2.2, Math.min(4.5, baseFps * 0.65))
             : Math.max(1.5, Math.min(3.0, baseFps * 0.45));
     const intervalMs = Math.round(1000 / effectiveFps);
-    const timer = window.setInterval(() => {
-      setFrame((cur) => (cur + 1) % rowFrames);
-    }, intervalMs);
-    return () => window.clearInterval(timer);
+    let timer: number | null = null;
+    const stop = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    const start = () => {
+      if (timer !== null || document.hidden) return;
+      timer = window.setInterval(() => {
+        setFrame((cur) => (cur + 1) % rowFrames);
+      }, intervalMs);
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [rowFrames, baseFps, mood, hovered, reducedMotion]);
 
   const col = resolveSpriteCol(frame, rowFrames, pointerAngleDeg, safeRow >= 9);
