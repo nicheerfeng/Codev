@@ -89,6 +89,12 @@ export function openSettingsWindow(): Promise<void> {
   return invokeIpc<void>("open_settings_window");
 }
 
+export function openAgentSettingsWindow(panel?: string): Promise<void> {
+  return invokeIpc<void>("open_agent_settings_window", {
+    panel: panel ?? null,
+  });
+}
+
 export interface BotAppearancePack {
   id: string;
   displayName: string;
@@ -273,7 +279,6 @@ export function setWindowMaterial(args: {
   glass: boolean;
   dark: boolean;
   followSystem: boolean;
-  opacity?: number;
 }): Promise<boolean> {
   return invokeIpc<boolean>("set_window_material", args);
 }

@@ -478,8 +478,14 @@ fn emit_visibility(app: &tauri::AppHandle, open: bool) {
 }
 
 fn show_main_and_emit_settings(app: &tauri::AppHandle) {
-    crate::window_activation::show_main_window(app);
-    let _ = app.emit_to("main", OPEN_BOT_SETTINGS_EVENT, ());
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = crate::open_agent_settings_window_impl(&handle, Some("bot")).await {
+            log::warn!("[bot-float] open_agent_settings_window fallback: {err}");
+            crate::window_activation::show_main_window(&handle);
+            let _ = handle.emit_to("main", OPEN_BOT_SETTINGS_EVENT, ());
+        }
+    });
 }
 
 /// 查询独立桌面悬浮窗当前是否存在。
@@ -488,11 +494,10 @@ pub fn is_bot_float_open(app: tauri::AppHandle) -> bool {
     app.get_webview_window(BOT_WINDOW_LABEL).is_some()
 }
 
-/// 从悬浮入口唤起主窗口并打开「无限进化 → Bot 管家」设置。
+/// 从悬浮入口唤起独立的 Agent 设置窗口并定位到「Bot 管家」面板。
 #[tauri::command]
 pub async fn open_bot_settings_in_main(app: tauri::AppHandle) -> Result<(), String> {
-    show_main_and_emit_settings(&app);
-    Ok(())
+    crate::open_agent_settings_window_impl(&app, Some("bot")).await
 }
 
 /// 打开唯一桌面级透明 Bot 悬浮窗（不绑定 `.parent(&main)`，主窗口隐藏至托盘后仍独立存活）。

@@ -1,5 +1,7 @@
 export { WebAgentControl } from "./BrowserControls";
 export { AgentPane } from "./AgentPaneLazy";
+export { AgentSettingsWindow } from "./AgentSettingsWindow";
+export type { AgentSettingsPanelId } from "./AgentSettingsNavigation";
 export { composeExplorerPathDropTargets, createAgentComposerPathDropTarget, useNativeAgentDrop } from "./drop";
 export { useAgentReminderPreferences } from "./reminders/preferences";
 export { useTaskbarUnreadBadge } from "./reminders/useTaskbarUnreadBadge";

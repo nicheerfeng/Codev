@@ -1,142 +1,244 @@
-/* Frost: one native backdrop, lightweight shared surfaces, dynamic readability floor for overlays. */
+/* True Global Glassmorphism (Zoes Optical Ink Scale + Dual-Mode Persistent Windows Glass)
+ * - Dark mode (`data-glass-tone="dark"`): Deep smoky black translucent glass
+ *   (`ACCENT_ENABLE_TRANSPARENTGRADIENT`, state=2) + subtle obsidian sheen (`rgba(10,10,14,0.34)`).
+ *   Zero milky haze, 100% full-speed drag, zero focus graying.
+ * - Light mode (`data-glass-tone="light"`): Airy crystal-fog Acrylic (`ACCENT_ENABLE_ACRYLICBLURBEHIND`,
+ *   state=4) + lighter soft frost veil (`rgba(24,24,28,0.28)`) + white optical ink.
+ * - Both modes stay glass across focus loss (never graying out when clicking Pet, Settings, or Desktop).
+ */
+:root[data-theme-material="frosted-glass"],
 html[data-theme-material="frosted-glass"] {
-  --glass-alpha: 0.92;
-  --glass-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.028'/%3E%3C/svg%3E");
-  /* Light mode stays high-opacity to prevent bright wallpapers from washing out text. */
-  --frost-tint: rgb(242 245 249 / 72%);
-  --frost-surface: rgb(255 255 255 / 22%);
-  --frost-raised: rgb(250 253 255 / 84%);
-  --frost-sheet: rgb(250 253 255 / 90%);
-  --frost-edge: rgb(255 255 255 / 62%);
-  --frost-highlight: rgb(255 255 255 / 72%);
-  --frost-shadow: 0 8px 28px rgb(24 45 68 / 10%);
-  --background: transparent !important;
-  --card: var(--frost-surface) !important;
-  --sidebar: var(--frost-surface) !important;
-  --popover: var(--frost-raised) !important;
-  --terminal-background: transparent !important;
-  --border: rgb(75 105 135 / 16%) !important;
-  background: transparent !important;
-}
+  --glass-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.024'/%3E%3C/svg%3E");
 
-html.dark[data-theme-material="frosted-glass"] {
-  --glass-alpha: 0.85;
-  /* GLASS_FLOOR = 0.60: guarantee combined (window + overlay) opacity >= 60% at any slider value. */
-  --glass-floor-comp: calc(1 - 0.4 / max(0.01, 1 - var(--glass-alpha, 0.85)));
-  --glass-menu-alpha: max(0.28, var(--glass-floor-comp));
-  --glass-sheet-alpha: max(0.42, var(--glass-floor-comp));
-  --frost-tint: rgb(28 31 36 / calc(max(0.22, var(--glass-alpha, 0.85) * 0.62) * 100%));
-  --frost-surface: transparent;
-  --frost-card-lift: rgb(235 235 235 / 6%);
-  --frost-raised: rgb(26 32 42 / calc(var(--glass-menu-alpha) * 100%));
-  --frost-sheet: rgb(24 30 40 / calc(var(--glass-sheet-alpha) * 100%));
-  --frost-edge: rgb(255 255 255 / 13%);
-  --frost-highlight: rgb(255 255 255 / 12%);
-  --frost-shadow: 0 8px 28px rgb(0 0 0 / 16%);
+  /* Default / Dark Glass: deep smoky black translucency (zero blue cast, zero milky haze) */
+  --glass-veil: rgb(10 10 14 / 42%);
+  --glass-sheen-top: rgb(255 255 255 / 5.5%);
+  --glass-sheen-bottom: rgb(0 0 0 / 12%);
+  --glass-fill-1: rgb(235 235 235 / 4.5%);
+  --glass-fill-2: rgb(235 235 235 / 7.5%);
+  --glass-fill-3: rgb(235 235 235 / 11%);
+  --glass-fill-4: rgb(235 235 235 / 15%);
+  --glass-well: rgb(0 0 0 / 26%);
+  --glass-hairline: rgb(235 235 235 / 9%);
+  --glass-separator: rgb(235 235 235 / 11%);
+  --glass-separator-strong: rgb(235 235 235 / 18%);
+  --glass-rim: rgb(255 255 255 / 14%);
+  --glass-highlight: rgb(255 255 255 / 16%);
+
+  --glass-pill-bg: #f4f4f5;
+  --glass-pill-fg: #141416;
+  --glass-pill-shadow: 0 2px 10px rgb(0 0 0 / 28%);
+
+  /* GLASS_FLOOR >= 0.60 readability guarantee for popovers & modals */
+  --glass-popover-bg: rgb(20 20 22 / 84%);
+  --glass-sheet-bg: rgb(18 18 20 / 90%);
+  --glass-popover-shadow: 0 14px 36px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 18%);
+
   --background: transparent !important;
   --card: transparent !important;
   --sidebar: transparent !important;
-  --popover: var(--frost-raised) !important;
-  --border: rgb(255 255 255 / 11%) !important;
-}
-
-/* 100% dark opacity switches cleanly back to an opaque dark surface & sidebar. */
-html.dark[data-theme-material="frosted-glass"][data-glass-solid="true"] {
-  --frost-tint: #141920;
-  --frost-surface: #181e26;
-  --frost-raised: #1c2430;
-  --frost-sheet: #1a212c;
-  --background: #141920 !important;
-  --card: #181e26 !important;
-  --sidebar: #181e26 !important;
-  --terminal-background: #141920 !important;
-}
-
-html[data-theme-material="frosted-glass"] body {
+  --terminal-background: transparent !important;
+  --foreground: #f2f2f5 !important;
+  --muted-foreground: rgb(235 235 235 / 74%) !important;
+  --border: var(--glass-hairline) !important;
   background: transparent !important;
-}
-
-html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
-  background:
-    linear-gradient(165deg, rgb(255 255 255 / 4%), transparent 48%, rgb(0 0 0 / 2%)),
-    var(--frost-tint) !important;
-  box-shadow: inset 0 1px 0 var(--frost-highlight), inset 0 -1px 0 rgb(0 0 0 / 10%);
-  /* DWM owns the outer curve; a second 12px clip exposes an acrylic crescent. */
-  border-radius: 0 !important;
-}
-
-html[data-theme-material="frosted-glass"] [data-frost="setting"] {
-  background: var(--frost-surface);
-  box-shadow: inset 0 0 0 0.5px var(--frost-edge), inset 0 1px 0 var(--frost-highlight);
-}
-
-/* A visible fallback when native translucency is unavailable. */
-html[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([data-glass-solid="true"]):not([data-bot-float="true"]) body {
-  background: radial-gradient(ellipse at 5% 10%, #bbd8e7, transparent 65%),
-    radial-gradient(ellipse at 95% 90%, #dbceeb, transparent 65%), #e3ebee !important;
-}
-
-html.dark[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([data-glass-solid="true"]):not([data-bot-float="true"]) body {
-  background: radial-gradient(ellipse at 5% 10%, #294653, transparent 65%),
-    radial-gradient(ellipse at 95% 90%, #3c354c, transparent 65%), #18202a !important;
-}
-
-html[data-theme-material="frosted-glass"] :is(.cm-editor, .cm-scroller, .cm-gutters, .xterm, .xterm-viewport, .xterm-screen) {
-  background: transparent !important;
-}
-
-html[data-theme-material="frosted-glass"] .bg-card {
-  background-color: var(--frost-surface) !important;
-}
-
-html[data-theme-material="frosted-glass"] .bg-background {
   background-color: transparent !important;
 }
 
-html.dark[data-theme-material="frosted-glass"]:not([data-glass-solid="true"]) :is(.bg-muted, .bg-secondary) {
-  background-color: var(--frost-card-lift) !important;
+/* Light Glass: airy crystal-fog Acrylic with lighter veil + brighter specular rim & white ink. */
+html[data-theme-material="frosted-glass"][data-glass-tone="light"] {
+  --glass-veil: rgb(24 24 28 / 28%);
+  --glass-sheen-top: rgb(255 255 255 / 11%);
+  --glass-sheen-bottom: rgb(0 0 0 / 6%);
+  --glass-fill-1: rgb(255 255 255 / 6.5%);
+  --glass-fill-2: rgb(255 255 255 / 10%);
+  --glass-fill-3: rgb(255 255 255 / 14%);
+  --glass-fill-4: rgb(255 255 255 / 19%);
+  --glass-well: rgb(0 0 0 / 22%);
+  --glass-hairline: rgb(255 255 255 / 13%);
+  --glass-separator: rgb(255 255 255 / 16%);
+  --glass-separator-strong: rgb(255 255 255 / 24%);
+  --glass-rim: rgb(255 255 255 / 22%);
+  --glass-highlight: rgb(255 255 255 / 24%);
 }
 
-html:not(.dark)[data-theme-material="frosted-glass"] :is(.bg-muted, .bg-secondary) {
-  background-color: color-mix(in srgb, var(--frost-raised) 32%, transparent) !important;
+/* Uniform global glass across the whole window (no solid opaque split). */
+html[data-theme-material="frosted-glass"],
+html[data-theme-material="frosted-glass"] body,
+html[data-theme-material="frosted-glass"] .bg-background,
+html[data-theme-material="frosted-glass"] .bg-card,
+html[data-theme-material="frosted-glass"] :is(.cm-editor, .cm-scroller, .cm-gutters, .xterm, .xterm-viewport, .xterm-screen) {
+  background-color: transparent !important;
+  background-image: none;
 }
 
-/* Overlays: 0.5px inset ring (no blurred outer halo), 1px top specular highlight, subtle noise dither, readability floor. */
-html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="select-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"], [data-slot="command"]) {
-  background-color: var(--frost-raised) !important;
-  background-image: var(--glass-noise);
-  background-repeat: repeat;
-  backdrop-filter: blur(24px) saturate(125%);
+/* Single directional glass veil + top specular edge on root containers (smoothly adapts to backdrop brightness). */
+html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
+  background-color: var(--glass-veil) !important;
+  background-image: linear-gradient(
+    155deg,
+    var(--glass-sheen-top) 0%,
+    transparent 44%,
+    var(--glass-sheen-bottom) 100%
+  ) !important;
+  transition: background-color 240ms ease-out;
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 0 0 0.5px var(--glass-hairline);
+  border-radius: 0 !important;
+  border: none !important;
+}
+
+/* Gentle text shadow keeps white ink crisp even over bright spots in live wallpapers. */
+html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 26%);
+}
+
+/* De-bordering Explorer: remove hard per-row horizontal gridlines so the file tree breathes on glass. */
+html[data-theme-material="frosted-glass"] [data-explorer-drop] {
+  border-bottom: none !important;
+}
+
+html[data-theme-material="frosted-glass"] [data-root-reorder-header] {
+  border-radius: 8px;
+}
+
+html[data-theme-material="frosted-glass"] [data-root-reorder-header]:hover {
+  background-color: var(--glass-fill-2) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+/* Recessed translucent glass search & form inputs (like reference Search slot). */
+html[data-theme-material="frosted-glass"] :is([data-slot="input"], [data-slot="select-trigger"], .codev-settings-surface [data-slot="input"], .codev-settings-surface [data-slot="select-trigger"]) {
+  background-color: var(--glass-well) !important;
+  border-color: var(--glass-separator) !important;
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 22%),
+    0 1px 0 rgb(255 255 255 / 6%);
+}
+
+/* Elevated glass cards & secondary plates: soft white lift + 0.5px inset edge + top specular highlight. */
+html[data-theme-material="frosted-glass"] [data-frost="setting"] {
+  background: linear-gradient(180deg, rgb(235 235 235 / 6.5%) 0%, rgb(235 235 235 / 3.5%) 100%) !important;
   border: none !important;
   box-shadow:
-    inset 0 0 0 0.5px var(--frost-edge),
-    inset 0 1px 0 var(--frost-highlight),
-    var(--frost-shadow);
+    inset 0 0 0 0.5px var(--glass-separator),
+    inset 0 1px 0 rgb(255 255 255 / 11%);
+}
+
+html[data-theme-material="frosted-glass"] :is(.bg-muted, .bg-secondary) {
+  background-color: var(--glass-fill-2) !important;
+}
+
+/* Settings & Agent Settings independent windows: transparent glass integration + high-contrast white active pill. */
+html[data-theme-material="frosted-glass"] .codev-settings-surface nav {
+  background-color: rgb(255 255 255 / 2.5%) !important;
+  border-right-color: var(--glass-hairline) !important;
+}
+
+html[data-theme-material="frosted-glass"] .agent-settings-main {
+  background: transparent !important;
+}
+
+html[data-theme-material="frosted-glass"] .agent-settings-header {
+  background: rgb(255 255 255 / 2%) !important;
+  border-bottom-color: var(--glass-hairline) !important;
+}
+
+html[data-theme-material="frosted-glass"] [data-glass-nav-item="active"] {
+  background-color: var(--glass-pill-bg) !important;
+  color: var(--glass-pill-fg) !important;
+  text-shadow: none !important;
+  box-shadow: var(--glass-pill-shadow);
+  border-radius: 9px;
+}
+
+html[data-theme-material="frosted-glass"] [data-glass-nav-item="active"] svg {
+  color: var(--glass-pill-fg) !important;
+}
+
+html[data-theme-material="frosted-glass"] [data-glass-nav-item="idle"] {
+  color: rgb(235 235 235 / 74%) !important;
+  border-radius: 9px;
+}
+
+html[data-theme-material="frosted-glass"] [data-glass-nav-item="idle"]:hover {
+  background-color: var(--glass-fill-2) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%);
+}
+
+/* Crisp blue accent on checked switches + solid white thumb (never transparent from .bg-background). */
+html[data-theme-material="frosted-glass"] [data-slot="switch"][data-state="checked"] {
+  background-color: #60a5fa !important;
+  box-shadow: 0 0 10px rgb(96 165 250 / 35%);
+}
+
+html[data-theme-material="frosted-glass"] [data-slot="switch"][data-state="unchecked"] {
+  background-color: rgb(235 235 235 / 18%) !important;
+}
+
+html[data-theme-material="frosted-glass"] [data-slot="switch-thumb"][data-state="checked"] {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+html[data-theme-material="frosted-glass"] [data-slot="switch-thumb"][data-state="unchecked"] {
+  background-color: rgb(255 255 255 / 78%) !important;
+}
+
+/* Segmented control active pill pops cleanly on glass. */
+html[data-theme-material="frosted-glass"] [role="radiogroup"] button[aria-checked="true"],
+html[data-theme-material="frosted-glass"] [role="tablist"] [data-state="active"] {
+  background-color: var(--glass-pill-bg) !important;
+  color: var(--glass-pill-fg) !important;
+  text-shadow: none !important;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 24%);
+}
+
+/* Fallback when native DWM glass is unavailable (browser preview / unsupported OS). */
+html[data-theme-material="frosted-glass"]:not([data-native-glass="true"]):not([data-bot-float="true"]) body {
+  background: radial-gradient(ellipse at 18% 20%, #2a313c, transparent 60%),
+    radial-gradient(ellipse at 82% 80%, #282430, transparent 60%), #141416 !important;
+}
+
+/* Floating popovers, menus, dialogs: GLASS_FLOOR readability + 0.5px inset ring + top highlight + subtle noise. */
+html[data-theme-material="frosted-glass"] :is(.bg-popover, [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="select-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"], [data-slot="command"]) {
+  background-color: var(--glass-popover-bg) !important;
+  background-image: var(--glass-noise);
+  background-repeat: repeat;
+  backdrop-filter: blur(24px) saturate(140%);
+  border: none !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-separator-strong),
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-popover-shadow);
 }
 
 html[data-theme-material="frosted-glass"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"]) {
-  background-color: var(--frost-sheet) !important;
+  background-color: var(--glass-sheet-bg) !important;
   background-image: var(--glass-noise);
   background-repeat: repeat;
-  backdrop-filter: blur(28px) saturate(125%);
+  backdrop-filter: blur(28px) saturate(140%);
   border: none !important;
   box-shadow:
-    inset 0 0 0 0.5px var(--frost-edge),
-    inset 0 1px 0 var(--frost-highlight),
-    var(--frost-shadow);
+    inset 0 0 0 0.5px var(--glass-separator-strong),
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-popover-shadow);
 }
 
 html[data-theme-material="frosted-glass"] [data-slot="tooltip-content"] {
   color: var(--popover-foreground) !important;
 }
 
-/* Alpha-only scroll fade so glass containers never show a solid-color seam over live wallpapers. */
+/* Alpha-only scroll fade so translucent containers never show a solid-color seam. */
 .glass-fade-bottom {
   -webkit-mask-image: linear-gradient(to bottom, #000 86%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 86%, transparent 100%);
 }
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  html[data-theme-material="frosted-glass"]:not([data-bot-float="true"]) body { background: #eef2f6 !important; }
-  html.dark[data-theme-material="frosted-glass"]:not([data-bot-float="true"]) body { background: #1b222b !important; }
+  html[data-theme-material="frosted-glass"]:not([data-bot-float="true"]) body {
+    background: #141416 !important;
+  }
 }

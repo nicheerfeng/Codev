@@ -115,7 +115,15 @@
   font-size: var(--setting-font-control);
 }
 
-/* Agent 设置弹窗壳层（从 agent.css 迁入，非 layered 天然覆盖 DialogContent 默认样式） */
+/* Agent 设置壳层（独立窗口模式 + Web 弹窗回退） */
+.agent-settings-window {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .agent-settings-dialog {
   width: min(1400px, calc(100vw - 2rem));
   height: min(700px, 88dvh);

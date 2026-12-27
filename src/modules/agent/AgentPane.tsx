@@ -11,7 +11,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { isTauri } from "@/shared/ipc";
+import { isTauri, openAgentSettingsWindow } from "@/shared/ipc";
 import { BotWorkspaceView } from "./bot/BotWorkspaceView";
 import { countNeedsYou, subscribeBotStorageSync, useBotStore } from "./bot/store";
 import { useShallow } from "zustand/react/shallow";
@@ -183,6 +183,18 @@ export function AgentPane({
     ),
   );
   const [settings, setSettings] = useState<AgentSettingsPanelId | null>(null);
+  const openSettingsPanel = useCallback(
+    (panel: AgentSettingsPanelId) => {
+      if (isTauri()) {
+        void openAgentSettingsWindow(panel).catch((error) => {
+          useAgentStore.getState().report(error);
+        });
+        return;
+      }
+      setSettings(panel);
+    },
+    [],
+  );
   const [usage, setUsage] = useState(false);
   const [botDialogOpen, setBotDialogOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -201,9 +213,9 @@ export function AgentPane({
   }, [mobile]);
   useEffect(() => {
     if (mobile || !pendingOpenBotSettings) return;
-    setSettings("bot");
+    openSettingsPanel("bot");
     consumeOpenBotSettings();
-  }, [mobile, pendingOpenBotSettings, consumeOpenBotSettings]);
+  }, [mobile, pendingOpenBotSettings, consumeOpenBotSettings, openSettingsPanel]);
   useEffect(() => {
     if (state.workspaces.length === 0) return;
     syncWorkspaceTitles(state.workspaces);
@@ -558,7 +570,7 @@ export function AgentPane({
               >
                 显示桌面悬浮窗
               </ContextMenuItem>
-              <ContextMenuItem onSelect={() => setSettings("bot")}>
+              <ContextMenuItem onSelect={() => openSettingsPanel("bot")}>
                 Bot 管家设置…
               </ContextMenuItem>
             </ContextMenuContent>
@@ -581,7 +593,7 @@ export function AgentPane({
             size="icon-sm"
             title="代理命令、环境诊断、语音、远程连接与浏览器设置"
             aria-label="代理与手机设置"
-            onClick={() => setSettings("pi")}
+            onClick={() => openSettingsPanel("pi")}
           >
             <HugeiconsIcon icon={Settings01Icon} size={16} />
           </Button>
@@ -998,7 +1010,7 @@ export function AgentPane({
               style={mobile ? undefined : { width: sidebarWidth }}
             >
               <AgentSidebar
-                onPiRustSettings={() => setSettings("pi-rust")}
+                onPiRustSettings={() => openSettingsPanel("pi-rust")}
                 onAdd={() => void addDirectory().catch(report)}
                 onSelect={mobile ? () => setSidebar(false) : undefined}
                 onViewportHover={state.slots.length > 1 ? setHover : undefined}
@@ -1027,7 +1039,7 @@ export function AgentPane({
               onClose={() => setBotDialogOpen(false)}
               onOpenSettings={() => {
                 setBotDialogOpen(false);
-                setSettings("bot");
+                openSettingsPanel("bot");
               }}
               onOpenFile={onOpenFile}
               onJumpToSession={(sessionId) => {

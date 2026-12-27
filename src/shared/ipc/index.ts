@@ -53,6 +53,7 @@ export {
   githubLatestRelease,
   hideBotOverlay,
   isBotFloatOpen,
+  openAgentSettingsWindow,
   openBotFloatWindow,
   openBotFromOverlay,
   openBotSettingsInMain,

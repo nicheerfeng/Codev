@@ -14,6 +14,7 @@ import {
   type VoiceSettingsHandle,
 } from "@/modules/voice";
 import { HOST_OPS, type HostOperation, onHostEvent } from "@/shared/host-rpc";
+import { isTauri, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 import {
   SettingCard,
   SettingRow,
@@ -23,8 +24,10 @@ import {
   AgentSettingsNavigation,
   type AgentSettingsPanelId,
   AgentSettingsTabs,
+  EVOLUTION_PANELS,
   HARNESS_PANELS,
 } from "./AgentSettingsNavigation";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import Book02Icon from "@hugeicons/core-free-icons/Book02Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
@@ -35,7 +38,13 @@ import { CronSettingsCard } from "./CronSettingsCard";
 import { BotManualDialog } from "./bot/BotManualDialog";
 import { BotSettingsPanel } from "./bot/BotSettingsPanel";
 import { OrchestrationSettingsPanel } from "./OrchestrationSettingsPanel";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { toast } from "sonner";
 import {
   type CreatedDeviceToken,
@@ -91,16 +100,25 @@ const HARNESS_TABS: ReadonlyArray<readonly [HarnessTab, string]> = [
   ["plugins", "Plugins"],
 ];
 
+const ALL_PANEL_IDS = new Set<string>([
+  ...HARNESS_PANELS.map((p) => p.id),
+  ...EVOLUTION_PANELS.map((p) => p.id),
+]);
+
 export function AgentSettings({
   open,
   onClose,
   initialPanel = "pi",
+  mode = "dialog",
 }: {
   open: boolean;
   onClose: () => void;
   initialPanel?: AgentSettingsPanelId;
+  mode?: "dialog" | "window";
 }) {
   const t = useT();
+  const isWindowMode = mode === "window";
+  const connection = useAgentStore((s) => s.connection);
   const harnesses = useAgentStore((s) => s.harnesses);
   const quickHarnesses = useAgentStore((s) => s.quickHarnesses);
   const setQuickHarnesses = useAgentStore((s) => s.setQuickHarnesses);
@@ -232,9 +250,32 @@ export function AgentSettings({
     setSettingsError("");
     setDocsInfo(null);
     setDiagnoses({});
+  }, [open, initialPanel]);
+
+  const canQueryHost = open && (!isWindowMode || connection === "connected");
+  useEffect(() => {
+    if (!canQueryHost) return;
+    setSettingsError("");
     void refresh();
     void loadDocs();
-  }, [open, initialPanel, refresh, loadDocs]);
+  }, [canQueryHost, refresh, loadDocs]);
+
+  useEffect(() => {
+    if (!isWindowMode || !isTauri()) return;
+    const unlisten = listenTauriEvent<string>(
+      TAURI_EVENTS.agentSettingsPanel,
+      ({ payload }) => {
+        if (typeof payload !== "string" || !ALL_PANEL_IDS.has(payload)) return;
+        const next = payload as AgentSettingsPanelId;
+        if (next === "pi") setModelsOpened(true);
+        if (next === "voice") setVoiceOpened(true);
+        setPanel(next);
+      },
+    );
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, [isWindowMode]);
 
   useEffect(() => {
     if (panel !== "bot") setBotManualOpen(false);
@@ -380,29 +421,29 @@ export function AgentSettings({
     }
   })();
 
+  const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!isWindowMode || e.button !== 0 || !isTauri()) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        "button, input, select, textarea, a, [role='tab'], [role='tablist'], [role='switch'], [data-slot='button']",
+      )
+    ) {
+      return;
+    }
+    void getCurrentWindow().startDragging().catch(() => {});
+  };
+
   const activeDevices = devices.devices.filter((d) => !d.revoked);
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) void close();
-      }}
-    >
-      <DialogContent
-        draggable
-        showCloseButton={false}
-        className="codev-settings-surface agent-settings-dialog sm:max-w-5xl"
-      >
-        <DialogTitle className="sr-only">{t("Agent Settings")}</DialogTitle>
-        <DialogDescription className="sr-only">
-          {t("Configure agents, capabilities, and workspace connections")}
-        </DialogDescription>
-        <div className="agent-settings-layout">
+  const content = (
+    <>
+      <div className="agent-settings-layout">
           <AgentSettingsNavigation
             panel={panel}
             diagnoses={diagnoses}
             remoteEnabled={remote.enabled}
             voiceEnabled={voiceEnabled}
+            windowMode={isWindowMode}
             onSelect={(id) => {
               if (id === "pi") setModelsOpened(true);
               if (id === "voice") setVoiceOpened(true);
@@ -411,7 +452,12 @@ export function AgentSettings({
           />
 
           <div className="agent-settings-main">
-            <header className="agent-settings-header" data-dialog-drag-handle="">
+            <header
+              className="agent-settings-header"
+              data-dialog-drag-handle={isWindowMode ? undefined : ""}
+              data-tauri-drag-region={isWindowMode ? true : undefined}
+              onPointerDown={isWindowMode ? handleHeaderPointerDown : undefined}
+            >
               {isHarnessPanel ? (
                 <AgentSettingsTabs
                   title={`${headerInfo.title} ${t("Settings")}`}
@@ -520,7 +566,10 @@ export function AgentSettings({
             </header>
 
             <div className="agent-settings-body reader-scrollbar">
-              <div className="agent-settings-content">
+              <div
+                key={isWindowMode ? (canQueryHost ? "host-ready" : "host-boot") : "dialog"}
+                className="agent-settings-content"
+              >
                 {settingsError && (
                   <div
                     role="alert"
@@ -871,6 +920,34 @@ export function AgentSettings({
           open={botManualOpen}
           onClose={() => setBotManualOpen(false)}
         />
+      </>
+  );
+
+  if (isWindowMode) {
+    return (
+      <div className="codev-settings-surface agent-settings-window">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!value) void close();
+      }}
+    >
+      <DialogContent
+        draggable
+        showCloseButton={false}
+        className="codev-settings-surface agent-settings-dialog sm:max-w-5xl"
+      >
+        <DialogTitle className="sr-only">{t("Agent Settings")}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {t("Configure agents, capabilities, and workspace connections")}
+        </DialogDescription>
+        {content}
       </DialogContent>
     </Dialog>
   );

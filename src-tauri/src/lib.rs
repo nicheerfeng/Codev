@@ -637,16 +637,15 @@ fn set_window_material(
     glass: bool,
     dark: bool,
     follow_system: Option<bool>,
-    opacity: Option<f64>,
 ) -> Result<bool, String> {
     let follow_system = follow_system.unwrap_or(false);
     #[cfg(target_os = "windows")]
     {
-        window_material::apply(&window, glass, dark, follow_system, opacity)
+        window_material::apply(&window, glass, dark, follow_system)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, glass, dark, follow_system, opacity);
+        let _ = (window, glass, dark, follow_system);
         Ok(false)
     }
 }
@@ -727,6 +726,113 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+const AGENT_SETTINGS_WINDOW_LABEL: &str = "agent-settings";
+const AGENT_SETTINGS_PANEL_EVENT: &str = "codev:agent-settings-panel";
+
+fn sanitize_agent_settings_panel(panel: Option<&str>) -> String {
+    match panel.map(str::trim).filter(|p| {
+        !p.is_empty()
+            && p.len() <= 32
+            && p.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b':')
+    }) {
+        Some(valid) => valid.to_string(),
+        None => "pi".to_string(),
+    }
+}
+
+/// 打开独立的 Agent 设置透明玻璃窗口（与系统设置窗口同构，支持拖出主窗口）。
+pub(crate) async fn open_agent_settings_window_impl(
+    app: &tauri::AppHandle,
+    panel: Option<&str>,
+) -> Result<(), String> {
+    let panel_id = sanitize_agent_settings_panel(panel);
+
+    if let Some(window) = app.get_webview_window(AGENT_SETTINGS_WINDOW_LABEL) {
+        let was_visible = window.is_visible().unwrap_or(false);
+        let _ = app.emit_to(
+            AGENT_SETTINGS_WINDOW_LABEL,
+            AGENT_SETTINGS_PANEL_EVENT,
+            &panel_id,
+        );
+        let _ = window.set_always_on_top(true);
+        let _ = window.show();
+        let _ = window.set_focus();
+        if !was_visible {
+            let _ = window.center();
+        }
+        return Ok(());
+    }
+
+    let url_path = format!("settings.html?view=agent&panel={panel_id}");
+    let builder = WebviewWindowBuilder::new(
+        app,
+        AGENT_SETTINGS_WINDOW_LABEL,
+        WebviewUrl::App(url_path.into()),
+    )
+    .title("Agent Settings")
+    .inner_size(980.0, 680.0)
+    .min_inner_size(760.0, 520.0)
+    .resizable(true)
+    .visible(false)
+    .always_on_top(true);
+
+    #[cfg(not(target_os = "macos"))]
+    let builder = if let Some(main) = app.get_webview_window("main") {
+        builder.parent(&main).map_err(|e| e.to_string())?
+    } else {
+        builder
+    };
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+
+    #[cfg(target_os = "linux")]
+    let builder = builder.decorations(false).transparent(true);
+
+    #[cfg(target_os = "windows")]
+    let builder = builder.decorations(false).transparent(true);
+
+    let window = builder.build().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    window.set_resizable(true).map_err(|e| e.to_string())?;
+    let _ = window.center();
+
+    #[cfg(target_os = "linux")]
+    {
+        let _ = window.set_decorations(false);
+    }
+
+    #[cfg(target_os = "macos")]
+    if let Some(main) = app.get_webview_window("main") {
+        if let (Ok(main_pos), Ok(main_size), Ok(settings_size)) = (
+            main.outer_position(),
+            main.outer_size(),
+            window.outer_size(),
+        ) {
+            let x = main_pos.x
+                + ((main_size.width as i32).saturating_sub(settings_size.width as i32)) / 2;
+            let y = main_pos.y
+                + ((main_size.height as i32).saturating_sub(settings_size.height as i32)) / 2;
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+        } else {
+            let _ = window.center();
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_agent_settings_window(
+    app: tauri::AppHandle,
+    panel: Option<String>,
+) -> Result<(), String> {
+    open_agent_settings_window_impl(&app, panel.as_deref()).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -858,6 +964,7 @@ pub fn run() {
             get_launch_files,
             get_pending_open_targets,
             open_settings_window,
+            open_agent_settings_window,
             modules::bot_window::is_bot_float_open,
             modules::bot_window::open_bot_float_window,
             modules::bot_window::open_bot_settings_in_main,

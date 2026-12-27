@@ -69,6 +69,7 @@ export function SettingsSidebarNav({
                 key={item.id}
                 size="sm"
                 variant={active ? "secondary" : "ghost"}
+                data-glass-nav-item={active ? "active" : "idle"}
                 className={cn(
                   "w-full justify-start gap-2 px-2.5 text-xs",
                   active

@@ -192,8 +192,8 @@ html[data-chrome="borderless"],
 html[data-chrome="borderless"] body {
   background: transparent !important;
 }
-html[data-window-opacity="opaque"],
-html[data-window-opacity="opaque"] body {
+html[data-window-opacity="opaque"]:not([data-theme-material="frosted-glass"]),
+html[data-window-opacity="opaque"]:not([data-theme-material="frosted-glass"]) body {
   background: var(--background) !important;
 }
 html[data-chrome="borderless"] #root,

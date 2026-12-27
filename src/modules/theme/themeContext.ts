@@ -6,12 +6,10 @@ export type ThemeProviderState = {
   mode: ThemePref;
   resolvedMode: "dark" | "light";
   themeId: string;
-  glassOpacity: number;
   activeTheme: Theme;
   customThemes: Theme[];
   setMode: (mode: ThemePref) => void;
   setThemeId: (id: string) => void;
-  setGlassOpacity: (opacity: number) => void;
   /** Apply a theme transiently without persisting; null reverts to committed. */
   previewThemeId: (id: string | null) => void;
 };

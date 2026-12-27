@@ -10,6 +10,7 @@ import {
 const DESKTOP_WEBVIEW_LABELS = new Set([
   "main",
   "settings",
+  "agent-settings",
   "bot-float",
   "bot-overlay",
 ]);

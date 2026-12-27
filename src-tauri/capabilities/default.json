@@ -5,6 +5,7 @@
   "webviews": [
     "main",
     "settings",
+    "agent-settings",
     "bot-float",
     "bot-overlay"
   ],

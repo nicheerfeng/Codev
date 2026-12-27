@@ -13,10 +13,6 @@ export const ZH_SETTINGS: Record<string, string> = {
   // === 主设置窗口 ===
   Preferences: "偏好",
   "Extensions & System": "扩展与系统",
-  "Dark glass opacity": "暗色玻璃不透明度",
-  "Light mode stays near-opaque to keep text legible over bright wallpapers.":
-    "浅色模式自动保持高不透明度，避免浅色壁纸下文字发飘。",
-  Solid: "实色",
 
   // === 数据库检视器 ===
   "Workbench & Notepad": "工作台与记事本",

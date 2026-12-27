@@ -4,17 +4,19 @@ import {
   writeString,
 } from "@/lib/clientStorage";
 import {
-  clampGlassOpacity,
   DEFAULT_THEME_ID,
-  GLASS_OPACITY_DEFAULT,
   loadPreferences,
   onPreferencesChange,
-  setGlassOpacity as persistGlassOpacity,
   setTheme as persistTheme,
   setThemeId as persistThemeId,
   type ThemePref,
 } from "@/modules/settings";
-import { isTauri, setWindowMaterial } from "@/shared/ipc";
+import {
+  isTauri,
+  listenTauriEvent,
+  setWindowMaterial,
+  TAURI_EVENTS,
+} from "@/shared/ipc";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ThemeProviderContext, type ThemeProviderState } from "./themeContext";
 import { applyTheme, clearTheme } from "./applyTheme";
@@ -49,21 +51,32 @@ function writeFastThemeId(id: string): void {
   writeString(STORAGE_KEYS.themeFastId, id);
 }
 
-function readFastGlassOpacity(): number {
-  if (typeof window === "undefined") return GLASS_OPACITY_DEFAULT;
-  const raw = readNullableString(STORAGE_KEYS.themeFastGlassOpacity);
-  if (raw === null) return GLASS_OPACITY_DEFAULT;
-  return clampGlassOpacity(Number(raw));
-}
-
-function writeFastGlassOpacity(opacity: number): void {
-  writeString(STORAGE_KEYS.themeFastGlassOpacity, String(clampGlassOpacity(opacity)));
-}
-
 function resolveTheme(id: string, custom: Theme[]): Theme {
   return (
     custom.find((t) => t.id === id) ?? getBuiltinTheme(id) ?? getDefaultTheme()
   );
+}
+
+function computeAdaptiveGlassVeil(
+  tone: "light" | "dark",
+  luminance: number | null,
+): string {
+  // Normalized brightness boost `t` in [0, 1]:
+  // - Dark/colorful wallpaper (L <= 0.42): t = 0 -> airy & crystal clear
+  // - Pure white webpage / bright doc (L >= 0.72): t = 1 -> deep graphite (zero muddy cement-gray)
+  // - Maximized / no outer perimeter (null): balanced t = 0.45
+  const t =
+    luminance === null
+      ? 0.45
+      : Math.max(0, Math.min(1, (luminance - 0.42) / 0.3));
+
+  if (tone === "light") {
+    const alpha = Math.round(26 + t * 34);
+    const ch = Math.round(24 - t * 10);
+    return `rgb(${ch} ${ch} ${ch + 4} / ${alpha}%)`;
+  }
+  const alpha = Math.round(36 + t * 20);
+  return `rgb(10 10 14 / ${alpha}%)`;
 }
 
 export function ThemeProvider({
@@ -75,11 +88,11 @@ export function ThemeProvider({
     readFastMode(defaultMode),
   );
   const [themeId, setThemeIdState] = useState<string>(() => readFastThemeId());
-  const [glassOpacity, setGlassOpacityState] = useState<number>(() =>
-    readFastGlassOpacity(),
-  );
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [customThemes, setCustomThemes] = useState<Theme[]>([]);
+  const [backdropLuminance, setBackdropLuminance] = useState<number | null>(
+    null,
+  );
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window === "undefined"
       ? true
@@ -93,10 +106,8 @@ export function ThemeProvider({
       if (!alive) return;
       setModeState(p.theme);
       setThemeIdState(p.themeId);
-      setGlassOpacityState(p.glassOpacity);
       writeFastMode(p.theme);
       writeFastThemeId(p.themeId);
-      writeFastGlassOpacity(p.glassOpacity);
     });
     const unlistenP = onPreferencesChange((key, value) => {
       if (
@@ -108,10 +119,6 @@ export function ThemeProvider({
       } else if (key === "themeId" && typeof value === "string") {
         setThemeIdState(value);
         writeFastThemeId(value);
-      } else if (key === "glassOpacity" && typeof value === "number") {
-        const clamped = clampGlassOpacity(value);
-        setGlassOpacityState(clamped);
-        writeFastGlassOpacity(clamped);
       }
     });
     return () => {
@@ -145,62 +152,94 @@ export function ThemeProvider({
   const resolvedMode: "dark" | "light" =
     mode === "system" ? (systemDark ? "dark" : "light") : mode;
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.remove("light", "dark");
-    root.classList.add(resolvedMode);
-  }, [resolvedMode]);
-
   const effectiveId = previewId ?? themeId;
   const activeTheme = useMemo(
     () => resolveTheme(effectiveId, customThemes),
     [effectiveId, customThemes],
   );
+  const isFrosted = activeTheme.material === "frosted-glass";
+  // Both Light Crystal-Fog and Dark Obsidian-Blur glass use the white-ink optical palette
+  // (never black-on-gray over live wallpapers), while `data-glass-tone` + native material
+  // distinguish the user's chosen light vs dark glass mode.
+  const effectiveMode: "dark" | "light" = isFrosted ? "dark" : resolvedMode;
+  const glassTone: "dark" | "light" = resolvedMode;
+
   useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("light", "dark");
+    root.classList.add(effectiveMode);
+    if (isFrosted) {
+      root.dataset.glassTone = glassTone;
+    } else {
+      delete root.dataset.glassTone;
+    }
+  }, [effectiveMode, isFrosted, glassTone]);
+
+  useEffect(() => {
+    const root = document.documentElement;
     if (effectiveId === DEFAULT_THEME_ID) {
       clearTheme();
       if (!manageWindowMaterial) {
-        delete document.documentElement.dataset.themeMaterial;
+        delete root.dataset.themeMaterial;
       }
       return;
     }
-    applyTheme(activeTheme, resolvedMode);
+    applyTheme(activeTheme, effectiveMode);
     if (!manageWindowMaterial) {
-      delete document.documentElement.dataset.themeMaterial;
+      delete root.dataset.themeMaterial;
     }
-  }, [effectiveId, activeTheme, resolvedMode, manageWindowMaterial]);
+  }, [effectiveId, activeTheme, effectiveMode, manageWindowMaterial]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!manageWindowMaterial || !isFrosted) {
+      root.style.removeProperty("--glass-veil");
+      return;
+    }
+    root.style.setProperty(
+      "--glass-veil",
+      computeAdaptiveGlassVeil(glassTone, backdropLuminance),
+    );
+  }, [backdropLuminance, glassTone, isFrosted, manageWindowMaterial]);
+
+  useEffect(() => {
+    if (!manageWindowMaterial || !isFrosted || !isTauri()) return;
+    let alive = true;
+    const unlisten = listenTauriEvent<{ luminance: number | null }>(
+      TAURI_EVENTS.glassLuminance,
+      ({ payload }) => {
+        if (!alive) return;
+        const val = payload?.luminance;
+        setBackdropLuminance(
+          typeof val === "number" && Number.isFinite(val) ? val : null,
+        );
+      },
+    );
+    return () => {
+      alive = false;
+      void unlisten.then((fn) => fn());
+    };
+  }, [isFrosted, manageWindowMaterial]);
 
   useEffect(() => {
     const root = document.documentElement;
     if (!manageWindowMaterial) {
       delete root.dataset.nativeGlass;
-      delete root.dataset.glassSolid;
-      root.style.removeProperty("--glass-alpha");
       return;
     }
-    let active = true;
-    const isFrosted = activeTheme.material === "frosted-glass";
-    const isDark = resolvedMode === "dark";
-    const effectiveAlpha = isDark ? clampGlassOpacity(glassOpacity) : 0.92;
-    const isSolidDark = isFrosted && isDark && effectiveAlpha >= 0.995;
-    const glass = isFrosted && !isSolidDark;
-
+    // Clear the boot-splash inline backgroundColor on <html> so WebView2 alpha channel exposes DWM backdrop.
     if (isFrosted) {
-      root.style.setProperty("--glass-alpha", String(effectiveAlpha));
-      root.dataset.glassSolid = isSolidDark ? "true" : "false";
-    } else {
-      root.style.removeProperty("--glass-alpha");
-      delete root.dataset.glassSolid;
+      root.style.removeProperty("background-color");
     }
-
-    if (!glass) delete root.dataset.nativeGlass;
+    let active = true;
+    const materialDark = isFrosted ? glassTone === "dark" : effectiveMode === "dark";
+    if (!isFrosted) delete root.dataset.nativeGlass;
     if (isTauri()) {
-      const followSystem = mode === "system";
+      const followSystem = !isFrosted && mode === "system";
       void setWindowMaterial({
-        glass,
-        dark: isDark,
+        glass: isFrosted,
+        dark: materialDark,
         followSystem,
-        opacity: effectiveAlpha,
       })
         .then((enabled) => {
           if (!active) return;
@@ -219,7 +258,7 @@ export function ThemeProvider({
     return () => {
       active = false;
     };
-  }, [activeTheme.material, glassOpacity, manageWindowMaterial, mode, resolvedMode]);
+  }, [effectiveMode, glassTone, isFrosted, manageWindowMaterial, mode]);
 
   const setMode = useCallback((next: ThemePref) => {
     setModeState(next);
@@ -234,13 +273,6 @@ export function ThemeProvider({
     if (isTauri()) void persistThemeId(id);
   }, []);
 
-  const setGlassOpacity = useCallback((next: number) => {
-    const clamped = clampGlassOpacity(next);
-    setGlassOpacityState(clamped);
-    writeFastGlassOpacity(clamped);
-    if (isTauri()) void persistGlassOpacity(clamped);
-  }, []);
-
   const previewThemeId = useCallback((id: string | null) => {
     setPreviewId(id);
   }, []);
@@ -248,26 +280,22 @@ export function ThemeProvider({
   const value = useMemo<ThemeProviderState>(
     () => ({
       mode,
-      resolvedMode,
+      resolvedMode: effectiveMode,
       themeId,
-      glassOpacity,
       activeTheme,
       customThemes,
       setMode,
       setThemeId,
-      setGlassOpacity,
       previewThemeId,
     }),
     [
       mode,
-      resolvedMode,
+      effectiveMode,
       themeId,
-      glassOpacity,
       activeTheme,
       customThemes,
       setMode,
       setThemeId,
-      setGlassOpacity,
       previewThemeId,
     ],
   );

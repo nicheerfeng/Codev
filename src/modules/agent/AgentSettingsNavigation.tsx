@@ -13,7 +13,9 @@ import VolumeHighIcon from "@hugeicons/core-free-icons/VolumeHighIcon";
 import Wifi01Icon from "@hugeicons/core-free-icons/Wifi01Icon";
 import WorkflowSquare01Icon from "@hugeicons/core-free-icons/WorkflowSquare01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useMemo, type HTMLAttributes } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useMemo, type HTMLAttributes, type PointerEvent as ReactPointerEvent } from "react";
+import { isTauri } from "@/shared/ipc";
 import { type Diagnosis, verdictMeta } from "./AgentSettingsPanels";
 import { HarnessIcon } from "./HarnessIcon";
 
@@ -51,12 +53,14 @@ export function AgentSettingsNavigation({
   diagnoses,
   remoteEnabled,
   voiceEnabled = false,
+  windowMode = false,
   onSelect,
 }: {
   panel: string;
   diagnoses: Record<string, Diagnosis>;
   remoteEnabled: boolean;
   voiceEnabled?: boolean;
+  windowMode?: boolean;
   onSelect: (id: AgentSettingsPanelId) => void;
 }) {
   const t = useT();
@@ -102,6 +106,16 @@ export function AgentSettingsNavigation({
     [diagnoses, remoteEnabled, voiceEnabled, t],
   );
 
+  const headerProps: HTMLAttributes<HTMLDivElement> = windowMode
+    ? ({
+        "data-tauri-drag-region": true,
+        onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => {
+          if (e.button !== 0 || !isTauri()) return;
+          void getCurrentWindow().startDragging().catch(() => {});
+        },
+      } as HTMLAttributes<HTMLDivElement>)
+    : ({ "data-dialog-drag-handle": "" } as HTMLAttributes<HTMLDivElement>);
+
   return (
     <SettingsSidebarNav
       title={t("Agent Settings")}
@@ -110,9 +124,7 @@ export function AgentSettingsNavigation({
       activeId={panel}
       onSelect={(id) => onSelect(id as AgentSettingsPanelId)}
       className="agent-settings-nav reader-scrollbar"
-      headerProps={
-        { "data-dialog-drag-handle": "" } as HTMLAttributes<HTMLDivElement>
-      }
+      headerProps={headerProps}
     />
   );
 }
