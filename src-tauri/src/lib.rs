@@ -698,7 +698,11 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     let window = builder.build().map_err(|e| e.to_string())?;
     // Tauri's unstable child-webview path skips the Windows resize handler.
     #[cfg(target_os = "windows")]
-    window.set_resizable(true).map_err(|e| e.to_string())?;
+    {
+        window.set_resizable(true).map_err(|e| e.to_string())?;
+        // Pre-apply the active glass material while still hidden so first-frame show never flashes gray.
+        window_material::apply_cached(&window);
+    }
     let _ = window.center();
 
     // Some Linux compositors (GNOME/Mutter with CSD-by-default) ignore the
@@ -799,7 +803,10 @@ pub(crate) async fn open_agent_settings_window_impl(
 
     let window = builder.build().map_err(|e| e.to_string())?;
     #[cfg(target_os = "windows")]
-    window.set_resizable(true).map_err(|e| e.to_string())?;
+    {
+        window.set_resizable(true).map_err(|e| e.to_string())?;
+        window_material::apply_cached(&window);
+    }
     let _ = window.center();
 
     #[cfg(target_os = "linux")]

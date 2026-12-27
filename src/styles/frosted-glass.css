@@ -1,17 +1,18 @@
-/* True Global Glassmorphism (Zoes Optical Ink Scale + Dual-Mode Persistent Windows Glass)
- * - Dark mode (`data-glass-tone="dark"`): Deep smoky black translucent glass
- *   (`ACCENT_ENABLE_TRANSPARENTGRADIENT`, state=2) + subtle obsidian sheen (`rgba(10,10,14,0.34)`).
- *   Zero milky haze, 100% full-speed drag, zero focus graying.
- * - Light mode (`data-glass-tone="light"`): Airy crystal-fog Acrylic (`ACCENT_ENABLE_ACRYLICBLURBEHIND`,
- *   state=4) + lighter soft frost veil (`rgba(24,24,28,0.28)`) + white optical ink.
- * - Both modes stay glass across focus loss (never graying out when clicking Pet, Settings, or Desktop).
+/* True Global Glassmorphism (Zoes Optical Ink Scale + Constant Persistent Acrylic)
+ * - Unified Card A backdrop: both Light and Dark glass use constant persistent Acrylic
+ *   (`ACCENT_ENABLE_ACRYLICBLURBEHIND`, state=4) — never grays out on focus loss, never swaps
+ *   material on click or drag, zero runtime pixel sampling or color drift.
+ * - Dark mode (`data-glass-tone="dark"`): deep obsidian frosted glass (`rgb(12 12 16 / 62%)`)
+ *   that stays rich and crisp over both dark wallpapers and pure white webpages.
+ * - Light mode (`data-glass-tone="light"`): airy crystal frosted glass (`rgb(18 18 22 / 44%)`)
+ *   with brighter top specular rim and Zoes white-ink legibility.
  */
 :root[data-theme-material="frosted-glass"],
 html[data-theme-material="frosted-glass"] {
   --glass-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.024'/%3E%3C/svg%3E");
 
-  /* Default / Dark Glass: deep smoky black translucency (zero blue cast, zero milky haze) */
-  --glass-veil: rgb(10 10 14 / 42%);
+  /* Default / Dark Glass: deep obsidian frosted translucency (zero blue cast, zero muddy gray) */
+  --glass-veil: rgb(12 12 16 / 62%);
   --glass-sheen-top: rgb(255 255 255 / 5.5%);
   --glass-sheen-bottom: rgb(0 0 0 / 12%);
   --glass-fill-1: rgb(235 235 235 / 4.5%);
@@ -45,10 +46,10 @@ html[data-theme-material="frosted-glass"] {
   background-color: transparent !important;
 }
 
-/* Light Glass: airy crystal-fog Acrylic with lighter veil + brighter specular rim & white ink. */
+/* Light Glass: airier crystal frosted Acrylic with balanced veil (clear over wallpaper, dark-slate over white pages). */
 html[data-theme-material="frosted-glass"][data-glass-tone="light"] {
-  --glass-veil: rgb(24 24 28 / 28%);
-  --glass-sheen-top: rgb(255 255 255 / 11%);
+  --glass-veil: rgb(18 18 22 / 44%);
+  --glass-sheen-top: rgb(255 255 255 / 10%);
   --glass-sheen-bottom: rgb(0 0 0 / 6%);
   --glass-fill-1: rgb(255 255 255 / 6.5%);
   --glass-fill-2: rgb(255 255 255 / 10%);
@@ -58,8 +59,8 @@ html[data-theme-material="frosted-glass"][data-glass-tone="light"] {
   --glass-hairline: rgb(255 255 255 / 13%);
   --glass-separator: rgb(255 255 255 / 16%);
   --glass-separator-strong: rgb(255 255 255 / 24%);
-  --glass-rim: rgb(255 255 255 / 22%);
-  --glass-highlight: rgb(255 255 255 / 24%);
+  --glass-rim: rgb(255 255 255 / 20%);
+  --glass-highlight: rgb(255 255 255 / 22%);
 }
 
 /* Uniform global glass across the whole window (no solid opaque split). */
@@ -72,7 +73,7 @@ html[data-theme-material="frosted-glass"] :is(.cm-editor, .cm-scroller, .cm-gutt
   background-image: none;
 }
 
-/* Single directional glass veil + top specular edge on root containers (smoothly adapts to backdrop brightness). */
+/* Single directional glass veil + top specular edge on root containers (zero runtime color drift). */
 html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
   background-color: var(--glass-veil) !important;
   background-image: linear-gradient(
@@ -81,7 +82,6 @@ html[data-theme-material="frosted-glass"] :is(#root, #settings-root) {
     transparent 44%,
     var(--glass-sheen-bottom) 100%
   ) !important;
-  transition: background-color 240ms ease-out;
   box-shadow:
     inset 0 1px 0 var(--glass-rim),
     inset 0 0 0 0.5px var(--glass-hairline);

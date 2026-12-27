@@ -9,15 +9,23 @@
       (function () {
         try {
           var t = localStorage.getItem("codev-ui-theme-shadow");
+          var tid = localStorage.getItem("codev-ui-theme-id-shadow");
           var resolved =
             t === "light" || t === "dark"
               ? t
               : window.matchMedia("(prefers-color-scheme: dark)").matches
                 ? "dark"
                 : "light";
-          document.documentElement.classList.add(resolved);
-          document.documentElement.style.backgroundColor =
-            resolved === "dark" ? "#0a0a0a" : "#ffffff";
+          if (tid === "frosted-glass") {
+            document.documentElement.classList.add("dark");
+            document.documentElement.dataset.themeMaterial = "frosted-glass";
+            document.documentElement.dataset.glassTone = resolved;
+            document.documentElement.style.backgroundColor = "transparent";
+          } else {
+            document.documentElement.classList.add(resolved);
+            document.documentElement.style.backgroundColor =
+              resolved === "dark" ? "#0a0a0a" : "#ffffff";
+          }
         } catch (e) {}
       })();
     </script>

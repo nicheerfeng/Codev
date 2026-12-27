@@ -24,7 +24,6 @@ export const TAURI_EVENTS = {
   botTrayToggle: "codev:bot-tray-toggle",
   openBotSettings: "codev:open-bot-settings",
   agentSettingsPanel: "codev:agent-settings-panel",
-  glassLuminance: "codev:glass-luminance",
   botOpenFile: "codev:bot-open-file",
   botJumpSession: "codev:bot-jump-session",
   fsPropertiesProgress: "fs:properties-progress",

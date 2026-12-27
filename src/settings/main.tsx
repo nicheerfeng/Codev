@@ -26,10 +26,25 @@ if (isAgentSettings) {
   document.title = "Codev — Agent Settings";
 }
 
+let shown = false;
+const revealWindow = () => {
+  if (shown) return;
+  shown = true;
+  // Wait one paint frame after material + CSS apply so the first visible frame is already crisp glass.
+  requestAnimationFrame(() => {
+    getCurrentWindow()
+      .show()
+      .catch((e) => console.error("settings show failed:", e));
+  });
+};
+
+// Safety fallback so the window never remains hidden even if material IPC is slow/unavailable.
+setTimeout(revealWindow, 350);
+
 ReactDOM.createRoot(
   document.getElementById("settings-root") as HTMLElement,
 ).render(
-  <ThemeProvider>
+  <ThemeProvider onMaterialReady={revealWindow}>
     {isAgentSettings ? (
       <Suspense fallback={null}>
         <LazyAgentSettingsWindow initialPanel={initialAgentPanel} />
@@ -39,11 +54,3 @@ ReactDOM.createRoot(
     )}
   </ThemeProvider>,
 );
-
-const showWindow = () => {
-  getCurrentWindow()
-    .show()
-    .catch((e) => console.error("settings show failed:", e));
-};
-setTimeout(showWindow, 50);
-setTimeout(showWindow, 500);

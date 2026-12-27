@@ -11,13 +11,8 @@ import {
   setThemeId as persistThemeId,
   type ThemePref,
 } from "@/modules/settings";
-import {
-  isTauri,
-  listenTauriEvent,
-  setWindowMaterial,
-  TAURI_EVENTS,
-} from "@/shared/ipc";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { isTauri, setWindowMaterial } from "@/shared/ipc";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ThemeProviderContext, type ThemeProviderState } from "./themeContext";
 import { applyTheme, clearTheme } from "./applyTheme";
 import { listCustomThemes, onCustomThemesChange } from "./customThemes";
@@ -30,6 +25,8 @@ type ThemeProviderProps = {
   defaultMode?: ThemePref;
   /** False for transparent floating utility windows that must not install DWM/glass material or backdrop surfaces. */
   manageWindowMaterial?: boolean;
+  /** Called once after the initial window material & theme sync completes so hidden windows can reveal without flashing. */
+  onMaterialReady?: () => void;
 };
 
 function readFastMode(fallback: ThemePref): ThemePref {
@@ -57,32 +54,11 @@ function resolveTheme(id: string, custom: Theme[]): Theme {
   );
 }
 
-function computeAdaptiveGlassVeil(
-  tone: "light" | "dark",
-  luminance: number | null,
-): string {
-  // Normalized brightness boost `t` in [0, 1]:
-  // - Dark/colorful wallpaper (L <= 0.42): t = 0 -> airy & crystal clear
-  // - Pure white webpage / bright doc (L >= 0.72): t = 1 -> deep graphite (zero muddy cement-gray)
-  // - Maximized / no outer perimeter (null): balanced t = 0.45
-  const t =
-    luminance === null
-      ? 0.45
-      : Math.max(0, Math.min(1, (luminance - 0.42) / 0.3));
-
-  if (tone === "light") {
-    const alpha = Math.round(26 + t * 34);
-    const ch = Math.round(24 - t * 10);
-    return `rgb(${ch} ${ch} ${ch + 4} / ${alpha}%)`;
-  }
-  const alpha = Math.round(36 + t * 20);
-  return `rgb(10 10 14 / ${alpha}%)`;
-}
-
 export function ThemeProvider({
   children,
   defaultMode = "system",
   manageWindowMaterial = true,
+  onMaterialReady,
 }: ThemeProviderProps) {
   const [mode, setModeState] = useState<ThemePref>(() =>
     readFastMode(defaultMode),
@@ -90,14 +66,14 @@ export function ThemeProvider({
   const [themeId, setThemeIdState] = useState<string>(() => readFastThemeId());
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [customThemes, setCustomThemes] = useState<Theme[]>([]);
-  const [backdropLuminance, setBackdropLuminance] = useState<number | null>(
-    null,
-  );
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window === "undefined"
       ? true
       : window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
+  const readyFiredRef = useRef(false);
+  const onMaterialReadyRef = useRef(onMaterialReady);
+  onMaterialReadyRef.current = onMaterialReady;
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -192,39 +168,14 @@ export function ThemeProvider({
 
   useEffect(() => {
     const root = document.documentElement;
-    if (!manageWindowMaterial || !isFrosted) {
-      root.style.removeProperty("--glass-veil");
-      return;
-    }
-    root.style.setProperty(
-      "--glass-veil",
-      computeAdaptiveGlassVeil(glassTone, backdropLuminance),
-    );
-  }, [backdropLuminance, glassTone, isFrosted, manageWindowMaterial]);
-
-  useEffect(() => {
-    if (!manageWindowMaterial || !isFrosted || !isTauri()) return;
-    let alive = true;
-    const unlisten = listenTauriEvent<{ luminance: number | null }>(
-      TAURI_EVENTS.glassLuminance,
-      ({ payload }) => {
-        if (!alive) return;
-        const val = payload?.luminance;
-        setBackdropLuminance(
-          typeof val === "number" && Number.isFinite(val) ? val : null,
-        );
-      },
-    );
-    return () => {
-      alive = false;
-      void unlisten.then((fn) => fn());
+    const notifyReady = () => {
+      if (readyFiredRef.current) return;
+      readyFiredRef.current = true;
+      onMaterialReadyRef.current?.();
     };
-  }, [isFrosted, manageWindowMaterial]);
-
-  useEffect(() => {
-    const root = document.documentElement;
     if (!manageWindowMaterial) {
       delete root.dataset.nativeGlass;
+      notifyReady();
       return;
     }
     // Clear the boot-splash inline backgroundColor on <html> so WebView2 alpha channel exposes DWM backdrop.
@@ -253,7 +204,12 @@ export function ThemeProvider({
         .catch((error) => {
           if (active) root.dataset.nativeGlass = "false";
           console.warn("Window material unavailable", error);
+        })
+        .finally(() => {
+          if (active) notifyReady();
         });
+    } else {
+      notifyReady();
     }
     return () => {
       active = false;
