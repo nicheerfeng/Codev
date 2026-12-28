@@ -554,4 +554,26 @@ export const ZH_SETTINGS: Record<string, string> = {
   "Click again to {label}": "再次点击{label}",
   "Confirm {label}": "确认{label}",
   Model: "模型",
+
+  // === 玻璃主题壁纸与透景 ===
+  "Glass background": "玻璃背景",
+  "Custom media": "自选媒体",
+  "Desktop peek": "桌面透景",
+  "Built-in scenes": "内置风景",
+  "Milky Way": "银河星空",
+  "Custom wallpaper": "自选壁纸",
+  "PNG/JPG/WebP/GIF/APNG (≤20 MB) · MP4/WebM (≤80 MB)":
+    "PNG/JPG/WebP/GIF/APNG（≤20 MB）· MP4/WebM（≤80 MB）",
+  "Add media": "添加媒体",
+  "Choose media": "选择媒体",
+  "Processing…": "处理中…",
+  Remove: "移除",
+  "Persistent Windows Acrylic (no gray flash on blur; white windows look grayish)":
+    "持久 Acrylic（失焦不灰屏；白底网页会偏灰）",
+  "Background blur": "背景模糊",
+  "Dimming scrim": "压暗遮罩",
+  "Drop images, GIFs, or videos here": "点击或拖入图片 / GIF / 视频到此处",
+  "Release to import wallpaper": "松开导入壁纸",
+  "Supported formats: PNG, JPG, WebP, GIF, APNG, MP4, WebM.":
+    "支持格式：PNG、JPG、WebP、GIF、APNG、MP4、WebM。",
 };

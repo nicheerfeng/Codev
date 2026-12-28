@@ -4,11 +4,17 @@ import {
   writeString,
 } from "@/lib/clientStorage";
 import {
+  clampGlassBlur,
+  clampGlassDim,
+  coerceGlassBackdropMode,
+  coerceGlassPresetId,
   DEFAULT_THEME_ID,
   loadPreferences,
   onPreferencesChange,
+  readGlassBackdropFastPath,
   setTheme as persistTheme,
   setThemeId as persistThemeId,
+  type GlassBackdropMode,
   type ThemePref,
 } from "@/modules/settings";
 import { isTauri, setWindowMaterial } from "@/shared/ipc";
@@ -16,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ThemeProviderContext, type ThemeProviderState } from "./themeContext";
 import { applyTheme, clearTheme } from "./applyTheme";
 import { listCustomThemes, onCustomThemesChange } from "./customThemes";
+import { GlassBackdrop } from "./GlassBackdrop";
 import { SurfaceLayer } from "./SurfaceLayer";
 import { getBuiltinTheme, getDefaultTheme } from "./themes";
 import type { Theme } from "./types";
@@ -48,6 +55,24 @@ function writeFastThemeId(id: string): void {
   writeString(STORAGE_KEYS.themeFastId, id);
 }
 
+type GlassBackdropPrefs = {
+  mode: GlassBackdropMode;
+  presetId: string;
+  imageId: string | null;
+  blurPx: number;
+  dimOpacity: number;
+};
+
+function normalizeGlassBackdrop(prefs: GlassBackdropPrefs): GlassBackdropPrefs {
+  return {
+    mode: coerceGlassBackdropMode(prefs.mode),
+    presetId: coerceGlassPresetId(prefs.presetId),
+    imageId: prefs.imageId && prefs.imageId.trim() ? prefs.imageId : null,
+    blurPx: clampGlassBlur(prefs.blurPx),
+    dimOpacity: clampGlassDim(prefs.dimOpacity),
+  };
+}
+
 function resolveTheme(id: string, custom: Theme[]): Theme {
   return (
     custom.find((t) => t.id === id) ?? getBuiltinTheme(id) ?? getDefaultTheme()
@@ -65,6 +90,9 @@ export function ThemeProvider({
   );
   const [themeId, setThemeIdState] = useState<string>(() => readFastThemeId());
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [glassBackdrop, setGlassBackdrop] = useState<GlassBackdropPrefs>(() =>
+    normalizeGlassBackdrop(readGlassBackdropFastPath()),
+  );
   const [customThemes, setCustomThemes] = useState<Theme[]>([]);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window === "undefined"
@@ -84,6 +112,15 @@ export function ThemeProvider({
       setThemeIdState(p.themeId);
       writeFastMode(p.theme);
       writeFastThemeId(p.themeId);
+      setGlassBackdrop(
+        normalizeGlassBackdrop({
+          mode: p.glassBackdropMode,
+          presetId: p.glassPresetId,
+          imageId: p.glassImageId,
+          blurPx: p.glassBlurPx,
+          dimOpacity: p.glassDimOpacity,
+        }),
+      );
     });
     const unlistenP = onPreferencesChange((key, value) => {
       if (
@@ -95,6 +132,32 @@ export function ThemeProvider({
       } else if (key === "themeId" && typeof value === "string") {
         setThemeIdState(value);
         writeFastThemeId(value);
+      } else if (
+        key === "glassBackdropMode" ||
+        key === "glassPresetId" ||
+        key === "glassImageId" ||
+        key === "glassBlurPx" ||
+        key === "glassDimOpacity"
+      ) {
+        setGlassBackdrop((prev) =>
+          normalizeGlassBackdrop({
+            mode:
+              key === "glassBackdropMode"
+                ? (value as GlassBackdropMode)
+                : prev.mode,
+            presetId:
+              key === "glassPresetId" ? String(value ?? "") : prev.presetId,
+            imageId:
+              key === "glassImageId"
+                ? typeof value === "string"
+                  ? value
+                  : null
+                : prev.imageId,
+            blurPx: key === "glassBlurPx" ? Number(value) : prev.blurPx,
+            dimOpacity:
+              key === "glassDimOpacity" ? Number(value) : prev.dimOpacity,
+          }),
+        );
       }
     });
     return () => {
@@ -139,6 +202,8 @@ export function ThemeProvider({
   // distinguish the user's chosen light vs dark glass mode.
   const effectiveMode: "dark" | "light" = isFrosted ? "dark" : resolvedMode;
   const glassTone: "dark" | "light" = resolvedMode;
+  const glassUsesDesktop = glassBackdrop.mode === "desktop";
+  const glassWallpaper = isFrosted && !glassUsesDesktop;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -146,10 +211,23 @@ export function ThemeProvider({
     root.classList.add(effectiveMode);
     if (isFrosted) {
       root.dataset.glassTone = glassTone;
+      root.dataset.glassBackdrop = glassUsesDesktop ? "desktop" : "wallpaper";
+      root.style.setProperty(
+        "--glass-dim-alpha",
+        `${glassBackdrop.dimOpacity}%`,
+      );
     } else {
       delete root.dataset.glassTone;
+      delete root.dataset.glassBackdrop;
+      root.style.removeProperty("--glass-dim-alpha");
     }
-  }, [effectiveMode, isFrosted, glassTone]);
+  }, [
+    effectiveMode,
+    isFrosted,
+    glassTone,
+    glassUsesDesktop,
+    glassBackdrop.dimOpacity,
+  ]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -183,12 +261,13 @@ export function ThemeProvider({
       root.style.removeProperty("background-color");
     }
     let active = true;
+    const nativeGlass = isFrosted && glassUsesDesktop;
     const materialDark = isFrosted ? glassTone === "dark" : effectiveMode === "dark";
     if (!isFrosted) delete root.dataset.nativeGlass;
     if (isTauri()) {
       const followSystem = !isFrosted && mode === "system";
       void setWindowMaterial({
-        glass: isFrosted,
+        glass: nativeGlass,
         dark: materialDark,
         followSystem,
       })
@@ -214,7 +293,14 @@ export function ThemeProvider({
     return () => {
       active = false;
     };
-  }, [effectiveMode, glassTone, isFrosted, manageWindowMaterial, mode]);
+  }, [
+    effectiveMode,
+    glassTone,
+    glassUsesDesktop,
+    isFrosted,
+    manageWindowMaterial,
+    mode,
+  ]);
 
   const setMode = useCallback((next: ThemePref) => {
     setModeState(next);
@@ -258,7 +344,17 @@ export function ThemeProvider({
 
   return (
     <ThemeProviderContext.Provider value={value}>
-      {manageWindowMaterial && <SurfaceLayer />}
+      {manageWindowMaterial &&
+        (glassWallpaper ? (
+          <GlassBackdrop
+            mode={glassBackdrop.mode}
+            presetId={glassBackdrop.presetId}
+            imageId={glassBackdrop.imageId}
+            blurPx={glassBackdrop.blurPx}
+          />
+        ) : (
+          <SurfaceLayer />
+        ))}
       {children}
     </ThemeProviderContext.Provider>
   );

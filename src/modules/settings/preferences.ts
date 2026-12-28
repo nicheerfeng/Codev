@@ -7,9 +7,14 @@ import {
 import { setI18nLocale } from "@/lib/i18n";
 import { create } from "zustand";
 import {
+  clampGlassBlur,
+  clampGlassDim,
+  coerceGlassBackdropMode,
+  coerceGlassPresetId,
   DEFAULT_PREFERENCES,
   loadPreferences,
   onPreferencesChange,
+  type GlassBackdropMode,
   type Preferences,
 } from "./store";
 
@@ -42,6 +47,57 @@ export function readBgFastPath(): {
   return { active: kind === "image" && !!imageId, imageId };
 }
 
+function mirrorGlassFastPath(s: {
+  glassBackdropMode: GlassBackdropMode;
+  glassPresetId: string;
+  glassImageId: string | null;
+  glassBlurPx: number;
+  glassDimOpacity: number;
+}): void {
+  if (typeof window === "undefined") return;
+  writeString(STORAGE_KEYS.glassFastBackdropMode, s.glassBackdropMode);
+  writeString(STORAGE_KEYS.glassFastPresetId, s.glassPresetId);
+  if (s.glassImageId) writeString(STORAGE_KEYS.glassFastImageId, s.glassImageId);
+  else removeKey(STORAGE_KEYS.glassFastImageId);
+  writeString(STORAGE_KEYS.glassFastBlurPx, String(s.glassBlurPx));
+  writeString(STORAGE_KEYS.glassFastDimOpacity, String(s.glassDimOpacity));
+}
+
+export function readGlassBackdropFastPath(): {
+  mode: GlassBackdropMode;
+  presetId: string;
+  imageId: string | null;
+  blurPx: number;
+  dimOpacity: number;
+} {
+  if (typeof window === "undefined") {
+    return {
+      mode: DEFAULT_PREFERENCES.glassBackdropMode,
+      presetId: DEFAULT_PREFERENCES.glassPresetId,
+      imageId: null,
+      blurPx: DEFAULT_PREFERENCES.glassBlurPx,
+      dimOpacity: DEFAULT_PREFERENCES.glassDimOpacity,
+    };
+  }
+  return {
+    mode: coerceGlassBackdropMode(
+      readNullableString(STORAGE_KEYS.glassFastBackdropMode),
+    ),
+    presetId: coerceGlassPresetId(
+      readNullableString(STORAGE_KEYS.glassFastPresetId),
+    ),
+    imageId: readNullableString(STORAGE_KEYS.glassFastImageId),
+    blurPx: clampGlassBlur(
+      readNullableString(STORAGE_KEYS.glassFastBlurPx) ??
+        DEFAULT_PREFERENCES.glassBlurPx,
+    ),
+    dimOpacity: clampGlassDim(
+      readNullableString(STORAGE_KEYS.glassFastDimOpacity) ??
+        DEFAULT_PREFERENCES.glassDimOpacity,
+    ),
+  };
+}
+
 export const usePreferencesStore = create<State>((set) => ({
   ...DEFAULT_PREFERENCES,
   hydrated: false,
@@ -54,6 +110,7 @@ export const usePreferencesStore = create<State>((set) => ({
         setI18nLocale(prefs.locale);
         set({ ...prefs, hydrated: true });
         mirrorBgFastPath(prefs.backgroundKind, prefs.backgroundImageId);
+        mirrorGlassFastPath(prefs);
         const unlisten = await onPreferencesChange((key, value) => {
           if (key === "locale" && (value === "zh" || value === "en")) {
             setI18nLocale(value);
@@ -62,6 +119,15 @@ export const usePreferencesStore = create<State>((set) => ({
           if (key === "backgroundKind" || key === "backgroundImageId") {
             const s = usePreferencesStore.getState();
             mirrorBgFastPath(s.backgroundKind, s.backgroundImageId);
+          }
+          if (
+            key === "glassBackdropMode" ||
+            key === "glassPresetId" ||
+            key === "glassImageId" ||
+            key === "glassBlurPx" ||
+            key === "glassDimOpacity"
+          ) {
+            mirrorGlassFastPath(usePreferencesStore.getState());
           }
         });
         unlistenPrefsChange?.();

@@ -36,6 +36,17 @@ function migrateBuiltinThemeId(value: string | undefined): string {
 
 export type BackgroundKind = "none" | "image";
 
+export type GlassBackdropMode = "builtin" | "image" | "desktop";
+
+export const DEFAULT_GLASS_PRESET_ID = "milky-way";
+export const GLASS_IMAGE_HISTORY_MAX = 12;
+export const GLASS_BLUR_MIN = 0;
+export const GLASS_BLUR_MAX = 40;
+export const GLASS_BLUR_DEFAULT = 0;
+export const GLASS_DIM_MIN = 0;
+export const GLASS_DIM_MAX = 70;
+export const GLASS_DIM_DEFAULT = 30;
+
 export type TerminalCursorStyle = "bar" | "block" | "underline";
 
 export type MarkdownDefaultView = "rendered" | "raw";
@@ -84,6 +95,12 @@ export type Preferences = {
   backgroundImageId: string | null;
   backgroundOpacity: number;
   backgroundBlur: number;
+  glassBackdropMode: GlassBackdropMode;
+  glassPresetId: string;
+  glassImageId: string | null;
+  glassImageHistory: string[];
+  glassBlurPx: number;
+  glassDimOpacity: number;
   editorTheme: EditorThemePref;
   editorFontSize: number;
   editorWordWrap: boolean;
@@ -121,6 +138,12 @@ const KEY_BG_KIND = "backgroundKind";
 const KEY_BG_IMAGE_ID = "backgroundImageId";
 const KEY_BG_OPACITY = "backgroundOpacity";
 const KEY_BG_BLUR = "backgroundBlur";
+const KEY_GLASS_BACKDROP_MODE = "glassBackdropMode";
+const KEY_GLASS_PRESET_ID = "glassPresetId";
+const KEY_GLASS_IMAGE_ID = "glassImageId";
+const KEY_GLASS_IMAGE_HISTORY = "glassImageHistory";
+const KEY_GLASS_BLUR_PX = "glassBlurPx";
+const KEY_GLASS_DIM_OPACITY = "glassDimOpacity";
 const KEY_EDITOR_THEME = "editorTheme";
 const KEY_EDITOR_FONT_SIZE = "editorFontSize";
 const KEY_EDITOR_WORD_WRAP = "editorWordWrap";
@@ -186,6 +209,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   backgroundImageId: null,
   backgroundOpacity: 0.5,
   backgroundBlur: 0,
+  glassBackdropMode: "builtin",
+  glassPresetId: DEFAULT_GLASS_PRESET_ID,
+  glassImageId: null,
+  glassImageHistory: [],
+  glassBlurPx: GLASS_BLUR_DEFAULT,
+  glassDimOpacity: GLASS_DIM_DEFAULT,
   editorTheme: EDITOR_THEME_AUTO,
   editorFontSize: EDITOR_FONT_SIZE_DEFAULT,
   editorWordWrap: false,
@@ -300,6 +329,16 @@ export async function loadPreferences(): Promise<Preferences> {
     backgroundBlur: clampBlur(
       get<number>(KEY_BG_BLUR) ?? DEFAULT_PREFERENCES.backgroundBlur,
     ),
+    glassBackdropMode: coerceGlassBackdropMode(
+      get<unknown>(KEY_GLASS_BACKDROP_MODE),
+    ),
+    glassPresetId: coerceGlassPresetId(get<unknown>(KEY_GLASS_PRESET_ID)),
+    glassImageId: coerceGlassImageId(get<unknown>(KEY_GLASS_IMAGE_ID)),
+    glassImageHistory: coerceGlassImageHistory(
+      get<unknown>(KEY_GLASS_IMAGE_HISTORY),
+    ),
+    glassBlurPx: clampGlassBlur(get<number>(KEY_GLASS_BLUR_PX)),
+    glassDimOpacity: clampGlassDim(get<number>(KEY_GLASS_DIM_OPACITY)),
     editorTheme: ((): EditorThemePref => {
       const stored = get<string>(KEY_EDITOR_THEME);
       if (stored === EDITOR_THEME_AUTO || isEditorThemeId(stored))
@@ -465,6 +504,75 @@ export async function setBackgroundOpacity(value: number): Promise<void> {
 
 export async function setBackgroundBlur(value: number): Promise<void> {
   await writePref(KEY_BG_BLUR, clampBlur(value));
+}
+
+export function coerceGlassBackdropMode(value: unknown): GlassBackdropMode {
+  return value === "builtin" || value === "image" || value === "desktop"
+    ? value
+    : DEFAULT_PREFERENCES.glassBackdropMode;
+}
+
+export function coerceGlassPresetId(value: unknown): string {
+  return typeof value === "string" && value.trim()
+    ? value.trim()
+    : DEFAULT_GLASS_PRESET_ID;
+}
+
+function coerceGlassImageId(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function coerceGlassImageHistory(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= GLASS_IMAGE_HISTORY_MAX) break;
+  }
+  return out;
+}
+
+export function clampGlassBlur(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return GLASS_BLUR_DEFAULT;
+  return Math.min(GLASS_BLUR_MAX, Math.max(GLASS_BLUR_MIN, Math.round(num)));
+}
+
+export function clampGlassDim(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return GLASS_DIM_DEFAULT;
+  return Math.min(GLASS_DIM_MAX, Math.max(GLASS_DIM_MIN, Math.round(num)));
+}
+
+export async function setGlassBackdropMode(
+  value: GlassBackdropMode,
+): Promise<void> {
+  await writePref(KEY_GLASS_BACKDROP_MODE, coerceGlassBackdropMode(value));
+}
+
+export async function setGlassPresetId(value: string): Promise<void> {
+  await writePref(KEY_GLASS_PRESET_ID, coerceGlassPresetId(value));
+}
+
+export async function setGlassImageId(value: string | null): Promise<void> {
+  await writePref(KEY_GLASS_IMAGE_ID, coerceGlassImageId(value));
+}
+
+export async function setGlassImageHistory(value: string[]): Promise<void> {
+  await writePref(KEY_GLASS_IMAGE_HISTORY, coerceGlassImageHistory(value));
+}
+
+export async function setGlassBlurPx(value: number): Promise<void> {
+  await writePref(KEY_GLASS_BLUR_PX, clampGlassBlur(value));
+}
+
+export async function setGlassDimOpacity(value: number): Promise<void> {
+  await writePref(KEY_GLASS_DIM_OPACITY, clampGlassDim(value));
 }
 
 export async function setEditorTheme(value: EditorThemePref): Promise<void> {
@@ -657,6 +765,12 @@ export async function onPreferencesChange(
     [KEY_BG_IMAGE_ID]: "backgroundImageId",
     [KEY_BG_OPACITY]: "backgroundOpacity",
     [KEY_BG_BLUR]: "backgroundBlur",
+    [KEY_GLASS_BACKDROP_MODE]: "glassBackdropMode",
+    [KEY_GLASS_PRESET_ID]: "glassPresetId",
+    [KEY_GLASS_IMAGE_ID]: "glassImageId",
+    [KEY_GLASS_IMAGE_HISTORY]: "glassImageHistory",
+    [KEY_GLASS_BLUR_PX]: "glassBlurPx",
+    [KEY_GLASS_DIM_OPACITY]: "glassDimOpacity",
     [KEY_EDITOR_THEME]: "editorTheme",
     [KEY_EDITOR_FONT_SIZE]: "editorFontSize",
     [KEY_EDITOR_WORD_WRAP]: "editorWordWrap",

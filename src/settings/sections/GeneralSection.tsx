@@ -18,6 +18,7 @@ import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
 import Sun03Icon from "@hugeicons/core-free-icons/Sun03Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { GlassBackgroundSection } from "./GlassBackgroundSection";
 import { ThemesSection } from "./ThemesSection";
 
 const APPEARANCE: {
@@ -70,6 +71,8 @@ export function GeneralSection() {
       />
 
       <ThemesSection />
+
+      <GlassBackgroundSection />
 
       <SettingRow
         title={t("Language")}
