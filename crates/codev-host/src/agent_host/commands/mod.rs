@@ -421,6 +421,40 @@ impl Host {
                 self.update(id, None, |v| { v.queue.clear(); v.queue_paused = false; });
                 Ok(json!({}))
             }
+            "session.mail.list" => {
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                let limit = payload
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(50)
+                    .clamp(1, 200) as usize;
+                let unread_only = payload
+                    .get("unreadOnly")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let rows = lock(&self.store)
+                    .with_conn(|conn| codev_db::mailbox::list_inbox(conn, id, unread_only, limit))?;
+                Ok(json!({ "messages": rows }))
+            }
+            "session.mail.read" => {
+                let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
+                let ids: Vec<String> = payload
+                    .get("ids")
+                    .and_then(Value::as_array)
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(|value| value.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !ids.is_empty() {
+                    lock(&self.store)
+                        .with_conn(|conn| codev_db::mailbox::mark_read(conn, id, &ids, now_ms()))?;
+                    self.refresh_unread_mail_cache();
+                    lock(&self.state).global_dirty = true;
+                }
+                Ok(json!({}))
+            }
             "session.queue.take" | "session.queue.remove" => {
                 let id = command.session_id.as_deref().ok_or("缺少会话标识")?;
                 let index = payload["index"].as_u64().map(|value| value as usize);

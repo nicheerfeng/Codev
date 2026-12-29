@@ -405,3 +405,132 @@ pub(super) fn handle_mail_inbox(
         "count": rows.len(),
     }))
 }
+
+/// Origin tag carried on queued wake pointers so the UI can label system items
+/// and so concurrent receipts can be coalesced into one pending wake.
+pub(in crate::agent_host) const WAKE_ORIGIN: &str = "mail_wake";
+
+fn queue_has_pending_wake(host: &Host, session_id: &str) -> bool {
+    lock(&host.state).sessions.get(session_id).is_some_and(|view| {
+        view.queue
+            .iter()
+            .any(|item| item.get("origin").and_then(Value::as_str) == Some(WAKE_ORIGIN))
+    })
+}
+
+/// Deliver a subagent receipt through the mailbox, then wake the parent with a short pointer.
+///
+/// The receipt body lives in `agent_messages` so concurrent children accumulate there instead
+/// of occupying one queue slot (and one turn) each; the parent pulls them all with a single
+/// `agent mail inbox`.
+pub(in crate::agent_host) fn deliver_receipt_mail(
+    host: &Arc<Host>,
+    child_id: &str,
+    parent_id: &str,
+    seq: u32,
+    name: &str,
+    outcome: &str,
+    body: &str,
+) -> Result<(), String> {
+    let text = format!(
+        "<codev-subagent-result sessionId=\"{child_id}\" name=\"{name}\" runSeq=\"{seq}\" outcome=\"{outcome}\">\n{body}\n</codev-subagent-result>"
+    );
+    let (workspace_id, trace_id) = {
+        let state = lock(&host.state);
+        let workspace_id = state
+            .sessions
+            .get(parent_id)
+            .map(|v| v.binding.workspace_id.clone())
+            .unwrap_or_default();
+        let trace_id = state
+            .sessions
+            .get(child_id)
+            .and_then(|v| v.binding.subagent.as_ref().and_then(|m| m.trace_id.clone()))
+            .unwrap_or_else(|| child_id.to_string());
+        (workspace_id, trace_id)
+    };
+    let now = now_ms();
+    let row = AgentMessageRow {
+        id: format!("subres-{child_id}-{seq}"),
+        trace_id,
+        workspace_id,
+        from_session_id: child_id.to_string(),
+        to_session_id: parent_id.to_string(),
+        kind: "subagent_result".into(),
+        reply_to_id: None,
+        request_id: Some(format!("{child_id}:{seq}")),
+        payload_hash: payload_hash("subagent_result", parent_id, &text, true),
+        body: text,
+        reply_body: None,
+        wake: true,
+        hop_count: 0,
+        status: "queued".into(),
+        read_at: None,
+        deadline_at: None,
+        created_at: now,
+        updated_at: now,
+    };
+    let (saved, deduped) = lock(&host.store).with_conn(|conn| {
+        match insert_mail_idempotent(conn, &row)? {
+            InsertMailResult::Inserted(r) => Ok((r, false)),
+            InsertMailResult::Deduplicated(r) => Ok((r, true)),
+        }
+    })?;
+    if !deduped || saved.status != "accepted" {
+        deliver_pointer_wake(host, &saved)?;
+    }
+    host.refresh_unread_mail_cache();
+    lock(&host.state).global_dirty = true;
+    Ok(())
+}
+
+/// Enqueue at most one wake pointer while another is already pending for the recipient.
+fn deliver_pointer_wake(host: &Arc<Host>, row: &AgentMessageRow) -> Result<(), String> {
+    let _gate = host.orchestration.wake_gate();
+    if queue_has_pending_wake(host, &row.to_session_id) {
+        let _ = lock(&host.store).with_conn(|conn| {
+            let _ = transition_status_cas(
+                conn,
+                &row.id,
+                &["queued", "delivering", "failed"],
+                "accepted",
+                now_ms(),
+            );
+            Ok(())
+        });
+        return Ok(());
+    }
+    let ts = now_ms();
+    let _ = lock(&host.store).with_conn(|conn| {
+        let _ = transition_status_cas(conn, &row.id, &["queued", "failed"], "delivering", ts);
+        Ok(())
+    });
+    let unread = lock(&host.store)
+        .with_conn(|conn| codev_db::mailbox::unread_counts(conn))
+        .ok()
+        .and_then(|counts| counts.get(&row.to_session_id).copied())
+        .unwrap_or(1)
+        .max(1);
+    let text = format!(
+        "<codev-mail-wake kind=\"subagent_result\" unread=\"{unread}\">\n有 {unread} 条未读的子代理回执，请运行 `agent mail inbox` 查看。\n</codev-mail-wake>"
+    );
+    match host.accept_prompt(
+        &row.to_session_id,
+        json!({ "text": text, "queue": true, "origin": WAKE_ORIGIN }),
+    ) {
+        Ok(()) => {
+            let _ = lock(&host.store).with_conn(|conn| {
+                let _ = transition_status_cas(conn, &row.id, &["delivering"], "accepted", now_ms());
+                Ok(())
+            });
+            Ok(())
+        }
+        Err(err) => {
+            let _ = lock(&host.store).with_conn(|conn| {
+                let _ = transition_status_cas(conn, &row.id, &["delivering"], "failed", now_ms());
+                Ok(())
+            });
+            Err(err)
+        }
+    }
+}

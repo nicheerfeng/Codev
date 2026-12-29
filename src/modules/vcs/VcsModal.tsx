@@ -115,7 +115,10 @@ export function VcsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(74vh,660px)] w-[min(92vw,720px)] max-w-[min(92vw,720px)]! flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[min(92vw,720px)]">
+      <DialogContent
+        showCloseButton={false}
+        className="flex h-[min(74vh,660px)] w-[min(92vw,720px)] max-w-[min(92vw,720px)]! flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[min(92vw,720px)]"
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>Git 工作台</DialogTitle>
           <DialogDescription>
@@ -181,6 +184,7 @@ export function VcsModal({
                 onOpenChange(false);
               }}
               onSwitchWorkspaceRoot={onSwitchWorkspaceRoot}
+              onClose={() => onOpenChange(false)}
             />
           </PanelErrorBoundary>
         </div>

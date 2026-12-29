@@ -270,6 +270,8 @@ export const HOST_OPS = {
   sessionQueueUpdate: "session.queue.update",
   sessionQueueMove: "session.queue.move",
   sessionQueueSteer: "session.queue.steer",
+  sessionMailList: "session.mail.list",
+  sessionMailRead: "session.mail.read",
   permissionRespond: "permission.respond",
   extensionRespond: "extension.respond",
   vcsSnapshot: "vcs.snapshot",

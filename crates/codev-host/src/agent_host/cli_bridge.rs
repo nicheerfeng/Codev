@@ -46,7 +46,14 @@ pub(super) fn post_loopback_json<B: Serialize>(
         .send_json(body)
     {
         Ok(res) => Ok(res),
-        Err(ureq::Error::Status(_, res)) => Err(res.into_string().unwrap_or_default()),
+        Err(ureq::Error::Status(status, res)) => {
+            let body = res.into_string().unwrap_or_default();
+            if body.trim().is_empty() {
+                Err(format!("HTTP {status}"))
+            } else {
+                Err(body)
+            }
+        }
         Err(ureq::Error::Transport(e)) => Err(e.to_string()),
     }
 }

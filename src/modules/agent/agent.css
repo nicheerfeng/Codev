@@ -3246,11 +3246,15 @@
   max-height:260px;
   overflow:hidden;
   padding:4px;
-  border:1px solid var(--border);
+  border:1px solid var(--glass-hairline, var(--border));
   border-radius:8px;
-  background:var(--popover);
+  background-color:var(--glass-fill-2, var(--popover));
+  background-image:var(--glass-noise, none);
+  background-repeat:repeat;
+  -webkit-backdrop-filter:blur(24px) saturate(140%);
+  backdrop-filter:blur(24px) saturate(140%);
   color:var(--popover-foreground);
-  box-shadow:0 6px 20px #0003
+  box-shadow:inset 0 0 0 0.5px var(--glass-separator, transparent), var(--glass-popover-shadow, 0 6px 20px #0003)
 }
 
 .agent-invocation-menu [role="option"] {

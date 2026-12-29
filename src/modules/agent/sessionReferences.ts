@@ -127,6 +127,8 @@ const SUBAGENT_RESULT_RE =
   /^<codev-subagent-result\s+sessionId="([^"]+)"\s+name="([^"]+)"\s+runSeq="(\d+)"\s+outcome="([^"]+)">\r?\n([\s\S]*?)\r?\n<\/codev-subagent-result>\s*$/;
 const MAIL_NOTICE_RE =
   /^<codev-mail\s+id="([^"]+)"\s+from="([^"]+)"\s+fromName="([^"]*)"\s+kind="([^"]+)"\s+hop="(\d+)">\r?\n([\s\S]*?)\r?\n<\/codev-mail>\s*$/;
+const MAIL_WAKE_RE =
+  /^<codev-mail-wake\s+kind="([^"]+)"\s+unread="(\d+)">\r?\n([\s\S]*?)\r?\n<\/codev-mail-wake>\s*$/;
 
 export type ParsedCronNotice = {
   id: string;
@@ -139,6 +141,12 @@ export type ParsedSubagentResultNotice = {
   runSeq: number;
   outcome: string;
   summary: string;
+};
+
+export type ParsedMailWake = {
+  kind: string;
+  unread: number;
+  body: string;
 };
 
 export type ParsedMailNotice = {
@@ -162,10 +170,14 @@ export function mailKindLabel(kind: string): string {
 
 export function formatSpecialNoticePreview(parsed: {
   mailNotice: ParsedMailNotice | null;
+  mailWake?: ParsedMailWake | null;
   subagentResult: ParsedSubagentResultNotice | null;
 }): string {
   if (parsed.mailNotice) {
     return `来自 ${parsed.mailNotice.fromName} 的${mailKindLabel(parsed.mailNotice.kind)}`;
+  }
+  if (parsed.mailWake) {
+    return `邮箱提醒：${parsed.mailWake.unread} 条未读`;
   }
   if (parsed.subagentResult) {
     const r = parsed.subagentResult;
@@ -179,6 +191,7 @@ export function splitReferences(raw: string) {
   let orchestration = false;
   let subagentResult: ParsedSubagentResultNotice | null = null;
   let mailNotice: ParsedMailNotice | null = null;
+  let mailWake: ParsedMailWake | null = null;
   let cronNotice: ParsedCronNotice | null = null;
   let runSeq: number | null = null;
 
@@ -242,7 +255,7 @@ export function splitReferences(raw: string) {
       outcome: resultMatch[4],
       summary: resultMatch[5].trim(),
     };
-    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice, cronNotice, runSeq };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice, mailWake, cronNotice, runSeq };
   }
 
   const mailMatch = raw.trim().match(MAIL_NOTICE_RE);
@@ -255,21 +268,31 @@ export function splitReferences(raw: string) {
       hop: Number(mailMatch[5]),
       body: mailMatch[6].trim(),
     };
-    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice, cronNotice, runSeq };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice, mailWake, cronNotice, runSeq };
+  }
+
+  const wakeMatch = raw.trim().match(MAIL_WAKE_RE);
+  if (wakeMatch) {
+    mailWake = {
+      kind: wakeMatch[1],
+      unread: Number(wakeMatch[2]),
+      body: wakeMatch[3].trim(),
+    };
+    return { text: "", refs: [] as SessionReference[], browser, orchestration, subagentResult, mailNotice, mailWake, cronNotice, runSeq };
   }
   const marker = "\n\n<codev-references>\n";
   const end = raw.trimEnd().replace(/\r\n/g, "\n");
   const at = end.lastIndexOf(marker);
   const refs: SessionReference[] = [];
   if (at < 0 || !end.endsWith("\n</codev-references>"))
-    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice, cronNotice, runSeq };
+    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice, mailWake, cronNotice, runSeq };
   const lines = end.slice(at + marker.length).split("\n");
   if (!lines[lines.length - 2]?.startsWith("Read-only history. Use "))
-    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice, cronNotice, runSeq };
+    return { text: raw, refs, browser, orchestration, subagentResult, mailNotice, mailWake, cronNotice, runSeq };
   for (const line of lines.slice(0, -2)) {
     const match = line.match(/^\[([^\]]*)\]\(codev:\/\/session\/([\w:.-]+)\)$/);
-    if (!match) return { text: raw, refs: [], browser, orchestration, subagentResult, mailNotice, cronNotice, runSeq };
+    if (!match) return { text: raw, refs: [], browser, orchestration, subagentResult, mailNotice, mailWake, cronNotice, runSeq };
     refs.push({ title: match[1], id: match[2] });
   }
-  return { text: end.slice(0, at), refs, browser, orchestration, subagentResult, mailNotice, cronNotice, runSeq };
+  return { text: end.slice(0, at), refs, browser, orchestration, subagentResult, mailNotice, mailWake, cronNotice, runSeq };
 }

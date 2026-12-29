@@ -53,6 +53,7 @@ export function VcsPanel({
   onOpenDiff,
   onOpenHistory,
   onSwitchWorkspaceRoot,
+  onClose,
 }: {
   root: string | null;
   onBack?: () => void;
@@ -62,6 +63,7 @@ export function VcsPanel({
   onOpenDiff: (input: OpenVcsDiffInput) => void;
   onOpenHistory: (input: { repoRoot: string; commits: VcsCommit[] }) => void;
   onSwitchWorkspaceRoot?: (cwd: string) => void;
+  onClose?: () => void;
 }) {
   const snapshot = useVcsStore((s) => findSnapshotForPath(s.snapshots, root));
   const normalizedRoot = root ? normalizeVcsPath(root) : "";
@@ -352,7 +354,7 @@ export function VcsPanel({
         data-dialog-drag-handle={modalMode ? "" : undefined}
         className={cn(
           "flex shrink-0 items-center gap-1.5 border-b border-border/60",
-          modalMode ? "h-11 px-4 pr-11" : "h-8 px-2",
+          modalMode ? "h-11 px-4" : "h-8 px-2",
         )}
       >
         {!modalMode && !hideBackButton && onBack && (
@@ -395,7 +397,7 @@ export function VcsPanel({
               type="button"
               disabled={busy}
               onClick={() => void runAction(() => fetchRemote(snapshot.worktreeRoot, true), "已完成 Fetch")}
-              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
               title="Fetch 远端状态"
             >
               <HugeiconsIcon icon={Refresh01Icon} size={12} />
@@ -404,7 +406,7 @@ export function VcsPanel({
               type="button"
               disabled={busy}
               onClick={() => void runAction(() => pullRemote(snapshot.worktreeRoot), "已完成 Pull")}
-              className="flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-0.5 rounded-md px-1 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
               title="Pull 拉取"
             >
               <HugeiconsIcon icon={ArrowDown01Icon} size={11} />
@@ -419,7 +421,7 @@ export function VcsPanel({
                   "已推送到远端",
                 )
               }
-              className="flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-0.5 rounded-md px-1 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
               title="Push 推送"
             >
               <HugeiconsIcon icon={ArrowUp01Icon} size={11} />
@@ -430,11 +432,22 @@ export function VcsPanel({
         <button
           type="button"
           onClick={() => setDoctorOpen(true)}
-          className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="inline-flex h-7 shrink-0 items-center justify-center rounded-md px-2 text-[10.5px] text-muted-foreground hover:bg-muted hover:text-foreground"
           title="Git 环境体检与分支图指南"
         >
           体检
         </button>
+        {modalMode && onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground/75 hover:bg-destructive/15 hover:text-destructive"
+            aria-label="关闭"
+            title="关闭"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.75} />
+          </button>
+        )}
       </header>
 
       {!root ? (

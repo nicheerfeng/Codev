@@ -20,8 +20,6 @@ import type { AgentImage, SessionView } from "./types";
 export interface AgentComposerQueueProps {
   session: SessionView;
   busy: boolean;
-  busySendMode?: "queue" | "steer";
-  onBusySendModeChange?: (mode: "queue" | "steer") => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onAction: (operation: HostOperation, payload?: unknown) => Promise<unknown>;
   onUpdateDraft: (patch: Partial<Draft>) => void;
@@ -31,8 +29,6 @@ export interface AgentComposerQueueProps {
 export function AgentComposerQueue({
   session,
   busy,
-  busySendMode,
-  onBusySendModeChange,
   inputRef,
   onAction,
   onUpdateDraft,
@@ -50,20 +46,6 @@ export function AgentComposerQueue({
           {session.queue.length}
         </span>
         <div className="agent-queue-head-actions">
-          {busy && supportsLiveSteer && onBusySendModeChange && (
-            <button
-              type="button"
-              className="agent-queue-head-btn"
-              title="切换运行中默认发送方式"
-              onClick={() =>
-                onBusySendModeChange(
-                  busySendMode === "steer" ? "queue" : "steer",
-                )
-              }
-            >
-              {busySendMode === "steer" ? "默认：插队" : "默认：排队"}
-            </button>
-          )}
           {!busy && (
             <button
               type="button"
@@ -86,6 +68,8 @@ export function AgentComposerQueue({
         const firstImage = item.images?.[0];
         const firstImagePayload =
           firstImage?.thumbnailData || firstImage?.data;
+        const isSystemItem = Boolean(item.origin);
+        const originLabel = item.originLabel || "系统";
         const steerTitle =
           busy && supportsLiveSteer
             ? "立即插入当前轮次（插队）"
@@ -103,6 +87,9 @@ export function AgentComposerQueue({
               />
             )}
             <div className="agent-queue-text">
+              {isSystemItem && (
+                <span className="agent-queue-badge">{originLabel}</span>
+              )}
               {item.steer && (
                 <span className="agent-queue-badge">
                   {supportsLiveSteer ? "插队" : "优先"}
@@ -138,55 +125,59 @@ export function AgentComposerQueue({
               >
                 <HugeiconsIcon icon={ArrowUp01Icon} size={13} />
               </button>
-              <button
-                type="button"
-                title="退回输入框编辑"
-                aria-label="退回输入框编辑"
-                onClick={() => {
-                  const state = useAgentStore.getState();
-                  void state
-                    .command<{ text: string; images: AgentImage[] }>(
-                      HOST_OPS.sessionQueueTake,
-                      { id: item.id, index: idx },
-                      session.id,
-                    )
-                    .then((entry) => {
-                      const parsed = splitReferences(entry.text);
-                      const { body, attachments } = splitUserAttachmentText(
-                        parsed.text,
-                      );
-                      const current =
-                        useAgentStore.getState().drafts[session.id] ??
-                        EMPTY_DRAFT;
-                      onUpdateDraft({
-                        text: [current.text, body].filter(Boolean).join("\n"),
-                        sessionRefs: mergeReferences(
-                          current.sessionRefs,
-                          parsed.refs,
-                        ),
-                        files: [...(current.files ?? []), ...attachments],
-                        images: [...current.images, ...entry.images],
-                      });
-                      inputRef.current?.focus();
+              {!isSystemItem && (
+                <button
+                  type="button"
+                  title="退回输入框编辑"
+                  aria-label="退回输入框编辑"
+                  onClick={() => {
+                    const state = useAgentStore.getState();
+                    void state
+                      .command<{ text: string; images: AgentImage[] }>(
+                        HOST_OPS.sessionQueueTake,
+                        { id: item.id, index: idx },
+                        session.id,
+                      )
+                      .then((entry) => {
+                        const parsed = splitReferences(entry.text);
+                        const { body, attachments } = splitUserAttachmentText(
+                          parsed.text,
+                        );
+                        const current =
+                          useAgentStore.getState().drafts[session.id] ??
+                          EMPTY_DRAFT;
+                        onUpdateDraft({
+                          text: [current.text, body].filter(Boolean).join("\n"),
+                          sessionRefs: mergeReferences(
+                            current.sessionRefs,
+                            parsed.refs,
+                          ),
+                          files: [...(current.files ?? []), ...attachments],
+                          images: [...current.images, ...entry.images],
+                        });
+                        inputRef.current?.focus();
+                      })
+                      .catch(onReport);
+                  }}
+                >
+                  <HugeiconsIcon icon={PencilEdit01Icon} size={13} />
+                </button>
+              )}
+              {!isSystemItem && (
+                <button
+                  type="button"
+                  title="删除待发送消息"
+                  aria-label="删除待发送消息"
+                  onClick={() =>
+                    void onAction(HOST_OPS.sessionQueueRemove, {
+                      id: item.id,
+                      index: idx,
                     })
-                    .catch(onReport);
-                }}
-              >
-                <HugeiconsIcon icon={PencilEdit01Icon} size={13} />
-              </button>
-              <button
-                type="button"
-                title="删除待发送消息"
-                aria-label="删除待发送消息"
-                onClick={() =>
-                  void onAction(HOST_OPS.sessionQueueRemove, {
-                    id: item.id,
-                    index: idx,
-                  })
-                }
-              >
-                <HugeiconsIcon icon={Delete02Icon} size={13} />
-              </button>
+                  }
+                >
+                  <HugeiconsIcon icon={Delete02Icon} size={13} />
+                </button>
+              )}
             </div>
           </div>
         );

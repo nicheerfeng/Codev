@@ -449,6 +449,29 @@ export const Message = memo(function Message({
   }
   const user = message.role === "user";
   const referenced = user ? splitReferences(message.text) : null;
+  if (referenced?.mailWake) {
+    const wake = referenced.mailWake;
+    return (
+      <div
+        data-agent-message-id={message.id}
+        className="my-1.5 rounded-md border border-sky-500/30 bg-sky-500/5 px-3 py-2 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-400">
+            邮箱提醒
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            {wake.unread} 条未读
+          </span>
+        </div>
+        {wake.body && (
+          <p className="mt-1 whitespace-pre-wrap break-words text-[11px] text-muted-foreground">
+            {wake.body}
+          </p>
+        )}
+      </div>
+    );
+  }
   if (referenced?.mailNotice) {
     const mail = referenced.mailNotice;
     const kindLabel = mailKindLabel(mail.kind);

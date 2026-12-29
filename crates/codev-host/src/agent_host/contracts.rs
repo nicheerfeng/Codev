@@ -166,6 +166,8 @@ pub const HOST_OPS: &[HostOpSpec] = &[
     rw("sessionQueueUpdate", "session.queue.update"),
     rw("sessionQueueMove", "session.queue.move"),
     rw("sessionQueueSteer", "session.queue.steer"),
+    ro("sessionMailList", "session.mail.list"),
+    rw("sessionMailRead", "session.mail.read"),
     rw("permissionRespond", "permission.respond"),
     rw("extensionRespond", "extension.respond"),
     // VCS

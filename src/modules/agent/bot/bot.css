@@ -191,6 +191,12 @@ html:not(.dark) .bot-ws-corner-badge {
   background: color-mix(in srgb, var(--background) 42%, transparent);
 }
 
+html[data-theme-material="frosted-glass"] .bot-inspector-backdrop {
+  background: transparent;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
 .bot-inspector-drawer {
   position: absolute;
   top: 0;
@@ -200,10 +206,16 @@ html:not(.dark) .bot-ws-corner-badge {
   width: min(304px, calc(100% - 24px));
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border);
-  background: var(--popover);
+  border-left: 1px solid var(--glass-hairline, var(--border));
+  background-color: var(--glass-fill-2, var(--popover));
+  background-image: var(--glass-noise, none);
+  background-repeat: repeat;
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
   color: var(--popover-foreground);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.22);
+  box-shadow:
+    inset 1px 0 0 var(--glass-separator, transparent),
+    var(--glass-popover-shadow, -8px 0 24px rgba(0, 0, 0, 0.22));
 }
 
 .bot-workspace .agent-transcript-wrap[data-compact="true"] {

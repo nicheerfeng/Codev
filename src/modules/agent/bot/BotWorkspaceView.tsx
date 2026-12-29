@@ -25,6 +25,7 @@ import { BotAvatar } from "./BotAvatar";
 import { BotBlackboardPanel } from "./BotBlackboardPanel";
 import { BotChatPanel } from "./BotChatPanel";
 import { BotInboxPanel } from "./BotInboxPanel";
+import { BotMailBadge } from "./BotMailBadge";
 import type { BotBinding } from "./types";
 import {
   CHIEF_BOT_ID,
@@ -413,39 +414,49 @@ export function BotWorkspaceView({
                   );
                 };
 
-                return wrapBotMenu(
-                  chief,
-                  <button
-                    type="button"
-                    title={chief?.displayName ?? "总管家（未绑定）"}
-                    className={`bot-ws-nav-item ${collapsed ? "is-collapsed" : ""} ${
-                      activeTab === "chat" && (activeBotId === CHIEF_BOT_ID || !activeBot)
-                        ? "is-active"
-                        : ""
-                    }`}
-                    onClick={() => {
-                      setActiveBotId(CHIEF_BOT_ID);
-                      setActiveTab("chat");
-                    }}
-                  >
-                    <BotAvatar avatar={chief?.avatar ?? "orbit"} size={18} />
-                    {!collapsed && (
-                      <span className="min-w-0 flex-1 truncate">
-                        {chief?.displayName ?? "未绑定"}
-                      </span>
-                    )}
-                    {needsYou > 0 && (
-                      <span
-                        className={
-                          collapsed
-                            ? "bot-ws-corner-badge"
-                            : "rounded-full bg-amber-500/20 px-1.5 text-[9px] font-semibold leading-4 text-amber-600 dark:text-amber-300"
-                        }
+                return (
+                  <div className="space-y-0.5">
+                    {wrapBotMenu(
+                      chief,
+                      <button
+                        type="button"
+                        title={chief?.displayName ?? "总管家（未绑定）"}
+                        className={`bot-ws-nav-item ${collapsed ? "is-collapsed" : ""} ${
+                          activeTab === "chat" && (activeBotId === CHIEF_BOT_ID || !activeBot)
+                            ? "is-active"
+                            : ""
+                        }`}
+                        onClick={() => {
+                          setActiveBotId(CHIEF_BOT_ID);
+                          setActiveTab("chat");
+                        }}
                       >
-                        {needsYou > 99 ? "99+" : needsYou}
-                      </span>
+                        <BotAvatar avatar={chief?.avatar ?? "orbit"} size={18} />
+                        {!collapsed && (
+                          <span className="min-w-0 flex-1 truncate">
+                            {chief?.displayName ?? "未绑定"}
+                          </span>
+                        )}
+                        {needsYou > 0 && (
+                          <span
+                            className={
+                              collapsed
+                                ? "bot-ws-corner-badge"
+                                : "rounded-full bg-amber-500/20 px-1.5 text-[9px] font-semibold leading-4 text-amber-600 dark:text-amber-300"
+                            }
+                          >
+                            {needsYou > 99 ? "99+" : needsYou}
+                          </span>
+                        )}
+                      </button>,
                     )}
-                  </button>,
+                    {chief?.sessionId && (
+                      <BotMailBadge
+                        sessionId={chief.sessionId}
+                        collapsed={collapsed}
+                      />
+                    )}
+                  </div>
                 );
               })()}
             </div>
@@ -459,7 +470,8 @@ export function BotWorkspaceView({
               {projectBots.length > 0 ? (
                 <div className="space-y-0.5">
                   {projectBots.map((bot) => (
-                    <ContextMenu key={bot.id}>
+                    <div key={bot.id} className="space-y-0.5">
+                    <ContextMenu>
                       <ContextMenuTrigger asChild>
                         <button
                           type="button"
@@ -554,6 +566,8 @@ export function BotWorkspaceView({
                         )}
                       </ContextMenuContent>
                     </ContextMenu>
+                    <BotMailBadge sessionId={bot.sessionId} collapsed={collapsed} />
+                    </div>
                   ))}
                 </div>
               ) : !collapsed ? (

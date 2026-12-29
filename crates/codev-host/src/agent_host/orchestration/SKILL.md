@@ -24,7 +24,7 @@ Codev provides a **single host-authoritative orchestration control plane** (`cod
 1. **Discover models/profiles first** (especially before spawning `pi-rust` subagents):
    `agent models` or `agent models --harness pi-rust`
 2. **Spawn subagents in parallel** — `agent spawn` returns immediately with `state: "working"` and a `sessionId` / `runSeq`.
-3. **End your current turn immediately after spawning** instead of chaining `agent wait`. Codev delivers `<codev-subagent-result sessionId="..." name="..." runSeq="..." outcome="...">` callbacks automatically (queued when busy; unaccepted receipts retry on reconnect. Deduplicate by sessionId and runSeq).
+3. **End your current turn immediately after spawning** instead of chaining `agent wait`. Finished children land in your mailbox as `kind="subagent_result"` messages (body carries `<codev-subagent-result sessionId="..." name="..." runSeq="..." outcome="...">`), and Codev queues a single coalesced `<codev-mail-wake>` pointer per turn even when several children finish together. Run `agent mail inbox` to read them; deduplicate by sessionId and runSeq.
 4. **Follow up** with `agent send <name_or_id> --message "..."` (increments `runSeq`; auto-resumes if the idle subagent OS process was reclaimed).
 5. **Finish cleanly**: explicitly `agent archive <name_or_id>` finished children you no longer need. Archiving is **true archive** — it moves the session to the global Archived drawer and frees its quota slot.
 
@@ -82,7 +82,7 @@ Stored in `codev-db` (`agent_messages`) with idempotency conflict detection (`ID
 - `agent mail reply <msg_id> --message <text>`
   Replies to an `ask` addressed directly to the current session (never proxies permission approvals). Late replies return `ASK_ALREADY_TIMED_OUT`.
 - `agent mail inbox [--unread] [--limit <n>]`
-  Reads and marks inbox messages as read (clears the UI unread badge).
+  Reads and marks inbox messages as read (clears the UI unread badge). Subagent receipts (`kind="subagent_result"`) and `<codev-mail-wake>` pointer wakeups are read here.
 
 ### `agent archive <name_or_id> [--unarchive]`
 Explicitly archives or restores a direct child in the **global Archived drawer**. Archived children no longer count toward `max_per_parent` quota and never vanish silently. Note: Codev never auto-deletes subagent records.

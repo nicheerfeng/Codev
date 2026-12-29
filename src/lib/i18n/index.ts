@@ -513,8 +513,8 @@ const ZH: Record<string, string> = {
   "Enables codev session rename, archive, pin, attach (adopt as subagent), detach, and soft-archive delete inside the same workspace. Permanent physical delete is always human-only in the UI.":
     "开启后允许对同工作区线程执行重命名、归档、置顶、收编为子代理、移出归属及软归档删除；永久物理删除始终仅限用户在界面右键确认。",
   "3. Async Workflow & codev agent Commands": "3. 异步协作流与 codev agent 命令速查",
-  "agent spawn and agent send return immediately while children run in parallel. After spawning, finish the current turn and let Codev deliver <codev-subagent-result> wakeups automatically (queued when busy; unaccepted receipts retry on reconnect). Avoid chaining agent wait after spawn unless you intentionally need a short synchronous checkpoint.":
-    "agent spawn 与 agent send 会立即返回，子代理在后台并行运行。派发后应立即结束当前回合，等待 Codev 自动推送 <codev-subagent-result> 完成回执（父会话忙时排队，未入队的回执重连后补投；按 sessionId 和 runSeq 去重）。除非确实需要短时同步卡点，否则不要紧跟 agent wait 阻塞对话。",
+  "agent spawn and agent send return immediately while children run in parallel. After spawning, finish the current turn: finished children land in your mailbox as kind=\"subagent_result\" messages and Codev queues a single coalesced <codev-mail-wake> pointer per turn even when several children finish together. Run `agent mail inbox` to read them (deduplicate by sessionId and runSeq). Avoid chaining agent wait after spawn unless you intentionally need a short synchronous checkpoint.":
+    "agent spawn 与 agent send 会立即返回，子代理在后台并行运行。派发后应立即结束当前回合：完成的子代理以 kind=\"subagent_result\" 消息落入邮箱，Codev 每回合只入队一条合并后的 <codev-mail-wake> 提醒（多个子代理同时结束也只提醒一次）。收到提醒后运行 `agent mail inbox` 读取全部回执（按 sessionId 与 runSeq 去重）。除非确实需要短时同步卡点，否则不要紧跟 agent wait 阻塞对话。",
   "default 30s; blocks current turn": "默认 30s，会阻塞当前回合",
   "Tip: On Windows PowerShell prefix quoted paths with & (e.g. & \"codev.exe\" agent list). For long or multi-line prompts, pass JSON on stdin with --stdin-json (up to 1 MiB). Never poll with sleep loops.":
     "提示：Windows PowerShell 中带引号的可执行文件路径前需加 &（如 & \"codev.exe\" agent list）。长文本或多行提示词请用 --stdin-json（上限 1 MiB）。严禁使用 sleep 轮询。",

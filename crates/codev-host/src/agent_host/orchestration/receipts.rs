@@ -175,8 +175,7 @@ impl Host {
                 return;
             }
         }
-        let text = format!("<codev-subagent-result sessionId=\"{id}\" name=\"{name}\" runSeq=\"{seq}\" outcome=\"{outcome}\">\n{body}\n</codev-subagent-result>");
-        match self.accept_prompt(&parent, json!({"text":text, "queue":true})) {
+        match super::mailbox::deliver_receipt_mail(self, id, &parent, seq, &name, outcome, &body) {
             Ok(()) => self.acknowledge_run(id, seq),
             Err(err) => log::warn!("子代理回执等待重试 {id}: {err}"),
         }
@@ -192,8 +191,7 @@ impl Host {
         {
             return;
         }
-        let text = format!("<codev-subagent-result sessionId=\"{id}\" name=\"{name}\" runSeq=\"{seq}\" outcome=\"{outcome}\">\n{body}\n</codev-subagent-result>");
-        match self.accept_prompt(&parent, json!({"text":text, "queue":true})) {
+        match super::mailbox::deliver_receipt_mail(self, id, &parent, seq, &name, outcome, &body) {
             Ok(()) => self.acknowledge_run(id, seq),
             Err(err) => log::warn!("子代理回执等待重试 {id}: {err}"),
         }

@@ -192,6 +192,8 @@ export type SessionView = SessionSummary & {
     sessionRefs?: import("./generated/contracts").SessionReference[];
     images?: AgentImage[];
     steer?: boolean;
+    origin?: string;
+    originLabel?: string;
   }>;
   context: {
     tokens?: number;

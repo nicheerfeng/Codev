@@ -134,7 +134,6 @@ export function AgentComposer({
   const connected = useAgentStore((s) => s.connection === "connected");
   const mobile = useAgentStore((s) => s.mobile);
   const enterInsertsNewline = Boolean(touchCompact);
-  const [busySendMode, setBusySendMode] = useState<"queue" | "steer">("queue");
   const browserTask = useThreadBrowser(session.id);
   const workspace = useAgentStore((s) =>
     s.workspaces.find((w) => w.id === session.workspaceId),
@@ -700,9 +699,7 @@ export function AgentComposer({
       }
     }
     setSending(true);
-    const supportsLiveSteer = Boolean(session.capabilities.supportsLiveSteer);
-    const effectiveSteer =
-      steer || (busy && !starting && supportsLiveSteer && busySendMode === "steer");
+    const effectiveSteer = steer;
     const steerNow =
       busy && !starting && (effectiveSteer || liveSteerAwaitingBackground);
     const browserGrant = resolveBrowserGrantForSend(draft.browser, browserTask);
@@ -739,8 +736,6 @@ export function AgentComposer({
     }
   };
   const supportsLiveSteer = Boolean(session.capabilities.supportsLiveSteer);
-  const showBusyModeSwitch =
-    busy && !starting && supportsLiveSteer && !liveSteerAwaitingBackground;
   const notice = sendError ?? session.error;
   const sendLabel = modelUnavailable
     ? modelPending
@@ -749,11 +744,9 @@ export function AgentComposer({
         : "正在加载模型…"
       : "请先选择可用模型"
     : busy && !starting && !liveSteerAwaitingBackground
-      ? supportsLiveSteer && busySendMode === "steer"
-        ? "立即插入当前轮次"
-        : supportsLiveSteer
-          ? "加入发送队列（Ctrl+Enter 立即插队）"
-          : "加入发送队列（本轮结束后发送）"
+      ? supportsLiveSteer
+        ? "加入发送队列（Ctrl+Enter 立即插队）"
+        : "加入发送队列（本轮结束后发送）"
       : "发送";
   return (
     <footer className={compact ? "agent-composer-wrap agent-composer-compact" : "agent-composer-wrap"}>
@@ -823,8 +816,6 @@ export function AgentComposer({
       <AgentComposerQueue
         session={session}
         busy={busy}
-        busySendMode={busySendMode}
-        onBusySendModeChange={setBusySendMode}
         inputRef={input}
         onAction={action}
         onUpdateDraft={update}
@@ -1383,40 +1374,6 @@ export function AgentComposer({
             session={session}
             onCompact={() => void action("session.compact")}
           />
-          {showBusyModeSwitch && (
-            <div
-              role="group"
-              aria-label="运行中发送方式"
-              className="inline-flex h-7 shrink-0 items-center rounded-full border border-border/60 bg-muted/40 p-0.5 text-[11px]"
-            >
-              <button
-                type="button"
-                aria-pressed={busySendMode === "queue"}
-                title="常规发送等待本轮结束（Ctrl+Enter 可临时插队）"
-                onClick={() => setBusySendMode("queue")}
-                className={`h-6 rounded-full px-2 transition-colors ${
-                  busySendMode === "queue"
-                    ? "bg-accent font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                排队
-              </button>
-              <button
-                type="button"
-                aria-pressed={busySendMode === "steer"}
-                title="发送后立即注入当前轮次"
-                onClick={() => setBusySendMode("steer")}
-                className={`h-6 rounded-full px-2 transition-colors ${
-                  busySendMode === "steer"
-                    ? "bg-accent font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                插队
-              </button>
-            </div>
-          )}
           {busy && !starting && (
             <Button
               size="icon-sm"

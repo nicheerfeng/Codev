@@ -540,6 +540,16 @@ impl SessionView {
     }
 }
 
+fn queue_origin_label(origin: &str) -> &'static str {
+    match origin {
+        "subagent_result" => "子代理回执",
+        "mail" => "邮箱消息",
+        "cron" => "定时任务",
+        "mail_wake" => "邮箱提醒",
+        _ => "系统",
+    }
+}
+
 fn serialize_queue<S: serde::Serializer>(
     queue: &[Value],
     serializer: S,
@@ -553,7 +563,7 @@ fn serialize_queue<S: serde::Serializer>(
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            serde_json::json!({
+            let mut entry = serde_json::json!({
                 "id": item.get("id").and_then(Value::as_str).unwrap_or(""),
                 "index": index,
                 "text": super::session_refs::body(&text(item, "text")).chars().take(2000).collect::<String>(),
@@ -561,7 +571,17 @@ fn serialize_queue<S: serde::Serializer>(
                 "sessionRefs": item.get("sessionRefs"),
                 "images": images,
                 "steer": item.get("steer").and_then(Value::as_bool).unwrap_or(false),
-            })
+            });
+            if let Some(origin) = item.get("origin").and_then(Value::as_str) {
+                if let Some(obj) = entry.as_object_mut() {
+                    obj.insert("origin".into(), serde_json::json!(origin));
+                    obj.insert(
+                        "originLabel".into(),
+                        serde_json::json!(queue_origin_label(origin)),
+                    );
+                }
+            }
+            entry
         })
         .collect::<Vec<_>>();
     previews.serialize(serializer)

@@ -41,6 +41,7 @@ pub(super) struct Service {
     mail_waiters: Mutex<HashMap<String, Vec<Arc<Notify>>>>,
     unread_mail: Mutex<HashMap<String, u32>>,
     active_inbound_hop: Mutex<HashMap<String, u32>>,
+    wake_gate: Mutex<()>,
 }
 
 pub(super) struct WaitGuard<'a> {
@@ -298,6 +299,12 @@ impl Service {
 
     pub(super) fn clear_inbound_hop(&self, session_id: &str) {
         lock(&self.active_inbound_hop).remove(session_id);
+    }
+
+    /// Serializes the "does this session already have a pending wake?" check and the enqueue
+    /// that follows, so concurrent receipts collapse into a single wake pointer.
+    pub(super) fn wake_gate(&self) -> std::sync::MutexGuard<'_, ()> {
+        lock(&self.wake_gate)
     }
 
     pub(super) fn clear_session(&self, session_id: &str) {
