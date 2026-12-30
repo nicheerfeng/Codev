@@ -12,9 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::menu::MenuBuilder;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-#[cfg(target_os = "macos")]
-use tauri::PhysicalPosition;
-use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder};
 #[cfg(target_os = "windows")]
 use webview2_com::{
     take_pwstr,
@@ -678,6 +676,43 @@ struct AuxiliaryWindowSpec<'a> {
     min_height: f64,
 }
 
+/// Compute the centered top-left physical position for an auxiliary window over the main window.
+/// Falls back to `None` when sizes are unavailable so the caller can fall back to `window.center()`.
+fn compute_auxiliary_center_position(
+    main_pos: (i32, i32),
+    main_size: (u32, u32),
+    aux_size: (u32, u32),
+) -> Option<(i32, i32)> {
+    if main_size.0 == 0 || main_size.1 == 0 || aux_size.0 == 0 || aux_size.1 == 0 {
+        return None;
+    }
+    let dx = ((main_size.0 as i64) - (aux_size.0 as i64)) / 2;
+    let dy = ((main_size.1 as i64) - (aux_size.1 as i64)) / 2;
+    let x = (main_pos.0 as i64).saturating_add(dx).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+    let y = (main_pos.1 as i64).saturating_add(dy).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+    Some((x, y))
+}
+
+fn center_auxiliary_window_over_main(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    if let Some(main) = app.get_webview_window("main") {
+        if let (Ok(main_pos), Ok(main_size), Ok(aux_size)) = (
+            main.outer_position(),
+            main.outer_size(),
+            window.outer_size(),
+        ) {
+            if let Some((x, y)) = compute_auxiliary_center_position(
+                (main_pos.x, main_pos.y),
+                (main_size.width, main_size.height),
+                (aux_size.width, aux_size.height),
+            ) {
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+                return;
+            }
+        }
+    }
+    let _ = window.center();
+}
+
 /// 统一打开平级独立辅助窗口（支持自由拖出主窗口、透明玻璃材质、零首帧灰闪与最新点击置顶）。
 fn open_auxiliary_window(
     app: &tauri::AppHandle,
@@ -686,11 +721,11 @@ fn open_auxiliary_window(
     if let Some(window) = app.get_webview_window(spec.label) {
         let was_visible = window.is_visible().unwrap_or(false);
         let _ = window.unminimize();
+        if !was_visible {
+            center_auxiliary_window_over_main(app, &window);
+        }
         let _ = window.show();
         let _ = window.set_focus();
-        if !was_visible {
-            let _ = window.center();
-        }
         return Ok(false);
     }
 
@@ -721,7 +756,6 @@ fn open_auxiliary_window(
         // Pre-apply the active glass material while still hidden so first-frame show never flashes gray.
         window_material::apply_cached(&window);
     }
-    let _ = window.center();
 
     // Some Linux compositors (GNOME/Mutter with CSD-by-default) ignore the
     // builder-time decorations flag — re-assert it after realize.
@@ -730,22 +764,7 @@ fn open_auxiliary_window(
         let _ = window.set_decorations(false);
     }
 
-    #[cfg(target_os = "macos")]
-    if let Some(main) = app.get_webview_window("main") {
-        if let (Ok(main_pos), Ok(main_size), Ok(aux_size)) = (
-            main.outer_position(),
-            main.outer_size(),
-            window.outer_size(),
-        ) {
-            let x = main_pos.x
-                + ((main_size.width as i32).saturating_sub(aux_size.width as i32)) / 2;
-            let y = main_pos.y
-                + ((main_size.height as i32).saturating_sub(aux_size.height as i32)) / 2;
-            let _ = window.set_position(PhysicalPosition::new(x, y));
-        } else {
-            let _ = window.center();
-        }
-    }
+    center_auxiliary_window_over_main(app, &window);
 
     Ok(true)
 }
@@ -1168,5 +1187,39 @@ mod launch_target_tests {
         ]);
         assert_eq!(out.dir.as_deref(), Some("/workspace"));
         assert_eq!(out.files, vec!["/other/x.rs".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod auxiliary_window_tests {
+    use super::compute_auxiliary_center_position;
+
+    #[test]
+    fn centers_over_main_window_including_secondary_monitor_offsets() {
+        // Main window on a secondary monitor at (-1920, 100), size 1200x800; aux 760x620
+        assert_eq!(
+            compute_auxiliary_center_position((-1920, 100), (1200, 800), (760, 620)),
+            Some((-1700, 190))
+        );
+    }
+
+    #[test]
+    fn centers_when_auxiliary_window_is_larger_than_main() {
+        assert_eq!(
+            compute_auxiliary_center_position((200, 150), (600, 500), (800, 700)),
+            Some((100, 50))
+        );
+    }
+
+    #[test]
+    fn returns_none_when_window_dimensions_are_zero() {
+        assert_eq!(
+            compute_auxiliary_center_position((100, 100), (0, 800), (760, 620)),
+            None
+        );
+        assert_eq!(
+            compute_auxiliary_center_position((100, 100), (1200, 800), (0, 620)),
+            None
+        );
     }
 }
