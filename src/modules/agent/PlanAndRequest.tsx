@@ -3,7 +3,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
-import FileValidationIcon from "@hugeicons/core-free-icons/FileValidationIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HOST_OPS } from "@/shared/host-rpc";
@@ -230,19 +229,6 @@ export function TurnFileChangesBar({
     }
   };
 
-  const handleReviewAll = (event: React.MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (!onOpenDiff) {
-      const first = changes[0];
-      if (first) openItemDiffOrFile(first);
-      return;
-    }
-    changes.forEach((item, index) => {
-      onOpenDiff(item.path, item.diffText ?? "", { activate: index === 0 });
-    });
-  };
-
   return (
     <details
       className="agent-turn-files"
@@ -266,17 +252,6 @@ export function TurnFileChangesBar({
             className={`agent-turn-files-chevron ${open ? "is-open" : ""}`}
           />
         </div>
-        {(onOpenDiff || changes.length > 0) && (
-          <button
-            type="button"
-            className="agent-turn-review-btn"
-            title="在主编辑器打开全部变更文件进行对比审查"
-            onClick={handleReviewAll}
-          >
-            <HugeiconsIcon icon={FileValidationIcon} size={13} />
-            <span>代码审查</span>
-          </button>
-        )}
       </summary>
       <div className="agent-turn-files-list">
         {changes.map((item) => {

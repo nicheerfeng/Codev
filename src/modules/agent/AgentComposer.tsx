@@ -1354,6 +1354,13 @@ export function AgentComposer({
               );
             })}
           {!mobile && <BrowserGrantButton sessionId={session.id} grant={draft.browser} task={browserTask} disabled={busy || !connected || session.readOnly} />}
+          {!chatMode && !compact && (
+            <BranchDropdown
+              cwd={cwd}
+              harnessId={session.harnessId}
+              disabled={session.readOnly}
+            />
+          )}
           {!mobile && (
             <VoiceInputButton
               disabled={!connected || session.readOnly}
@@ -1412,13 +1419,6 @@ export function AgentComposer({
           )}
         </div>
       </div>
-      {!chatMode && !compact && (
-        <BranchDropdown
-          cwd={cwd}
-          harnessId={session.harnessId}
-          disabled={session.readOnly}
-        />
-      )}
     </footer>
   );
 }

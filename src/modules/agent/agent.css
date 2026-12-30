@@ -1049,27 +1049,6 @@
   padding-right:4px
 }
 
-.agent-composer-note {
-  display:flex;
-  justify-content:space-between;
-  gap:12px;
-  max-width:768px;
-  margin:5px auto 0;
-  font-size:9px;
-  color:var(--muted-foreground)
-}
-
-.agent-composer-note span:first-child {
-  min-width:0;
-  overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap
-}
-
-.agent-composer-note span:last-child {
-  flex-shrink:0
-}
-
 .agent-queue {
   display:flex;
   gap:8px;
@@ -2262,28 +2241,6 @@
 
 .agent-turn-files-chevron.is-open {
   transform:rotate(0deg)
-}
-
-.agent-turn-review-btn {
-  display:inline-flex;
-  align-items:center;
-  gap:5px;
-  height:24px;
-  padding:0 9px;
-  border:1px solid var(--border);
-  border-radius:6px;
-  background:color-mix(in srgb,var(--muted) 65%,var(--card));
-  color:var(--foreground);
-  font-size:11px;
-  font-weight:500;
-  cursor:pointer;
-  flex-shrink:0;
-  transition:background .12s ease,border-color .12s ease
-}
-
-.agent-turn-review-btn:hover {
-  background:var(--accent);
-  border-color:color-mix(in srgb,var(--foreground) 22%,var(--border))
 }
 
 .agent-turn-files-list {

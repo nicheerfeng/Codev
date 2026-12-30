@@ -120,11 +120,7 @@ export function BranchDropdown({
   );
 
   if (!gitUiEnabled || !snapshot) {
-    return (
-      <div className="agent-composer-note">
-        <span title={cwd}>{cwd}</span>
-      </div>
-    );
+    return null;
   }
 
   const handleAction = async (fn: () => Promise<void>, okMsg?: string) => {
@@ -140,14 +136,13 @@ export function BranchDropdown({
   };
 
   return (
-    <div className="agent-composer-note flex items-center justify-between gap-2">
-      <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
             disabled={disabled}
             className={cn(
-              "inline-flex max-w-[55%] items-center gap-1 rounded px-1 py-0.5 text-[10.5px] transition-colors hover:bg-muted/80",
+              "inline-flex h-6 max-w-[150px] min-w-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors hover:bg-muted/80",
               snapshot.isWorktree ? "text-purple-300" : "text-muted-foreground hover:text-foreground",
             )}
             title={`${snapshot.worktreeRoot}\n当前分支：${snapshot.branch}`}
@@ -388,10 +383,5 @@ export function BranchDropdown({
           )}
         </PopoverContent>
       </Popover>
-
-      <span className="min-w-0 truncate text-right opacity-75" title={cwd}>
-        {cwd}
-      </span>
-    </div>
   );
 }

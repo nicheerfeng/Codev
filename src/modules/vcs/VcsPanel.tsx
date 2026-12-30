@@ -246,14 +246,15 @@ export function VcsPanel({
   const handleCommit = async (automatic: boolean) => {
     if (!repoRoot || busy || aiBusy || (!automatic && !message.trim())) return;
     if (conflicts.length > 0) {
-      toast.error("存在未解决的合并冲突，请先解决冲突后再自动推送");
+      toast.error("存在未解决的合并冲突，请先解决冲突后再提交推送");
       return;
     }
     if (!hasChanges) {
-      if ((snapshot?.ahead ?? 0) > 0) {
+      const pending = snapshot?.ahead ?? 0;
+      if (pending > 0) {
         await runAction(
           () => pushRemote(repoRoot, !snapshot?.upstream),
-          "已推送本地提交到远端",
+          `已推送到云端（${pending} 个提交）`,
         );
       } else {
         toast.info("工作区干净，暂无待提交或推送的改动");
@@ -261,18 +262,37 @@ export function VcsPanel({
       return;
     }
 
-    await runAction(async () => {
+    // 提交与推送拆成两步：先本地提交，再推云端；推送失败时保留“已提交”的事实并明确报告。
+    const setUpstream = !snapshot?.upstream;
+    setBusy(true);
+    setErrorBanner(null);
+    try {
       await stageAll(repoRoot, true);
       const usedMessage = automatic ? await ruleCommit(repoRoot) : message.trim();
       await commit(repoRoot, usedMessage, {
         amend: false,
-        push: true,
-        setUpstream: !snapshot?.upstream,
+        push: false,
+        setUpstream: false,
       });
       setMessage("");
-
-      toast.success(`已提交并推送：${usedMessage}`);
-    });
+      try {
+        await pushRemote(repoRoot, setUpstream);
+        toast.success(`已提交并推送到云端：${usedMessage}`);
+      } catch (pushErr) {
+        const parsed = parseVcsError(pushErr);
+        setErrorBanner({
+          code: parsed.code,
+          message: `已提交到本地，但推送到云端失败：${parsed.message}`,
+        });
+        toast.error(`已提交到本地，但推送到云端失败：${parsed.message}`);
+      }
+    } catch (err) {
+      const parsed = parseVcsError(err);
+      setErrorBanner({ code: parsed.code, message: parsed.message });
+      toast.error(parsed.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const renderEntryRow = (entry: VcsEntry, isStagedList: boolean) => {
@@ -664,10 +684,10 @@ export function VcsPanel({
                       variant="outline"
                       className="h-6 px-2 text-[10.5px]"
                       disabled={busy || aiBusy || !hasChanges || !message.trim() || conflicts.length > 0}
-                      title="全部暂存，使用输入框的说明提交并推送"
+                      title="全部暂存，使用输入框的说明提交到本地并推送到云端"
                       onClick={() => void handleCommit(false)}
                     >
-                      手动提交
+                      手动提交并推送
                     </Button>
                     <Button
                       size="sm"
@@ -677,7 +697,7 @@ export function VcsPanel({
                       title={pushOnly ? "只推送已有提交" : "全部暂存，按规则生成说明并提交推送，不使用输入框草稿"}
                       onClick={() => void handleCommit(true)}
                     >
-                      {pushOnly ? "推送提交" : "自动提交"}
+                      {pushOnly ? `推送到云端 (${snapshot?.ahead ?? 0})` : "自动提交并推送"}
                     </Button>
                   </div>
                 </div>
