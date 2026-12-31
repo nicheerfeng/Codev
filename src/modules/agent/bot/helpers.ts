@@ -1,6 +1,12 @@
 import { sortSessionsNaturally, type SessionManualAnchors } from "../sidebarOrder";
 import { isBusy, type SessionSummary, type SessionView } from "../types";
-import { DEFAULT_APPEARANCE_ID } from "./appearance";
+import {
+  clampIdleOpacity,
+  clampOrbSize,
+  clampPetSize,
+  DEFAULT_APPEARANCE_ID,
+} from "@/shared/bot-orb";
+export { clampIdleOpacity, clampOrbSize, clampPetSize };
 import type {
   BlackboardEntry,
   BlackboardEntryKind,
@@ -60,7 +66,7 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
   orbVisible: true,
   alwaysOnTop: false,
   appearanceId: DEFAULT_APPEARANCE_ID,
-  spritePalette: "sky",
+  spritePalette: "graphite",
   orbSize: 30,
   petSize: 44,
   idleOpacity: 0.88,
@@ -182,21 +188,6 @@ export function mapInboxRow(row: Record<string, unknown>): InboxItem {
     createdAt: Number(row.createdAt ?? 0),
     resolvedAt: typeof row.resolvedAt === "number" ? row.resolvedAt : undefined,
   };
-}
-
-export function clampOrbSize(size: number): number {
-  if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.orbSize;
-  return Math.max(26, Math.min(44, Math.round(size)));
-}
-
-export function clampPetSize(size: number): number {
-  if (!Number.isFinite(size)) return DEFAULT_BOT_CONFIG.petSize;
-  return Math.max(36, Math.min(64, Math.round(size)));
-}
-
-export function clampIdleOpacity(opacity: number): number {
-  if (!Number.isFinite(opacity)) return DEFAULT_BOT_CONFIG.idleOpacity;
-  return Math.max(0.35, Math.min(1, Math.round(opacity * 100) / 100));
 }
 
 export function clampHandoffThreshold(percent: number): number {

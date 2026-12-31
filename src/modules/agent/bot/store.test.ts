@@ -13,7 +13,7 @@ import {
   effectiveEntrySize,
   resolveSpriteCol,
   resolveSpriteRow,
-} from "./appearance";
+} from "@/shared/bot-orb";
 import { resolveFanOutTargetOutcome } from "./BotFanOutRunCard";
 import { resolveSidebarDrag } from "./BotWorkspaceView";
 import type { AgentMessage, SessionSummary, Workspace } from "../types";
@@ -216,7 +216,7 @@ describe("bot steward store & helpers", () => {
     });
     const cfg = useBotStore.getState().botConfig;
     expect(cfg.orbSize).toBe(44);
-    expect(cfg.petSize).toBe(64);
+    expect(cfg.petSize).toBe(100);
     expect(cfg.idleOpacity).toBe(0.35);
     expect(cfg.alwaysOnTop).toBe(true);
     expect(cfg.appearanceId).toBe("builtin:minimal-dot");

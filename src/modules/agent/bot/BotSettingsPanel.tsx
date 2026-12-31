@@ -32,9 +32,9 @@ import {
   BUILTIN_APPEARANCES,
   DEFAULT_SPRITE_PALETTE,
   effectiveEntrySize,
-  isBuiltinAppearance,
-  LIVING_SPRITE_PALETTES,
-} from "./appearance";
+  findBuiltinAppearance,
+  resolvePaletteOptions,
+} from "@/shared/bot-orb";
 import { BotOrb } from "./BotOrb";
 import { CHIEF_BOT_ID, useBotStore } from "./store";
 import type { BotOrbMood } from "./types";
@@ -157,11 +157,13 @@ export function BotSettingsPanel() {
       .catch(() => toast.error(t("Copy failed")));
   };
 
-  const activePack = isBuiltinAppearance(botConfig.appearanceId)
+  const builtinPreset = findBuiltinAppearance(botConfig.appearanceId);
+  const activePack = builtinPreset
     ? undefined
     : appearancePacks.find((p) => p.id === botConfig.appearanceId);
   const isSpritePet = activePack?.kind === "sprite";
-  const usesPetSize = botConfig.appearanceId === "builtin:daoge" || isSpritePet;
+  const usesPetSize = builtinPreset ? builtinPreset.sizeKind === "pet" : isSpritePet;
+  const paletteOptions = resolvePaletteOptions(builtinPreset);
   const activeEntrySize = effectiveEntrySize(
     botConfig.appearanceId,
     botConfig.orbSize,
@@ -306,7 +308,7 @@ export function BotSettingsPanel() {
                 return (
                   <span
                     key={pack.id}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-md border py-1 pr-2 pl-1.5 text-[11px] transition-colors ${
                       active
                         ? "border-primary/60 bg-accent text-foreground font-medium"
                         : "border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground"
@@ -316,9 +318,27 @@ export function BotSettingsPanel() {
                       type="button"
                       onClick={() => selectAppearance(pack.id)}
                       title={pack.description ?? pack.assetPath}
-                      className="max-w-32 truncate"
+                      className="inline-flex items-center gap-1.5"
                     >
-                      {pack.displayName}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none flex size-5 shrink-0 items-center justify-center overflow-visible"
+                      >
+                        <span className="inline-flex scale-[0.54] items-center justify-center">
+                          <BotOrb
+                            mode="preview"
+                            mood="idle"
+                            needsYouCount={0}
+                            orbSize={32}
+                            petSize={38}
+                            idleOpacity={1}
+                            appearanceId={pack.id}
+                            activePack={pack}
+                            onOpen={() => {}}
+                          />
+                        </span>
+                      </span>
+                      <span className="max-w-28 truncate">{pack.displayName}</span>
                     </button>
                     <span className="rounded bg-muted px-1 text-[10px] leading-3.5 text-muted-foreground">
                       {pack.source === "codex"
@@ -346,15 +366,12 @@ export function BotSettingsPanel() {
                 );
               })}
           </div>
-          {(botConfig.appearanceId === "builtin:living-sprite" ||
-            botConfig.appearanceId === "builtin:plush-buddy" ||
-            botConfig.appearanceId === "builtin:quantum-dots" ||
-            botConfig.appearanceId === "builtin:stellar-core") && (
+          {paletteOptions.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground">
                 {t("Color theme:")}
               </span>
-              {LIVING_SPRITE_PALETTES.map((p) => {
+              {paletteOptions.map((p) => {
                 const active =
                   (botConfig.spritePalette ?? DEFAULT_SPRITE_PALETTE) === p.id;
                 return (
@@ -445,8 +462,8 @@ export function BotSettingsPanel() {
           control={
             <SettingSlider
               id="bot-size-range"
-              min={usesPetSize ? 36 : 26}
-              max={usesPetSize ? 64 : 44}
+              min={usesPetSize ? 25 : 26}
+              max={usesPetSize ? 100 : 44}
               step={1}
               value={usesPetSize ? botConfig.petSize : botConfig.orbSize}
               formatValue={(val) => `${val}px`}

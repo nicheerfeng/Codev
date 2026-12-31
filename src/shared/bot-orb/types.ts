@@ -7,12 +7,16 @@ export type BuiltinAppearanceId =
   | "builtin:quantum-dots"
   | "builtin:daoge";
 
-export type LivingSpritePaletteId = "graphite" | "sky" | "peach" | "mint" | "aurora";
+export type LivingSpritePaletteId = "graphite" | "peach" | "mint" | "aurora";
 
 export interface BuiltinAppearancePreset {
   id: BuiltinAppearanceId;
   label: string;
   description: string;
+  sizeKind: "pet" | "orb";
+  frameless: boolean;
+  supportsPalette: boolean;
+  paletteKind?: "matte" | "standard";
 }
 
 export interface LivingSpritePalette {

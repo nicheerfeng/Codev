@@ -35,7 +35,7 @@ export function clampOrbSize(value: unknown, fallback = DEFAULT_BOT_ORB_UI_CONFI
 }
 
 export function clampPetSize(value: unknown, fallback = DEFAULT_BOT_ORB_UI_CONFIG.petSize): number {
-  return Math.round(clampNumber(value, 36, 64, fallback));
+  return Math.round(clampNumber(value, 25, 100, fallback));
 }
 
 export function clampIdleOpacity(

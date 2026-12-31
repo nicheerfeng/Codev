@@ -5,9 +5,13 @@ export {
   DEFAULT_APPEARANCE_ID,
   DEFAULT_SPRITE_PALETTE,
   effectiveEntrySize,
+  findBuiltinAppearance,
   isBuiltinAppearance,
   LIVING_SPRITE_PALETTES,
+  MATTE_SPRITE_PALETTES,
   resolveLivingSpritePalette,
+  resolveMatteSpritePalette,
+  resolvePaletteOptions,
   resolveRowFrameCount,
   resolveSpriteCol,
   resolveSpriteRow,
@@ -19,6 +23,7 @@ export {
 } from "./BotOrbView";
 export { LivingSpriteRenderer } from "./LivingSpriteRenderer";
 export { QuantumDotsRenderer } from "./QuantumDotsRenderer";
+export { StellarCoreRenderer } from "./StellarCoreRenderer";
 export { WidgetSkinRenderer } from "./WidgetSkinRenderer";
 export {
   BOT_UI_SCHEMA_VERSION,

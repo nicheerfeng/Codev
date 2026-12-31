@@ -9,7 +9,7 @@ import {
   setBotFloatOrbSize,
   syncBotOrbStatus, listenTauriEvent, TAURI_EVENTS } from "@/shared/ipc";
 import { useAgentStore } from "../store";
-import { effectiveEntrySize } from "./appearance";
+import { effectiveEntrySize } from "@/shared/bot-orb";
 import {
   CHIEF_BOT_ID,
   computeBotMood,

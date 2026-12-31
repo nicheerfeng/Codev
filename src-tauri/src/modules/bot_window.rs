@@ -140,7 +140,7 @@ fn clamp_orb_box(orb_px: f64) -> f64 {
     if !orb_px.is_finite() {
         return DEFAULT_ORB_BOX_LOGICAL;
     }
-    (orb_px + 24.0).clamp(54.0, 108.0)
+    (orb_px + 24.0).clamp(54.0, 136.0)
 }
 
 fn current_orb_box(app: &tauri::AppHandle) -> f64 {

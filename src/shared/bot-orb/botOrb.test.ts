@@ -36,8 +36,8 @@ describe("shared bot-orb helpers", () => {
 
     expect(clampOrbSize(10)).toBe(26);
     expect(clampOrbSize(99)).toBe(44);
-    expect(clampPetSize(20)).toBe(36);
-    expect(clampPetSize(120)).toBe(64);
+    expect(clampPetSize(20)).toBe(25);
+    expect(clampPetSize(120)).toBe(100);
     expect(clampIdleOpacity(0.1)).toBe(0.35);
     expect(clampIdleOpacity(2)).toBe(1);
 
@@ -52,7 +52,7 @@ describe("shared bot-orb helpers", () => {
       ...DEFAULT_BOT_ORB_UI_CONFIG,
       appearanceId: DEFAULT_APPEARANCE_ID,
       orbSize: 44,
-      petSize: 36,
+      petSize: 25,
       idleOpacity: 0.5,
       alwaysOnTop: false,
     });
@@ -64,7 +64,7 @@ describe("shared bot-orb helpers", () => {
       { id: "pet:1", kind: "sprite" as const, displayName: "Cat", assetPath: "/cat.png", source: "codex" as const },
     ];
     expect(effectiveEntrySize(DEFAULT_APPEARANCE_ID, 30, 48, packs)).toBe(30);
-    expect(effectiveEntrySize("builtin:living-sprite", 30, 48, packs)).toBe(40);
+    expect(effectiveEntrySize("builtin:living-sprite", 30, 48, packs)).toBe(48);
     expect(effectiveEntrySize("builtin:daoge", 30, 48, packs)).toBe(48);
     expect(effectiveEntrySize("builtin:quantum-dots", 30, 48, packs)).toBe(30);
     expect(effectiveEntrySize("img:1", 28, 48, packs)).toBe(32);
