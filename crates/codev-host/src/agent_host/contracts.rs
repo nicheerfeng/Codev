@@ -122,6 +122,8 @@ pub const HOST_OPS: &[HostOpSpec] = &[
     rw("harnessProvidersRemove", "harness.providers.remove"),
     rw("harnessProvidersActivate", "harness.providers.activate"),
     rw("harnessProvidersReconnect", "harness.providers.reconnect"),
+    ro("harnessProvidersAgyMigrationStatus", "harness.providers.agy.migration.status"),
+    rw("harnessProvidersAgyMigrationRun", "harness.providers.agy.migration.run"),
     ro("piRustStatus", "harness.pi_rust.status"),
     rw("piRustInstall", "harness.pi_rust.install"),
     rw("piRustUninstall", "harness.pi_rust.uninstall"),

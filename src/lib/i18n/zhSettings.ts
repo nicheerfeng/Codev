@@ -294,6 +294,27 @@ export const ZH_SETTINGS: Record<string, string> = {
   "Save resource": "保存资源",
   "Switch the active Codex provider; changes apply to threads after saving":
     "切换 Codex 激活的供应商，修改保存后应用到线程",
+  "Official login and relays share ~/.gemini/antigravity-cli; relay keys stay isolated":
+    "官方登录与第三方中转共享 ~/.gemini/antigravity-cli，中转密钥独立隔离",
+  "Use Antigravity CLI login account": "使用 Antigravity CLI 登录账号",
+  "Migrate conversations": "一键迁移对话",
+  "Migrate conversations ({count})": "一键迁移对话 ({count})",
+  "Migrate conversations to shared CLI store": "迁移历史对话至共享 CLI 目录",
+  "Previously, conversations and credentials were isolated to avoid contaminating official config and reduce account risk association. Antigravity ACP now supports unified CLI storage; API keys remain isolated in private config/":
+    "既往版本将对话与凭据一并隔离在私有目录，用于避免污染官方配置及降低账号风控关联；现 ACP 已放开接入限制，统一存入 ~/.gemini/antigravity-cli 即可互通续聊，中转密钥仍仅保存在私有 config/ 中",
+  "Target directory": "目标目录",
+  "Pending legacy conversations": "待迁移历史对话",
+  "Already in target": "目标目录已存在",
+  "Legacy isolated profiles": "旧隔离目录数",
+  "Codev threads to update": "待更新线程索引",
+  "Scanning legacy conversations…": "正在扫描历史对话…",
+  "Copy-first migration with zero deletion; legacy directories are kept as backups and can be rolled back manually":
+    "仅复制不删除，旧目录完整保留为备份，可随时回滚",
+  "Migrated {migrated}, skipped {skipped}, updated {updated} threads, backed up {backedUp} profiles":
+    "已迁移 {migrated} 条，跳过已存在 {skipped} 条，更新 {updated} 条线程索引，备份 {backedUp} 个目录",
+  "Start migration": "开始迁移",
+  "Migrating…": "迁移中…",
+  "Nothing to migrate": "无需迁移",
   "Third-party relays only, stored in ~/.gemini/antigravity-cli":
     "仅支持第三方中转资源，保存在 ~/.gemini/antigravity-cli",
   "Import legacy": "导入旧版",

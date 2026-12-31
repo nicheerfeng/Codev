@@ -51,6 +51,32 @@ impl Host {
         {
             return Err("已禁用 Antigravity 桌面端会话读写，请新建或使用 CLI 独立会话".into());
         }
+        if is_antigravity
+            && snapshot
+                .binding
+                .native_session_path
+                .as_deref()
+                .is_some_and(antigravity_history::is_legacy_isolated_agy_path)
+        {
+            let healed = snapshot
+                .binding
+                .native_session_id
+                .as_deref()
+                .and_then(|nid| {
+                    providers::agy_global_cli_dir()
+                        .map(|d| d.join("conversations").join(format!("{nid}.db")))
+                })
+                .filter(|p| p.is_file());
+            if let Some(target_db) = healed {
+                let target_str = metadata::display_path(&target_db);
+                self.update(id, None, |v| {
+                    v.binding.native_session_path = Some(target_str);
+                });
+                let _ = self.persist(id);
+            } else {
+                return Err("此历史线程位于旧隔离目录，请先前往「Agent 设置 → Antigravity」点击「一键迁移对话」后再分叉".into());
+            }
+        }
         let source_native_id = snapshot
             .binding
             .native_session_id
@@ -118,31 +144,33 @@ impl Host {
                     || arg.starts_with("--app-data-dir")
                     || arg.starts_with("--app_data_dir")
             }) {
-                return Err("请移除自定义 gemini-dir / app-data-dir 参数后使用第三方中转资源".into());
+                return Err("请移除自定义 gemini-dir / app-data-dir 参数后使用默认共享 CLI 目录".into());
             }
-            let Some(provider) = providers::agy_for_session(self, id, true)? else {
-                return Err("Antigravity 仅支持第三方中转接入，请先在 Agent 设置中添加并启用中转资源".into());
-            };
-            agy_provider_id = Some(provider.id.clone());
-            let harness_prefs = self.harness_preferences(&descriptor.id);
-            let initial_thinking = snapshot
-                .binding
-                .preferences
-                .thinking_level
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .or_else(|| harness_prefs.thinking_level.as_deref().filter(|s| !s.is_empty()))
-                .unwrap_or("medium");
-            let (extra, env, relay) =
-                providers::agy_launch(self, &provider, Some(initial_thinking)).await?;
-            _agy_relay = Some(relay);
-            args.extend(extra);
-            args.push("--disable-telemetry".into());
-            args.extend(["--cloud_code_endpoint".into(), "http://127.0.0.1:0".into()]);
-            environment = env;
-            environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
-            environment.push(("PYTHONUNBUFFERED", Some("1".into())));
-            environment.push(("AGY_ACP_FORCE_FILE_STORAGE", Some("1".into())));
+            if let Some(provider) = providers::agy_for_session(self, id, true)? {
+                agy_provider_id = Some(provider.id.clone());
+                let harness_prefs = self.harness_preferences(&descriptor.id);
+                let initial_thinking = snapshot
+                    .binding
+                    .preferences
+                    .thinking_level
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| harness_prefs.thinking_level.as_deref().filter(|s| !s.is_empty()))
+                    .unwrap_or("medium");
+                let (extra, env, relay) =
+                    providers::agy_launch(self, &provider, Some(initial_thinking)).await?;
+                _agy_relay = Some(relay);
+                args.extend(extra);
+                args.push("--disable-telemetry".into());
+                args.extend(["--cloud_code_endpoint".into(), "http://127.0.0.1:0".into()]);
+                environment = env;
+                environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
+                environment.push(("PYTHONUNBUFFERED", Some("1".into())));
+                environment.push(("AGY_ACP_FORCE_FILE_STORAGE", Some("1".into())));
+            } else {
+                environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
+                environment.push(("PYTHONUNBUFFERED", Some("1".into())));
+            }
             let short_key: String = new_id()
                 .chars()
                 .filter(|c| c.is_ascii_alphanumeric())

@@ -228,6 +228,8 @@ export const HOST_OPS = {
   harnessProvidersRemove: "harness.providers.remove",
   harnessProvidersActivate: "harness.providers.activate",
   harnessProvidersReconnect: "harness.providers.reconnect",
+  harnessProvidersAgyMigrationStatus: "harness.providers.agy.migration.status",
+  harnessProvidersAgyMigrationRun: "harness.providers.agy.migration.run",
   piRustStatus: "harness.pi_rust.status",
   piRustInstall: "harness.pi_rust.install",
   piRustUninstall: "harness.pi_rust.uninstall",

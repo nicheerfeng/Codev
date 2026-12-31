@@ -457,6 +457,20 @@ impl Host {
                 super::providers::activate(self, &text(payload, "harnessId"), &text(payload, "id"))
                     .await
             }
+            "harness.providers.agy.migration.status" => {
+                principal.require_desktop()?;
+                let host = self.clone();
+                tokio::task::spawn_blocking(move || super::providers::agy_migrate::status(&host))
+                    .await
+                    .map_err(|e| e.to_string())?
+            }
+            "harness.providers.agy.migration.run" => {
+                principal.require_desktop()?;
+                let _gate = self.provider_gate.write().await;
+                let report = super::providers::agy_migrate::run(self).await?;
+                let _ = self.refresh_native_history().await;
+                Ok(report)
+            }
             "harness.providers.reconnect" => {
                 principal.require_desktop()?;
                 let harness = text(payload, "harnessId");

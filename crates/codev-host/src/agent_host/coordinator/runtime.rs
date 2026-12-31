@@ -99,30 +99,52 @@ impl Host {
             if view.binding.native_session_path.as_deref().is_some_and(antigravity_history::is_legacy_desktop_path) {
                 return Err("已禁用 Antigravity 桌面端会话读写，请新建或使用 CLI 独立会话".into());
             }
-            if args.iter().any(|arg| arg.starts_with("--gemini-dir") || arg.starts_with("--gemini_dir") || arg.starts_with("--app-data-dir") || arg.starts_with("--app_data_dir")) {
-                return Err("请移除自定义 gemini-dir / app-data-dir 参数后使用第三方中转资源".into());
+            if view.binding.native_session_path.as_deref().is_some_and(antigravity_history::is_legacy_isolated_agy_path) {
+                let healed = view
+                    .binding
+                    .native_session_id
+                    .as_deref()
+                    .and_then(|nid| {
+                        crate::agent_host::providers::agy_global_cli_dir()
+                            .map(|d| d.join("conversations").join(format!("{nid}.db")))
+                    })
+                    .filter(|p| p.is_file());
+                if let Some(target_db) = healed {
+                    let target_str = crate::agent_host::metadata::display_path(&target_db);
+                    self.update(id, None, |v| {
+                        v.binding.native_session_path = Some(target_str);
+                    });
+                    let _ = self.persist(id);
+                } else {
+                    return Err("此历史线程位于旧隔离目录，请先前往「Agent 设置 → Antigravity」点击「一键迁移对话」后再继续对话".into());
+                }
             }
-            let Some(provider) = crate::agent_host::providers::agy_for_session(self, id, view.binding.native_session_id.is_some())? else {
-                return Err("Antigravity 仅支持第三方中转接入，请先在 Agent 设置中添加并启用中转资源".into());
-            };
-            let harness_prefs = self.harness_preferences(&descriptor.id);
-            let initial_thinking = view
-                .binding
-                .preferences
-                .thinking_level
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .or_else(|| harness_prefs.thinking_level.as_deref().filter(|s| !s.is_empty()))
-                .unwrap_or("medium");
-            let (extra, env, relay) = crate::agent_host::providers::agy_launch(self, &provider, Some(initial_thinking)).await?;
-            agy_relay = Some(relay);
-            args.extend(extra);
-            args.push("--disable-telemetry".into());
-            args.extend(["--cloud_code_endpoint".into(), "http://127.0.0.1:0".into()]);
-            environment = env;
-            environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
-            environment.push(("PYTHONUNBUFFERED", Some("1".into())));
-            environment.push(("AGY_ACP_FORCE_FILE_STORAGE", Some("1".into())));
+            if args.iter().any(|arg| arg.starts_with("--gemini-dir") || arg.starts_with("--gemini_dir") || arg.starts_with("--app-data-dir") || arg.starts_with("--app_data_dir")) {
+                return Err("请移除自定义 gemini-dir / app-data-dir 参数后使用默认共享 CLI 目录".into());
+            }
+            if let Some(provider) = crate::agent_host::providers::agy_for_session(self, id, view.binding.native_session_id.is_some())? {
+                let harness_prefs = self.harness_preferences(&descriptor.id);
+                let initial_thinking = view
+                    .binding
+                    .preferences
+                    .thinking_level
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| harness_prefs.thinking_level.as_deref().filter(|s| !s.is_empty()))
+                    .unwrap_or("medium");
+                let (extra, env, relay) = crate::agent_host::providers::agy_launch(self, &provider, Some(initial_thinking)).await?;
+                agy_relay = Some(relay);
+                args.extend(extra);
+                args.push("--disable-telemetry".into());
+                args.extend(["--cloud_code_endpoint".into(), "http://127.0.0.1:0".into()]);
+                environment = env;
+                environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
+                environment.push(("PYTHONUNBUFFERED", Some("1".into())));
+                environment.push(("AGY_ACP_FORCE_FILE_STORAGE", Some("1".into())));
+            } else {
+                environment.push(("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true".into())));
+                environment.push(("PYTHONUNBUFFERED", Some("1".into())));
+            }
         }
         let wire = if descriptor.kind == "nativePi" {
             Wire::Pi

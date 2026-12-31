@@ -165,7 +165,7 @@ pub(super) fn with_auth_hint(harness: &str, error: String) -> String {
     }
     let hint = match harness {
         "acp:codex" => "请在终端运行 codex login（或设置 OPENAI_API_KEY）后重新连接。",
-        "acp:antigravity" => "请检查当前 Antigravity 中转资源的 API Key、Base URL 与模型配置后重试。",
+        "acp:antigravity" => "若使用官方登录请在终端运行 agy login（或 agy acp --login）；若使用第三方中转请检查 API Key、Base URL 与模型配置后重试。",
         _ => "请先在对应的命令行程序中完成登录，再重新连接此会话。",
     };
     format!("{error}\n{hint}")

@@ -471,6 +471,13 @@ pub fn is_legacy_desktop_path(path: &str) -> bool {
         && !normalized.contains("/antigravity-cli/")
 }
 
+pub fn is_legacy_isolated_agy_path(path: &str) -> bool {
+    let normalized = path.replace('\\', "/").to_ascii_lowercase();
+    Path::new(path).extension().is_some_and(|ext| ext == "db")
+        && normalized.contains("/agent-providers/agy/")
+        && normalized.contains("/antigravity-cli/")
+}
+
 pub fn has_indexed_history(binding: &SessionBinding) -> bool {
     super::driver::driver_for(&binding.harness_id).is_antigravity()
         && binding
@@ -508,7 +515,12 @@ mod tests {
 
         binding.native_session_path = Some("C:/Users/demo/.gemini/antigravity-cli/conversations/n1.db".into());
         assert!(!is_legacy_desktop_path(binding.native_session_path.as_deref().unwrap()));
+        assert!(!is_legacy_isolated_agy_path(binding.native_session_path.as_deref().unwrap()));
         assert!(has_indexed_history(&binding));
+
+        let legacy_iso = "C:/Users/demo/AppData/Roaming/app.teague.codev/agent-providers/agy/p1/antigravity-cli/conversations/n1.db";
+        assert!(is_legacy_isolated_agy_path(legacy_iso));
+        assert!(!is_legacy_desktop_path(legacy_iso));
     }
 
     #[test]

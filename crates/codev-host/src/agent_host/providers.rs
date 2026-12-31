@@ -1,3 +1,4 @@
+pub mod agy_migrate;
 mod catalog;
 mod loopback;
 pub use loopback::LoopbackRelay;
@@ -7,6 +8,7 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 pub(super) const CODEX_OFFICIAL: &str = "@official";
+pub(super) const AGY_OFFICIAL: &str = "@official";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -286,7 +288,16 @@ pub fn list(host: &Host, harness: &str) -> Result<Value, String> {
     });
     let can_import = super::driver::driver_for(harness).is_codex() && !settings.legacy_imported
         && codex_config_path().is_ok_and(|p| p.with_file_name("codev.json").is_file());
-    let active = if settings.active == CODEX_OFFICIAL { CODEX_OFFICIAL } else { &settings.active };
+    let active = if super::driver::driver_for(harness).is_antigravity()
+        && (settings.active == AGY_OFFICIAL
+            || (settings.active.is_empty() && settings.items.is_empty()))
+    {
+        AGY_OFFICIAL
+    } else if settings.active == CODEX_OFFICIAL {
+        CODEX_OFFICIAL
+    } else {
+        &settings.active
+    };
     Ok(json!({"active": active, "items": items, "native": native, "canImport":can_import}))
 }
 
@@ -357,7 +368,13 @@ pub fn remove(host: &Host, harness: &str, id: &str) -> Result<Value, String> {
 
 pub fn selected(host: &Host, harness: &str) -> Result<Option<Provider>, String> {
     let settings = read(host, harness)?;
-    if settings.active.is_empty() || (super::driver::driver_for(harness).is_codex() && settings.active == CODEX_OFFICIAL) { return Ok(None); }
+    let driver = super::driver::driver_for(harness);
+    if settings.active.is_empty()
+        || (driver.is_codex() && settings.active == CODEX_OFFICIAL)
+        || (driver.is_antigravity() && settings.active == AGY_OFFICIAL)
+    {
+        return Ok(None);
+    }
     settings.items.into_iter().find(|p| p.id == settings.active).map(Some).ok_or("当前供应商不存在".into())
 }
 
@@ -427,6 +444,10 @@ pub fn agy_model_display_name(model_id: &str) -> String {
     }
 }
 
+pub fn agy_global_cli_dir() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".gemini").join("antigravity-cli"))
+}
+
 pub fn agy_provider_dir(host: &Host, provider_id: &str) -> PathBuf {
     host.directory.join("agent-providers").join("agy").join(provider_id)
 }
@@ -440,14 +461,24 @@ pub fn agy_roots_in(directory: &std::path::Path) -> Vec<PathBuf> {
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
         .map(|entry| entry.path().join("antigravity-cli"))
-        .filter(|app_dir| app_dir.is_dir())
+        .filter(|app_dir| app_dir.is_dir() && !is_dir_link(app_dir))
         .collect();
     dirs.sort();
     dirs
 }
 
 pub fn agy_roots(host: &Host) -> Vec<PathBuf> {
-    let mut dirs = agy_roots_in(&host.directory);
+    let mut dirs = Vec::new();
+    if let Some(global) = agy_global_cli_dir() {
+        if global.is_dir() {
+            dirs.push(global);
+        }
+    }
+    for dir in agy_roots_in(&host.directory) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
     for sibling in super::metadata::sibling_app_data_dirs(&host.directory) {
         for dir in agy_roots_in(&sibling) {
             if !dirs.contains(&dir) {
@@ -481,6 +512,9 @@ fn agy_provider_id_from_session_path(host: &Host, path: &std::path::Path) -> Opt
 }
 
 pub fn agy_session_app_dir(host: &Host, session_id: &str) -> Option<PathBuf> {
+    if let Some(global) = agy_global_cli_dir() {
+        return Some(global);
+    }
     if let Ok(Some(provider)) = agy_for_session(host, session_id, true) {
         return Some(agy_provider_dir(host, &provider.id).join("antigravity-cli"));
     }
@@ -541,7 +575,7 @@ pub fn acp_provider_scope(
         }
         _ => {
             let label = match harness {
-                "acp:antigravity" => "未配置中转资源",
+                "acp:antigravity" => "Antigravity Official",
                 "acp:codex" if codex_official_selected(host).unwrap_or(false) => "OpenAI Official",
                 _ => harness,
             };
@@ -551,23 +585,42 @@ pub fn acp_provider_scope(
 }
 
 pub fn agy_for_session(host: &Host, session_id: &str, _native: bool) -> Result<Option<Provider>, String> {
+    let settings = read(host, "acp:antigravity")?;
     let bindings = lock(&host.store).preference("agySessionProviders").and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let path_provider = host
         .view(session_id)
         .ok()
         .and_then(|v| v.binding.native_session_path)
         .and_then(|p| agy_provider_id_from_session_path(host, std::path::Path::new(&p)));
-    let selected = selected(host, "acp:antigravity")?;
-    let id = match bindings.get(session_id).and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        Some(id) => id.to_string(),
-        None => path_provider
-            .or_else(|| selected.as_ref().map(|p| p.id.clone()))
-            .unwrap_or_default(),
-    };
-    if id.is_empty() {
-        return Err("Antigravity 仅支持第三方中转接入，请先在 Agent 设置中添加并启用中转资源".into());
+    if let Some(explicit) = bindings.get(session_id).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if explicit == AGY_OFFICIAL {
+            return Ok(None);
+        }
+        return settings
+            .items
+            .into_iter()
+            .find(|p| p.id == explicit)
+            .map(Some)
+            .ok_or("会话绑定的 Antigravity 供应商不存在".into());
     }
-    read(host, "acp:antigravity")?.items.into_iter().find(|p| p.id == id).map(Some).ok_or("会话绑定的 Antigravity 供应商不存在".into())
+    if settings.active == AGY_OFFICIAL || (settings.active.is_empty() && settings.items.is_empty()) {
+        if let Some(pid) = path_provider {
+            if let Some(found) = settings.items.into_iter().find(|p| p.id == pid) {
+                return Ok(Some(found));
+            }
+        }
+        return Ok(None);
+    }
+    let id = path_provider.unwrap_or_else(|| settings.active.clone());
+    if id.is_empty() || id == AGY_OFFICIAL {
+        return Ok(None);
+    }
+    settings
+        .items
+        .into_iter()
+        .find(|p| p.id == id)
+        .map(Some)
+        .ok_or("会话绑定的 Antigravity 供应商不存在".into())
 }
 
 fn is_dir_link(path: &std::path::Path) -> bool {
@@ -798,25 +851,42 @@ fn prepare_agy_private_config(
 fn prepare_agy_profile_dir(
     dir: &std::path::Path,
     shared_config: &std::path::Path,
+    shared_cli_dir: &std::path::Path,
     provider: &Provider,
     gateway_url: &str,
     key: &str,
 ) -> Result<(), String> {
+    std::fs::create_dir_all(shared_cli_dir).map_err(|e| e.to_string())?;
     let target_app = dir.join("antigravity-cli");
-    std::fs::create_dir_all(&target_app).map_err(|e| e.to_string())?;
-    // Remove any legacy junctions into ~/.gemini/antigravity-cli so session artifacts stay 100% isolated.
-    for subdir in ["conversations", "brain", "annotations", "implicit"] {
-        let local_sub = target_app.join(subdir);
-        if is_dir_link(&local_sub) {
-            remove_link(&local_sub)?;
+    if is_dir_link(&target_app) {
+        if std::fs::read_link(&target_app).ok().as_deref() != Some(shared_cli_dir) {
+            remove_link(&target_app)?;
+            ensure_dir_link(shared_cli_dir, &target_app, "无法连接共享 Antigravity CLI 目录")?;
         }
+    } else if target_app.is_dir() {
+        if agy_migrate::has_unmigrated_conversations(&target_app) {
+            return Err("检测到旧隔离目录仍有未迁移的历史对话，请先在「Agent 设置 → Antigravity」点击「一键迁移对话」".into());
+        }
+        // Empty shell dir without conversations: link directly to shared CLI dir.
+        let backup = target_app.with_file_name("antigravity-cli.empty-bak");
+        let _ = std::fs::remove_dir_all(&backup);
+        std::fs::rename(&target_app, &backup).map_err(|e| format!("整理旧隔离空目录失败：{e}"))?;
+        if let Err(err) = ensure_dir_link(shared_cli_dir, &target_app, "无法连接共享 Antigravity CLI 目录") {
+            let _ = std::fs::rename(&backup, &target_app);
+            return Err(err);
+        }
+    } else {
+        ensure_dir_link(shared_cli_dir, &target_app, "无法连接共享 Antigravity CLI 目录")?;
     }
-    let settings = target_app.join("settings.json");
+    let settings = shared_cli_dir.join("settings.json");
     let mut config = match std::fs::read(&settings) {
         Ok(bytes) => serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string())?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
         Err(e) => return Err(e.to_string()),
     };
+    if !config.is_object() {
+        config = json!({});
+    }
     let object = config.as_object_mut().ok_or("Antigravity 配置格式错误")?;
     let removed_legacy = object.remove("modelProvider").is_some() | object.remove("model").is_some();
     if removed_legacy || !settings.exists() {
@@ -833,6 +903,7 @@ pub async fn agy_launch(
     let dir = agy_provider_dir(host, &provider.id);
     let gemini_home = dirs::home_dir().ok_or("无法定位用户目录")?.join(".gemini");
     let shared_config = gemini_home.join("config");
+    let shared_cli_dir = gemini_home.join("antigravity-cli");
     let key = secrets::get(&provider.id)?.ok_or("供应商密钥不存在")?;
     let normalized = normalize_agy_base_url(&provider.base_url);
     if normalized.is_empty() {
@@ -844,7 +915,7 @@ pub async fn agy_launch(
     } else {
         normalized.as_str()
     };
-    prepare_agy_profile_dir(&dir, &shared_config, provider, file_gateway_url, &key)?;
+    prepare_agy_profile_dir(&dir, &shared_config, &shared_cli_dir, provider, file_gateway_url, &key)?;
     Ok((
         vec!["--gemini-dir".into(), dir.to_string_lossy().into_owned()],
         vec![
@@ -895,7 +966,13 @@ pub async fn apply_codex(runtime: &Arc<Runtime>, provider: Option<&Provider>) ->
 pub async fn prepare_reconnect(host: &Host, harness: &str, provider_id: &str) -> Result<Vec<String>, String> {
     let settings = read(host, harness)?;
     if super::driver::driver_for(harness).is_codex() && settings.active != provider_id { return Err("请先切换到此供应商，再应用到线程".into()); }
-    if super::driver::driver_for(harness).is_antigravity() && !provider_id.is_empty() && !settings.items.iter().any(|p| p.id == provider_id) { return Err("供应商不存在".into()); }
+    if super::driver::driver_for(harness).is_antigravity()
+        && !provider_id.is_empty()
+        && provider_id != AGY_OFFICIAL
+        && !settings.items.iter().any(|p| p.id == provider_id)
+    {
+        return Err("供应商不存在".into());
+    }
     let bindings = lock(&host.store).preference("agySessionProviders").and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let runtimes: Vec<_> = {
         let state = lock(&host.state);
@@ -925,11 +1002,25 @@ async fn set_codex_model(host: &Host, id: &str, runtime: &Arc<Runtime>, model: &
 }
 
 pub async fn activate(host: &Arc<Host>, harness: &str, id: &str) -> Result<Value, String> {
-    if super::driver::driver_for(harness).is_antigravity() && id.is_empty() {
-        return Err("Antigravity 仅支持第三方中转资源，已禁用个人账号登录".into());
-    }
+    let is_agy = super::driver::driver_for(harness).is_antigravity();
+    let effective_id = if is_agy && (id.is_empty() || id == AGY_OFFICIAL) {
+        AGY_OFFICIAL
+    } else {
+        id
+    };
     let mut settings = read(host, harness)?;
-    let next = if id.is_empty() { None } else { Some(settings.items.iter().find(|p| p.id == id).cloned().ok_or("供应商不存在")?) };
+    let next = if effective_id.is_empty() || (is_agy && effective_id == AGY_OFFICIAL) {
+        None
+    } else {
+        Some(
+            settings
+                .items
+                .iter()
+                .find(|p| p.id == effective_id)
+                .cloned()
+                .ok_or("供应商不存在")?,
+        )
+    };
     if let Some(ref provider) = next { secrets::get(&provider.id)?.ok_or("供应商密钥不存在")?; }
     let previous = settings.items.iter().find(|p| p.id == settings.active).cloned();
     if super::driver::driver_for(harness).is_codex() {
@@ -970,10 +1061,10 @@ pub async fn activate(host: &Arc<Host>, harness: &str, id: &str) -> Result<Value
         drop(guards);
         return list(host, harness);
     }
-    settings.active = id.into();
+    settings.active = effective_id.into();
     write(host, harness, &settings)?;
     let result = list(host, harness);
-    if super::driver::driver_for(harness).is_antigravity() {
+    if is_agy {
         refresh_agy_session_models(host);
     }
     result
@@ -1020,10 +1111,15 @@ mod agy_gateway_tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("host/agent-providers/agy/p1");
         let shared_config = tmp.path().join("home/.gemini/config");
-        let legacy_global_conv = tmp.path().join("home/.gemini/antigravity-cli/conversations");
-        std::fs::create_dir_all(&shared_config).unwrap();
-        std::fs::create_dir_all(&legacy_global_conv).unwrap();
-        std::fs::write(legacy_global_conv.join("keep.db"), b"keep").unwrap();
+        let shared_cli_dir = tmp.path().join("home/.gemini/antigravity-cli");
+        std::fs::create_dir_all(&shared_cli_dir).unwrap();
+        std::fs::create_dir_all(shared_cli_dir.join("conversations")).unwrap();
+        std::fs::write(shared_cli_dir.join("conversations/keep.db"), b"keep").unwrap();
+        write_json_if_changed(
+            &shared_cli_dir.join("settings.json"),
+            &json!({"modelProvider": "gemini", "model": "old-model", "theme": "dark"}),
+        )
+        .unwrap();
 
         std::fs::create_dir_all(shared_config.join("skills/demo")).unwrap();
         std::fs::write(shared_config.join("skills/demo/SKILL.md"), "demo").unwrap();
@@ -1035,15 +1131,8 @@ mod agy_gateway_tests {
 }"#;
         std::fs::write(shared_config.join("config.json"), original_shared).unwrap();
 
-        // Simulate legacy setup: config dir linked and antigravity-cli/conversations linked + legacy settings.json
-        ensure_dir_link(&shared_config, &dir.join("config"), "link config").unwrap();
         let app_dir = dir.join("antigravity-cli");
-        ensure_dir_link(&legacy_global_conv, &app_dir.join("conversations"), "link conv").unwrap();
-        write_json_if_changed(
-            &app_dir.join("settings.json"),
-            &json!({"modelProvider": "gemini", "model": "old-model", "theme": "dark"}),
-        )
-        .unwrap();
+        ensure_dir_link(&shared_config, &dir.join("config"), "link config").unwrap();
 
         let provider = Provider {
             id: "p1".into(),
@@ -1053,15 +1142,24 @@ mod agy_gateway_tests {
             models: vec!["gemini-2.5-pro".into(), "gemini-2.5-flash".into()],
         };
         let gateway_url = normalize_agy_base_url(&provider.base_url);
-        prepare_agy_profile_dir(&dir, &shared_config, &provider, &gateway_url, "secret-key").unwrap();
 
-        assert!(!is_dir_link(&app_dir.join("conversations")), "legacy conversations junction must be unlinked");
-        assert!(legacy_global_conv.join("keep.db").is_file(), "unlinking must not touch global target files");
+        // Unmigrated real conversations must refuse silently linking/deleting.
+        std::fs::create_dir_all(app_dir.join("conversations")).unwrap();
+        std::fs::write(app_dir.join("conversations/legacy.db"), b"legacy").unwrap();
+        assert!(prepare_agy_profile_dir(&dir, &shared_config, &shared_cli_dir, &provider, &gateway_url, "secret-key").is_err());
+        assert!(app_dir.join("conversations/legacy.db").is_file(), "legacy db must stay untouched");
+
+        // Once empty, linking to shared CLI dir succeeds and isolates only config/.
+        std::fs::remove_file(app_dir.join("conversations/legacy.db")).unwrap();
+        prepare_agy_profile_dir(&dir, &shared_config, &shared_cli_dir, &provider, &gateway_url, "secret-key").unwrap();
+
+        assert!(is_dir_link(&app_dir), "antigravity-cli must link to shared CLI dir");
+        assert!(shared_cli_dir.join("conversations/keep.db").is_file(), "linking must preserve shared target files");
         assert!(!is_dir_link(&dir.join("config")), "private config/ must become a real directory");
         assert!(dir.join("config/skills/demo/SKILL.md").is_file(), "shared skills must stay linked");
         assert!(dir.join("config/mcp_config.json").is_file(), "shared mcp_config.json must stay synced");
 
-        let cli_settings: Value = serde_json::from_slice(&std::fs::read(app_dir.join("settings.json")).unwrap()).unwrap();
+        let cli_settings: Value = serde_json::from_slice(&std::fs::read(shared_cli_dir.join("settings.json")).unwrap()).unwrap();
         assert!(cli_settings.get("modelProvider").is_none());
         assert!(cli_settings.get("model").is_none());
         assert_eq!(cli_settings["theme"], "dark");

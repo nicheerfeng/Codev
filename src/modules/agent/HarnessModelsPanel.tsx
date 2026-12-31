@@ -22,6 +22,10 @@ import {
   SettingStatusDot,
   usePointerReorder,
 } from "@/shared/ui-primitives";
+import {
+  AgyMigrationDialog,
+  type AgyMigrationStatus,
+} from "./AgyMigrationDialog";
 import { ModelDiscoveryPicker } from "./ModelDiscoveryPicker";
 import { ProviderCardItem } from "./ProviderCardItem";
 import {
@@ -97,6 +101,17 @@ function getResources(
         hasKey: !!native.hasKey,
       });
     }
+  } else {
+    resources.push({
+      id: OFFICIAL,
+      kind: "official",
+      name: "Antigravity Official",
+      description: t("Use Antigravity CLI login account"),
+      baseUrl: "",
+      model: "",
+      models: [],
+      hasKey: false,
+    });
   }
   return resources.concat(data.items.map((item) => ({
     ...item,
@@ -126,6 +141,9 @@ export function HarnessModelsPanel({
   const [probing, setProbing] = useState(false);
   const [pendingApply, setPendingApply] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const [migrationStatus, setMigrationStatus] =
+    useState<AgyMigrationStatus | null>(null);
   const orderStorageKey = getProviderOrderStorageKey(harnessId);
   const [providerOrder, setProviderOrder] = useState<string[]>(() =>
     loadProviderOrder(orderStorageKey),
@@ -134,6 +152,25 @@ export function HarnessModelsPanel({
   const harness = useAgentStore((s) => s.harnesses.find((h) => h.id === harnessId));
   const codex = harness?.capabilities.providerConfigMode === "codex";
   const command = useAgentStore.getState().command;
+
+  const refreshMigrationStatus = useCallback(async () => {
+    if (codex) return null;
+    try {
+      const next = await command<AgyMigrationStatus>(
+        HOST_OPS.harnessProvidersAgyMigrationStatus,
+      );
+      setMigrationStatus(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }, [codex, command]);
+
+  useEffect(() => {
+    if (!codex) {
+      void refreshMigrationStatus();
+    }
+  }, [codex, refreshMigrationStatus]);
 
   useEffect(() => {
     setProviderOrder(loadProviderOrder(orderStorageKey));
@@ -608,7 +645,7 @@ export function HarnessModelsPanel({
                 "Switch the active Codex provider; changes apply to threads after saving",
               )
             : t(
-                "Third-party relays only, stored in ~/.gemini/antigravity-cli",
+                "Official login and relays share ~/.gemini/antigravity-cli; relay keys stay isolated",
               )
         }
         actions={
@@ -616,6 +653,21 @@ export function HarnessModelsPanel({
             {data?.canImport && (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void importLegacy()}>
                 {t("Import legacy")}
+              </Button>
+            )}
+            {!codex && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setMigrationOpen(true)}
+              >
+                {migrationStatus && migrationStatus.pendingSessionCount > 0
+                  ? t("Migrate conversations ({count})").replace(
+                      "{count}",
+                      String(migrationStatus.pendingSessionCount),
+                    )
+                  : t("Migrate conversations")}
               </Button>
             )}
             <Button size="sm" variant="outline" disabled={busy || !data} onClick={addResource}>
@@ -665,22 +717,6 @@ export function HarnessModelsPanel({
           )}
           {renderEditor()}
         </div>
-      )}
-
-      {data && !codex && resources.length === 0 && draft?.resource.id !== NEW && (
-        <SettingNote role="status">
-          <div className="flex items-center justify-between gap-3">
-            <span>
-              {t(
-                "Personal Google sign-in is disabled. Add at least one third-party relay to use Antigravity.",
-              )}
-            </span>
-            <Button size="xs" variant="outline" disabled={busy} onClick={addResource}>
-              <HugeiconsIcon icon={PlusSignIcon} size={12} />
-              {t("Add resource")}
-            </Button>
-          </div>
-        </SettingNote>
       )}
 
       <ul ref={listRef} className="space-y-2">
@@ -796,6 +832,14 @@ export function HarnessModelsPanel({
           );
         })}
       </ul>
+      {!codex && (
+        <AgyMigrationDialog
+          open={migrationOpen}
+          onOpenChange={setMigrationOpen}
+          status={migrationStatus}
+          onRefreshStatus={refreshMigrationStatus}
+        />
+      )}
     </section>
   );
 }
