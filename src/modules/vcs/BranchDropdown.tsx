@@ -8,7 +8,6 @@ import {
 import { cn } from "@/lib/utils";
 import {
   emitHostEvent,
-  useHostConnected,
   type VcsBranch,
   type VcsWorktree,
 } from "@/shared/host-rpc";
@@ -55,7 +54,7 @@ export function filterLocalBranches(
   });
 }
 
-/** 右侧 Agent 输入框底部集成的轻量分支与 Worktree 控制器。 */
+/** Agent 输入框内的轻量分支与 Worktree 控制器（默认隐藏，由设置开关控制）。 */
 export function BranchDropdown({
   cwd,
   harnessId,
@@ -66,8 +65,10 @@ export function BranchDropdown({
   disabled?: boolean;
 }) {
   const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled);
+  const pillEnabled = usePreferencesStore((s) => s.agentBranchPillEnabled);
+  const enabled = gitUiEnabled && pillEnabled;
   const snapshot = useVcsStore((s) =>
-    gitUiEnabled ? findSnapshotForPath(s.snapshots, cwd) : null,
+    enabled ? findSnapshotForPath(s.snapshots, cwd) : null,
   );
   const repoKey = snapshot ? normalizeVcsPath(snapshot.worktreeRoot) : "";
   const branches = useVcsStore((s) =>
@@ -91,24 +92,22 @@ export function BranchDropdown({
   const [branchSearch, setBranchSearch] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const agentConnected = useHostConnected();
-
   useEffect(() => {
     if (!open) setBranchSearch("");
   }, [open]);
 
   useEffect(() => {
-    if (!gitUiEnabled || !cwd || !agentConnected) return;
+    if (!enabled || !cwd) return;
     void refreshSnapshot(cwd).catch(() => undefined);
-  }, [gitUiEnabled, cwd, agentConnected, refreshSnapshot]);
+  }, [enabled, cwd, refreshSnapshot]);
 
   useEffect(() => {
-    if (!gitUiEnabled || !open || !snapshot) return;
+    if (!enabled || !open || !snapshot) return;
     void Promise.all([
       loadBranches(snapshot.worktreeRoot),
       loadWorktrees(snapshot.worktreeRoot),
     ]).catch(() => undefined);
-  }, [gitUiEnabled, open, snapshot?.worktreeRoot, loadBranches, loadWorktrees]);
+  }, [enabled, open, snapshot?.worktreeRoot, loadBranches, loadWorktrees]);
 
   const localBranches = useMemo(
     () => branches.filter((b) => !b.isRemote),
@@ -119,7 +118,7 @@ export function BranchDropdown({
     [localBranches, branchSearch],
   );
 
-  if (!gitUiEnabled || !snapshot) {
+  if (!enabled || !snapshot) {
     return null;
   }
 
@@ -142,7 +141,7 @@ export function BranchDropdown({
             type="button"
             disabled={disabled}
             className={cn(
-              "inline-flex h-6 max-w-[150px] min-w-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors hover:bg-muted/80",
+              "inline-flex h-6 max-w-[150px] min-w-0 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors hover:bg-muted/80",
               snapshot.isWorktree ? "text-purple-300" : "text-muted-foreground hover:text-foreground",
             )}
             title={`${snapshot.worktreeRoot}\n当前分支：${snapshot.branch}`}

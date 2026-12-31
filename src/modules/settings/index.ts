@@ -67,6 +67,7 @@ export {
   setEditorTheme,
   setEditorWordWrap,
   setEditorWordWrapColumn,
+  setAgentBranchPillEnabled,
   setGitInboxEnabled,
   setGitTreeBadges,
   setGitUiEnabled,

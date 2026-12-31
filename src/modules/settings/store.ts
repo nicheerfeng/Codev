@@ -109,6 +109,7 @@ export type Preferences = {
   showHidden: boolean;
   gitUiEnabled: boolean;
   gitTreeBadges: boolean;
+  agentBranchPillEnabled: boolean;
   gitInboxEnabled: boolean;
   /** Multi-root workspace: imported folder roots (forward-slash paths). */
   workspaceRoots: string[];
@@ -152,6 +153,7 @@ const KEY_MARKDOWN_DEFAULT_VIEW = "markdownDefaultView";
 const KEY_SHOW_HIDDEN = "showHidden";
 const KEY_GIT_UI_ENABLED = "gitUiEnabled";
 const KEY_GIT_TREE_BADGES = "gitTreeBadges";
+const KEY_AGENT_BRANCH_PILL_ENABLED = "agentBranchPillEnabled";
 const KEY_GIT_INBOX_ENABLED = "gitInboxEnabled";
 const KEY_WORKSPACE_ROOTS = "workspaceRoots";
 const KEY_ACTIVE_WORKSPACE_ROOT = "activeWorkspaceRoot";
@@ -223,6 +225,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showHidden: true,
   gitUiEnabled: true,
   gitTreeBadges: false,
+  agentBranchPillEnabled: false,
   gitInboxEnabled: true,
   workspaceRoots: [],
   activeWorkspaceRoot: null,
@@ -363,6 +366,9 @@ export async function loadPreferences(): Promise<Preferences> {
       get<boolean>(KEY_GIT_UI_ENABLED) ?? DEFAULT_PREFERENCES.gitUiEnabled,
     gitTreeBadges:
       get<boolean>(KEY_GIT_TREE_BADGES) ?? DEFAULT_PREFERENCES.gitTreeBadges,
+    agentBranchPillEnabled:
+      get<boolean>(KEY_AGENT_BRANCH_PILL_ENABLED) ??
+      DEFAULT_PREFERENCES.agentBranchPillEnabled,
     gitInboxEnabled:
       get<boolean>(KEY_GIT_INBOX_ENABLED) ??
       DEFAULT_PREFERENCES.gitInboxEnabled,
@@ -639,6 +645,10 @@ export async function setGitTreeBadges(value: boolean): Promise<void> {
   await writePref(KEY_GIT_TREE_BADGES, value);
 }
 
+export async function setAgentBranchPillEnabled(value: boolean): Promise<void> {
+  await writePref(KEY_AGENT_BRANCH_PILL_ENABLED, value);
+}
+
 export async function setGitInboxEnabled(value: boolean): Promise<void> {
   await writePref(KEY_GIT_INBOX_ENABLED, value);
 }
@@ -779,6 +789,7 @@ export async function onPreferencesChange(
     [KEY_SHOW_HIDDEN]: "showHidden",
     [KEY_GIT_UI_ENABLED]: "gitUiEnabled",
     [KEY_GIT_TREE_BADGES]: "gitTreeBadges",
+    [KEY_AGENT_BRANCH_PILL_ENABLED]: "agentBranchPillEnabled",
     [KEY_GIT_INBOX_ENABLED]: "gitInboxEnabled",
     [KEY_WORKSPACE_ROOTS]: "workspaceRoots",
     [KEY_ACTIVE_WORKSPACE_ROOT]: "activeWorkspaceRoot",

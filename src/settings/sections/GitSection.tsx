@@ -1,6 +1,7 @@
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
 import {
+  setAgentBranchPillEnabled,
   setGitInboxEnabled,
   setGitTreeBadges,
   setGitUiEnabled,
@@ -14,6 +15,9 @@ export function GitSection() {
   const t = useT();
   const gitUiEnabled = usePreferencesStore((s) => s.gitUiEnabled);
   const gitTreeBadges = usePreferencesStore((s) => s.gitTreeBadges);
+  const agentBranchPillEnabled = usePreferencesStore(
+    (s) => s.agentBranchPillEnabled,
+  );
   const gitInboxEnabled = usePreferencesStore((s) => s.gitInboxEnabled);
 
   return (
@@ -47,6 +51,22 @@ export function GitSection() {
             <Switch
               checked={gitTreeBadges}
               onCheckedChange={(value) => void setGitTreeBadges(value)}
+            />
+          }
+        />
+      )}
+
+      {gitUiEnabled && (
+        <SettingRow
+          indented
+          title={t("Show current branch in the Agent composer")}
+          info={t(
+            "Show the current Git branch next to the model picker; click it to switch branches",
+          )}
+          control={
+            <Switch
+              checked={agentBranchPillEnabled}
+              onCheckedChange={(value) => void setAgentBranchPillEnabled(value)}
             />
           }
         />

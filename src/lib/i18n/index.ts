@@ -276,6 +276,9 @@ const ZH: Record<string, string> = {
   "Provide on-demand Git modal, Agent branch switcher, and turn diff cards":
     "顶部 Git 窗口、Agent 分支切换与变更卡片",
   "Explorer Git status badges": "文件树 Git 状态角标",
+  "Show current branch in the Agent composer": "在输入框显示当前分支",
+  "Show the current Git branch next to the model picker; click it to switch branches":
+    "在模型选择旁显示当前 Git 分支，点击可切换分支",
   "Show M / A / U status badges and directory change dots in the file tree":
     "文件树显示 M / A / U 与目录变动点",
   "Sidebar Git inbox": "右侧 Git 收件箱",
