@@ -52,55 +52,59 @@ fn time_to_ms(value: std::io::Result<SystemTime>) -> Option<u64> {
 
 /// 立即返回文件或目录的基础元数据（不遍历子目录），大文件夹不会阻塞主线程。
 #[tauri::command]
-pub fn fs_properties_inspect(
+pub async fn fs_properties_inspect(
     path: String,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<PathPropertiesInitial, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let p = resolve_path(&path, &workspace);
-    let sym_meta = std::fs::symlink_metadata(&p).map_err(|e| e.to_string())?;
-    let is_symlink = sym_meta.file_type().is_symlink();
-    let meta = std::fs::metadata(&p).unwrap_or_else(|_| sym_meta.clone());
-    let link_target = if is_symlink {
-        std::fs::read_link(&p).ok().map(super::to_canon)
-    } else {
-        None
-    };
-
-    let kind = if is_symlink {
-        if meta.is_dir() {
-            "symlink-dir"
+    tokio::task::spawn_blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let p = resolve_path(&path, &workspace);
+        let sym_meta = std::fs::symlink_metadata(&p).map_err(|e| e.to_string())?;
+        let is_symlink = sym_meta.file_type().is_symlink();
+        let meta = std::fs::metadata(&p).unwrap_or_else(|_| sym_meta.clone());
+        let link_target = if is_symlink {
+            std::fs::read_link(&p).ok().map(super::to_canon)
         } else {
-            "symlink-file"
+            None
+        };
+
+        let kind = if is_symlink {
+            if meta.is_dir() {
+                "symlink-dir"
+            } else {
+                "symlink-file"
+            }
+        } else if meta.is_dir() {
+            "dir"
+        } else {
+            "file"
         }
-    } else if meta.is_dir() {
-        "dir"
-    } else {
-        "file"
-    }
-    .to_string();
+        .to_string();
 
-    let canon = super::to_canon(&p);
-    let name = p
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| canon.clone());
-    let parent = p.parent().map(super::to_canon).unwrap_or_default();
+        let canon = super::to_canon(&p);
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| canon.clone());
+        let parent = p.parent().map(super::to_canon).unwrap_or_default();
 
-    Ok(PathPropertiesInitial {
-        path: canon,
-        name,
-        parent,
-        kind,
-        size: if meta.is_dir() { 0 } else { meta.len() },
-        readonly: meta.permissions().readonly(),
-        created_at: time_to_ms(meta.created()),
-        modified_at: time_to_ms(meta.modified()),
-        accessed_at: time_to_ms(meta.accessed()),
-        link_target,
-        needs_scan: meta.is_dir() && !is_symlink,
+        Ok(PathPropertiesInitial {
+            path: canon,
+            name,
+            parent,
+            kind,
+            size: if meta.is_dir() { 0 } else { meta.len() },
+            readonly: meta.permissions().readonly(),
+            created_at: time_to_ms(meta.created()),
+            modified_at: time_to_ms(meta.modified()),
+            accessed_at: time_to_ms(meta.accessed()),
+            link_target,
+            needs_scan: meta.is_dir() && !is_symlink,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 在后台线程迭代遍历目录并按节流频率持续推送累加统计，不递归跟随符号链接，支持随时取消。

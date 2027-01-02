@@ -595,9 +595,7 @@ fn queue_open_target(app: &tauri::AppHandle, target: LaunchTarget) {
 
 pub(crate) fn shutdown_app_states(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<agent_host::AgentHostState>() {
-        state.shutdown();
-    }
-    if let Some(state) = app.try_state::<fs::watch::FsWatchState>() {
+        state.fs.watch_shutdown();
         state.shutdown();
     }
 }

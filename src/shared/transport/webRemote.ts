@@ -1,6 +1,5 @@
 import { agentClient, HOST_OPS, type GrepMatch, type NotepadSnapshot, type SearchHit, type TextLinePreviewWindow } from "@/shared/host-rpc";
 import {
-  type CodevTransport,
   type HostDirEntry,
   type HostFileStat,
   type HostPtySessionInfo,
@@ -33,7 +32,7 @@ function getHttpBaseUrl(baseOrigin?: string): string {
  * - Plane B: Binary PTY WS over `/v1/pty/{id}/ws?cursor=<u64>` with auto-reconnect & ack backpressure
  * - Plane C: HTTP blob, paged preview, text (If-Match) and upload
  */
-export class WebRemoteTransport implements CodevTransport {
+export class WebRemoteTransport {
   readonly mode: TransportMode;
   readonly isDesktopShell: boolean;
   readonly isRemoteSession = true;

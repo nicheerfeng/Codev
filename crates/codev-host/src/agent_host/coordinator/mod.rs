@@ -511,6 +511,22 @@ impl Host {
         pty: Arc<crate::pty::PtyManager>,
         shared_db: Option<codev_db::SharedDb>,
     ) -> Result<Arc<Self>, String> {
+        Self::open_with_services(
+            directory,
+            web_directory,
+            pty,
+            Arc::new(crate::fs::FsService::new()),
+            shared_db,
+        )
+    }
+
+    pub fn open_with_services(
+        directory: PathBuf,
+        web_directory: PathBuf,
+        pty: Arc<crate::pty::PtyManager>,
+        fs: Arc<crate::fs::FsService>,
+        shared_db: Option<codev_db::SharedDb>,
+    ) -> Result<Arc<Self>, String> {
         let app_db = Arc::new(match shared_db {
             Some(db) => crate::app_db::HostAppDb::from_shared(db),
             None => crate::app_db::HostAppDb::open_in(&directory)?,
@@ -600,7 +616,6 @@ impl Host {
             .preference("attentionPrefs")
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
-        let fs = Arc::new(crate::fs::FsService::new());
 
         let host = Arc::new(Self {
             id: new_id(),

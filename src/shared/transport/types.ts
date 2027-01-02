@@ -1,8 +1,8 @@
-import type { NotepadSnapshot, GrepMatch, SearchHit, TextLinePreviewWindow, PtySessionInfo } from "@/shared/host-rpc";
+import type { PtySessionInfo } from "@/shared/host-rpc";
 
 export type HostPtySessionInfo = PtySessionInfo;
 
-export type TransportMode = "tauri-local" | "web-remote" | "remote-desktop";
+export type TransportMode = "web-remote" | "remote-desktop";
 
 export interface HostDirEntry {
   name: string;
@@ -62,52 +62,4 @@ export interface PtyStreamCallbacks {
   onExit?: (code: number) => void;
   onLagged?: (resetSeq: number, message?: string) => void;
   onStateChange?: (state: "connecting" | "open" | "reconnecting" | "closed") => void;
-}
-
-export interface CodevTransport {
-  readonly mode: TransportMode;
-  readonly isDesktopShell: boolean;
-  readonly isRemoteSession: boolean;
-
-  listHostRoots(): Promise<string[]>;
-  browseHostDir(
-    path?: string,
-    showHidden?: boolean,
-  ): Promise<{ path: string; entries: HostDirEntry[] }>;
-
-  readDir(path: string, showHidden?: boolean): Promise<HostDirEntry[]>;
-  stat(path: string): Promise<HostFileStat>;
-  searchFiles(root: string, query: string, requestId: string): Promise<SearchHit[]>;
-  grep(root: string, pattern: string, requestId: string): Promise<GrepMatch[]>;
-  cancelSearch(requestId: string): Promise<void>;
-  previewText(path: string, line: number, offset: number, signal: AbortSignal): Promise<TextLinePreviewWindow>;
-  readText(path: string, force?: boolean): Promise<HostTextDocument>;
-  writeText(
-    path: string,
-    content: string,
-    options?: { expectedEtag?: string; expectedMtime?: number; encoding?: string },
-  ): Promise<HostWriteResult>;
-  createFile(path: string): Promise<void>;
-  createDir(path: string): Promise<void>;
-  rename(from: string, to: string): Promise<void>;
-  deleteEntry(path: string): Promise<void>;
-  resolveBlobUrl(path: string): string;
-  uploadFile(dir: string, file: File): Promise<HostWriteResult>;
-
-  listPtys(): Promise<HostPtySessionInfo[]>;
-  openPty(options: {
-    cols: number;
-    rows: number;
-    cwd?: string;
-    shell?: string;
-  }): Promise<HostPtySessionInfo>;
-  closePty(id: number): Promise<void>;
-  attachPtyStream(
-    id: number,
-    callbacks: PtyStreamCallbacks,
-    initialCursor?: number,
-  ): PtyStreamHandle;
-
-  loadHostNotepad(): Promise<NotepadSnapshot>;
-  saveHostNotepad(pad: NotepadSnapshot): Promise<number>;
 }

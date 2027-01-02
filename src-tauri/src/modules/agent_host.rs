@@ -14,6 +14,7 @@ pub struct NetworkService {
 pub struct AgentHostState {
     core: OnceLock<Arc<Host>>,
     pub pty: Arc<codev_host::pty::PtyManager>,
+    pub fs: Arc<codev_host::fs::FsService>,
     network: tokio::sync::OnceCell<NetworkService>,
 }
 
@@ -28,10 +29,11 @@ impl AgentHostState {
         if let Some(existing) = self.core.get() {
             return Ok(existing.clone());
         }
-        let host = Host::open_with_shared(
+        let host = Host::open_with_services(
             directory,
             server::find_web_directory(),
             self.pty.clone(),
+            self.fs.clone(),
             shared_db,
         )?;
         host.start_background();

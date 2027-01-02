@@ -161,8 +161,8 @@ fn search_tree(
 /// Interactive content search for the command palette. Treats the query as a
 /// literal (smart-case), and self-cancels when a newer query arrives.
 #[tauri::command]
-pub fn fs_grep_interactive(
-    state: tauri::State<'_, ContentSearchState>,
+pub async fn fs_grep_interactive(
+    app: tauri::AppHandle,
     pattern: String,
     root: Option<String>,
     roots: Option<Vec<String>>,
@@ -172,61 +172,66 @@ pub fn fs_grep_interactive(
     if pattern.trim().is_empty() {
         return Err("empty pattern".into());
     }
-    let my_gen = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-
     let search_roots = roots.unwrap_or_else(|| root.into_iter().collect::<Vec<_>>());
     if search_roots.is_empty() {
         return Err("no workspace root".into());
     }
-    let workspace = WorkspaceEnv::from_option(workspace);
-    let cap = max_results
-        .unwrap_or(DEFAULT_MAX_RESULTS)
-        .clamp(1, HARD_MAX_RESULTS);
+    tokio::task::spawn_blocking(move || {
+        use tauri::Manager;
+        let state = app.state::<ContentSearchState>();
+        let my_gen = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let workspace = WorkspaceEnv::from_option(workspace);
+        let cap = max_results
+            .unwrap_or(DEFAULT_MAX_RESULTS)
+            .clamp(1, HARD_MAX_RESULTS);
 
-    let matcher = RegexMatcherBuilder::new()
-        .case_smart(true)
-        .line_terminator(Some(b'\n'))
-        .build(&escape_literal(&pattern))
-        .map_err(|e| format!("bad pattern: {e}"))?;
+        let matcher = RegexMatcherBuilder::new()
+            .case_smart(true)
+            .line_terminator(Some(b'\n'))
+            .build(&escape_literal(&pattern))
+            .map_err(|e| format!("bad pattern: {e}"))?;
 
-    let cancel = || state.generation.load(Ordering::SeqCst) != my_gen;
-    let mut hits = Vec::new();
-    let mut files_scanned = 0;
-    let mut truncated = false;
-    for root_display in search_roots {
-        if cancel() {
-            break;
+        let cancel = || state.generation.load(Ordering::SeqCst) != my_gen;
+        let mut hits = Vec::new();
+        let mut files_scanned = 0;
+        let mut truncated = false;
+        for root_display in search_roots {
+            if cancel() {
+                break;
+            }
+            let root_path = resolve_path(&root_display, &workspace);
+            if !root_path.is_dir() {
+                return Err(format!("not a directory: {root_display}"));
+            }
+            let remaining = cap.saturating_sub(hits.len());
+            if remaining == 0 {
+                truncated = true;
+                break;
+            }
+            let response = search_tree(
+                &root_path,
+                &root_display,
+                &workspace,
+                &matcher,
+                &None,
+                remaining,
+                &cancel,
+            );
+            files_scanned += response.files_scanned;
+            truncated |= response.truncated;
+            hits.extend(response.hits);
+            if truncated {
+                break;
+            }
         }
-        let root_path = resolve_path(&root_display, &workspace);
-        if !root_path.is_dir() {
-            return Err(format!("not a directory: {root_display}"));
-        }
-        let remaining = cap.saturating_sub(hits.len());
-        if remaining == 0 {
-            truncated = true;
-            break;
-        }
-        let response = search_tree(
-            &root_path,
-            &root_display,
-            &workspace,
-            &matcher,
-            &None,
-            remaining,
-            &cancel,
-        );
-        files_scanned += response.files_scanned;
-        truncated |= response.truncated;
-        hits.extend(response.hits);
-        if truncated {
-            break;
-        }
-    }
-    Ok(GrepResponse {
-        hits,
-        truncated,
-        files_scanned,
+        Ok(GrepResponse {
+            hits,
+            truncated,
+            files_scanned,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn display_path(

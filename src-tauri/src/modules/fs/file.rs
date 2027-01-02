@@ -36,21 +36,6 @@ pub enum ReadResult {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StatKind {
-    File,
-    Dir,
-    Symlink,
-}
-
-#[derive(Serialize)]
-pub struct FileStat {
-    pub size: u64,
-    pub mtime: u64,
-    pub kind: StatKind,
-}
-
-#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextMatch {
     pub offset: u64,
@@ -450,12 +435,13 @@ pub async fn fs_write_file(
     expected_mtime: Option<u64>,
     expected_etag: Option<String>,
     app: tauri::AppHandle,
+    host_state: tauri::State<'_, crate::modules::agent_host::AgentHostState>,
 ) -> Result<u64, String> {
     let path_for_io = path.clone();
+    let svc = host_state.fs.clone();
     let mtime = tokio::task::spawn_blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
         let target = resolve_path(&path_for_io, &workspace);
-        let svc = codev_host::fs::FsService::new();
         let res = svc
             .write_text(
                 &target,
@@ -484,27 +470,15 @@ pub async fn fs_write_file(
 }
 
 #[tauri::command]
-pub async fn fs_stat(path: String, workspace: Option<WorkspaceEnv>) -> Result<FileStat, String> {
+pub async fn fs_stat(
+    path: String,
+    workspace: Option<WorkspaceEnv>,
+    host_state: tauri::State<'_, crate::modules::agent_host::AgentHostState>,
+) -> Result<codev_host::fs::FileStat, String> {
+    let svc = host_state.fs.clone();
     tokio::task::spawn_blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
-        let p = resolve_path(&path, &workspace);
-        let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
-        // fs::metadata follows symlinks, so the link check needs symlink_metadata.
-        let kind = if std::fs::symlink_metadata(&p)
-            .map(|m| m.file_type().is_symlink())
-            .unwrap_or(false)
-        {
-            StatKind::Symlink
-        } else if meta.is_dir() {
-            StatKind::Dir
-        } else {
-            StatKind::File
-        };
-        Ok(FileStat {
-            size: meta.len(),
-            mtime: mtime_millis(&meta),
-            kind,
-        })
+        svc.stat(&path, &workspace)
     })
     .await
     .map_err(|e| e.to_string())?

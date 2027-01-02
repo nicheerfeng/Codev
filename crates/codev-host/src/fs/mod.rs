@@ -99,6 +99,7 @@ impl std::fmt::Display for WriteFileError {
 #[serde(rename_all = "camelCase")]
 pub struct FsWatchBatch {
     pub dirs: Vec<String>,
+    pub paths: Vec<String>,
 }
 
 pub fn mtime_millis(meta: &fs::Metadata) -> u64 {
@@ -276,6 +277,10 @@ impl FsService {
         workspace: &WorkspaceEnv,
     ) -> Result<(), String> {
         self.watcher.remove(paths, workspace)
+    }
+
+    pub fn watch_shutdown(&self) {
+        self.watcher.shutdown();
     }
 
     pub fn read_dir(
@@ -473,10 +478,133 @@ impl FsService {
     }
 
     pub fn delete(&self, target: &Path) -> Result<(), String> {
+        #[cfg(windows)]
+        if target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_windows_reserved_name)
+        {
+            return delete_windows_reserved_entry(target);
+        }
+
         fs::symlink_metadata(target).map_err(|e| e.to_string())?;
         trash::delete(target).map_err(|e| format!("移入回收站失败：{e}"))
     }
 
+}
+
+#[cfg(any(windows, test))]
+fn is_windows_reserved_name(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    if name.ends_with('.') || name.ends_with(' ') {
+        return true;
+    }
+    let stem = name.split('.').next().unwrap_or(name);
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+#[cfg(windows)]
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+#[cfg(windows)]
+fn ensure_verbatim_dir(dir: &Path) -> std::io::Result<PathBuf> {
+    let canonical = fs::canonicalize(dir)?;
+    let raw = canonical.to_string_lossy();
+    if raw.starts_with(r"\\?\") {
+        return Ok(canonical);
+    }
+    let normalized = raw.replace('/', r"\");
+    if let Some(unc) = normalized.strip_prefix(r"\\") {
+        Ok(PathBuf::from(format!(r"\\?\UNC\{unc}")))
+    } else {
+        Ok(PathBuf::from(format!(r"\\?\{normalized}")))
+    }
+}
+
+#[cfg(windows)]
+fn delete_windows_reserved_entry(p: &Path) -> Result<(), String> {
+    let file_name = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("无效路径：{}", p.display()))?;
+    let parent = p
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .ok_or_else(|| format!("无法确定父目录：{}", p.display()))?;
+
+    let verbatim_parent = ensure_verbatim_dir(parent).map_err(|e| e.to_string())?;
+    let verbatim_target = verbatim_parent.join(file_name);
+    fs::symlink_metadata(&verbatim_target).map_err(|e| e.to_string())?;
+
+    let normal_parent = strip_verbatim_prefix(&verbatim_parent);
+    let safe_label: String = file_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .take(24)
+        .collect();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let pid = std::process::id();
+
+    let mut chosen_name = None;
+    for attempt in 0..32u32 {
+        let candidate = format!(".codev-trash-{safe_label}-{stamp}-{pid}-{attempt}");
+        if fs::symlink_metadata(verbatim_parent.join(&candidate)).is_err() {
+            chosen_name = Some(candidate);
+            break;
+        }
+    }
+    let temp_name = chosen_name.ok_or_else(|| "无法生成临时文件名以移入回收站".to_string())?;
+    let verbatim_temp = verbatim_parent.join(&temp_name);
+    let normal_temp = normal_parent.join(&temp_name);
+
+    fs::rename(&verbatim_target, &verbatim_temp)
+        .map_err(|e| format!("准备移入回收站失败：{e}"))?;
+
+    if let Err(e) = trash::delete(&normal_temp) {
+        let _ = fs::rename(&verbatim_temp, &verbatim_target);
+        return Err(format!("移入回收站失败：{e}"));
+    }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -487,23 +615,70 @@ const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
 const WATCH_MAX_WINDOW: Duration = Duration::from_millis(800);
 
 const SKIP_DIRS: &[&str] = &[
+    // VCS
     ".git",
     ".hg",
     ".svn",
     ".jj",
+    // JS / web
     "node_modules",
+    "bower_components",
     ".pnpm-store",
+    ".yarn",
     "dist",
     "build",
     "out",
     ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".astro",
     ".vite",
+    ".turbo",
+    ".parcel-cache",
+    ".angular",
+    ".vercel",
+    ".netlify",
+    ".output",
+    ".cache",
+    // Rust
     "target",
+    // Python
     "__pycache__",
     ".venv",
     "venv",
+    ".tox",
+    ".nox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".ipynb_checkpoints",
+    ".eggs",
+    // JVM / Gradle
     ".gradle",
+    // .NET
+    "obj",
+    // Go / PHP
     "vendor",
+    // Elixir
+    "_build",
+    "deps",
+    // Dart / Flutter
+    ".dart_tool",
+    // Haskell
+    "dist-newstyle",
+    ".stack-work",
+    // Swift / Zig
+    ".build",
+    "zig-cache",
+    "zig-out",
+    // CMake (CLion)
+    "cmake-build-debug",
+    "cmake-build-release",
+    // IDE / coverage / infra
+    ".idea",
+    "coverage",
+    ".nyc_output",
+    ".terraform",
 ];
 
 fn is_skipped(path: &Path) -> bool {
@@ -539,6 +714,12 @@ impl FsWatchService {
 
     pub fn subscribe(&self) -> broadcast::Receiver<FsWatchBatch> {
         self.tx.subscribe()
+    }
+
+    pub fn shutdown(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.take();
+        }
     }
 
     fn ensure_started(&self) -> Result<(), String> {
@@ -610,36 +791,64 @@ impl FsWatchService {
         };
         for raw in paths {
             let resolved = resolve_path(&raw, workspace);
-            let canonical = fs::canonicalize(&resolved).unwrap_or(resolved);
-            if let Some(count) = inner.refcounts.get_mut(&canonical) {
-                if *count <= 1 {
-                    inner.refcounts.remove(&canonical);
-                    let _ = inner.watcher.unwatch(&canonical);
-                } else {
-                    *count -= 1;
-                }
+            let candidate = canonical_with_deleted_leaf(&resolved);
+            let Some(key) = registered_watch_key(&inner.refcounts, &candidate) else {
+                continue;
+            };
+            let current = inner.refcounts.get(&key).copied().unwrap_or(0);
+            if current <= 1 {
+                inner.refcounts.remove(&key);
+                let _ = inner.watcher.unwatch(&key);
+            } else {
+                inner.refcounts.insert(key, current - 1);
             }
         }
         Ok(())
     }
 }
 
-fn collect_event_dirs(event: Event, out: &mut HashSet<String>) {
+fn registered_watch_key(refcounts: &HashMap<PathBuf, usize>, path: &Path) -> Option<PathBuf> {
+    if refcounts.contains_key(path) {
+        return Some(path.to_path_buf());
+    }
+    let display = to_canon(path);
+    refcounts.keys().find(|key| to_canon(key) == display).cloned()
+}
+
+fn canonical_with_deleted_leaf(path: &Path) -> PathBuf {
+    if let Ok(c) = fs::canonicalize(path) {
+        return c;
+    }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        if let Ok(canon_parent) = fs::canonicalize(parent) {
+            return canon_parent.join(name);
+        }
+    }
+    path.to_path_buf()
+}
+
+fn collect_event_paths(
+    event: Event,
+    dirty_dirs: &mut HashSet<String>,
+    dirty_paths: &mut HashSet<String>,
+) {
     if matches!(event.kind, EventKind::Access(_)) {
         return;
     }
     for path in event.paths {
+        dirty_paths.insert(to_canon(&path));
         let dir = if path.is_dir() {
             path
         } else {
             path.parent().map(Path::to_path_buf).unwrap_or(path)
         };
-        out.insert(to_canon(&dir));
+        dirty_dirs.insert(to_canon(&dir));
     }
 }
 
 fn debounce_loop(rx: mpsc::Receiver<notify::Result<Event>>, tx: broadcast::Sender<FsWatchBatch>) {
-    let mut dirty = HashSet::<String>::new();
+    let mut dirty_dirs = HashSet::<String>::new();
+    let mut dirty_paths = HashSet::<String>::new();
     let mut window_start: Option<Instant> = None;
     loop {
         let wait = match window_start {
@@ -657,10 +866,12 @@ fn debounce_loop(rx: mpsc::Receiver<notify::Result<Event>>, tx: broadcast::Sende
             Some(dur) => match rx.recv_timeout(dur) {
                 Ok(ev) => ev,
                 Err(RecvTimeoutError::Timeout) => {
-                    if !dirty.is_empty() {
-                        let mut dirs: Vec<String> = dirty.drain().collect();
+                    if !dirty_dirs.is_empty() || !dirty_paths.is_empty() {
+                        let mut dirs: Vec<String> = dirty_dirs.drain().collect();
+                        let mut paths: Vec<String> = dirty_paths.drain().collect();
                         dirs.sort();
-                        let _ = tx.send(FsWatchBatch { dirs });
+                        paths.sort();
+                        let _ = tx.send(FsWatchBatch { dirs, paths });
                     }
                     window_start = None;
                     continue;
@@ -669,15 +880,19 @@ fn debounce_loop(rx: mpsc::Receiver<notify::Result<Event>>, tx: broadcast::Sende
             },
         };
         if let Ok(event) = msg {
-            let before = dirty.len();
-            collect_event_dirs(event, &mut dirty);
-            if dirty.len() > before && window_start.is_none() {
+            let before = dirty_paths.len();
+            collect_event_paths(event, &mut dirty_dirs, &mut dirty_paths);
+            if dirty_paths.len() > before && window_start.is_none() {
                 window_start = Some(Instant::now());
             }
-            if window_start.is_some_and(|s| s.elapsed() >= WATCH_MAX_WINDOW) && !dirty.is_empty() {
-                let mut dirs: Vec<String> = dirty.drain().collect();
+            if window_start.is_some_and(|s| s.elapsed() >= WATCH_MAX_WINDOW)
+                && (!dirty_dirs.is_empty() || !dirty_paths.is_empty())
+            {
+                let mut dirs: Vec<String> = dirty_dirs.drain().collect();
+                let mut paths: Vec<String> = dirty_paths.drain().collect();
                 dirs.sort();
-                let _ = tx.send(FsWatchBatch { dirs });
+                paths.sort();
+                let _ = tx.send(FsWatchBatch { dirs, paths });
                 window_start = None;
             }
         }
@@ -739,7 +954,56 @@ mod tests {
 
         let batch = out_rx.blocking_recv().unwrap();
         assert_eq!(batch.dirs, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(
+            batch.paths,
+            vec![
+                "a/file1.rs".to_string(),
+                "a/file2.rs".to_string(),
+                "a/file3.rs".to_string(),
+                "b/file4.rs".to_string(),
+            ]
+        );
         drop(raw_tx);
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn natural_cmp_orders_numerically_and_case_insensitively() {
+        let mut names = vec!["10-x.md", "2-x.md", "1-x.md"];
+        names.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(names, vec!["1-x.md", "2-x.md", "10-x.md"]);
+        assert_eq!(natural_cmp("Apple", "apple"), Ordering::Equal);
+        assert_eq!(natural_cmp("007", "7"), Ordering::Greater);
+        assert_eq!(natural_cmp("7", "007"), Ordering::Less);
+    }
+
+    #[test]
+    fn deleted_directory_releases_canonical_watch() {
+        let dir = TempDir::new().unwrap();
+        let child = dir.path().join("child");
+        fs::create_dir(&child).unwrap();
+        let canonical = fs::canonicalize(&child).unwrap();
+        let mut refcounts = HashMap::new();
+        refcounts.insert(canonical.clone(), 1);
+        fs::remove_dir(&child).unwrap();
+        let candidate = canonical_with_deleted_leaf(&child);
+        assert_eq!(registered_watch_key(&refcounts, &candidate), Some(canonical));
+    }
+
+    #[test]
+    fn skip_filter_matches_basename() {
+        assert!(is_skipped(Path::new("/a/b/node_modules")));
+        assert!(is_skipped(Path::new("/x/target")));
+        assert!(is_skipped(Path::new("/p/obj")));
+        assert!(!is_skipped(Path::new("/a/src")));
+    }
+
+    #[test]
+    fn windows_reserved_name_detection() {
+        assert!(is_windows_reserved_name("CON"));
+        assert!(is_windows_reserved_name("nul.txt"));
+        assert!(is_windows_reserved_name("trailing."));
+        assert!(is_windows_reserved_name("trailing "));
+        assert!(!is_windows_reserved_name("normal.txt"));
     }
 }
