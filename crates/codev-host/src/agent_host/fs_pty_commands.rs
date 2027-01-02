@@ -89,62 +89,6 @@ impl Host {
                 .map_err(|e| e.to_string())??;
                 Ok(json!(stat))
             }
-            "fs.readText" => {
-                let raw = text(payload, "path");
-                let force = payload
-                    .get("force")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let host = self.clone();
-                let res = tokio::task::spawn_blocking(move || {
-                    let canonical = host.resolve_authorized_fs_path(&raw)?;
-                    host.fs.read_text(&canonical, force)
-                })
-                .await
-                .map_err(|e| e.to_string())??;
-                Ok(json!(res))
-            }
-            "fs.writeText" => {
-                self.require_device_write(principal)?;
-                let raw = text(payload, "path");
-                let content = payload
-                    .get("content")
-                    .and_then(Value::as_str)
-                    .ok_or("缺少文件内容")?
-                    .to_owned();
-                let encoding = payload
-                    .get("encoding")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                let expected_etag = payload
-                    .get("expectedEtag")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                let expected_mtime = payload.get("expectedMtime").and_then(Value::as_u64);
-                let host = self.clone();
-                let res = tokio::task::spawn_blocking(move || {
-                    let canonical = host
-                        .resolve_authorized_fs_path(&raw)
-                        .map_err(crate::fs::WriteFileError::Io)?;
-                    host.fs.write_text(
-                        &canonical,
-                        &content,
-                        encoding.as_deref(),
-                        expected_etag.as_deref(),
-                        expected_mtime,
-                    )
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-                match res {
-                    Ok(ok) => Ok(json!(ok)),
-                    Err(crate::fs::WriteFileError::Conflict(conflict)) => Err(format!(
-                        "CONFLICT: {}",
-                        serde_json::to_string(&conflict).unwrap_or(conflict.message)
-                    )),
-                    Err(crate::fs::WriteFileError::Io(e)) => Err(e),
-                }
-            }
             "fs.createFile" => {
                 self.require_device_write(principal)?;
                 let raw = text(payload, "path");

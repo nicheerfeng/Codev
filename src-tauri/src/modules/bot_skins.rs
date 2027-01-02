@@ -474,17 +474,6 @@ fn scan_codex_pets_dir() -> Vec<BotAppearancePack> {
 }
 
 #[tauri::command]
-pub async fn bot_appearances_dir(app: tauri::AppHandle) -> Result<String, String> {
-    let root = appearances_root(&app)?;
-    tokio::task::spawn_blocking(move || -> Result<String, String> {
-        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-        Ok(root.to_string_lossy().into_owned())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
 pub async fn bot_appearances_list(
     app: tauri::AppHandle,
     include_codex_pets: Option<bool>,

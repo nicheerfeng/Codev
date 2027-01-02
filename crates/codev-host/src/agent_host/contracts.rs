@@ -237,8 +237,6 @@ pub const HOST_OPS: &[HostOpSpec] = &[
     ro("fsBrowseDir", "fs.browseDir"),
     ro("fsReadDir", "fs.readDir"),
     ro("fsStat", "fs.stat"),
-    ro("fsReadText", "fs.readText"),
-    rw("fsWriteText", "fs.writeText"),
     rw("fsCreateFile", "fs.createFile"),
     rw("fsCreateDir", "fs.createDir"),
     rw("fsRename", "fs.rename"),
@@ -474,7 +472,6 @@ mod tests {
             "host.org.set",
             "session.prompt",
             "session.connect",
-            "fs.writeText",
         ] {
             assert!(!is_read_only_operation(rw_op), "expected write op: {rw_op}");
         }

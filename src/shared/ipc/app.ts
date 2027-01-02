@@ -62,13 +62,6 @@ export function appDbInspectTable(args: {
   return invokeIpc<DbRowsPage>("app_db_inspect_table", args);
 }
 
-export function appDbInspectSql(args: {
-  sql: string;
-  maxRows?: number;
-}): Promise<DbSqlResult> {
-  return invokeIpc<DbSqlResult>("app_db_inspect_sql", args);
-}
-
 export function appDbNotepadLoad<T>() {
   return invokeIpc<T>("app_db_notepad_load");
 }
@@ -116,10 +109,6 @@ export interface BotAppearancePack {
   rows?: number;
   fps?: number;
   pixelated?: boolean;
-}
-
-export function isBotFloatOpen(): Promise<boolean> {
-  return invokeIpc<boolean>("is_bot_float_open");
 }
 
 export function openBotFloatWindow(options?: {
@@ -243,20 +232,12 @@ export function getBotOrbStatus(): Promise<BotOrbStatusPayload> {
   return invokeIpc<BotOrbStatusPayload>("get_bot_orb_status");
 }
 
-export function resetBotFloatPosition(): Promise<void> {
-  return invokeIpc<void>("reset_bot_float_position");
-}
-
 export function openFileInMainFromBot(path: string): Promise<void> {
   return invokeIpc<void>("open_file_in_main_from_bot", { path });
 }
 
 export function focusSessionInMainFromBot(sessionId: string): Promise<void> {
   return invokeIpc<void>("focus_session_in_main_from_bot", { sessionId });
-}
-
-export function botAppearancesDir(): Promise<string> {
-  return invokeIpc<string>("bot_appearances_dir");
 }
 
 export function botAppearancesList(includeCodexPets = true): Promise<BotAppearancePack[]> {
@@ -281,10 +262,6 @@ export function hideBotFloatWindow(): Promise<void> {
 
 export function closeBotFloatWindow(): Promise<void> {
   return invokeIpc<void>("close_bot_float_window");
-}
-
-export function focusMainWindowFromBot(): Promise<void> {
-  return invokeIpc<void>("focus_main_window_from_bot");
 }
 
 export function setWindowMaterial(args: {

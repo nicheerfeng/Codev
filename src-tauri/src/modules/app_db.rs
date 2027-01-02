@@ -2,7 +2,7 @@
 //! Includes redundant readable keys/columns alongside primary keys for durability and direct inspection.
 
 use rusqlite::params;
-use codev_db::inspect::{DbOverview, DbRowsPage, DbSqlResult};
+use codev_db::inspect::{DbOverview, DbRowsPage};
 use codev_db::notepad::{self, NotepadSnapshot};
 use codev_db::SharedDb;
 #[cfg(test)]
@@ -267,21 +267,6 @@ pub async fn app_db_inspect_table(
     })
     .await
     .map_err(|e| format!("数据库表查询任务失败: {e}"))?
-}
-
-#[tauri::command]
-pub async fn app_db_inspect_sql(
-    app: AppHandle,
-    state: tauri::State<'_, AppDbState>,
-    sql: String,
-    max_rows: Option<usize>,
-) -> Result<DbSqlResult, String> {
-    let db_path = state.with_db(&app, |db| Ok(db.shared_db().db_path()))?;
-    tauri::async_runtime::spawn_blocking(move || {
-        codev_db::inspect::run_readonly_sql(&db_path, &sql, max_rows.unwrap_or(200))
-    })
-    .await
-    .map_err(|e| format!("只读 SQL 查询任务失败: {e}"))?
 }
 
 #[cfg(test)]

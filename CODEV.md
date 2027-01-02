@@ -29,7 +29,7 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
 | --- | --- | --- | --- |
 | **Agent / VCS / Forge** | `src-tauri/src/modules/agent_host.rs`（薄启动桥） | `crates/codev-host/src/{agent_host,vcs,forge}/` | **已完全统一**：桌面与远端共用同一 `Arc<Host>` 与 `/v1/ws`，真正跨端实时同步 |
 | **终端（PTY）** | `src-tauri/src/modules/pty/` 负责 IPC、Channel 和 WSL 启动准备 | `crates/codev-host/src/pty/` 管理进程、回放及尺寸 | 同一进程共用一个 `Arc<PtyManager>`。桌面终端可由远端接续。远端创建的终端暂不出现在桌面 |
-| **文件系统（FS）** | `src-tauri/src/modules/fs/` | `crates/codev-host/src/fs/` | 两端复用编解码、乐观锁写入和 `text_rows` 分页读取。桌面目录、搜索、监听、迁移和 Parquet 仍走本机实现 |
+| **文件系统（FS）** | `src-tauri/src/modules/fs/` | `crates/codev-host/src/fs/` | 桌面 `fs_read_dir`/`fs_stat`/`fs_write_file`/`fs_create_*`/`fs_rename`/`fs_delete`/`fs_watch_*` 与 `Host` 共用同一 `Arc<codev_host::fs::FsService>`；Parquet、剪贴板、传输与搜索仍走桌面本机实现 |
 | **工作区授权** | `src-tauri/src/modules/workspace.rs`（复用 `codev_host::workspace::WorkspaceRegistry`） | `crates/codev-host/src/workspace/`（`WorkspaceRegistry`） | **共用同一类型、隔离两个实例**：桌面实例预授权 `$HOME` 与启动目录，Host 实例仅授权已注册工作区以防远端越权 |
 | **本地库（AppDb）** | `src-tauri/src/modules/app_db.rs`（`AppDb`，含结构化记事本与 UI 状态 KV） | `crates/codev-host/src/app_db.rs`（`HostAppDb`） | **进程内共用同一 `codev_db::SharedDb` 连接**与 `crates/codev-db/src/notepad.rs` 结构化存储（`shell_history_entries` 已移除） |
 
@@ -62,7 +62,7 @@ Codev 是一个基于 Tauri 2、Rust 和 React 19 的本地优先多项目开发
   - `ipc/`：收口全部 Tauri `invoke()` 与 `invokeIpc()` 强类型门面（含 `browser.ts`，域外禁止裸调 `invoke` / `invokeIpc`）。
   - `host-rpc/`：纯跨端 WebSocket 客户端、事件总线与自动生成的 `HOST_OPS`/契约类型（`pnpm contracts:check`）。
   - `browser-view/`：桌面浏览器协作只读投影与跟随状态（依赖 `ipc/` 与 `host-rpc/`）。
-  - `transport/` 提供 `WebRemoteTransport` 和预留的 `configureRemoteDesktopTransport()`。桌面本机操作走 `src/shared/ipc/`。
+  - `transport/`：保留 `WebRemoteTransport` 与 `isRemoteSession()`（已移除未启用的 `TauriLocalTransport` 与 `configureRemoteDesktopTransport()`）。桌面本机操作走 `src/shared/ipc/`。
   - `platform/`：宿主能力探测（Desktop vs Web）与状态分层。
   - 其余共享层：`file-icons`（懒加载图标包）、`language`、`overlay-lock`、`shortcuts`、`terminal-panes`、`text-search`、`ui-primitives`、`web-url`、`workspace-org`。
 - **`src/modules/`**：按业务域拆分的独立模块。

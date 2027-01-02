@@ -340,8 +340,6 @@ export const HOST_OPS = {
   fsBrowseDir: "fs.browseDir",
   fsReadDir: "fs.readDir",
   fsStat: "fs.stat",
-  fsReadText: "fs.readText",
-  fsWriteText: "fs.writeText",
   fsCreateFile: "fs.createFile",
   fsCreateDir: "fs.createDir",
   fsRename: "fs.rename",

@@ -489,12 +489,6 @@ fn show_main_and_emit_settings(app: &tauri::AppHandle) {
     });
 }
 
-/// 查询独立桌面悬浮窗当前是否存在。
-#[tauri::command]
-pub fn is_bot_float_open(app: tauri::AppHandle) -> bool {
-    app.get_webview_window(BOT_WINDOW_LABEL).is_some()
-}
-
 /// 从悬浮入口唤起独立的 Agent 设置窗口并定位到「Bot 管家」面板。
 #[tauri::command]
 pub async fn open_bot_settings_in_main(app: tauri::AppHandle) -> Result<(), String> {
@@ -835,13 +829,6 @@ pub fn get_bot_orb_status(app: tauri::AppHandle) -> BotOrbStatusPayload {
         .unwrap_or_default()
 }
 
-/// 重置桌面悬浮窗位置到主显示器右下角工作区。
-#[tauri::command]
-pub async fn reset_bot_float_position(app: tauri::AppHandle) -> Result<(), String> {
-    snap_to_primary_bottom_right(&app);
-    Ok(())
-}
-
 /// 在桌面悬浮入口上弹出原生系统右键菜单（避免小窗口裁切并完全替代浏览器菜单）。
 #[tauri::command]
 pub async fn popup_bot_orb_menu(
@@ -981,12 +968,6 @@ pub async fn close_bot_float_window(app: tauri::AppHandle) -> Result<(), String>
         window.close().map_err(|e| e.to_string())?;
     }
     emit_visibility(&app, false);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn focus_main_window_from_bot(app: tauri::AppHandle) -> Result<(), String> {
-    show_main_window(&app);
     Ok(())
 }
 
