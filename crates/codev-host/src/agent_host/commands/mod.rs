@@ -653,7 +653,7 @@ impl Host {
                     return Err("该线程已绑定为 Bot 管家，请先解绑后再删除".into());
                 }
                 let view = self.view(id)?;
-                if view.busy() {
+                if view.busy() && view.binding.tmp_fork.is_none() {
                     return Err("运行中的会话不能删除，请先停止".into());
                 }
                 self.remove_session_record(id, &view, true).await?;
@@ -913,9 +913,45 @@ impl Host {
         self.stop_runtime_async(id, false).await?;
         self.browser.remove(id);
         self.opening.lock().await.remove(id);
+        let tmp_fork_cleaned = if hide_native && view.binding.tmp_fork.is_some() {
+            let data = self.directory.clone();
+            let binding = view.binding.clone();
+            let other_bindings: Vec<SessionBinding> = lock(&self.state)
+                .sessions
+                .values()
+                .filter(|v| v.binding.id != id)
+                .map(|v| v.binding.clone())
+                .collect();
+            tokio::task::spawn_blocking(move || {
+                super::coordinator::remove_tmp_fork_native_file(&data, &binding, &other_bindings)
+            })
+            .await
+            .unwrap_or(false)
+        } else {
+            false
+        };
+        let scheduled_acp_cleanup = if hide_native
+            && !tmp_fork_cleaned
+            && view.binding.tmp_fork.is_some()
+        {
+            let driver = driver_for(&view.binding.harness_id);
+            view.binding
+                .native_session_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|nid| {
+                    (driver.is_antigravity() || driver.is_codex())
+                        && uuid::Uuid::parse_str(nid).is_ok()
+                })
+                .map(|nid| (view.binding.harness_id.clone(), nid.to_string()))
+        } else {
+            None
+        };
         {
             let store = lock(&self.store);
             if hide_native
+                && !tmp_fork_cleaned
+                && scheduled_acp_cleanup.is_none()
                 && (view.binding.native_session_id.is_some()
                     || driver_for(&view.binding.harness_id).is_managed_pi())
             {
@@ -927,6 +963,9 @@ impl Host {
                 let _ = store.set_preference("hiddenNativeSessions", &json!(hidden));
             }
             store.remove_session(id)?;
+        }
+        if let Some(item) = scheduled_acp_cleanup {
+            self.spawn_acp_tmp_fork_cleanup(vec![item]);
         }
         {
             let mut st = lock(&self.state);

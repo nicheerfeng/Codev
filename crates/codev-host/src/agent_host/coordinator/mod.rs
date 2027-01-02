@@ -13,7 +13,7 @@ use super::{
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -303,6 +303,199 @@ pub(super) fn native_session_key(binding: &SessionBinding) -> String {
         });
     format!("{}:{}", binding.harness_id, native_id)
 }
+
+/// Remove native `.jsonl` artifacts owned exclusively by an unpromoted `tmp_fork` session.
+/// Returns `true` when the artifact was safely deleted (or already absent) and does not need
+/// to be recorded in `hiddenNativeSessions`. External ACP databases (codex/antigravity) are
+/// never deleted directly and return `false`.
+pub(super) fn remove_tmp_fork_native_file(
+    data: &Path,
+    binding: &SessionBinding,
+    other_bindings: &[SessionBinding],
+) -> bool {
+    if binding.tmp_fork.is_none() {
+        return false;
+    }
+    let driver = super::driver::driver_for(&binding.harness_id);
+    if driver.is_managed_pi() {
+        if let Some(native_path) = binding.native_session_path.as_deref() {
+            let p = Path::new(native_path);
+            let expected_dir = super::pi_rust_install::root(data)
+                .join("sessions")
+                .join(&binding.id);
+            let exists_outside = p.exists()
+                && expected_dir.canonicalize().ok().is_none_or(|dir| {
+                    p.canonicalize()
+                        .ok()
+                        .is_none_or(|canon| !canon.starts_with(&dir))
+                });
+            if exists_outside {
+                return false;
+            }
+        }
+        return super::pi_rust::remove_session_dir(data, &binding.id);
+    }
+    if !driver.is_pi_family() {
+        return false;
+    }
+    let Some(path_str) = binding.native_session_path.as_deref().filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let path = Path::new(path_str);
+    if !path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
+    {
+        return false;
+    }
+    let target_canon = path.canonicalize().ok();
+    let shared_by_other = other_bindings.iter().any(|other| {
+        if other.id == binding.id {
+            return false;
+        }
+        let Some(other_path) = other.native_session_path.as_deref() else {
+            return false;
+        };
+        if other_path == path_str {
+            return true;
+        }
+        match (&target_canon, Path::new(other_path).canonicalize().ok()) {
+            (Some(a), Some(b)) => a == &b,
+            _ => false,
+        }
+    });
+    if shared_by_other {
+        return false;
+    }
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(_) => return false,
+    };
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return false;
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!("无法删除 Pi 临时分叉文件 {}：{error}", path.display());
+            false
+        }
+    }
+}
+
+fn is_supported_acp_cleanup(binding: &SessionBinding) -> Option<(String, String)> {
+    let driver = super::driver::driver_for(&binding.harness_id);
+    if !driver.is_antigravity() && !driver.is_codex() {
+        return None;
+    }
+    let nid = binding.native_session_id.as_deref()?.trim();
+    if uuid::Uuid::parse_str(nid).is_err() {
+        return None;
+    }
+    Some((binding.harness_id.clone(), nid.to_string()))
+}
+
+fn record_hidden_native_keys(store: &Mutex<MetadataStore>, keys: Vec<String>) {
+    if keys.is_empty() {
+        return;
+    }
+    let store = lock(store);
+    let mut hidden = store
+        .preference("hiddenNativeSessions")
+        .and_then(|v| serde_json::from_value::<HashSet<String>>(v).ok())
+        .unwrap_or_default();
+    let mut dirty = false;
+    for key in keys {
+        if hidden.insert(key) {
+            dirty = true;
+        }
+    }
+    if dirty {
+        let _ = store.set_preference("hiddenNativeSessions", &json!(hidden));
+    }
+}
+
+async fn run_cli_cleanup_cmd(bin: &Path, args: &[String], extra_env: &[(&str, &str)]) -> bool {
+    let std_cmd = registry::command_for(bin, args);
+    let mut cmd = tokio::process::Command::from(std_cmd);
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(Duration::from_secs(15), cmd.status()).await {
+        Ok(Ok(status)) => status.success(),
+        _ => false,
+    }
+}
+
+/// Run official non-interactive CLI cleanup for unpromoted ACP `tmp_fork` sessions.
+/// Returns the subset of `(harness_id, native_id)` items that failed and must fall back
+/// to `hiddenNativeSessions`. Only valid UUIDs are passed to external CLIs.
+pub(super) async fn cleanup_acp_tmp_forks(items: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut agy_items: Vec<(String, String)> = Vec::new();
+    let mut codex_items: Vec<(String, String)> = Vec::new();
+    let mut failed: Vec<(String, String)> = Vec::new();
+
+    for (harness_id, native_id) in items {
+        if uuid::Uuid::parse_str(&native_id).is_err() {
+            failed.push((harness_id, native_id));
+            continue;
+        }
+        let driver = super::driver::driver_for(&harness_id);
+        if driver.is_antigravity() {
+            agy_items.push((harness_id, native_id));
+        } else if driver.is_codex() {
+            codex_items.push((harness_id, native_id));
+        } else {
+            failed.push((harness_id, native_id));
+        }
+    }
+
+    if !agy_items.is_empty() {
+        let bin = tokio::task::spawn_blocking(|| super::runtime_updates::resolve_tool_binary("agy"))
+            .await
+            .ok()
+            .flatten();
+        if let Some(bin) = bin {
+            let mut args = vec!["conversations".into(), "clean".into(), "--yes".into()];
+            args.extend(agy_items.iter().map(|(_, id)| id.clone()));
+            let ok = run_cli_cleanup_cmd(&bin, &args, &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")]).await;
+            if !ok {
+                failed.extend(agy_items);
+            }
+        } else {
+            failed.extend(agy_items);
+        }
+    }
+
+    if !codex_items.is_empty() {
+        let bin = tokio::task::spawn_blocking(|| {
+            super::codex_discovery::resolve_best_codex_binary()
+                .map(|info| PathBuf::from(info.path))
+                .or_else(|| super::codex_discovery::find_global_codex_cli().map(|c| c.native_binary))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(bin) = bin {
+            for (harness_id, id) in codex_items {
+                let args = vec!["delete".into(), "--force".into(), id.clone()];
+                if !run_cli_cleanup_cmd(&bin, &args, &[]).await {
+                    failed.push((harness_id, id));
+                }
+            }
+        } else {
+            failed.extend(codex_items);
+        }
+    }
+
+    failed
+}
 impl Host {
     pub fn open(directory: PathBuf, web_directory: PathBuf) -> Result<Arc<Self>, String> {
         Self::open_with_pty(directory, web_directory, Arc::new(crate::pty::PtyManager::new()))
@@ -333,16 +526,22 @@ impl Host {
             .and_then(|value| serde_json::from_value::<HashSet<String>>(value).ok())
             .unwrap_or_default();
         let mut hidden_dirty = false;
-        let sessions: BTreeMap<String, SessionView> = store
-            .sessions()?
-            .into_iter()
+        let raw_sessions = store.sessions()?;
+        let mut pending_acp_cleanups: Vec<(String, String)> = Vec::new();
+        let sessions: BTreeMap<String, SessionView> = raw_sessions
+            .iter()
             .filter(|binding| {
                 if binding.tmp_fork.is_some() {
-                    if binding.native_session_id.is_some()
-                        || super::driver::driver_for(&binding.harness_id).is_managed_pi()
-                    {
-                        hidden.insert(native_session_key(binding));
-                        hidden_dirty = true;
+                    let cleaned = remove_tmp_fork_native_file(&directory, binding, &raw_sessions);
+                    if !cleaned {
+                        if let Some(item) = is_supported_acp_cleanup(binding) {
+                            pending_acp_cleanups.push(item);
+                        } else if binding.native_session_id.is_some()
+                            || super::driver::driver_for(&binding.harness_id).is_managed_pi()
+                        {
+                            hidden.insert(native_session_key(binding));
+                            hidden_dirty = true;
+                        }
                     }
                     let _ = store.remove_session(&binding.id);
                     return false;
@@ -355,6 +554,7 @@ impl Host {
                                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
                         }))
             })
+            .cloned()
             .map(|mut b| {
                 if super::driver::driver_for(&b.harness_id).is_codex()
                     && b.imported
@@ -402,7 +602,7 @@ impl Host {
             .unwrap_or_default();
         let fs = Arc::new(crate::fs::FsService::new());
 
-        Ok(Arc::new(Self {
+        let host = Arc::new(Self {
             id: new_id(),
             desktop_token: super::auth::secret(),
             references: Default::default(),
@@ -455,7 +655,52 @@ impl Host {
             fs,
             pty,
             app_db,
-        }))
+        });
+        host.spawn_acp_tmp_fork_cleanup(pending_acp_cleanups);
+        Ok(host)
+    }
+
+    pub(super) fn spawn_acp_tmp_fork_cleanup(self: &Arc<Self>, items: Vec<(String, String)>) {
+        if items.is_empty() {
+            return;
+        }
+        let mut valid: Vec<(String, String)> = Vec::new();
+        let mut fallback_keys: Vec<String> = Vec::new();
+        for (harness_id, native_id) in items {
+            let driver = super::driver::driver_for(&harness_id);
+            if (driver.is_antigravity() || driver.is_codex())
+                && uuid::Uuid::parse_str(&native_id).is_ok()
+            {
+                valid.push((harness_id, native_id));
+            } else {
+                fallback_keys.push(format!("{harness_id}:{native_id}"));
+            }
+        }
+        if !fallback_keys.is_empty() {
+            record_hidden_native_keys(&self.store, fallback_keys);
+        }
+        if valid.is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let host = Arc::clone(self);
+            handle.spawn(async move {
+                let failed = cleanup_acp_tmp_forks(valid).await;
+                if !failed.is_empty() {
+                    let keys = failed
+                        .into_iter()
+                        .map(|(h, id)| format!("{h}:{id}"))
+                        .collect();
+                    record_hidden_native_keys(&host.store, keys);
+                }
+            });
+        } else {
+            let keys = valid
+                .into_iter()
+                .map(|(h, id)| format!("{h}:{id}"))
+                .collect();
+            record_hidden_native_keys(&self.store, keys);
+        }
     }
     pub fn publish_event(&self, event: Event) {
         {

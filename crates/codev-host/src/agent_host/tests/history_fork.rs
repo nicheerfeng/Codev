@@ -1286,3 +1286,231 @@ async fn tmp_fork_promote_cascade_and_startup_purge() {
     assert!(reopened.view(&tmp_restart).is_err());
 }
 
+#[tokio::test]
+async fn tmp_fork_layered_file_cleanup_busy_delete_and_streaming_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let pi_dir = dir.path().join("pi-sessions");
+    std::fs::create_dir_all(&pi_dir).unwrap();
+    let exclusive_jsonl = pi_dir.join("tmp-exclusive.jsonl");
+    let shared_jsonl = pi_dir.join("tmp-shared.jsonl");
+    let external_db = pi_dir.join("codex-rollout.jsonl");
+    std::fs::write(&exclusive_jsonl, "{}\n").unwrap();
+    std::fs::write(&shared_jsonl, "{}\n").unwrap();
+    std::fs::write(&external_db, "{}\n").unwrap();
+
+    let host = Host::open(dir.path().to_path_buf(), dir.path().to_path_buf()).unwrap();
+    let ws = host.workspace(&project.to_string_lossy()).unwrap();
+    let desktop = Principal {
+        id: "desktop".into(),
+        desktop: true,
+    };
+
+    // 1. Exclusive pi tmp_fork deletes its .jsonl and skips hiddenNativeSessions.
+    let pi_tmp = host.create(&ws.id, "pi", "Pi Tmp").unwrap();
+    host.update(&pi_tmp, None, |v| {
+        v.state = "working".into(); // Also verifies busy tmp_fork can be deleted directly.
+        v.binding.native_session_id = Some("pi-tmp-native".into());
+        v.binding.native_session_path = Some(exclusive_jsonl.to_string_lossy().into_owned());
+        v.binding.tmp_fork = Some(TmpForkMeta {
+            parent_session_id: "p1".into(),
+            anchor_entry_id: None,
+            quoted_excerpt: None,
+        });
+    });
+    host.persist(&pi_tmp).unwrap();
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "del-pi-tmp".into(),
+            operation: "session.delete".into(),
+            session_id: Some(pi_tmp.clone()),
+            instance_id: None,
+            payload: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!exclusive_jsonl.exists(), "exclusive pi tmp_fork jsonl should be removed");
+    let hidden: Vec<String> = lock(&host.store)
+        .preference("hiddenNativeSessions")
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    assert!(!hidden.contains(&"pi:pi-tmp-native".to_string()));
+
+    // 2. Shared pi tmp_fork preserves the .jsonl and falls back to hiddenNativeSessions.
+    let keeper = host.create(&ws.id, "pi", "Keeper").unwrap();
+    host.update(&keeper, None, |v| {
+        v.binding.native_session_id = Some("pi-keeper".into());
+        v.binding.native_session_path = Some(shared_jsonl.to_string_lossy().into_owned());
+    });
+    host.persist(&keeper).unwrap();
+    let shared_tmp = host.create(&ws.id, "pi", "Shared Tmp").unwrap();
+    host.update(&shared_tmp, None, |v| {
+        v.binding.native_session_id = Some("pi-shared-native".into());
+        v.binding.native_session_path = Some(shared_jsonl.to_string_lossy().into_owned());
+        v.binding.tmp_fork = Some(TmpForkMeta {
+            parent_session_id: "p1".into(),
+            anchor_entry_id: None,
+            quoted_excerpt: None,
+        });
+    });
+    host.persist(&shared_tmp).unwrap();
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "del-shared-tmp".into(),
+            operation: "session.delete".into(),
+            session_id: Some(shared_tmp),
+            instance_id: None,
+            payload: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(shared_jsonl.exists(), "shared jsonl must NOT be deleted");
+    let hidden: Vec<String> = lock(&host.store)
+        .preference("hiddenNativeSessions")
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    assert!(hidden.contains(&"pi:pi-shared-native".to_string()));
+
+    // 3. ACP codex tmp_fork never deletes external rollout file; falls back to hiddenNativeSessions.
+    let codex_tmp = host.create(&ws.id, "acp:codex", "Codex Tmp").unwrap();
+    host.update(&codex_tmp, None, |v| {
+        v.binding.native_session_id = Some("codex-tmp-native".into());
+        v.binding.native_session_path = Some(external_db.to_string_lossy().into_owned());
+        v.binding.tmp_fork = Some(TmpForkMeta {
+            parent_session_id: "p1".into(),
+            anchor_entry_id: None,
+            quoted_excerpt: None,
+        });
+    });
+    host.persist(&codex_tmp).unwrap();
+    host.dispatch(
+        &desktop,
+        Command {
+            request_id: "del-codex-tmp".into(),
+            operation: "session.delete".into(),
+            session_id: Some(codex_tmp),
+            instance_id: None,
+            payload: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(external_db.exists(), "external ACP file must NOT be deleted");
+    let hidden: Vec<String> = lock(&host.store)
+        .preference("hiddenNativeSessions")
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    assert!(hidden.contains(&"acp:codex:codex-tmp-native".to_string()));
+
+    // 4. Busy regular session is still rejected by session.delete.
+    host.update(&keeper, None, |v| {
+        v.state = "working".into();
+    });
+    let busy_err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "del-busy-keeper".into(),
+                operation: "session.delete".into(),
+                session_id: Some(keeper.clone()),
+                instance_id: None,
+                payload: json!({}),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(busy_err.contains("运行中的会话不能删除"), "unexpected error: {busy_err}");
+
+    // 5. tmp_fork with streaming entryId bypasses the in_progress rejection and falls back.
+    let streaming_parent = host.create(&ws.id, "acp:antigravity", "Streaming Agy").unwrap();
+    host.update(&streaming_parent, None, |v| {
+        v.state = "working".into();
+        v.binding.native_session_id = Some("native-agy-stream".into());
+        v.history_loaded = true;
+        v.messages.push(Message {
+            id: "m-stream".into(),
+            kind: "message".into(),
+            role: "assistant".into(),
+            text: "partial...".into(),
+            status: "streaming".into(),
+            streaming: true,
+            source_event_id: Some("step-1".into()),
+            ..Message::default()
+        });
+    });
+    let tmp_err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "fork-stream-tmp".into(),
+                operation: "session.fork".into(),
+                session_id: Some(streaming_parent.clone()),
+                instance_id: None,
+                payload: json!({ "entryId": "step-1", "tmpFork": true }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        tmp_err.contains("首轮回复尚未完成"),
+        "tmpFork should fall back instead of failing with in_progress error: {tmp_err}"
+    );
+    let regular_err = host
+        .dispatch(
+            &desktop,
+            Command {
+                request_id: "fork-stream-reg".into(),
+                operation: "session.fork".into(),
+                session_id: Some(streaming_parent),
+                instance_id: None,
+                payload: json!({ "entryId": "step-1" }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        regular_err.contains("仍在生成中"),
+        "regular fork should still reject in_progress entryId: {regular_err}"
+    );
+
+    // 6. Startup purge removes pi-rust session directory and skips hiddenNativeSessions.
+    let pr_tmp = new_id();
+    let pr_dir = dir
+        .path()
+        .join("agent-runtimes")
+        .join("pi-rust")
+        .join("sessions")
+        .join(&pr_tmp);
+    std::fs::create_dir_all(&pr_dir).unwrap();
+    let pr_file = pr_dir.join(format!("fork_{pr_tmp}.jsonl"));
+    std::fs::write(&pr_file, "{}\n").unwrap();
+    let mut pr_binding = crate::agent_host::coordinator::new_session_binding(
+        pr_tmp.clone(),
+        &ws.id,
+        "pi-rust",
+        "Pi Rust Tmp",
+    );
+    pr_binding.native_session_id = Some(pr_tmp.clone());
+    pr_binding.native_session_path = Some(pr_file.to_string_lossy().into_owned());
+    pr_binding.tmp_fork = Some(TmpForkMeta {
+        parent_session_id: "p1".into(),
+        anchor_entry_id: None,
+        quoted_excerpt: None,
+    });
+    lock(&host.store).save_session(&pr_binding).unwrap();
+    drop(host);
+
+    let reopened = Host::open(dir.path().to_path_buf(), dir.path().to_path_buf()).unwrap();
+    assert!(!pr_dir.exists(), "pi-rust tmp_fork dir should be removed on startup");
+    let hidden: Vec<String> = lock(&reopened.store)
+        .preference("hiddenNativeSessions")
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    assert!(!hidden.contains(&format!("pi-rust:{pr_tmp}")));
+}
+

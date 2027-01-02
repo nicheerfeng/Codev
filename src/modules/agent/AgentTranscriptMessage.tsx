@@ -554,9 +554,18 @@ export const Message = memo(function Message({
       ))}
     </div>
   );
+  const inProgressEntry =
+    message.streaming ||
+    message.status === "streaming" ||
+    message.status === "running" ||
+    message.status === "pending";
   return (
     <article
-      data-entry-id={canFork && message.sourceEventId ? message.sourceEventId : undefined}
+      data-entry-id={
+        canFork && message.sourceEventId && !inProgressEntry
+          ? message.sourceEventId
+          : undefined
+      }
       className={`agent-message ${user ? "agent-user" : "agent-assistant"} ${message.status === "error" ? "agent-message-error" : ""}`}
     >
       {!hideThinking && resolved.thinking && (

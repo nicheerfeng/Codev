@@ -178,7 +178,7 @@ pub(super) async fn handle_spawn(
             let state = lock(&host.state);
             check_spawn_admission(&state, host, parent_id, &name, &settings)?;
         }
-        let child_id = host.fork_session_raw(parent_id, &title, entry_id).await?;
+        let child_id = host.fork_session_raw(parent_id, &title, entry_id, false).await?;
         let has_pref_override = model_id.is_some() || resolved_thinking.is_some();
         let admission_result = {
             let _admission = lock(&host.orchestration.admission);

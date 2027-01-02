@@ -208,6 +208,14 @@ export function SubagentChildList({
                     {child.pinned ? "· " : ""}
                     {displayName}
                   </span>
+                  {child.tmpFork && (
+                    <span
+                      title="临时旁路分叉（父会话删除或重启 Host 后自动清理）"
+                      className="shrink-0 rounded bg-amber-500/15 px-1 py-px text-[9px] font-mono font-medium text-amber-500 dark:text-amber-400"
+                    >
+                      tmp
+                    </span>
+                  )}
                   {(child.unreadMail ?? 0) > 0 && (
                     <span
                       title={`${child.unreadMail} 条未读邮件`}

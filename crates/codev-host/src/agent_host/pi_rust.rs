@@ -73,6 +73,29 @@ fn session_dir(data: &Path, id: &str, create: bool) -> Result<PathBuf, String> {
     session_dir_in_root(data, id, create)
 }
 
+/// Remove a managed Pi Rust session directory strictly confined under `data/agent-runtimes/pi-rust/sessions/<uuid>`.
+/// Returns `true` if the directory was removed or did not exist, `false` if validation or deletion failed.
+pub(super) fn remove_session_dir(data: &Path, id: &str) -> bool {
+    let Ok(directory) = session_dir(data, id, false) else {
+        return false;
+    };
+    let meta = match fs::symlink_metadata(&directory) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(_) => return false,
+    };
+    if !meta.is_dir() || install::is_link(&meta) {
+        return false;
+    }
+    match fs::remove_dir_all(&directory) {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!("无法清理 Pi Rust 临时分叉目录 {}：{error}", directory.display());
+            false
+        }
+    }
+}
+
 fn all_app_data_roots(data: &Path) -> Vec<PathBuf> {
     let mut roots = vec![data.to_path_buf()];
     roots.extend(super::metadata::sibling_app_data_dirs(data));

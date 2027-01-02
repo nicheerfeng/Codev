@@ -436,7 +436,7 @@ async fn spawn_fork_validates_harness_and_models_reports_supports_fork() {
     );
 
     // Parent with no native messages yet fails cleanly in fork_session_raw.
-    let empty_err = host.fork_session_raw(&pi_parent, "child", None).await.unwrap_err();
+    let empty_err = host.fork_session_raw(&pi_parent, "child", None, false).await.unwrap_err();
     assert!(
         empty_err.contains("尚未写入可分叉的原生消息"),
         "unexpected error: {empty_err}"

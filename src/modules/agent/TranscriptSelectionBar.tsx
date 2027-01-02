@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 export type TranscriptSelectionAction = {
@@ -69,6 +69,15 @@ export function TranscriptSelectionBar({
   onSideAsk: (action: TranscriptSelectionAction) => void;
 }) {
   const [pos, setPos] = useState<BarPosition | null>(null);
+  const mouseDownRef = useRef(false);
+  const syncTimerRef = useRef<number | null>(null);
+
+  const cancelScheduledSync = useCallback(() => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+  }, []);
 
   const sync = useCallback(() => {
     const root = containerRef.current;
@@ -84,29 +93,52 @@ export function TranscriptSelectionBar({
       action: BarPosition,
       handler: (payload: TranscriptSelectionAction) => void,
     ) => {
+      cancelScheduledSync();
       window.getSelection()?.removeAllRanges();
       setPos(null);
       handler({ text: action.text, entryId: action.entryId });
     },
-    [],
+    [cancelScheduledSync],
   );
 
   useEffect(() => {
+    const onMouseDown = () => {
+      mouseDownRef.current = true;
+      cancelScheduledSync();
+    };
     const onMouseUp = () => {
+      mouseDownRef.current = false;
+      cancelScheduledSync();
       window.requestAnimationFrame(sync);
+    };
+    const onWindowBlur = () => {
+      mouseDownRef.current = false;
+      cancelScheduledSync();
     };
     const onSelectionChange = () => {
       const root = containerRef.current;
       if (!root) {
+        cancelScheduledSync();
         setPos(null);
         return;
       }
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+        cancelScheduledSync();
         setPos(null);
+        return;
       }
+      if (mouseDownRef.current) return;
+      cancelScheduledSync();
+      syncTimerRef.current = window.setTimeout(() => {
+        syncTimerRef.current = null;
+        sync();
+      }, 120);
     };
-    const onScroll = () => setPos(null);
+    const onScroll = () => {
+      cancelScheduledSync();
+      setPos(null);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       const root = containerRef.current;
       if (!root) return;
@@ -123,19 +155,24 @@ export function TranscriptSelectionBar({
       if (key === "l") clearAndRun(current, onQuote);
       else clearAndRun(current, onSideAsk);
     };
+    document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onWindowBlur);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onScroll);
     return () => {
+      cancelScheduledSync();
+      document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("selectionchange", onSelectionChange);
       document.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
     };
-  }, [containerRef, canSideAsk, clearAndRun, onQuote, onSideAsk, sync]);
+  }, [cancelScheduledSync, containerRef, canSideAsk, clearAndRun, onQuote, onSideAsk, sync]);
 
   if (!pos || typeof document === "undefined") return null;
 

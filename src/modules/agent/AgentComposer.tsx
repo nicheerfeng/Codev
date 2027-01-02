@@ -695,6 +695,7 @@ export function AgentComposer({
       try {
         if (await onInterceptSend(finalText)) {
           recordPrompt(original.text);
+          useAgentStore.getState().clearQuotes(session.id);
           setTrigger(null);
           setPasteNotice(null);
           if (useAgentStore.getState().drafts[session.id] === draft)

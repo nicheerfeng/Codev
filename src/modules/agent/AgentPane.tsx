@@ -21,6 +21,8 @@ import { BotWorkspaceView } from "./bot/BotWorkspaceView";
 import { countNeedsYou, subscribeBotStorageSync, useBotStore } from "./bot/store";
 import { useShallow } from "zustand/react/shallow";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { toast } from "sonner";
+import ArrowUpRight01Icon from "@hugeicons/core-free-icons/ArrowUpRight01Icon";
 import BotIcon from "@hugeicons/core-free-icons/BotIcon";
 import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
 import SidebarRight01Icon from "@hugeicons/core-free-icons/SidebarRight01Icon";
@@ -256,6 +258,7 @@ export function AgentPane({
   const [width, setWidth] = useState(800);
   const [maximized, setMaximized] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const sideAskingRef = useRef<Set<string>>(new Set());
   const drag = useRef<{
     pointer: number;
     from: number;
@@ -696,7 +699,8 @@ export function AgentPane({
                         focusAgentSession(id);
                     }}
                   >
-                    {liveSummary && state.slots.length > 1 && (
+                    {liveSummary &&
+                      (state.slots.length > 1 || Boolean(liveSummary.tmpFork)) && (
                       <div
                         className={`agent-viewport-heading ${state.selected === id ? "is-active" : ""}`}
                       >
@@ -730,7 +734,9 @@ export function AgentPane({
                           <button
                             type="button"
                             className={`agent-viewport-title ${slotWaiting ? "is-waiting" : slotBusy ? "is-running" : ""}`}
-                            onPointerDown={(e) => startDrag(e, index)}
+                            onPointerDown={(e) => {
+                              if (state.slots.length > 1) startDrag(e, index);
+                            }}
                             onPointerMove={moveDrag}
                             onPointerUp={endDrag}
                             onPointerCancel={finishDrag}
@@ -752,7 +758,7 @@ export function AgentPane({
                               if (!suppress.current) focusAgentSession(id);
                               suppress.current = false;
                             }}
-                            title={`${slotTitleText}${slotWaiting ? " · 等待确认" : slotBusy ? " · 运行中" : ""}（双击或 F2 重命名，拖动标题交换格子）`}
+                            title={`${slotTitleText}${slotWaiting ? " · 等待确认" : slotBusy ? " · 运行中" : ""}${state.slots.length > 1 ? "（双击或 F2 重命名，拖动标题交换格子）" : "（双击或 F2 重命名）"}`}
                           >
                             <span className="agent-viewport-pill">
                               {liveSummary.tmpFork && (
@@ -786,8 +792,8 @@ export function AgentPane({
                         {liveSummary.tmpFork && (
                           <button
                             type="button"
-                            className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                            title="转为正式子分叉（保留在会话列表中，不再自动清理）"
+                            aria-label="转为正式分叉会话"
+                            title="转为正式分叉会话（保留在工作区主列表中，不再自动清理）"
                             onClick={() => {
                               void state
                                 .command(HOST_OPS.sessionPromote, {}, id)
@@ -797,7 +803,7 @@ export function AgentPane({
                                 .catch(report);
                             }}
                           >
-                            转正
+                            <HugeiconsIcon icon={ArrowUpRight01Icon} size={13} />
                           </button>
                         )}
                         {!mobile && state.slots.length > 1 && (
@@ -860,6 +866,9 @@ export function AgentPane({
                           });
                         }}
                         onSideAsk={(action) => {
+                          if (sideAskingRef.current.has(id)) return;
+                          sideAskingRef.current.add(id);
+                          const toastId = toast.loading("正在开启旁路提问…");
                           void state
                             .command<SessionView>(
                               HOST_OPS.sessionFork,
@@ -888,7 +897,11 @@ export function AgentPane({
                                   ?.focus();
                               });
                             })
-                            .catch(report);
+                            .catch(report)
+                            .finally(() => {
+                              sideAskingRef.current.delete(id);
+                              toast.dismiss(toastId);
+                            });
                         }}
                         onFork={(entryId) => {
                           void state

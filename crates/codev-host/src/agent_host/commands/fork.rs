@@ -6,6 +6,7 @@ impl Host {
         id: &str,
         title: &str,
         mut entry_id: Option<String>,
+        tmp_fork: bool,
     ) -> Result<String, String> {
         let source = self.view(id)?;
         let driver = driver_for(&source.binding.harness_id);
@@ -26,12 +27,18 @@ impl Host {
                         && matches!(m.status.as_str(), "streaming" | "running" | "pending")
                 });
                 if in_progress {
-                    return Err("该消息仍在生成中，请等待完成或从已完成的历史回复分叉".into());
+                    if tmp_fork {
+                        entry_id = None;
+                    } else {
+                        return Err("该消息仍在生成中，请等待完成或从已完成的历史回复分叉".into());
+                    }
                 }
             }
         }
         if driver.uses_acp_fork() {
-            let view = self.fork_acp(id, &source.binding, title, entry_id).await?;
+            let view = self
+                .fork_acp(id, &source.binding, title, entry_id, tmp_fork)
+                .await?;
             return Ok(view.binding.id);
         }
         let managed = driver.is_managed_pi();
@@ -236,12 +243,22 @@ impl Host {
             let state = lock(&self.state);
             crate::agent_host::session_ops::next_fork_title(&state, &source.binding)
         };
-        let next_id = self.fork_session_raw(id, &title, entry_id.clone()).await?;
+        let anchor_entry_id = entry_id.clone().filter(|eid| {
+            !(tmp_fork
+                && source.busy()
+                && source.messages.iter().any(|m| {
+                    (m.source_event_id.as_deref() == Some(eid.as_str()) || m.id == *eid)
+                        && matches!(m.status.as_str(), "streaming" | "running" | "pending")
+                }))
+        });
+        let next_id = self
+            .fork_session_raw(id, &title, entry_id.clone(), tmp_fork)
+            .await?;
         let view = if tmp_fork {
             self.update(&next_id, None, |v| {
                 v.binding.tmp_fork = Some(crate::agent_host::protocol::TmpForkMeta {
                     parent_session_id: id.to_string(),
-                    anchor_entry_id: entry_id.clone(),
+                    anchor_entry_id,
                     quoted_excerpt: quoted_excerpt.clone(),
                 });
                 v.binding.updated_at = now();

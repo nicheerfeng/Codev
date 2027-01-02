@@ -25,6 +25,7 @@ impl Host {
         source: &SessionBinding,
         title: &str,
         mut entry_id: Option<String>,
+        tmp_fork: bool,
     ) -> Result<SessionView, String> {
         let driver = crate::agent_host::driver::driver_for(&source.harness_id);
         let is_antigravity = driver.is_antigravity();
@@ -99,9 +100,14 @@ impl Host {
                         && matches!(m.status.as_str(), "streaming" | "running" | "pending")
                 });
                 if in_progress {
-                    return Err("该消息仍在生成中，请等待完成或从已完成的历史回复分叉".into());
+                    if tmp_fork {
+                        entry_id = None;
+                    } else {
+                        return Err("该消息仍在生成中，请等待完成或从已完成的历史回复分叉".into());
+                    }
                 }
-            } else {
+            }
+            if entry_id.is_none() {
                 let resolved = if is_antigravity {
                     latest_completed_antigravity_assistant_entry(&snapshot.messages)
                 } else {

@@ -334,9 +334,9 @@ export function SessionContextMenuContent({
       >
         {session.archived ? "恢复线程" : "归档线程"}
       </ContextMenuItem>
-      {meta && !session.readOnly && !meta.promoted && onPromoteOrDetach && (
+      {((meta && !meta.promoted) || session.tmpFork) && !session.readOnly && onPromoteOrDetach && (
         <ContextMenuItem className={COMPACT_ITEM} onSelect={onPromoteOrDetach}>
-          {meta.adopted ? t("Detach to top-level") : t("Promote to top-level")}
+          {meta?.adopted ? t("Detach to top-level") : t("Promote to top-level")}
         </ContextMenuItem>
       )}
       <ContextMenuItem
