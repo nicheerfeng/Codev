@@ -281,6 +281,7 @@ fn parse_summary(path: &Path, pi: bool, modified: Option<SystemTime>) -> Option<
         archived: false, pinned: false, read_only: false, imported: true, temporary: false, updated_at,
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     }))
 }
 

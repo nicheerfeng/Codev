@@ -8,7 +8,7 @@ use super::super::{
 };
 use super::antigravity::{
     antigravity_client_info, apply_provider_scope_to_view, build_antigravity_fork_meta,
-    detect_agy_cli_version, parse_semver3,
+    detect_agy_cli_version, latest_completed_antigravity_assistant_entry, parse_semver3,
 };
 use super::codex::{
     build_codex_fork_meta, find_codex_rollout_path, latest_completed_codex_assistant_entry,
@@ -92,7 +92,7 @@ impl Host {
         {
             return Err("会话尚未写入可分叉的原生消息".into());
         }
-        if live && !is_antigravity {
+        if live {
             if let Some(ref eid) = entry_id {
                 let in_progress = snapshot.messages.iter().any(|m| {
                     (m.source_event_id.as_deref() == Some(eid.as_str()) || m.id == *eid)
@@ -102,8 +102,12 @@ impl Host {
                     return Err("该消息仍在生成中，请等待完成或从已完成的历史回复分叉".into());
                 }
             } else {
-                let resolved = latest_completed_codex_assistant_entry(&snapshot.messages)
-                    .ok_or("首轮回复尚未完成，暂无可分叉的历史节点")?;
+                let resolved = if is_antigravity {
+                    latest_completed_antigravity_assistant_entry(&snapshot.messages)
+                } else {
+                    latest_completed_codex_assistant_entry(&snapshot.messages)
+                }
+                .ok_or("首轮回复尚未完成，暂无可分叉的历史节点")?;
                 entry_id = Some(resolved);
             }
         }

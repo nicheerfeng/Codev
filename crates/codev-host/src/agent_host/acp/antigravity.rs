@@ -512,6 +512,25 @@ pub(in crate::agent_host) fn parse_antigravity_step_message_id(raw: &str) -> Opt
     None
 }
 
+pub(in crate::agent_host) fn latest_completed_antigravity_assistant_entry(
+    messages: &[Message],
+) -> Option<String> {
+    messages.iter().rev().find_map(|m| {
+        if m.kind != "message"
+            || m.role != "assistant"
+            || matches!(m.status.as_str(), "streaming" | "running" | "pending")
+        {
+            return None;
+        }
+        let step = m
+            .source_event_id
+            .as_deref()
+            .and_then(parse_antigravity_step_message_id)
+            .or_else(|| parse_antigravity_step_message_id(&m.id))?;
+        Some(m.source_event_id.clone().unwrap_or(step))
+    })
+}
+
 pub(in crate::agent_host) fn build_antigravity_fork_meta(
     messages: &[Message],
     entry_id: &str,

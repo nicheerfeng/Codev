@@ -556,6 +556,7 @@ export const Message = memo(function Message({
   );
   return (
     <article
+      data-entry-id={canFork && message.sourceEventId ? message.sourceEventId : undefined}
       className={`agent-message ${user ? "agent-user" : "agent-assistant"} ${message.status === "error" ? "agent-message-error" : ""}`}
     >
       {!hideThinking && resolved.thinking && (

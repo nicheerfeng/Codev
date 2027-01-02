@@ -427,7 +427,7 @@ export function AgentSidebar({
   const childrenByParent = useMemo(() => {
     const map = new Map<string, SessionSummary[]>();
     for (const s of Object.values(sessions)) {
-      if (s.archived) continue;
+      if (s.archived || s.tmpFork) continue;
       const parentId =
         s.subagent && !s.subagent.promoted
           ? s.subagent.originParentSessionId
@@ -449,6 +449,7 @@ export function AgentSidebar({
         Object.values(sessions).filter(
           (s) =>
             !s.archived &&
+            !s.tmpFork &&
             (!s.subagent ||
               s.subagent.promoted ||
               !sessions[s.subagent.originParentSessionId] ||
@@ -498,7 +499,9 @@ export function AgentSidebar({
   const archivedRows = useMemo(
     () =>
       sortSessionsNaturally(
-        Object.values(sessions).filter((s) => s.archived && matchesSearch(s)),
+        Object.values(sessions).filter(
+          (s) => s.archived && !s.tmpFork && matchesSearch(s),
+        ),
         sessionAnchors,
       ),
     [sessions, search, sessionAnchors, workspaces],

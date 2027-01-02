@@ -365,6 +365,83 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   activeViewport: 0,
   opened: [],
   drafts: readStored<Record<string, Draft>>(STORAGE_KEYS.agentDrafts, {}),
+  quotesBySession: {},
+  addQuote: (sessionId, text, entryId) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `q-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    set((s) => {
+      const current = s.quotesBySession[sessionId] ?? [];
+      return {
+        quotesBySession: {
+          ...s.quotesBySession,
+          [sessionId]: [...current, { id, text: trimmed, entryId }],
+        },
+      };
+    });
+  },
+  removeQuote: (sessionId, quoteId) =>
+    set((s) => {
+      const current = s.quotesBySession[sessionId];
+      if (!current) return s;
+      const next = current.filter((q) => q.id !== quoteId);
+      const map = { ...s.quotesBySession };
+      if (next.length > 0) map[sessionId] = next;
+      else delete map[sessionId];
+      return { quotesBySession: map };
+    }),
+  clearQuotes: (sessionId) =>
+    set((s) => {
+      if (!(sessionId in s.quotesBySession)) return s;
+      const map = { ...s.quotesBySession };
+      delete map[sessionId];
+      return { quotesBySession: map };
+    }),
+  openInSideSlot: (parentId, childView) => {
+    const summary = toSessionSummary(childView);
+    set((s) => ({
+      sessions: { ...s.sessions, [childView.id]: summary },
+      views: { ...s.views, [childView.id]: childView },
+    }));
+    const state = get();
+    const current = state.slots.length ? [...state.slots] : [parentId];
+    let nextSlots: Array<string | null>;
+    if (current.length === 1) {
+      nextSlots = [current[0] ?? parentId, childView.id];
+    } else {
+      const emptyIdx = current.indexOf(null);
+      if (emptyIdx >= 0) {
+        nextSlots = [...current];
+        nextSlots[emptyIdx] = childView.id;
+      } else {
+        const reusableTmpIdx = current.findIndex(
+          (sid) =>
+            sid && sid !== parentId && Boolean(state.sessions[sid]?.tmpFork),
+        );
+        if (reusableTmpIdx >= 0) {
+          nextSlots = [...current];
+          nextSlots[reusableTmpIdx] = childView.id;
+        } else if (current.length < MAX_AGENT_VIEWPORTS) {
+          nextSlots = [...current, childView.id];
+        } else {
+          let replaceIdx = current.length - 1;
+          for (let i = current.length - 1; i >= 0; i--) {
+            if (current[i] !== parentId) {
+              replaceIdx = i;
+              break;
+            }
+          }
+          nextSlots = [...current];
+          nextSlots[replaceIdx] = childView.id;
+        }
+      }
+    }
+    get().setSlots(nextSlots);
+    focusAgentSession(childView.id);
+  },
   sendRevisions: {},
   inflightPrompts: {},
   browserEnabled: readLocal(STORAGE_KEYS.agentBrowserEnabled) === "1",

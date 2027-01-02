@@ -1031,6 +1031,7 @@ async fn workspace_remove_preserves_metadata_recovers_pi_rust_across_deployments
             native_session_path: Some(crate::agent_host::metadata::display_path(&jsonl_path)),
             preferences: SessionPreferences::default(),
             subagent: None,
+            tmp_fork: None,
         };
         lock(&installed.store).save_session(&binding).unwrap();
         lock(&installed.state)
@@ -1195,6 +1196,7 @@ async fn remote_device_defaults_to_full_write_including_pi_rust_and_respects_rea
         native_session_path: None,
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     };
     lock(&host.store).save_session(&binding).unwrap();
     lock(&host.state)

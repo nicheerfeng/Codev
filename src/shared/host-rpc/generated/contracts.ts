@@ -77,6 +77,8 @@ export type HarnessRuntimeStatus = { harnessId: string, checkedRemote: boolean, 
 
 export type HarnessDescriptor = { id: string, displayName: string, kind: string, command: string, args: Array<string>, installed: boolean, capabilities: Capabilities, };
 
+export type TmpForkMeta = { parentSessionId: string, anchorEntryId?: string, quotedExcerpt?: string, };
+
 export type Message = { id: string, kind: string, role: string, text: string, thinking: string, toolName: string, toolCallId: string, toolKind: string, arguments: unknown, diff?: unknown, locations: Array<{ path?: string; line?: number }>, isError: boolean, status: string, images: Array<unknown>, streaming: boolean, 
 /**
  * Unix milliseconds; 0 means the native record did not expose a usable time.

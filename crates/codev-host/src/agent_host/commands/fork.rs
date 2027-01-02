@@ -222,12 +222,33 @@ impl Host {
                 ));
             }
         }
+        let tmp_fork = payload
+            .get("tmpFork")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let quoted_excerpt = payload
+            .get("quotedExcerpt")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(4000).collect::<String>());
         let title = {
             let state = lock(&self.state);
             crate::agent_host::session_ops::next_fork_title(&state, &source.binding)
         };
-        let next_id = self.fork_session_raw(id, &title, entry_id).await?;
-        let view = if as_subagent {
+        let next_id = self.fork_session_raw(id, &title, entry_id.clone()).await?;
+        let view = if tmp_fork {
+            self.update(&next_id, None, |v| {
+                v.binding.tmp_fork = Some(crate::agent_host::protocol::TmpForkMeta {
+                    parent_session_id: id.to_string(),
+                    anchor_entry_id: entry_id.clone(),
+                    quoted_excerpt: quoted_excerpt.clone(),
+                });
+                v.binding.updated_at = now();
+            });
+            self.persist(&next_id)?;
+            self.view(&next_id)?
+        } else if as_subagent {
             self.attach_subagent(&next_id, id, None, None)?
         } else if let Some(meta) = source_subagent.as_ref() {
             self.attach_forked_subagent(meta, &next_id)?

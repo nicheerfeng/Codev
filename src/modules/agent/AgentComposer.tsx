@@ -16,6 +16,11 @@ import { VoiceInputButton } from "@/modules/voice";
 import { BrowserGrantButton, BrowserNotice, resolveBrowserGrantForSend, useThreadBrowser } from "./BrowserControls";
 import { SessionReferences } from "./SessionReferenceChips";
 import {
+  ComposerQuoteBar,
+  formatQuotedPrompt,
+  type QuoteSnippet,
+} from "./ComposerQuoteBar";
+import {
   mergeReferences,
   referenceChoices,
   referenceTrigger,
@@ -106,6 +111,8 @@ function invocationTrigger(
   return referenceTrigger(before);
 }
 
+const EMPTY_QUOTES: readonly QuoteSnippet[] = [];
+
 const EMPTY: Draft = {
   text: "",
   sessionRefs: [],
@@ -131,6 +138,9 @@ export function AgentComposer({
   placeholderOverride?: string;
 }) {
   const draft = useAgentStore((s) => s.drafts[session.id] ?? EMPTY);
+  const quotes = useAgentStore(
+    (s) => s.quotesBySession[session.id] ?? EMPTY_QUOTES,
+  );
   const connected = useAgentStore((s) => s.connection === "connected");
   const mobile = useAgentStore((s) => s.mobile);
   const enterInsertsNewline = Boolean(touchCompact);
@@ -580,7 +590,7 @@ export function AgentComposer({
       !connected ||
       session.readOnly ||
       modelUnavailable ||
-      (!draftHasPayload(draft) && !draft.sessionRefs?.length)
+      (!draftHasPayload(draft) && !draft.sessionRefs?.length && quotes.length === 0)
     )
       return;
     setSendError(null);
@@ -673,7 +683,8 @@ export function AgentComposer({
       }
       return;
     }
-    const finalText = withAttachmentPrompt(original.text, original.files);
+    const quotedText = formatQuotedPrompt(quotes, original.text);
+    const finalText = withAttachmentPrompt(quotedText, original.files);
     if (
       onInterceptSend &&
       !original.images.length &&
@@ -722,6 +733,7 @@ export function AgentComposer({
         session.id,
       );
       recordPrompt(original.text);
+      useAgentStore.getState().clearQuotes(session.id);
       setTrigger(null);
       setPasteNotice(null);
       if (useAgentStore.getState().drafts[session.id] === draft)
@@ -893,6 +905,10 @@ export function AgentComposer({
           </div>
         )}
         {!mobile && <BrowserNotice task={browserTask} sessionId={session.id} grant={draft.browser} />}
+        <ComposerQuoteBar
+          quotes={quotes}
+          onRemove={(qid) => useAgentStore.getState().removeQuote(session.id, qid)}
+        />
         {!!draft.sessionRefs?.length && (
           <SessionReferences
             items={draft.sessionRefs}
@@ -1410,7 +1426,9 @@ export function AgentComposer({
                 !connected ||
                 session.readOnly ||
                 modelUnavailable ||
-                (!draftHasPayload(draft) && !draft.sessionRefs?.length)
+                (!draftHasPayload(draft) &&
+                  !draft.sessionRefs?.length &&
+                  quotes.length === 0)
               }
               onClick={() => void send(false)}
             >

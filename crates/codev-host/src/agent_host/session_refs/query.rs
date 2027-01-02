@@ -313,6 +313,7 @@ impl Query {
             .filter(|v| {
                 v.binding.workspace_id == caller_ws
                     && !v.binding.temporary
+                    && v.binding.tmp_fork.is_none()
                     && (include_archived || !v.binding.archived)
                     && harness
                         .as_deref()
@@ -364,7 +365,7 @@ impl Query {
         let check_target = |target: &str, allow_self: bool| -> Result<(), String> {
             let state = lock(&host.state);
             let view = state.sessions.get(target).ok_or("目标线程不存在")?;
-            if view.binding.temporary {
+            if view.binding.temporary || view.binding.tmp_fork.is_some() {
                 return Err("不能操作临时空会话".into());
             }
             if view.binding.workspace_id != caller_ws {

@@ -104,7 +104,7 @@ impl Host {
             .workspaces
             .get(&binding.workspace_id)
             .ok_or("引用的工作区不存在")?;
-        if source == target || binding.temporary {
+        if source == target || binding.temporary || binding.tmp_fork.is_some() {
             return Err("不能引用自身或临时会话".into());
         }
         if allow_workspace_read {
@@ -199,6 +199,7 @@ impl Host {
         if allow_ws_read && target != id {
             let target_view = state.sessions.get(target)?;
             if !target_view.binding.temporary
+                && target_view.binding.tmp_fork.is_none()
                 && target_view.binding.workspace_id == view.binding.workspace_id
             {
                 return Some(id);

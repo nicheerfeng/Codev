@@ -657,6 +657,23 @@ impl Host {
                     return Err("运行中的会话不能删除，请先停止".into());
                 }
                 self.remove_session_record(id, &view, true).await?;
+                let tmp_children: Vec<(String, SessionView)> = {
+                    let st = lock(&self.state);
+                    st.sessions
+                        .iter()
+                        .filter(|(_, child)| {
+                            child
+                                .binding
+                                .tmp_fork
+                                .as_ref()
+                                .is_some_and(|m| m.parent_session_id == id)
+                        })
+                        .map(|(cid, cv)| (cid.clone(), cv.clone()))
+                        .collect()
+                };
+                for (child_id, child_view) in tmp_children {
+                    let _ = self.remove_session_record(&child_id, &child_view, true).await;
+                }
                 Ok(json!({"deleted": true}))
             }
             "session.file.read" => {

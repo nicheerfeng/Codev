@@ -49,6 +49,7 @@ export function toSessionSummary(
     imported: value.imported,
     ...(value.temporary !== undefined ? { temporary: value.temporary } : {}),
     ...(value.subagent !== undefined ? { subagent: value.subagent } : {}),
+    ...(value.tmpFork !== undefined ? { tmpFork: value.tmpFork } : {}),
     ...(value.unreadMail !== undefined ? { unreadMail: value.unreadMail } : {}),
     instanceId: value.instanceId,
     ...(value.revision !== undefined ? { revision: value.revision } : {}),

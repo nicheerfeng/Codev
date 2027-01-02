@@ -76,6 +76,7 @@ fn scopes_and_labels_antigravity_models_to_bound_provider() {
         updated_at: 1,
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     });
     view.models = view_models;
     view.model = Some(json!({"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "provider": "acp:antigravity"}));
@@ -122,6 +123,7 @@ fn scopes_and_labels_antigravity_models_to_bound_provider() {
         updated_at: 1,
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     });
     view_refresh.models = sample_agy_options().0;
     view_refresh.model = Some(json!({"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "provider": "acp:antigravity"}));
@@ -247,6 +249,7 @@ fn settles_streaming_antigravity_reply_on_usage_update() {
             updated_at: 1,
             preferences: SessionPreferences::default(),
             subagent: None,
+            tmp_fork: None,
         });
         view.messages.push(Message {
             id: "m0".into(),
@@ -341,6 +344,7 @@ fn strips_trailing_model_id_from_antigravity_display_names() {
         updated_at: 1,
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     });
     apply_session(
         &mut view,
@@ -433,6 +437,7 @@ fn settle_unfinished_turn_messages_clears_streaming_and_fails_running_tools() {
         updated_at: 1,
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     });
     view.messages.push(Message {
         id: "m1".into(),

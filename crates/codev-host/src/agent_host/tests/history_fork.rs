@@ -433,6 +433,7 @@ async fn pi_rust_isolates_profile_syncs_models_and_discovers_skills_and_mcp() {
         native_session_path: None,
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     };
     let cwd = crate::agent_host::metadata::display_path(&ws_dir);
     let expected_profile = crate::agent_host::metadata::display_path(&profile);
@@ -1206,7 +1207,7 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(agy_caps.supports_slash_skill_invocation);
     assert!(agy_caps.supports_background_steer_wait);
     assert!(agy_caps.supports_partial_fork);
-    assert!(!agy_caps.supports_live_fork);
+    assert!(agy_caps.supports_live_fork);
 
     let generic = crate::agent_host::driver::driver_for("acp:custom");
     assert!(generic.wire() == Wire::Acp);
@@ -1225,5 +1226,63 @@ fn harness_driver_exposes_authoritative_capability_matrix() {
     assert!(custom_pi_caps.supports_thinking);
     assert!(custom_pi_caps.supports_compaction);
     assert!(custom_pi_caps.supports_offline_model_config);
+}
+
+#[tokio::test]
+async fn tmp_fork_promote_cascade_and_startup_purge() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let host = Host::open(dir.path().to_path_buf(), dir.path().to_path_buf()).unwrap();
+    let ws = host.workspace(&project.to_string_lossy()).unwrap();
+    let parent_a = host.create(&ws.id, "pi", "Parent A").unwrap();
+    let parent_b = host.create(&ws.id, "pi", "Parent B").unwrap();
+    let tmp_promote = host.create(&ws.id, "pi", "Parent A · 分叉").unwrap();
+    let tmp_cascade = host.create(&ws.id, "pi", "Parent A · 分叉*2").unwrap();
+    let tmp_restart = host.create(&ws.id, "pi", "Parent B · 分叉").unwrap();
+
+    for (cid, pid) in [
+        (&tmp_promote, &parent_a),
+        (&tmp_cascade, &parent_a),
+        (&tmp_restart, &parent_b),
+    ] {
+        host.update(cid, None, |v| {
+            v.binding.tmp_fork = Some(TmpForkMeta {
+                parent_session_id: pid.clone(),
+                anchor_entry_id: Some("e1".into()),
+                quoted_excerpt: Some("quoted".into()),
+            });
+        });
+        host.persist(cid).unwrap();
+    }
+
+    // 1. Promote `tmp_promote` -> clears `tmp_fork`, survives cascade & restart.
+    let (promoted, detached) = host.detach_or_promote_session(&tmp_promote).unwrap();
+    assert!(!detached);
+    assert!(promoted.binding.tmp_fork.is_none());
+
+    // 2. Delete `parent_a` -> cascades to unpromoted `tmp_cascade`, keeps promoted `tmp_promote`.
+    let del_cmd = Command {
+        request_id: "req-del-parent-a".into(),
+        operation: "session.delete".into(),
+        session_id: Some(parent_a.clone()),
+        instance_id: None,
+        payload: json!({}),
+    };
+    let desktop = Principal {
+        id: "desktop".into(),
+        desktop: true,
+    };
+    host.dispatch(&desktop, del_cmd).await.unwrap();
+    assert!(host.view(&parent_a).is_err());
+    assert!(host.view(&tmp_cascade).is_err());
+    assert!(host.view(&tmp_promote).is_ok());
+
+    // 3. Reopen Host -> auto-purges unpromoted `tmp_restart`, keeps `parent_b` and `tmp_promote`.
+    drop(host);
+    let reopened = Host::open(dir.path().to_path_buf(), dir.path().to_path_buf()).unwrap();
+    assert!(reopened.view(&parent_b).is_ok());
+    assert!(reopened.view(&tmp_promote).is_ok());
+    assert!(reopened.view(&tmp_restart).is_err());
 }
 

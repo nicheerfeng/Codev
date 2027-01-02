@@ -11,6 +11,8 @@ import type {
   Workspace,
 } from "@/shared/host-rpc";
 
+import type { QuoteSnippet } from "../ComposerQuoteBar";
+
 export type Draft = {
   text: string;
   images: AgentImage[];
@@ -38,6 +40,11 @@ export type AgentState = {
   activeViewport: number;
   opened: string[];
   drafts: Record<string, Draft>;
+  quotesBySession: Record<string, QuoteSnippet[]>;
+  addQuote: (sessionId: string, text: string, entryId?: string) => void;
+  removeQuote: (sessionId: string, quoteId: string) => void;
+  clearQuotes: (sessionId: string) => void;
+  openInSideSlot: (parentId: string, childView: SessionView) => void;
   sendRevisions: Record<string, number>;
   inflightPrompts: Record<string, number>;
   browserEnabled: boolean;

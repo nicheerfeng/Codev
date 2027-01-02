@@ -4,7 +4,7 @@ use super::{
     error::{HostErrorCode, HostErrorPayload},
     protocol::{
         Capabilities, HarnessDescriptor, Message, OrchestrationSettings, PendingRequest,
-        RunOutcome, SessionPreferences, SubagentMeta, Workspace,
+        RunOutcome, SessionPreferences, SubagentMeta, TmpForkMeta, Workspace,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -375,6 +375,7 @@ pub fn render_ts_contracts() -> String {
         export_decl::<HarnessRuntimeComponent>(&cfg),
         export_decl::<HarnessRuntimeStatus>(&cfg),
         export_decl::<HarnessDescriptor>(&cfg),
+        export_decl::<TmpForkMeta>(&cfg),
         export_decl::<Message>(&cfg),
         export_decl::<PendingRequest>(&cfg),
         export_decl::<codev_db::bot::BotActorConfig>(&cfg),

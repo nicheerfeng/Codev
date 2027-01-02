@@ -303,8 +303,9 @@ impl Host {
         self.view(id)
     }
 
-    /// Promote a spawned subagent to top-level (`promoted = true`, preserving immutable origin),
-    /// or cleanly detach an adopted session (`subagent = None`).
+    /// Promote a temporary side-chat fork into a permanent forked session (`tmp_fork = None`),
+    /// promote a spawned subagent to top-level (`promoted = true`), or cleanly detach an adopted
+    /// session (`subagent = None`).
     pub(super) fn detach_or_promote_session(
         &self,
         id: &str,
@@ -312,24 +313,32 @@ impl Host {
         let was_adopted = {
             let mut state = lock(&self.state);
             let view = state.sessions.get_mut(id).ok_or("会话不存在")?;
-            let meta = view
-                .binding
-                .subagent
-                .as_mut()
-                .ok_or("仅子代理会话支持提升或移出")?;
-            let adopted = meta.adopted;
-            if adopted {
-                if view.busy() {
-                    return Err("运行中的会话不能变更归属，请先停止".into());
-                }
-                view.binding.subagent = None;
+            if view.binding.tmp_fork.is_some() {
+                view.binding.tmp_fork = None;
+                view.binding.updated_at = now();
+                state.dirty.insert(id.to_string());
+                state.global_dirty = true;
+                false
             } else {
-                meta.promoted = true;
+                let meta = view
+                    .binding
+                    .subagent
+                    .as_mut()
+                    .ok_or("仅临时旁路分叉或子代理会话支持转正或移出")?;
+                let adopted = meta.adopted;
+                if adopted {
+                    if view.busy() {
+                        return Err("运行中的会话不能变更归属，请先停止".into());
+                    }
+                    view.binding.subagent = None;
+                } else {
+                    meta.promoted = true;
+                }
+                view.binding.updated_at = now();
+                state.dirty.insert(id.to_string());
+                state.global_dirty = true;
+                adopted
             }
-            view.binding.updated_at = now();
-            state.dirty.insert(id.to_string());
-            state.global_dirty = true;
-            adopted
         };
         self.persist(id)?;
         Ok((self.view(id)?, was_adopted))

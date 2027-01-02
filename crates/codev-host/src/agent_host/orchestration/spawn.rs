@@ -275,6 +275,7 @@ pub(super) async fn handle_spawn(
                     adopted: false,
                     trace_id: Some(trace_id.clone()),
                 }),
+                tmp_fork: None,
             };
             state
                 .sessions

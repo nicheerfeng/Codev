@@ -457,7 +457,7 @@ impl HarnessDriver for AntigravityDriver {
             supports_slash_skill_invocation: true,
             supports_background_steer_wait: true,
             supports_partial_fork: true,
-            supports_live_fork: false,
+            supports_live_fork: true,
             is_desktop_only_managed: false,
             installable_in_app: false,
             uses_managed_provider_catalog: true,

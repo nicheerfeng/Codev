@@ -4,6 +4,7 @@ import type {
   HarnessDescriptor,
   PendingRequest,
   SubagentMeta,
+  TmpForkMeta,
   VcsSnapshot,
   Workspace as GeneratedWorkspace,
 } from "./generated/contracts";
@@ -34,6 +35,7 @@ export type {
   PendingRequest,
   RunOutcome,
   SubagentMeta,
+  TmpForkMeta,
   VcsBranch,
   VcsCommit,
   VcsCommitDetail,
@@ -151,6 +153,7 @@ export type SessionSummary = {
   imported: boolean;
   temporary?: boolean;
   subagent?: SubagentMeta | null;
+  tmpFork?: TmpForkMeta | null;
   unreadMail?: number;
   instanceId: string | null;
   revision?: number;

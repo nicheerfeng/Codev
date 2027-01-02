@@ -285,6 +285,7 @@ pub(super) fn new_session_binding(
         updated_at: now(),
         preferences: SessionPreferences::default(),
         subagent: None,
+        tmp_fork: None,
     }
 }
 
@@ -327,14 +328,25 @@ impl Host {
             .into_iter()
             .map(|w| (w.id.clone(), w))
             .collect();
-        let hidden = store
+        let mut hidden = store
             .preference("hiddenNativeSessions")
             .and_then(|value| serde_json::from_value::<HashSet<String>>(value).ok())
             .unwrap_or_default();
+        let mut hidden_dirty = false;
         let sessions: BTreeMap<String, SessionView> = store
             .sessions()?
             .into_iter()
             .filter(|binding| {
+                if binding.tmp_fork.is_some() {
+                    if binding.native_session_id.is_some()
+                        || super::driver::driver_for(&binding.harness_id).is_managed_pi()
+                    {
+                        hidden.insert(native_session_key(binding));
+                        hidden_dirty = true;
+                    }
+                    let _ = store.remove_session(&binding.id);
+                    return false;
+                }
                 workspaces.contains_key(&binding.workspace_id)
                     && !hidden.contains(&native_session_key(binding))
                     && (super::driver::driver_for(&binding.harness_id).is_managed_pi()
@@ -353,6 +365,9 @@ impl Host {
                 (b.id.clone(), SessionView::new(b))
             })
             .collect();
+        if hidden_dirty {
+            let _ = store.set_preference("hiddenNativeSessions", &json!(hidden));
+        }
         let (events, _) = broadcast::channel(512);
         let forge = Arc::new(crate::forge::ForgeService::default());
         let saved_pat = store
@@ -1017,6 +1032,6 @@ pub(super) fn remote_harness(harness: &HarnessDescriptor) -> Value {
 }
 
 pub fn summary(view: &SessionView) -> Value {
-    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"subagent":view.binding.subagent,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"pendingRequestCount":view.pending_requests.len(),"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|super::session_refs::display_body(&m.text).chars().take(100).collect::<String>()).unwrap_or_default()})
+    json!({"id":view.binding.id,"workspaceId":view.binding.workspace_id,"harnessId":view.binding.harness_id,"title":view.binding.title,"updatedAt":view.binding.updated_at,"archived":view.binding.archived,"pinned":view.binding.pinned,"readOnly":view.binding.read_only,"imported":view.binding.imported,"temporary":view.binding.temporary,"subagent":view.binding.subagent,"tmpFork":view.binding.tmp_fork,"instanceId":view.instance_id,"revision":view.revision,"state":view.state,"error":view.error,"pendingRequestCount":view.pending_requests.len(),"preview":view.messages.iter().rev().find(|m|m.kind=="message").map(|m|super::session_refs::display_body(&m.text).chars().take(100).collect::<String>()).unwrap_or_default()})
 }
 

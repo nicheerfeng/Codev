@@ -163,6 +163,19 @@ pub enum RunOutcome {
     Interrupted,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct TmpForkMeta {
+    pub parent_session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub anchor_entry_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub quoted_excerpt: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -270,6 +283,8 @@ pub struct SessionBinding {
     pub preferences: SessionPreferences,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent: Option<SubagentMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmp_fork: Option<TmpForkMeta>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]

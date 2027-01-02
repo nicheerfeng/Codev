@@ -56,6 +56,10 @@ import {
 } from "./sessionReferences";
 import { collectTurnFileChanges } from "./toolFormat";
 import { buildTranscriptBlocks } from "./turnTimeline";
+import {
+  TranscriptSelectionBar,
+  type TranscriptSelectionAction,
+} from "./TranscriptSelectionBar";
 import { useAgentStore } from "./store";
 import {
   isBusy,
@@ -104,6 +108,8 @@ export function AgentTranscript({
   onOpenFile,
   onOpenDiff,
   onFork,
+  onQuote,
+  onSideAsk,
   searchOpen,
   onCloseSearch,
   compact = false,
@@ -118,6 +124,8 @@ export function AgentTranscript({
     options?: { activate?: boolean },
   ) => void;
   onFork?: (entryId: string) => void;
+  onQuote?: (action: TranscriptSelectionAction) => void;
+  onSideAsk?: (action: TranscriptSelectionAction) => void;
   searchOpen: boolean;
   onCloseSearch: () => void;
   compact?: boolean;
@@ -1092,6 +1100,16 @@ export function AgentTranscript({
         >
           回到最新 ↓
         </Button>
+      )}
+      {onQuote && (
+        <TranscriptSelectionBar
+          containerRef={content}
+          canSideAsk={Boolean(
+            onSideAsk && session.capabilities.supportsFork && !session.readOnly,
+          )}
+          onQuote={onQuote}
+          onSideAsk={onSideAsk ?? (() => {})}
+        />
       )}
       <Dialog
         open={!!file}

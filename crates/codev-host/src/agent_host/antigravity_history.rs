@@ -155,6 +155,7 @@ fn discover_source(app_root: &Path, id_prefix: &str) -> Result<Vec<(PathBuf, Ses
             updated_at,
             preferences: SessionPreferences::default(),
             subagent: None,
+            tmp_fork: None,
         }));
     }
     Ok(found)
@@ -509,6 +510,7 @@ mod tests {
             updated_at: 0,
             preferences: SessionPreferences::default(),
             subagent: None,
+            tmp_fork: None,
         };
         assert!(is_legacy_desktop_path(binding.native_session_path.as_deref().unwrap()));
         assert!(!has_indexed_history(&binding));

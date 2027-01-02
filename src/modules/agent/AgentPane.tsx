@@ -47,6 +47,7 @@ import { ViewportCount, ViewportSlotActions } from "@/components/ViewportCount";
 import { ResizableViewportGrid } from "@/components/ResizableViewportGrid";
 import { AgentSidebar } from "./AgentSidebar";
 import { AgentTranscript } from "./AgentTranscript";
+import type { TranscriptSelectionAction } from "./TranscriptSelectionBar";
 import { AgentComposer } from "./AgentComposer";
 import { AgentSettings } from "./AgentSettings";
 import type { AgentSettingsPanelId } from "./AgentSettingsNavigation";
@@ -70,6 +71,8 @@ function Conversation({
   onOpenFile,
   onOpenDiff,
   onFork,
+  onQuote,
+  onSideAsk,
   searchOpen,
   onCloseSearch,
   touchCompact = false,
@@ -82,6 +85,8 @@ function Conversation({
     options?: { activate?: boolean },
   ) => void;
   onFork?: (entryId: string) => void;
+  onQuote?: (action: TranscriptSelectionAction) => void;
+  onSideAsk?: (action: TranscriptSelectionAction) => void;
   searchOpen: boolean;
   onCloseSearch: () => void;
   touchCompact?: boolean;
@@ -110,6 +115,8 @@ function Conversation({
         onOpenFile={onOpenFile}
         onOpenDiff={onOpenDiff}
         onFork={onFork}
+        onQuote={onQuote}
+        onSideAsk={onSideAsk}
         searchOpen={searchOpen}
         onCloseSearch={onCloseSearch}
       />
@@ -748,6 +755,14 @@ export function AgentPane({
                             title={`${slotTitleText}${slotWaiting ? " · 等待确认" : slotBusy ? " · 运行中" : ""}（双击或 F2 重命名，拖动标题交换格子）`}
                           >
                             <span className="agent-viewport-pill">
+                              {liveSummary.tmpFork && (
+                                <span
+                                  className="mr-1 inline-flex shrink-0 items-center rounded bg-amber-500/15 px-1 py-0.2 text-[9px] font-mono font-medium text-amber-400"
+                                  title="临时旁路分叉（父会话删除或重启 Host 后自动清理）"
+                                >
+                                  tmp
+                                </span>
+                              )}
                               <span className="agent-viewport-pill-name">
                                 {slotTitleText}
                               </span>
@@ -766,6 +781,23 @@ export function AgentPane({
                                 ) : null;
                               })()}
                             </span>
+                          </button>
+                        )}
+                        {liveSummary.tmpFork && (
+                          <button
+                            type="button"
+                            className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            title="转为正式子分叉（保留在会话列表中，不再自动清理）"
+                            onClick={() => {
+                              void state
+                                .command(HOST_OPS.sessionPromote, {}, id)
+                                .then(() => {
+                                  notifyAgent("已转为正式分叉会话", "info");
+                                })
+                                .catch(report);
+                            }}
+                          >
+                            转正
                           </button>
                         )}
                         {!mobile && state.slots.length > 1 && (
@@ -815,6 +847,49 @@ export function AgentPane({
                         onCloseSearch={() => setSearchOpen(false)}
                         onOpenFile={onOpenFile}
                         onOpenDiff={onOpenDiff}
+                        onQuote={(action) => {
+                          useAgentStore
+                            .getState()
+                            .addQuote(id, action.text, action.entryId);
+                          window.requestAnimationFrame(() => {
+                            document
+                              .querySelector<HTMLTextAreaElement>(
+                                `[data-agent-composer="${CSS.escape(id)}"] textarea`,
+                              )
+                              ?.focus();
+                          });
+                        }}
+                        onSideAsk={(action) => {
+                          void state
+                            .command<SessionView>(
+                              HOST_OPS.sessionFork,
+                              {
+                                ...(action.entryId
+                                  ? { entryId: action.entryId }
+                                  : {}),
+                                tmpFork: true,
+                                quotedExcerpt: action.text,
+                              },
+                              id,
+                            )
+                            .then((view) => {
+                              const store = useAgentStore.getState();
+                              store.openInSideSlot(id, view);
+                              store.addQuote(
+                                view.id,
+                                action.text,
+                                action.entryId,
+                              );
+                              window.requestAnimationFrame(() => {
+                                document
+                                  .querySelector<HTMLTextAreaElement>(
+                                    `[data-agent-composer="${CSS.escape(view.id)}"] textarea`,
+                                  )
+                                  ?.focus();
+                              });
+                            })
+                            .catch(report);
+                        }}
                         onFork={(entryId) => {
                           void state
                             .command<SessionView>(
