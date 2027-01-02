@@ -1,4 +1,26 @@
-use super::*;
+use super::{
+    auth_http::{authorize, same_origin},
+    ws_control::ws_send,
+};
+use crate::agent_host::{
+    coordinator::Host,
+    protocol::{Principal, MAX_FRAME_BYTES},
+};
+use axum::{
+    extract::{
+        ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
+        Path as AxumPath, Query, State,
+    },
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{sync::Arc, time::Duration};
+
+pub(super) const PTY_MAX_UNACKED_BYTES: usize = 1024 * 1024;
 // Plane B: Binary PTY WebSocket `/v1/pty/{id}/ws?cursor=<u64>`
 // ---------------------------------------------------------------------------
 

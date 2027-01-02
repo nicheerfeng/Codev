@@ -904,18 +904,37 @@ pub async fn agy_launch(
     let gemini_home = dirs::home_dir().ok_or("无法定位用户目录")?.join(".gemini");
     let shared_config = gemini_home.join("config");
     let shared_cli_dir = gemini_home.join("antigravity-cli");
-    let key = secrets::get(&provider.id)?.ok_or("供应商密钥不存在")?;
+    let provider_id = provider.id.clone();
+    let key = tokio::task::spawn_blocking(move || {
+        secrets::get(&provider_id)?.ok_or_else(|| "供应商密钥不存在".to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let normalized = normalize_agy_base_url(&provider.base_url);
     if normalized.is_empty() {
         return Err("请先设置 Antigravity 中转 Base URL".into());
     }
     let relay = loopback::spawn_session_forwarder(&normalized, initial_thinking).await?;
     let file_gateway_url = if loopback::needs_loopback_relay(&normalized) {
-        relay.local_url.as_str()
+        relay.local_url.clone()
     } else {
-        normalized.as_str()
+        normalized
     };
-    prepare_agy_profile_dir(&dir, &shared_config, &shared_cli_dir, provider, file_gateway_url, &key)?;
+    let dir_for_prep = dir.clone();
+    let provider_for_prep = provider.clone();
+    let key_for_prep = key;
+    tokio::task::spawn_blocking(move || {
+        prepare_agy_profile_dir(
+            &dir_for_prep,
+            &shared_config,
+            &shared_cli_dir,
+            &provider_for_prep,
+            &file_gateway_url,
+            &key_for_prep,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok((
         vec!["--gemini-dir".into(), dir.to_string_lossy().into_owned()],
         vec![

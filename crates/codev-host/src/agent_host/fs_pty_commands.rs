@@ -63,15 +63,15 @@ impl Host {
             }
             "fs.readDir" => {
                 let raw = text(payload, "path");
-                let canonical = self.resolve_authorized_fs_path(&raw)?;
                 let show_hidden = payload
                     .get("showHidden")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let fs = self.fs.clone();
-                let path_str = to_canon(&canonical);
+                let host = self.clone();
                 let entries = tokio::task::spawn_blocking(move || {
-                    fs.read_dir(&path_str, show_hidden, &WorkspaceEnv::Local)
+                    let canonical = host.resolve_authorized_fs_path(&raw)?;
+                    let path_str = to_canon(&canonical);
+                    host.fs.read_dir(&path_str, show_hidden, &WorkspaceEnv::Local)
                 })
                 .await
                 .map_err(|e| e.to_string())??;
@@ -79,11 +79,11 @@ impl Host {
             }
             "fs.stat" => {
                 let raw = text(payload, "path");
-                let canonical = self.resolve_authorized_fs_path(&raw)?;
-                let fs = self.fs.clone();
-                let path_str = to_canon(&canonical);
+                let host = self.clone();
                 let stat = tokio::task::spawn_blocking(move || {
-                    fs.stat(&path_str, &WorkspaceEnv::Local)
+                    let canonical = host.resolve_authorized_fs_path(&raw)?;
+                    let path_str = to_canon(&canonical);
+                    host.fs.stat(&path_str, &WorkspaceEnv::Local)
                 })
                 .await
                 .map_err(|e| e.to_string())??;
@@ -91,35 +91,42 @@ impl Host {
             }
             "fs.readText" => {
                 let raw = text(payload, "path");
-                let canonical = self.resolve_authorized_fs_path(&raw)?;
                 let force = payload
                     .get("force")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let fs = self.fs.clone();
-                let res = tokio::task::spawn_blocking(move || fs.read_text(&canonical, force))
-                    .await
-                    .map_err(|e| e.to_string())??;
+                let host = self.clone();
+                let res = tokio::task::spawn_blocking(move || {
+                    let canonical = host.resolve_authorized_fs_path(&raw)?;
+                    host.fs.read_text(&canonical, force)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!(res))
             }
             "fs.writeText" => {
                 self.require_device_write(principal)?;
                 let raw = text(payload, "path");
-                let canonical = self.resolve_authorized_fs_path(&raw)?;
                 let content = payload
                     .get("content")
                     .and_then(Value::as_str)
                     .ok_or("缺少文件内容")?
                     .to_owned();
-                let encoding = payload.get("encoding").and_then(Value::as_str).map(str::to_owned);
+                let encoding = payload
+                    .get("encoding")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 let expected_etag = payload
                     .get("expectedEtag")
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 let expected_mtime = payload.get("expectedMtime").and_then(Value::as_u64);
-                let fs = self.fs.clone();
+                let host = self.clone();
                 let res = tokio::task::spawn_blocking(move || {
-                    fs.write_text(
+                    let canonical = host
+                        .resolve_authorized_fs_path(&raw)
+                        .map_err(crate::fs::WriteFileError::Io)?;
+                    host.fs.write_text(
                         &canonical,
                         &content,
                         encoding.as_deref(),
@@ -131,51 +138,65 @@ impl Host {
                 .map_err(|e| e.to_string())?;
                 match res {
                     Ok(ok) => Ok(json!(ok)),
-                    Err(crate::fs::WriteFileError::Conflict(conflict)) => {
-                        Err(format!("CONFLICT: {}", serde_json::to_string(&conflict).unwrap_or(conflict.message)))
-                    }
+                    Err(crate::fs::WriteFileError::Conflict(conflict)) => Err(format!(
+                        "CONFLICT: {}",
+                        serde_json::to_string(&conflict).unwrap_or(conflict.message)
+                    )),
                     Err(crate::fs::WriteFileError::Io(e)) => Err(e),
                 }
             }
             "fs.createFile" => {
                 self.require_device_write(principal)?;
-                let canonical = self.resolve_authorized_fs_path(&text(payload, "path"))?;
-                let fs = self.fs.clone();
-                tokio::task::spawn_blocking(move || fs.create_file(&canonical))
-                    .await
-                    .map_err(|e| e.to_string())??;
+                let raw = text(payload, "path");
+                let host = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    let canonical = host.resolve_authorized_fs_path(&raw)?;
+                    host.fs.create_file(&canonical)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!({ "ok": true }))
             }
             "fs.createDir" => {
                 self.require_device_write(principal)?;
-                let canonical = self.resolve_authorized_fs_path(&text(payload, "path"))?;
-                let fs = self.fs.clone();
-                tokio::task::spawn_blocking(move || fs.create_dir(&canonical))
-                    .await
-                    .map_err(|e| e.to_string())??;
+                let raw = text(payload, "path");
+                let host = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    let canonical = host.resolve_authorized_fs_path(&raw)?;
+                    host.fs.create_dir(&canonical)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!({ "ok": true }))
             }
             "fs.rename" => {
                 self.require_device_write(principal)?;
-                let from = self.resolve_authorized_fs_path(&text(payload, "from"))?;
-                let to = self.resolve_authorized_fs_path(&text(payload, "to"))?;
-                let fs = self.fs.clone();
-                tokio::task::spawn_blocking(move || fs.rename(&from, &to))
-                    .await
-                    .map_err(|e| e.to_string())??;
+                let raw_from = text(payload, "from");
+                let raw_to = text(payload, "to");
+                let host = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    let from = host.resolve_authorized_fs_path(&raw_from)?;
+                    let to = host.resolve_authorized_fs_path(&raw_to)?;
+                    host.fs.rename(&from, &to)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!({ "ok": true }))
             }
             "fs.delete" => {
                 self.require_device_write(principal)?;
-                let canonical = self.resolve_authorized_fs_path(&text(payload, "path"))?;
-                let fs = self.fs.clone();
-                tokio::task::spawn_blocking(move || fs.delete(&canonical))
-                    .await
-                    .map_err(|e| e.to_string())??;
+                let raw = text(payload, "path");
+                let host = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    let canonical = host.resolve_authorized_fs_path(&raw)?;
+                    host.fs.delete(&canonical)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!({ "ok": true }))
             }
             "fs.search" => {
-                let root = self.resolve_authorized_fs_path(&text(payload, "root"))?;
+                let raw_root = text(payload, "root");
                 let query = text(payload, "query");
                 let limit = payload
                     .get("limit")
@@ -185,9 +206,10 @@ impl Host {
                     .get("requestId")
                     .and_then(Value::as_str)
                     .map(str::to_string);
-                let fs = self.fs.clone();
+                let host = self.clone();
                 let hits = tokio::task::spawn_blocking(move || {
-                    fs.search_files(&root, &query, limit, rid.as_deref())
+                    let root = host.resolve_authorized_fs_path(&raw_root)?;
+                    host.fs.search_files(&root, &query, limit, rid.as_deref())
                 })
                 .await
                 .map_err(|e| e.to_string())??;
@@ -199,7 +221,7 @@ impl Host {
                 Ok(json!({ "ok": true }))
             }
             "fs.grep" => {
-                let root = self.resolve_authorized_fs_path(&text(payload, "root"))?;
+                let raw_root = text(payload, "root");
                 let pattern = text(payload, "pattern");
                 let case_sensitive = payload
                     .get("caseSensitive")
@@ -217,9 +239,11 @@ impl Host {
                     .get("requestId")
                     .and_then(Value::as_str)
                     .map(str::to_string);
-                let fs = self.fs.clone();
+                let host = self.clone();
                 let matches = tokio::task::spawn_blocking(move || {
-                    fs.grep(&root, &pattern, case_sensitive, regex, limit, rid.as_deref())
+                    let root = host.resolve_authorized_fs_path(&raw_root)?;
+                    host.fs
+                        .grep(&root, &pattern, case_sensitive, regex, limit, rid.as_deref())
                 })
                 .await
                 .map_err(|e| e.to_string())??;
@@ -235,8 +259,13 @@ impl Host {
                             .collect()
                     })
                     .unwrap_or_default();
-                self.fs
-                    .watch_add(&self.workspace_registry, paths, &WorkspaceEnv::Local)?;
+                let host = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    host.fs
+                        .watch_add(&host.workspace_registry, paths, &WorkspaceEnv::Local)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!({ "ok": true }))
             }
             "fs.watch.remove" => {
@@ -249,7 +278,12 @@ impl Host {
                             .collect()
                     })
                     .unwrap_or_default();
-                self.fs.watch_remove(paths, &WorkspaceEnv::Local)?;
+                let host = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    host.fs.watch_remove(paths, &WorkspaceEnv::Local)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!({ "ok": true }))
             }
             op => Err(format!("不支持的文件操作：{op}")),
@@ -285,8 +319,11 @@ impl Host {
                 let pty = self.pty.clone();
                 let registry = self.workspace_registry.clone();
                 let info = tokio::task::spawn_blocking(move || {
-                    pty.open_remote(&registry, cols, rows, cwd.as_deref(), shell).map(|s| s.info())
-                }).await.map_err(|e| e.to_string())??;
+                    pty.open_remote(&registry, cols, rows, cwd.as_deref(), shell)
+                        .map(|s| s.info())
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 Ok(json!(info))
             }
             "pty.close" => {
