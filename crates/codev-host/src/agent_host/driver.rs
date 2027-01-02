@@ -10,10 +10,30 @@ use super::{
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderBackend {
+    None,
+    Codex,
+    Antigravity,
+}
+
 pub trait HarnessDriver: Send + Sync {
     #[allow(dead_code)]
     fn id(&self) -> &'static str;
     fn wire(&self) -> Wire;
+    fn provider_backend(&self) -> ProviderBackend {
+        ProviderBackend::None
+    }
+    fn supports_online_runtime_update(&self) -> bool {
+        false
+    }
+    fn harvest_source_label(
+        &self,
+        binding: &SessionBinding,
+        _desktop_agy_root: Option<&Path>,
+    ) -> String {
+        binding.harness_id.clone()
+    }
     fn family_key(&self) -> &'static str {
         match self.wire() {
             Wire::Pi => "pi",
@@ -151,6 +171,10 @@ impl HarnessDriver for PiDriver {
         "pi"
     }
 
+    fn supports_online_runtime_update(&self) -> bool {
+        true
+    }
+
     fn wire(&self) -> Wire {
         Wire::Pi
     }
@@ -228,6 +252,10 @@ impl HarnessDriver for PiRustDriver {
         "pi-rust"
     }
 
+    fn supports_online_runtime_update(&self) -> bool {
+        true
+    }
+
     fn is_managed_pi(&self) -> bool {
         true
     }
@@ -297,6 +325,14 @@ impl HarnessDriver for CodexDriver {
 
     fn id(&self) -> &'static str {
         "acp:codex"
+    }
+
+    fn provider_backend(&self) -> ProviderBackend {
+        ProviderBackend::Codex
+    }
+
+    fn supports_online_runtime_update(&self) -> bool {
+        true
     }
 
     fn is_codex(&self) -> bool {
@@ -427,6 +463,31 @@ impl HarnessDriver for AntigravityDriver {
 
     fn id(&self) -> &'static str {
         "acp:antigravity"
+    }
+
+    fn provider_backend(&self) -> ProviderBackend {
+        ProviderBackend::Antigravity
+    }
+
+    fn supports_online_runtime_update(&self) -> bool {
+        true
+    }
+
+    fn harvest_source_label(
+        &self,
+        binding: &SessionBinding,
+        desktop_agy_root: Option<&Path>,
+    ) -> String {
+        if let (Some(desktop_root), Some(sess_path)) =
+            (desktop_agy_root, binding.native_session_path.as_deref())
+        {
+            let norm_sess = sess_path.replace('\\', "/").to_ascii_lowercase();
+            let norm_root = desktop_root.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+            if norm_sess.starts_with(norm_root.trim_end_matches('/')) {
+                return "antigravity:desktop".into();
+            }
+        }
+        "antigravity:builtin".into()
     }
 
     fn is_antigravity(&self) -> bool {

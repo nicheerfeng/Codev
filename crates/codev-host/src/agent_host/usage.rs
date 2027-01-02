@@ -476,7 +476,7 @@ pub fn sync(directory: &Path) -> Result<Value, String> {
     let mut scanned = 0;
     for session in sessions
         .into_iter()
-        .filter(|session| session.harness_id == super::pi_rust_install::ID)
+        .filter(|session| super::driver::driver_for(&session.harness_id).is_managed_pi())
     {
         let Some(cwd) = workspaces.get(&session.workspace_id) else {
             continue;

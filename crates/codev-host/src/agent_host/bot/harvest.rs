@@ -11,11 +11,9 @@ use super::{
     CHIEF_ACTOR_ID,
 };
 use crate::agent_host::{
-    antigravity_history,
     bridge::lock,
     cli_bridge::with_db_async,
     coordinator::Host,
-    history,
     native_history::NativeHistory,
     pi_rust,
     protocol::{now_ms, Message, SessionBinding, Workspace},
@@ -233,34 +231,20 @@ pub fn extract_turn_pairs(messages: &[Message], max_turns: usize) -> Vec<TurnPai
     }
 }
 
-fn load_binding_messages(binding: &SessionBinding) -> Option<Vec<Message>> {
-    let path_str = binding.native_session_path.as_deref()?;
-    let path = PathBuf::from(path_str);
-    match binding.harness_id.as_str() {
-        "pi" | "pi-rust" => history::pi_transcript(&path).ok(),
-        "acp:codex" => history::codex_transcript(&path).ok(),
-        "acp:antigravity" => {
-            let native_id = binding.native_session_id.as_deref()?;
-            antigravity_history::transcript(&path, native_id).ok()
-        }
-        _ => None,
+fn load_binding_messages(binding: &SessionBinding, cwd: &Path) -> Option<Vec<Message>> {
+    if binding.native_session_path.is_none() {
+        return None;
     }
+    let cwd_str = cwd.to_string_lossy();
+    super::super::driver::driver_for(&binding.harness_id)
+        .transcript(Path::new(""), binding, &cwd_str)
+        .ok()
+        .flatten()
 }
 
 fn source_label(binding: &SessionBinding, desktop_agy_root: Option<&Path>) -> String {
-    if binding.harness_id == "acp:antigravity" {
-        if let (Some(desktop_root), Some(sess_path)) =
-            (desktop_agy_root, binding.native_session_path.as_deref())
-        {
-            let norm_sess = normalize_path_key(Path::new(sess_path));
-            let norm_root = normalize_path_key(desktop_root);
-            if norm_sess.starts_with(&norm_root) {
-                return "antigravity:desktop".into();
-            }
-        }
-        return "antigravity:builtin".into();
-    }
-    binding.harness_id.clone()
+    super::super::driver::driver_for(&binding.harness_id)
+        .harvest_source_label(binding, desktop_agy_root)
 }
 
 fn top_dir_bucket(file: &str) -> String {
@@ -438,7 +422,7 @@ pub async fn collect_workspace_harvest(
             let mut convs = Vec::new();
             let mut used_bytes = 0usize;
             for (sess_cwd, binding) in filtered.into_iter().take(max_sessions) {
-                let Some(messages) = load_binding_messages(&binding) else {
+                let Some(messages) = load_binding_messages(&binding, &sess_cwd) else {
                     continue;
                 };
                 let turns = extract_turn_pairs(&messages, MAX_TURNS_PER_SESSION);

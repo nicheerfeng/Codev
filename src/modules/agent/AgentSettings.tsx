@@ -77,7 +77,17 @@ import { previewAgentSound } from "./reminders/sound";
 import { useAgentStore } from "./store";
 import type { Harness } from "./types";
 
+type HarnessDocEntry = {
+  harnessId: string;
+  target: string;
+  label: string;
+  path: string;
+  content: string | null;
+  error: string | null;
+};
+
 type DocsInfo = {
+  docs?: HarnessDocEntry[];
   piAppendSystemPath: string;
   piAppendSystem: string;
   piRustAppendSystemPath: string;
@@ -90,6 +100,69 @@ type DocsInfo = {
   antigravityAgentsPath: string;
   antigravityAgents: string;
 };
+
+const PANEL_HEADER_META: Record<
+  string,
+  { title: string; mode?: string; detail?: string; translateTitle?: boolean }
+> = {
+  pi: { title: "Pi", mode: "Native", detail: "Native RPC" },
+  "pi-rust": {
+    title: "Pi Rust",
+    mode: "Embedded",
+    detail: "Embedded Rust runtime",
+  },
+  "acp:codex": { title: "Codex", mode: "ACP", detail: "Codex CLI (ACP)" },
+  "acp:antigravity": {
+    title: "Antigravity",
+    mode: "ACP",
+    detail: "Antigravity CLI (ACP)",
+  },
+  voice: { title: "Voice", translateTitle: true },
+  general: { title: "Environment (+Web)", translateTitle: true },
+  bot: { title: "Bot Steward", translateTitle: true },
+  orchestration: { title: "Agent Orchestration", translateTitle: true },
+  cron: { title: "Scheduled Tasks", translateTitle: true },
+  skills: { title: "Built-in Skills", translateTitle: true },
+  remote: { title: "Remote Access", translateTitle: true },
+};
+
+function normalizeDocs(docs: DocsInfo): HarnessDocEntry[] {
+  if (Array.isArray(docs.docs)) return docs.docs;
+  return [
+    {
+      harnessId: "pi",
+      target: "piAppendSystem",
+      label: "Pi global appended instructions",
+      path: docs.piAppendSystemPath,
+      content: docs.piAppendSystem,
+      error: null,
+    },
+    {
+      harnessId: "pi-rust",
+      target: "piRustAppendSystem",
+      label: "Pi Rust global appended instructions",
+      path: docs.piRustAppendSystemPath,
+      content: docs.piRustAppendSystem,
+      error: docs.piRustAppendSystemError,
+    },
+    {
+      harnessId: "acp:codex",
+      target: "codexAgents",
+      label: "Codex global instructions",
+      path: docs.codexAgentsPath,
+      content: docs.codexAgents,
+      error: null,
+    },
+    {
+      harnessId: "acp:antigravity",
+      target: "antigravityAgents",
+      label: "Antigravity global instructions",
+      path: docs.antigravityAgentsPath,
+      content: docs.antigravityAgents,
+      error: null,
+    },
+  ];
+}
 
 type HarnessTab = "general" | "models" | "skills" | "plugins";
 
@@ -144,10 +217,7 @@ export function AgentSettings({
   const [diagnoses, setDiagnoses] = useState<Record<string, Diagnosis>>({});
   const [policies, setPolicies] = useState<PolicyMap>({});
   const [docsInfo, setDocsInfo] = useState<DocsInfo | null>(null);
-  const [piAppendDraft, setPiAppendDraft] = useState("");
-  const [piRustAppendDraft, setPiRustAppendDraft] = useState("");
-  const [codexAgentsDraft, setCodexAgentsDraft] = useState("");
-  const [antigravityAgentsDraft, setAntigravityAgentsDraft] = useState("");
+  const [docDrafts, setDocDrafts] = useState<Record<string, string>>({});
   const reminderPrefs = useAgentReminderPreferences();
   const projectColorSyncEnabled = useAgentProjectColorSyncEnabled();
   const [pair, setPair] = useState<Pairing | null>(null);
@@ -228,11 +298,13 @@ export function AgentSettings({
       const docs = await useAgentStore
         .getState()
         .command<DocsInfo>(HOST_OPS.harnessDocsRead);
-      setDocsInfo(docs);
-      setPiAppendDraft(docs.piAppendSystem);
-      setPiRustAppendDraft(docs.piRustAppendSystem ?? "");
-      setCodexAgentsDraft(docs.codexAgents);
-      setAntigravityAgentsDraft(docs.antigravityAgents);
+      const normalized = normalizeDocs(docs);
+      setDocsInfo({ ...docs, docs: normalized });
+      setDocDrafts(
+        Object.fromEntries(
+          normalized.map((entry) => [entry.target, entry.content ?? ""]),
+        ),
+      );
     } catch (e) {
       setSettingsError(String(e));
       report(e);
@@ -338,12 +410,12 @@ export function AgentSettings({
   };
 
   const close = async () => {
-    const docsDirty =
-      docsInfo &&
-      (piAppendDraft !== docsInfo.piAppendSystem ||
-        piRustAppendDraft !== (docsInfo.piRustAppendSystem ?? "") ||
-        codexAgentsDraft !== docsInfo.codexAgents ||
-        antigravityAgentsDraft !== docsInfo.antigravityAgents);
+    const docEntries = docsInfo ? normalizeDocs(docsInfo) : [];
+    const docsDirty = docEntries.some(
+      (entry) =>
+        entry.content != null &&
+        (docDrafts[entry.target] ?? "") !== entry.content,
+    );
     if (
       (modelsDirty || acpModelsDirty || voiceDirty || docsDirty) &&
       !(await confirmDialog(t("You have unsaved settings. Close anyway?"), {
@@ -358,68 +430,46 @@ export function AgentSettings({
     onClose();
   };
 
-  const saveDocument = async (
-    target:
-      | "piAppendSystem"
-      | "piRustAppendSystem"
-      | "codexAgents"
-      | "antigravityAgents",
-    content: string,
-  ) => {
-    if (!docsInfo || docsInfo[target] == null) return;
+  const saveDocument = async (target: string, content: string) => {
+    const entry = docsInfo
+      ? normalizeDocs(docsInfo).find((item) => item.target === target)
+      : undefined;
+    if (!entry || entry.content == null) return;
     if (
       await act(HOST_OPS.harnessDocsSave, {
         target,
         content,
-        expected: docsInfo[target],
+        expected: entry.content,
       })
     ) {
-      setDocsInfo((value) => (value ? { ...value, [target]: content } : value));
+      setDocsInfo((value) => {
+        if (!value) return value;
+        const nextDocs = normalizeDocs(value).map((item) =>
+          item.target === target ? { ...item, content } : item,
+        );
+        return { ...value, docs: nextDocs };
+      });
       toast.success(t("Saved"));
     }
   };
+
+  const docEntries = docsInfo ? normalizeDocs(docsInfo) : [];
+  const docByHarness = (harnessId: string) =>
+    docEntries.find((entry) => entry.harnessId === harnessId);
 
   const isHarnessPanel = HARNESS_PANELS.some(({ id }) => id === panel);
   const activeTab: HarnessTab =
     panel === "pi" ? piTab : (acpTabs[panel] ?? (panel === "pi-rust" ? "general" : "models"));
   const showPiModels = panel === "pi" && activeTab === "models";
 
-  const headerInfo = (() => {
-    switch (panel) {
-      case "pi":
-        return { title: "Pi", mode: t("Native"), detail: t("Native RPC") };
-      case "pi-rust":
-        return {
-          title: "Pi Rust",
-          mode: t("Embedded"),
-          detail: t("Embedded Rust runtime"),
-        };
-      case "acp:codex":
-        return { title: "Codex", mode: "ACP", detail: "Codex CLI (ACP)" };
-      case "acp:antigravity":
-        return {
-          title: "Antigravity",
-          mode: "ACP",
-          detail: "Antigravity CLI (ACP)",
-        };
-      case "voice":
-        return { title: t("Voice"), mode: "", detail: "" };
-      case "general":
-        return { title: t("Environment (+Web)"), mode: "", detail: "" };
-      case "bot":
-        return { title: t("Bot Steward"), mode: "", detail: "" };
-      case "orchestration":
-        return { title: t("Agent Orchestration"), mode: "", detail: "" };
-      case "cron":
-        return { title: t("Scheduled Tasks"), mode: "", detail: "" };
-      case "skills":
-        return { title: t("Built-in Skills"), mode: "", detail: "" };
-      case "remote":
-        return { title: t("Remote Access"), mode: "", detail: "" };
-      default:
-        return { title: t("Agent Settings"), mode: "", detail: "" };
-    }
-  })();
+  const meta = PANEL_HEADER_META[panel];
+  const headerInfo = meta
+    ? {
+        title: meta.translateTitle ? t(meta.title) : meta.title,
+        mode: meta.mode ? t(meta.mode) : "",
+        detail: meta.detail ? t(meta.detail) : "",
+      }
+    : { title: t("Agent Settings"), mode: "", detail: "" };
 
   const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (!isWindowMode || e.button !== 0 || !isTauri()) return;
@@ -616,32 +666,34 @@ export function AgentSettings({
                 {open && panel === "pi-rust" && activeTab !== "general" && (
                   <HarnessAssetsPanel key={activeTab} harnessId={panel} kind={activeTab} />
                 )}
-                {open && panel === "pi-rust" && activeTab === "general" && (
-                  <>
-                    <PiRustSettingsPanel />
-                    <HarnessDocumentEditor
-                      config={{
-                        id: "agent-pi-rust-instructions",
-                        label: t("Pi Rust global appended instructions"),
-                        path: docsInfo?.piRustAppendSystemPath,
-                        value: piRustAppendDraft,
-                        savedValue: docsInfo?.piRustAppendSystem ?? undefined,
-                        disabled: docsInfo?.piRustAppendSystem == null,
-                        onChange: setPiRustAppendDraft,
-                        onSave: () =>
-                          void saveDocument(
-                            "piRustAppendSystem",
-                            piRustAppendDraft,
-                          ),
-                      }}
-                    />
-                    {docsInfo?.piRustAppendSystemError && (
-                      <p role="alert" className="text-xs text-destructive">
-                        {docsInfo.piRustAppendSystemError}
-                      </p>
-                    )}
-                  </>
-                )}
+                {open && panel === "pi-rust" && activeTab === "general" && (() => {
+                  const doc = docByHarness("pi-rust");
+                  const target = doc?.target ?? "piRustAppendSystem";
+                  const draft = docDrafts[target] ?? "";
+                  return (
+                    <>
+                      <PiRustSettingsPanel />
+                      <HarnessDocumentEditor
+                        config={{
+                          id: "agent-pi-rust-instructions",
+                          label: t(doc?.label ?? "Pi Rust global appended instructions"),
+                          path: doc?.path,
+                          value: draft,
+                          savedValue: doc?.content ?? undefined,
+                          disabled: !doc || doc.content == null,
+                          onChange: (value) =>
+                            setDocDrafts((prev) => ({ ...prev, [target]: value })),
+                          onSave: () => void saveDocument(target, draft),
+                        }}
+                      />
+                      {doc?.error && (
+                        <p role="alert" className="text-xs text-destructive">
+                          {doc.error}
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
                 {HARNESS_PANELS.filter(({ id }) => id !== "pi-rust").map(
                   ({ id, label }) => {
                     const found = harnesses.find((item) => item.id === id);
@@ -654,50 +706,30 @@ export function AgentSettings({
                       kind: id === "pi" ? ("nativePi" as const) : ("acp" as const),
                       capabilities: { providerConfigMode: providerMode },
                     };
-                    const docConfig =
-                      providerMode === "pi" && !found?.capabilities.isDesktopOnlyManaged
-                        ? {
-                            id: "agent-pi-instructions",
-                            label: t("Pi global appended instructions"),
-                            path: docsInfo?.piAppendSystemPath,
-                            value: piAppendDraft,
-                            savedValue: docsInfo?.piAppendSystem,
-                            disabled: !docsInfo,
-                            onChange: setPiAppendDraft,
-                            onSave: () => void saveDocument("piAppendSystem", piAppendDraft),
-                          }
-                        : providerMode === "codex"
-                          ? {
-                              id: "agent-codex-instructions",
-                              label: t("Codex global instructions"),
-                              path: docsInfo?.codexAgentsPath,
-                              value: codexAgentsDraft,
-                              savedValue: docsInfo?.codexAgents,
-                              disabled: !docsInfo,
-                              onChange: setCodexAgentsDraft,
-                              onSave: () =>
-                                void saveDocument(
-                                  "codexAgents",
-                                  codexAgentsDraft,
-                                ),
-                            }
-                          : {
-                              id: "agent-antigravity-instructions",
-                              label: t("Antigravity global instructions"),
-                              path: docsInfo?.antigravityAgentsPath,
-                              value: antigravityAgentsDraft,
-                              savedValue: docsInfo?.antigravityAgents,
-                              disabled: !docsInfo,
-                              onChange: setAntigravityAgentsDraft,
-                              onSave: () =>
-                                void saveDocument(
-                                  "antigravityAgents",
-                                  antigravityAgentsDraft,
-                                ),
-                            };
                     const isVisible =
                       panel === harness.id && activeTab === "general";
                     if (!isVisible) return null;
+                    const doc = docByHarness(harness.id);
+                    const docConfig = doc
+                      ? {
+                          id: `agent-${harness.id.replace(":", "-")}-instructions`,
+                          label: t(doc.label),
+                          path: doc.path,
+                          value: docDrafts[doc.target] ?? "",
+                          savedValue: doc.content ?? undefined,
+                          disabled: doc.content == null,
+                          onChange: (value: string) =>
+                            setDocDrafts((prev) => ({
+                              ...prev,
+                              [doc.target]: value,
+                            })),
+                          onSave: () =>
+                            void saveDocument(
+                              doc.target,
+                              docDrafts[doc.target] ?? "",
+                            ),
+                        }
+                      : undefined;
                     return (
                       <div key={harness.id}>
                         <HarnessGeneralPanel

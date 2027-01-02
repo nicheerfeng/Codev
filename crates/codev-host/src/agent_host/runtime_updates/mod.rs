@@ -59,10 +59,8 @@ pub(crate) async fn execute_runtime_update(
     host: &Arc<Host>,
     harness_id: &str,
 ) -> Result<HarnessRuntimeStatus, String> {
-    if !matches!(
-        harness_id,
-        "pi" | "pi-rust" | "acp:codex" | "acp:antigravity"
-    ) {
+    let driver = super::driver::driver_for(harness_id);
+    if !driver.supports_online_runtime_update() {
         return Err(format!("不支持对该代理执行在线更新：{harness_id}"));
     }
 
@@ -77,7 +75,7 @@ pub(crate) async fn execute_runtime_update(
         }
     };
 
-    if harness_id == pi_rust_install::ID {
+    if driver.is_managed_pi() {
         let _installing = host
             .pi_rust_installing
             .try_lock()
