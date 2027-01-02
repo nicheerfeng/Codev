@@ -65,7 +65,8 @@ const dynCoreImportRe = /import\s*\(\s*["']@tauri-apps\/api\/core["']\s*\)/m;
 const rawInvokeIpcRe = /\binvokeIpc\s*(?:<[^>]*>)?\s*\(/m;
 
 const rawEventImportRe = /from\s*["']@tauri-apps\/api\/event["']|import\s*\(\s*["']@tauri-apps\/api\/event["']\s*\)/m;
-const rawRpcStringRe = /(?:\.|\b)(?:command|request)\s*(?:<[^>]*>)?\s*\(\s*["'`]/m;
+const rawRpcStringRe =
+  /(?:\.|\b)(?:command|request)\s*(?:<[^>]*>)?\s*\(\s*["'`]|\baction\s*(?:<[^>]*>)?\s*\(\s*["'`](?:session|host|vcs|forge|fs|pty|bot|cron|harness|pi|workspace|usage|runtime|permission|extension)\./m;
 
 const agentSettingsFileRe =
   /(Settings|ModelsPanel|AssetsPanel|CronSettings|BuiltinSkills|OrchestrationGuide|ProviderCard|PiProvider|PiModelCard|ModelDiscovery|assetListShared|BotManual)/;

@@ -1,38 +1,14 @@
-import { useT } from "@/lib/i18n";
 import { useShallow } from "zustand/react/shallow";
 import { writeJson } from "@/lib/clientStorage";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Input } from "@/components/ui/input";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
-import {
-  COMPACT_CONTENT,
-  COMPACT_ITEM,
-  writeClipboardText,
-} from "@/shared/ui-primitives";
 import { HugeiconsIcon } from "@hugeicons/react";
-import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
-import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
-import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
-import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
-import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
-import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import {
   anchorDraggedSession,
@@ -48,14 +24,11 @@ import {
 } from "@/shared/workspace-org";
 import type { HostOperation } from "@/shared/host-rpc";
 import { usePreferencesStore } from "@/modules/settings";
-import { normalizeWorkspaceRoot } from "@/modules/settings";
 import {
   matchAgentProjectColors,
   useAgentProjectColorSyncEnabled,
 } from "./projectColors";
 import {
-  assignAgentProjectGroup,
-  dissolveAgentGroup,
   getVisibleAgentGroups,
   moveAgentWorkspaceAcrossGroups,
   normalizeAgentOrganization,
@@ -66,12 +39,8 @@ import {
   pushAgentOrganization,
   subscribeAgentOrganizationHostSync,
 } from "./agentOrgSync";
-import {
-  notifyAgent,
-  useAgentStore,
-} from "./store";
+import { useAgentStore } from "./store";
 import { ArchivedSessionsSection } from "./ArchivedSessionsSection";
-import { HarnessIcon } from "./HarnessIcon";
 import {
   isBusy,
   isChatWorkspace,
@@ -80,6 +49,7 @@ import {
 import { HOST_OPS } from "@/shared/host-rpc";
 import { AgentSidebarChatSection } from "./AgentSidebarChatSection";
 import { AgentSidebarDialogs } from "./AgentSidebarDialogs";
+import { AgentSidebarProjectSection } from "./AgentSidebarProjectSection";
 import { AgentSidebarSessionRow } from "./AgentSidebarSessionRow";
 import {
   CHAT_GROUP_ID,
@@ -115,7 +85,6 @@ export function AgentSidebar({
   onOpenTerminal?: (cwd: string) => void;
   onOpenGit?: (cwd: string) => void;
 }) {
-  const t = useT();
   const {
     workspaces,
     sessions,
@@ -968,441 +937,67 @@ export function AgentSidebar({
         ref={listRef}
         className="reader-scrollbar min-h-0 flex-1 overflow-y-auto"
       >
-        {visibleProjectGroups.map((group) => (
-          <section
-            key={group.id || "__default__"}
-            data-agent-group-id={group.id}
-            className={`agent-project-group ${draggingGroupId === group.id ? "opacity-50" : ""} ${dropTarget?.kind === "group" && dropTarget.id === group.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
-          >
-            <ContextMenu>
-              <ContextMenuTrigger asChild>
-                <div
-                  className={`agent-sidebar-root ${dropTarget?.kind === "workspace-to-group" && dropTarget.id === group.id ? "is-drop-target" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="agent-group-toggle"
-                    aria-expanded={!collapsedGroups.includes(group.id)}
-                    onDragStart={(e) => e.preventDefault()}
-                    onPointerDown={(e) =>
-                      startPointerReorder(e, "group", group.id)
-                    }
-                    onPointerMove={movePointerReorder}
-                    onPointerUp={endPointerReorder}
-                    onPointerCancel={cancelPointerReorder}
-                    onLostPointerCapture={cancelPointerReorder}
-                    onClick={() => {
-                      if (suppressClick.current) {
-                        suppressClick.current = false;
-                        return;
-                      }
-                      setCollapsedGroups((current) =>
-                        current.includes(group.id)
-                          ? current.filter((id) => id !== group.id)
-                          : [...current, group.id],
-                      );
-                    }}
-                  >
-                    <HugeiconsIcon
-                      icon={
-                        collapsedGroups.includes(group.id)
-                          ? ArrowRight01Icon
-                          : ArrowDown01Icon
-                      }
-                      size={12}
-                    />
-                    <span className="truncate">{group.name}</span>
-                  </button>
-                  {!group.id && (
-                    <>
-                      <button
-                        type="button"
-                        title="刷新会话"
-                        aria-label="刷新会话"
-                        disabled={refreshing}
-                        onClick={refreshSessions}
-                      >
-                        <HugeiconsIcon icon={Refresh01Icon} size={13} />
-                      </button>
-                      {!mobile && (
-                        <button
-                          type="button"
-                          title="新建组"
-                          aria-label="新建组"
-                          onClick={() =>
-                            setGroupEdit({
-                              id: crypto.randomUUID(),
-                              name: "",
-                            })
-                          }
-                        >
-                          <HugeiconsIcon icon={Layers01Icon} size={13} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        title="添加项目"
-                        aria-label="添加项目"
-                        onClick={onAdd}
-                      >
-                        <HugeiconsIcon icon={Folder01Icon} size={13} />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </ContextMenuTrigger>
-              {!!group.id && (
-                <ContextMenuContent className={COMPACT_CONTENT}>
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() => setGroupEdit(group)}
-                  >
-                    重命名组
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    className={COMPACT_ITEM}
-                    onSelect={() =>
-                      updateOrganization(
-                        dissolveAgentGroup(organization, group.id),
-                      )
-                    }
-                  >
-                    解散组（保留项目）
-                  </ContextMenuItem>
-                </ContextMenuContent>
-              )}
-            </ContextMenu>
-            {(!collapsedGroups.includes(group.id) || !!search) &&
-              projectRows
-                .filter(
-                  (workspace) =>
-                    resolveAgentProjectGroupId(organization, workspace.id) ===
-                    group.id,
-                )
-                .map((workspace) => {
-                  const list = rows.filter(
-                    (s) => s.workspaceId === workspace.id,
-                  );
-                  const isOpen =
-                    !!search ||
-                    (expanded[workspace.id] ?? workspace.id === workspaceId);
-                  const showActivity =
-                    !isOpen && activeProjectIds.has(workspace.id);
-                  const syncedColor = !showActivity
-                    ? projectColors[workspace.id]
-                    : undefined;
-                  const visible = isOpen
-                    ? list.slice(
-                        0,
-                        search
-                          ? undefined
-                          : (limits[workspace.id] ?? SESSION_PAGE),
-                      )
-                    : [];
-                  return (
-                    <section
-                      className={`agent-project ${draggingWorkspaceId === workspace.id ? "opacity-50" : ""}`}
-                      key={workspace.id}
-                    >
-                      <ContextMenu>
-                        <ContextMenuTrigger asChild>
-                          <div
-                            data-agent-workspace-id={workspace.id}
-                            data-has-project-color={
-                              syncedColor ? "true" : undefined
-                            }
-                            style={
-                              syncedColor
-                                ? ({
-                                    "--agent-project-color": syncedColor,
-                                  } as CSSProperties)
-                                : undefined
-                            }
-                            className={`agent-project-heading ${workspace.id === workspaceId ? "is-selected" : ""} ${showActivity ? "is-live" : ""} ${dropTarget?.kind === "workspace" && dropTarget.id === workspace.id ? (dropTarget.after ? "agent-drop-after" : "agent-drop-before") : ""}`}
-                          >
-                            <button
-                              type="button"
-                              className="w-3 shrink-0 text-[10px] opacity-70"
-                              aria-label={isOpen ? "折叠项目" : "展开项目"}
-                              aria-expanded={isOpen}
-                              onClick={() =>
-                                toggleWorkspace(workspace.id, isOpen)
-                              }
-                            >
-                              <HugeiconsIcon
-                                icon={
-                                  isOpen ? ArrowDown01Icon : ArrowRight01Icon
-                                }
-                                size={12}
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              className="agent-project-name min-w-0 flex-1 text-left"
-                              aria-expanded={isOpen}
-                              title={`${workspace.cwd}${showActivity ? "\n项目运行中" : ""}\n点击展开或折叠；可按住拖拽排序`}
-                              onPointerDown={(e) =>
-                                startPointerReorder(
-                                  e,
-                                  "workspace",
-                                  workspace.id,
-                                )
-                              }
-                              onPointerMove={movePointerReorder}
-                              onPointerUp={endPointerReorder}
-                              onPointerCancel={cancelPointerReorder}
-                              onLostPointerCapture={cancelPointerReorder}
-                              onClick={() => {
-                                if (suppressClick.current) {
-                                  suppressClick.current = false;
-                                  return;
-                                }
-                                toggleWorkspace(workspace.id, isOpen, true);
-                              }}
-                            >
-                              <HugeiconsIcon
-                                icon={Folder01Icon}
-                                size={14}
-                                className="agent-project-icon mr-1.5 shrink-0"
-                              />
-                              <span className="min-w-0 truncate">
-                                {workspace.title}
-                              </span>
-                              {showActivity && (
-                                <span
-                                  role="img"
-                                  aria-label="项目运行中"
-                                  className="agent-state-dot is-working agent-project-activity"
-                                />
-                              )}
-                            </button>
-                            <div className="agent-project-actions">
-                              {quickHarnesses.map((id) => {
-                                const harness = harnesses.find(
-                                  (item) => item.id === id,
-                                );
-                                if (
-                                  !harness ||
-                                  (harness.capabilities.installableInApp && !harness.installed)
-                                )
-                                  return null;
-                                return (
-                                  <button
-                                    type="button"
-                                    key={id}
-                                    disabled={creating}
-                                    title={`使用 ${harness.displayName} 新建线程`}
-                                    aria-label={`在 ${workspace.title} 使用 ${harness.displayName} 新建线程`}
-                                    onClick={() => {
-                                      setExpanded((prev) => ({
-                                        ...prev,
-                                        [workspace.id]: true,
-                                      }));
-                                      setCreating(true);
-                                      void useAgentStore
-                                        .getState()
-                                        .createSession(workspace.id, id)
-                                        .catch(report)
-                                        .finally(() => setCreating(false));
-                                    }}
-                                  >
-                                    <HarnessIcon
-                                      harnessId={id}
-                                      harness={harness}
-                                    />
-                                  </button>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                title={`移除项目 ${workspace.title}`}
-                                aria-label={`移除项目 ${workspace.title}`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  requestRemoveWorkspace(
-                                    workspace.id,
-                                    workspace.title,
-                                  );
-                                }}
-                              >
-                                <HugeiconsIcon icon={Cancel01Icon} size={14} />
-                              </button>
-                            </div>
-                          </div>
-                        </ContextMenuTrigger>
-                        <ContextMenuContent className={COMPACT_CONTENT}>
-                          {harnesses
-                            .filter((harness) => harness.capabilities.installableInApp)
-                            .map((harness) => (
-                              <ContextMenuItem
-                                key={harness.id}
-                                className={COMPACT_ITEM}
-                                disabled={
-                                  creating || (mobile && !harness.installed)
-                                }
-                                onSelect={() => {
-                                  if (!harness.installed) {
-                                    onPiRustSettings?.();
-                                    return;
-                                  }
-                                  setExpanded((prev) => ({
-                                    ...prev,
-                                    [workspace.id]: true,
-                                  }));
-                                  setCreating(true);
-                                  void useAgentStore
-                                    .getState()
-                                    .createSession(workspace.id, harness.id)
-                                    .catch(report)
-                                    .finally(() => setCreating(false));
-                                }}
-                              >
-                                <HarnessIcon
-                                  harnessId={harness.id}
-                                  harness={harness}
-                                />
-                                {harness.installed
-                                  ? "使用 Pi Rust 新建会话"
-                                  : mobile
-                                    ? "配置 Pi Rust（需桌面端安装）"
-                                    : "配置 Pi Rust"}
-                              </ContextMenuItem>
-                            ))}
-                          {!mobile && (
-                            <ContextMenuSub>
-                              <ContextMenuSubTrigger className={COMPACT_ITEM}>
-                                移到组
-                              </ContextMenuSubTrigger>
-                              <ContextMenuSubContent className={COMPACT_CONTENT}>
-                                {visibleProjectGroups.map((target) => (
-                                  <ContextMenuItem
-                                    key={target.id || "__default__"}
-                                    className={COMPACT_ITEM}
-                                    onSelect={() => {
-                                      updateOrganization(
-                                        assignAgentProjectGroup(
-                                          organization,
-                                          workspace.id,
-                                          target.id,
-                                        ),
-                                      );
-                                      setCollapsedGroups((current) =>
-                                        current.filter(
-                                          (id) => id !== target.id,
-                                        ),
-                                      );
-                                    }}
-                                  >
-                                    {target.name}
-                                  </ContextMenuItem>
-                                ))}
-                              </ContextMenuSubContent>
-                            </ContextMenuSub>
-                          )}
-                          {onAddWorkspaceRoot && (
-                            <ContextMenuItem
-                              className={COMPACT_ITEM}
-                              onSelect={() => {
-                                const targetKey = normalizeWorkspaceRoot(
-                                  workspace.cwd,
-                                )?.toLowerCase();
-                                const existsInExplorer =
-                                  !!targetKey &&
-                                  workspaceRoots.some(
-                                    (root) =>
-                                      normalizeWorkspaceRoot(
-                                        root,
-                                      )?.toLowerCase() === targetKey,
-                                  );
-                                onAddWorkspaceRoot(workspace.cwd);
-                                notifyAgent(
-                                  existsInExplorer
-                                    ? `“${workspace.title}”已在左侧工作区，已为你定位`
-                                    : `已将“${workspace.title}”添加到左侧工作区`,
-                                  "info",
-                                );
-                              }}
-                            >
-                              添加到左侧工作区
-                            </ContextMenuItem>
-                          )}
-                          {onOpenTerminal && (
-                            <ContextMenuItem
-                              className={COMPACT_ITEM}
-                              onSelect={() => onOpenTerminal(workspace.cwd)}
-                            >
-                              {t("Open in Terminal")}
-                            </ContextMenuItem>
-                          )}
-                          {onOpenGit && (
-                            <ContextMenuItem
-                              className={COMPACT_ITEM}
-                              onSelect={() => onOpenGit(workspace.cwd)}
-                            >
-                              Git 管理…
-                            </ContextMenuItem>
-                          )}
-                          {!mobile && (
-                            <ContextMenuItem
-                              className={COMPACT_ITEM}
-                              onSelect={() =>
-                                void revealItemInDir(workspace.cwd).catch(
-                                  report,
-                                )
-                              }
-                            >
-                              {t("Reveal in Finder")}
-                            </ContextMenuItem>
-                          )}
-                          <ContextMenuItem
-                            className={COMPACT_ITEM}
-                            onSelect={() =>
-                              void writeClipboardText(workspace.cwd).catch(
-                                report,
-                              )
-                            }
-                          >
-                            复制路径
-                          </ContextMenuItem>
-                          <ContextMenuSeparator className="my-0.5" />
-                          <ContextMenuItem
-                            className={COMPACT_ITEM}
-                            onSelect={() =>
-                              requestRemoveWorkspace(
-                                workspace.id,
-                                workspace.title,
-                              )
-                            }
-                          >
-                            从工作区移除
-                          </ContextMenuItem>
-                        </ContextMenuContent>
-                      </ContextMenu>
-                      {!list.length && isOpen && (
-                        <p className="agent-sidebar-empty">暂无会话</p>
-                      )}
-                      {visible.map(renderSessionRow)}
-                      {isOpen && list.length > visible.length && (
-                        <button
-                          type="button"
-                          className="agent-sidebar-empty"
-                          onClick={() =>
-                            setLimits((s) => ({
-                              ...s,
-                              [workspace.id]:
-                                (s[workspace.id] ?? SESSION_PAGE) +
-                                SESSION_MORE,
-                            }))
-                          }
-                        >
-                          显示更多（{list.length - visible.length}）
-                        </button>
-                      )}
-                    </section>
-                  );
-                })}
-          </section>
-        ))}
+        <AgentSidebarProjectSection
+          visibleProjectGroups={visibleProjectGroups}
+          projectRows={projectRows}
+          rows={rows}
+          organization={organization}
+          collapsedGroups={collapsedGroups}
+          search={search}
+          expanded={expanded}
+          workspaceId={workspaceId}
+          activeProjectIds={activeProjectIds}
+          projectColors={projectColors}
+          limits={limits}
+          quickHarnesses={quickHarnesses}
+          harnesses={harnesses}
+          creating={creating}
+          mobile={mobile}
+          refreshing={refreshing}
+          draggingGroupId={draggingGroupId}
+          draggingWorkspaceId={draggingWorkspaceId}
+          dropTarget={dropTarget}
+          suppressClickRef={suppressClick}
+          workspaceRoots={workspaceRoots}
+          onAdd={onAdd}
+          onRefreshSessions={refreshSessions}
+          onOpenGroupEdit={setGroupEdit}
+          onToggleGroup={(groupId) =>
+            setCollapsedGroups((current) =>
+              current.includes(groupId)
+                ? current.filter((id) => id !== groupId)
+                : [...current, groupId],
+            )
+          }
+          onUpdateOrganization={updateOrganization}
+          onToggleWorkspace={toggleWorkspace}
+          onRequestRemoveWorkspace={requestRemoveWorkspace}
+          onExpandWorkspace={(id) =>
+            setExpanded((prev) => ({ ...prev, [id]: true }))
+          }
+          onSetCreating={setCreating}
+          onReport={report}
+          onPiRustSettings={onPiRustSettings}
+          onAddWorkspaceRoot={onAddWorkspaceRoot}
+          onOpenTerminal={onOpenTerminal}
+          onOpenGit={onOpenGit}
+          onSetLimits={(id, delta) =>
+            setLimits((s) => ({
+              ...s,
+              [id]: (s[id] ?? SESSION_PAGE) + delta,
+            }))
+          }
+          onClearGroupCollapse={(groupId) =>
+            setCollapsedGroups((current) =>
+              current.filter((id) => id !== groupId),
+            )
+          }
+          renderSessionRow={renderSessionRow}
+          startPointerReorder={startPointerReorder}
+          movePointerReorder={movePointerReorder}
+          endPointerReorder={endPointerReorder}
+          cancelPointerReorder={cancelPointerReorder}
+        />
         {!workspaces.some((w) => !isChatWorkspace(w)) && (
           <div className="agent-sidebar-empty">点击上方文件夹图标添加工作目录。</div>
         )}
