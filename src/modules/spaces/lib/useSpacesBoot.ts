@@ -1,6 +1,5 @@
 import { workspaceAuthorize } from "@/modules/workspace";
 import { usePreferencesStore } from "@/modules/settings";
-import { clearStaleWorkspaceHistory } from "@/modules/settings";
 import { clearMru } from "@/modules/command-palette";
 import type { Tab } from "@/modules/tabs";
 import { DEFAULT_SPACE_ID } from "@/modules/tabs";
@@ -9,7 +8,13 @@ import { parseWorkspaceScopeKey, type WorkspaceEnv } from "@/modules/workspace";
 import { useEffect, useRef } from "react";
 import { activeSpaceEnv, freshTabCwd } from "./activeSpace";
 import { freshTerminalTab, hydrateTabs } from "./serialize";
-import { loadAll, type SpaceMeta, saveActiveId, saveSpacesList } from "./store";
+import {
+  clearStaleWorkspaceHistory,
+  loadAll,
+  type SpaceMeta,
+  saveActiveId,
+  saveSpacesList,
+} from "./store";
 import { useSpaces } from "./useSpaces";
 
 type Params = {

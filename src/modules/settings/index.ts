@@ -14,7 +14,6 @@ export {
   clampEditorWordWrapColumn,
   clampGlassBlur,
   clampGlassDim,
-  clearStaleWorkspaceHistory,
   coerceFontWeight,
   coerceGlassBackdropMode,
   coerceGlassPresetId,

@@ -21,10 +21,26 @@ export type SpaceState = {
 const STORE_PATH = "codev-spaces.json";
 const KEY_SPACES = "spaces";
 const KEY_ACTIVE = "activeId";
+const KEY_HISTORY_RESET_VERSION = "workspaceHistoryResetVersion";
+const WORKSPACE_HISTORY_RESET_VERSION = 1;
 const STATE_PREFIX = "state:";
 const stateKey = (id: string) => `${STATE_PREFIX}${id}`;
 
 const store = createTauriLazyStore(STORE_PATH, { autoSave: 500 });
+
+/** 清理本次界面重构前遗留的空间会话记录，仅执行一次。 */
+export async function clearStaleWorkspaceHistory(): Promise<boolean> {
+  try {
+    const version = await store.get<number>(KEY_HISTORY_RESET_VERSION);
+    if (version === WORKSPACE_HISTORY_RESET_VERSION) return false;
+    await store.clear();
+    await store.set(KEY_HISTORY_RESET_VERSION, WORKSPACE_HISTORY_RESET_VERSION);
+    await store.save();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export type LoadedSpaces = {
   spaces: SpaceMeta[];

@@ -1,9 +1,6 @@
-import { createTauriLazyStore, isTauriRuntime } from "@/lib/tauriStore";
+import { isTauriRuntime } from "@/lib/tauriStore";
 import { appDbUiLoadAll, appDbUiSet } from "@/shared/ipc";
 
-const store = createTauriLazyStore("codev-ui-state.json", {
-  autoSave: false,
-});
 const values = new Map<string, string>();
 const legacyKeys = [
   "codev.sidebar.width",
@@ -19,7 +16,10 @@ const legacyKeys = [
 ];
 let writes = Promise.resolve();
 
-/** 首次绘制前读取统一 SQLite 状态库（非 Tauri 测试环境回落到 LazyStore），仅在缺项时迁移旧记录。 */
+/**
+ * 首次绘制前读取统一 SQLite 状态库（非 Tauri 测试环境使用纯内存 Map）。
+ * 旧 `codev-ui-state.json` 一次性迁移已收口到 Rust `app_db.rs`，前端绝不静默回落旧 JSON。
+ */
 export async function initUiState(
   legacy: Pick<Storage, "getItem"> = localStorage,
 ): Promise<void> {
@@ -29,14 +29,6 @@ export async function initUiState(
       for (const [key, value] of Object.entries(fromDb)) {
         if (typeof value === "string") values.set(key, value);
       }
-      if (values.size === 0) {
-        const entries = await store.entries<unknown>().catch(() => []);
-        for (const [key, value] of entries) {
-          if (typeof value !== "string" || values.has(key)) continue;
-          values.set(key, value);
-          await appDbUiSet(key, value);
-        }
-      }
       for (const key of legacyKeys) {
         if (values.has(key)) continue;
         const value = legacy.getItem(key);
@@ -44,23 +36,17 @@ export async function initUiState(
         values.set(key, value);
         await appDbUiSet(key, value);
       }
-      return;
     } catch (error) {
-      console.warn("SQLite 界面状态读取失败，回落到文件存储", error);
+      console.error("SQLite 界面状态读取失败", error);
     }
-  }
-  const entries = await store.entries<unknown>();
-  for (const [key, value] of entries) {
-    if (typeof value === "string") values.set(key, value);
+    return;
   }
   for (const key of legacyKeys) {
     if (values.has(key)) continue;
     const value = legacy.getItem(key);
     if (value === null) continue;
     values.set(key, value);
-    await store.set(key, value);
   }
-  await store.save();
 }
 
 export const uiState = {
@@ -72,18 +58,10 @@ export const uiState = {
   setItem(key: string, value: string): void {
     if (values.get(key) === value) return;
     values.set(key, value);
+    if (!isTauriRuntime()) return;
     writes = writes
       .then(async () => {
-        if (isTauriRuntime()) {
-          try {
-            await appDbUiSet(key, value);
-            return;
-          } catch (error) {
-            console.warn("SQLite 保存界面状态失败，回落到文件存储", error);
-          }
-        }
-        await store.set(key, value);
-        await store.save();
+        await appDbUiSet(key, value);
       })
       .catch((error) => console.error("保存界面状态失败", error));
   },

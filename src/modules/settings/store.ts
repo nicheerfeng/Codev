@@ -131,49 +131,9 @@ export type Preferences = {
   editorAutoSaveDelay: number;
 };
 
-const STORE_PATH = "codev-settings.json";
-const KEY_LOCALE = "locale";
-const KEY_THEME = "theme";
-const KEY_THEME_ID = "themeId";
-const KEY_BG_KIND = "backgroundKind";
-const KEY_BG_IMAGE_ID = "backgroundImageId";
-const KEY_BG_OPACITY = "backgroundOpacity";
-const KEY_BG_BLUR = "backgroundBlur";
-const KEY_GLASS_BACKDROP_MODE = "glassBackdropMode";
-const KEY_GLASS_PRESET_ID = "glassPresetId";
-const KEY_GLASS_IMAGE_ID = "glassImageId";
-const KEY_GLASS_IMAGE_HISTORY = "glassImageHistory";
-const KEY_GLASS_BLUR_PX = "glassBlurPx";
-const KEY_GLASS_DIM_OPACITY = "glassDimOpacity";
-const KEY_EDITOR_THEME = "editorTheme";
-const KEY_EDITOR_FONT_SIZE = "editorFontSize";
-const KEY_EDITOR_WORD_WRAP = "editorWordWrap";
-const KEY_EDITOR_WORD_WRAP_COLUMN = "editorWordWrapColumn";
-const KEY_MARKDOWN_DEFAULT_VIEW = "markdownDefaultView";
-const KEY_SHOW_HIDDEN = "showHidden";
-const KEY_GIT_UI_ENABLED = "gitUiEnabled";
-const KEY_GIT_TREE_BADGES = "gitTreeBadges";
-const KEY_AGENT_BRANCH_PILL_ENABLED = "agentBranchPillEnabled";
-const KEY_GIT_INBOX_ENABLED = "gitInboxEnabled";
-const KEY_WORKSPACE_ROOTS = "workspaceRoots";
-const KEY_ACTIVE_WORKSPACE_ROOT = "activeWorkspaceRoot";
-const KEY_WORKSPACE_HISTORY_RESET_VERSION = "workspaceHistoryResetVersion";
-const KEY_TERMINAL_CURSOR_BLINK = "terminalCursorBlink";
-const KEY_TERMINAL_CURSOR_STYLE = "terminalCursorStyle";
-const KEY_TERMINAL_FONT_FAMILY = "terminalFontFamily";
-const KEY_TERMINAL_FONT_WEIGHT = "terminalFontWeight";
-const KEY_TERMINAL_SHELL = "terminalShell";
-const KEY_TERMINAL_LETTER_SPACING = "terminalLetterSpacing";
-const KEY_TERMINAL_FONT_SIZE = "terminalFontSize";
-const KEY_TERMINAL_SCROLLBACK = "terminalScrollback";
-const KEY_CONFIRM_CLOSE_RUNNING_TERMINAL = "confirmCloseRunningTerminal";
-const KEY_LAST_WSL_DISTRO = "lastWslDistro";
-const KEY_ZOOM_LEVEL = "zoomLevel";
-const KEY_DEFAULT_WORKSPACE_ENV = "defaultWorkspaceEnv";
-const KEY_SHORTCUTS = "shortcuts";
-const KEY_EDITOR_AUTO_SAVE = "editorAutoSave";
-const KEY_EDITOR_AUTO_SAVE_DELAY = "editorAutoSaveDelay";
+export type PrefKey = keyof Preferences;
 
+const STORE_PATH = "codev-settings.json";
 const TERMINAL_FONT_SIZE_DEFAULT = 14;
 const TERMINAL_FONT_SIZE_MIN = 8;
 const TERMINAL_FONT_SIZE_MAX = 32;
@@ -246,11 +206,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   editorAutoSaveDelay: 5000,
 };
 
+const KNOWN_PREF_KEYS = new Set<string>(Object.keys(DEFAULT_PREFERENCES));
+
 const store = createTauriLazyStore(STORE_PATH, { autoSave: 200 });
-const staleSessionStore = createTauriLazyStore("codev-spaces.json", {
-  autoSave: 500,
-});
-const WORKSPACE_HISTORY_RESET_VERSION = 1;
 
 // LazyStore.onChange only fires within the writing process. The settings
 // page lives in a separate webview, so writes there never reach the main
@@ -258,30 +216,13 @@ const WORKSPACE_HISTORY_RESET_VERSION = 1;
 // window can listen.
 const PREFS_CHANGED_EVENT = "codev://prefs-changed";
 
-async function writePref<T>(key: string, value: T): Promise<void> {
+async function writePref<K extends PrefKey>(
+  key: K,
+  value: Preferences[K],
+): Promise<void> {
   await store.set(key, value);
   await store.save();
   await broadcastStoreEvent(PREFS_CHANGED_EVENT, { key, value });
-}
-
-/** 清理本次界面重构前遗留的空间会话记录，仅执行一次。 */
-export async function clearStaleWorkspaceHistory(): Promise<boolean> {
-  try {
-    const version = await store.get<number>(
-      KEY_WORKSPACE_HISTORY_RESET_VERSION,
-    );
-    if (version === WORKSPACE_HISTORY_RESET_VERSION) return false;
-    await staleSessionStore.clear();
-    await staleSessionStore.save();
-    await store.set(
-      KEY_WORKSPACE_HISTORY_RESET_VERSION,
-      WORKSPACE_HISTORY_RESET_VERSION,
-    );
-    await store.save();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export async function loadPreferences(): Promise<Preferences> {
@@ -289,133 +230,127 @@ export async function loadPreferences(): Promise<Preferences> {
   // `plugin:store|get` per setting and is the dominant boot cost.
   const entries = await store.entries();
   const map = new Map<string, unknown>(entries);
-  const get = <T>(k: string): T | undefined => map.get(k) as T | undefined;
-  const storedWorkspaceRoots = get<string[]>(KEY_WORKSPACE_ROOTS);
+  const get = <T>(k: PrefKey): T | undefined => map.get(k) as T | undefined;
+  const storedWorkspaceRoots = get<string[]>("workspaceRoots");
   const workspaceRoots = normalizeWorkspaceRoots(storedWorkspaceRoots);
   if (
     Array.isArray(storedWorkspaceRoots) &&
     JSON.stringify(storedWorkspaceRoots) !== JSON.stringify(workspaceRoots)
   ) {
-    void writePref(KEY_WORKSPACE_ROOTS, workspaceRoots);
+    void writePref("workspaceRoots", workspaceRoots);
   }
   const storedActiveRoot = normalizeWorkspaceRoot(
-    get<string | null>(KEY_ACTIVE_WORKSPACE_ROOT),
+    get<string | null>("activeWorkspaceRoot"),
   );
   const activeWorkspaceRoot =
     storedActiveRoot && workspaceRoots.includes(storedActiveRoot)
       ? storedActiveRoot
       : (workspaceRoots[0] ?? DEFAULT_PREFERENCES.activeWorkspaceRoot);
   if (storedActiveRoot !== activeWorkspaceRoot) {
-    void writePref(KEY_ACTIVE_WORKSPACE_ROOT, activeWorkspaceRoot);
+    void writePref("activeWorkspaceRoot", activeWorkspaceRoot);
   }
-  const storedThemeId = get<string>(KEY_THEME_ID);
+  const storedThemeId = get<string>("themeId");
   const themeId = migrateBuiltinThemeId(storedThemeId);
   if (storedThemeId !== themeId) {
-    void writePref(KEY_THEME_ID, themeId);
+    void writePref("themeId", themeId);
   }
 
   return {
-    locale: coerceLocale(get<unknown>(KEY_LOCALE)),
+    locale: coerceLocale(get<unknown>("locale")),
     autoCheckUpdates: get<boolean>("autoCheckUpdates") ?? true,
     autoDownloadUpdates: get<boolean>("autoDownloadUpdates") ?? true,
     updateCheckHours: get<number>("updateCheckHours") ?? 4,
-    theme: get<ThemePref>(KEY_THEME) ?? DEFAULT_PREFERENCES.theme,
+    theme: get<ThemePref>("theme") ?? DEFAULT_PREFERENCES.theme,
     themeId,
     backgroundKind:
-      get<BackgroundKind>(KEY_BG_KIND) ?? DEFAULT_PREFERENCES.backgroundKind,
+      get<BackgroundKind>("backgroundKind") ??
+      DEFAULT_PREFERENCES.backgroundKind,
     backgroundImageId:
-      get<string | null>(KEY_BG_IMAGE_ID) ??
+      get<string | null>("backgroundImageId") ??
       DEFAULT_PREFERENCES.backgroundImageId,
     backgroundOpacity: clampBgOpacity(
-      get<number>(KEY_BG_OPACITY) ?? DEFAULT_PREFERENCES.backgroundOpacity,
+      get<number>("backgroundOpacity") ?? DEFAULT_PREFERENCES.backgroundOpacity,
     ),
     backgroundBlur: clampBlur(
-      get<number>(KEY_BG_BLUR) ?? DEFAULT_PREFERENCES.backgroundBlur,
+      get<number>("backgroundBlur") ?? DEFAULT_PREFERENCES.backgroundBlur,
     ),
-    glassBackdropMode: coerceGlassBackdropMode(
-      get<unknown>(KEY_GLASS_BACKDROP_MODE),
-    ),
-    glassPresetId: coerceGlassPresetId(get<unknown>(KEY_GLASS_PRESET_ID)),
-    glassImageId: coerceGlassImageId(get<unknown>(KEY_GLASS_IMAGE_ID)),
-    glassImageHistory: coerceGlassImageHistory(
-      get<unknown>(KEY_GLASS_IMAGE_HISTORY),
-    ),
-    glassBlurPx: clampGlassBlur(get<number>(KEY_GLASS_BLUR_PX)),
-    glassDimOpacity: clampGlassDim(get<number>(KEY_GLASS_DIM_OPACITY)),
+    glassBackdropMode: coerceGlassBackdropMode(get<unknown>("glassBackdropMode")),
+    glassPresetId: coerceGlassPresetId(get<unknown>("glassPresetId")),
+    glassImageId: coerceGlassImageId(get<unknown>("glassImageId")),
+    glassImageHistory: coerceGlassImageHistory(get<unknown>("glassImageHistory")),
+    glassBlurPx: clampGlassBlur(get<number>("glassBlurPx")),
+    glassDimOpacity: clampGlassDim(get<number>("glassDimOpacity")),
     editorTheme: ((): EditorThemePref => {
-      const stored = get<string>(KEY_EDITOR_THEME);
+      const stored = get<string>("editorTheme");
       if (stored === EDITOR_THEME_AUTO || isEditorThemeId(stored))
         return stored;
       return DEFAULT_PREFERENCES.editorTheme;
     })(),
     editorFontSize: clampEditorFontSize(
-      get<number>(KEY_EDITOR_FONT_SIZE) ?? DEFAULT_PREFERENCES.editorFontSize,
+      get<number>("editorFontSize") ?? DEFAULT_PREFERENCES.editorFontSize,
     ),
     editorWordWrap:
-      get<boolean>(KEY_EDITOR_WORD_WRAP) ?? DEFAULT_PREFERENCES.editorWordWrap,
+      get<boolean>("editorWordWrap") ?? DEFAULT_PREFERENCES.editorWordWrap,
     editorWordWrapColumn: clampEditorWordWrapColumn(
-      get<number>(KEY_EDITOR_WORD_WRAP_COLUMN) ??
+      get<number>("editorWordWrapColumn") ??
         DEFAULT_PREFERENCES.editorWordWrapColumn,
     ),
     markdownDefaultView:
-      get<MarkdownDefaultView>(KEY_MARKDOWN_DEFAULT_VIEW) === "raw"
+      get<MarkdownDefaultView>("markdownDefaultView") === "raw"
         ? "raw"
         : "rendered",
     showHidden: true,
     gitUiEnabled:
-      get<boolean>(KEY_GIT_UI_ENABLED) ?? DEFAULT_PREFERENCES.gitUiEnabled,
+      get<boolean>("gitUiEnabled") ?? DEFAULT_PREFERENCES.gitUiEnabled,
     gitTreeBadges:
-      get<boolean>(KEY_GIT_TREE_BADGES) ?? DEFAULT_PREFERENCES.gitTreeBadges,
+      get<boolean>("gitTreeBadges") ?? DEFAULT_PREFERENCES.gitTreeBadges,
     agentBranchPillEnabled:
-      get<boolean>(KEY_AGENT_BRANCH_PILL_ENABLED) ??
+      get<boolean>("agentBranchPillEnabled") ??
       DEFAULT_PREFERENCES.agentBranchPillEnabled,
     gitInboxEnabled:
-      get<boolean>(KEY_GIT_INBOX_ENABLED) ??
-      DEFAULT_PREFERENCES.gitInboxEnabled,
+      get<boolean>("gitInboxEnabled") ?? DEFAULT_PREFERENCES.gitInboxEnabled,
     workspaceRoots,
     activeWorkspaceRoot,
     terminalCursorBlink:
-      get<boolean>(KEY_TERMINAL_CURSOR_BLINK) ??
+      get<boolean>("terminalCursorBlink") ??
       DEFAULT_PREFERENCES.terminalCursorBlink,
     terminalCursorStyle: coerceTerminalCursorStyle(
-      get<unknown>(KEY_TERMINAL_CURSOR_STYLE),
+      get<unknown>("terminalCursorStyle"),
     ),
     terminalFontFamily:
-      get<string>(KEY_TERMINAL_FONT_FAMILY) ??
+      get<string>("terminalFontFamily") ??
       DEFAULT_PREFERENCES.terminalFontFamily,
     terminalFontWeight: coerceFontWeight(
-      get<string>(KEY_TERMINAL_FONT_WEIGHT) ??
+      get<string>("terminalFontWeight") ??
         DEFAULT_PREFERENCES.terminalFontWeight,
     ),
     terminalShell:
-      get<string>(KEY_TERMINAL_SHELL) ?? DEFAULT_PREFERENCES.terminalShell,
+      get<string>("terminalShell") ?? DEFAULT_PREFERENCES.terminalShell,
     terminalLetterSpacing:
-      get<number>(KEY_TERMINAL_LETTER_SPACING) ??
+      get<number>("terminalLetterSpacing") ??
       DEFAULT_PREFERENCES.terminalLetterSpacing,
     terminalFontSize:
-      get<number>(KEY_TERMINAL_FONT_SIZE) ??
-      DEFAULT_PREFERENCES.terminalFontSize,
+      get<number>("terminalFontSize") ?? DEFAULT_PREFERENCES.terminalFontSize,
     terminalScrollback: clampScrollback(
-      get<number>(KEY_TERMINAL_SCROLLBACK) ??
+      get<number>("terminalScrollback") ??
         DEFAULT_PREFERENCES.terminalScrollback,
     ),
     confirmCloseRunningTerminal:
-      get<boolean>(KEY_CONFIRM_CLOSE_RUNNING_TERMINAL) ??
+      get<boolean>("confirmCloseRunningTerminal") ??
       DEFAULT_PREFERENCES.confirmCloseRunningTerminal,
     lastWslDistro:
-      get<string | null>(KEY_LAST_WSL_DISTRO) ??
-      DEFAULT_PREFERENCES.lastWslDistro,
-    zoomLevel: get<number>(KEY_ZOOM_LEVEL) ?? DEFAULT_PREFERENCES.zoomLevel,
+      get<string | null>("lastWslDistro") ?? DEFAULT_PREFERENCES.lastWslDistro,
+    zoomLevel: get<number>("zoomLevel") ?? DEFAULT_PREFERENCES.zoomLevel,
     defaultWorkspaceEnv:
-      get<string>(KEY_DEFAULT_WORKSPACE_ENV) ??
+      get<string>("defaultWorkspaceEnv") ??
       DEFAULT_PREFERENCES.defaultWorkspaceEnv,
     shortcuts:
-      get<Record<ShortcutId, KeyBinding[]>>(KEY_SHORTCUTS) ??
+      get<Record<ShortcutId, KeyBinding[]>>("shortcuts") ??
       DEFAULT_PREFERENCES.shortcuts,
     editorAutoSave:
-      get<boolean>(KEY_EDITOR_AUTO_SAVE) ?? DEFAULT_PREFERENCES.editorAutoSave,
+      get<boolean>("editorAutoSave") ?? DEFAULT_PREFERENCES.editorAutoSave,
     editorAutoSaveDelay: clampAutoSaveDelay(
-      get<number>(KEY_EDITOR_AUTO_SAVE_DELAY) ??
+      get<number>("editorAutoSaveDelay") ??
         DEFAULT_PREFERENCES.editorAutoSaveDelay,
     ),
   };
@@ -430,15 +365,15 @@ export function coerceLocale(value: unknown): Locale {
 export async function setLocale(value: Locale): Promise<void> {
   const coerced = coerceLocale(value);
   setI18nLocale(coerced);
-  await writePref(KEY_LOCALE, coerced);
+  await writePref("locale", coerced);
 }
 
 export async function setTheme(value: ThemePref): Promise<void> {
-  await writePref(KEY_THEME, value);
+  await writePref("theme", value);
 }
 
 export async function setThemeId(value: string): Promise<void> {
-  await writePref(KEY_THEME_ID, value);
+  await writePref("themeId", value);
 }
 
 /** Slider stores 0..1. Actual rendered opacity is halved in SurfaceLayer
@@ -466,7 +401,6 @@ export function normalizeWorkspaceRoot(
   if (!norm) return null;
   if (norm === "/") return "/";
   const trimmed = norm.replace(/\/+$/, "");
-  // `C:` (bare drive letter) is not absolute; keep it out of roots.
   if (!trimmed.includes("/") && trimmed.endsWith(":")) return `${trimmed}/`;
   return trimmed || null;
 }
@@ -495,21 +429,21 @@ export function normalizeWorkspaceRoots(
 }
 
 export async function setBackgroundKind(value: BackgroundKind): Promise<void> {
-  await writePref(KEY_BG_KIND, value);
+  await writePref("backgroundKind", value);
 }
 
 export async function setBackgroundImageId(
   value: string | null,
 ): Promise<void> {
-  await writePref(KEY_BG_IMAGE_ID, value);
+  await writePref("backgroundImageId", value);
 }
 
 export async function setBackgroundOpacity(value: number): Promise<void> {
-  await writePref(KEY_BG_OPACITY, clampBgOpacity(value));
+  await writePref("backgroundOpacity", clampBgOpacity(value));
 }
 
 export async function setBackgroundBlur(value: number): Promise<void> {
-  await writePref(KEY_BG_BLUR, clampBlur(value));
+  await writePref("backgroundBlur", clampBlur(value));
 }
 
 export function coerceGlassBackdropMode(value: unknown): GlassBackdropMode {
@@ -558,41 +492,41 @@ export function clampGlassDim(value: unknown): number {
 export async function setGlassBackdropMode(
   value: GlassBackdropMode,
 ): Promise<void> {
-  await writePref(KEY_GLASS_BACKDROP_MODE, coerceGlassBackdropMode(value));
+  await writePref("glassBackdropMode", coerceGlassBackdropMode(value));
 }
 
 export async function setGlassPresetId(value: string): Promise<void> {
-  await writePref(KEY_GLASS_PRESET_ID, coerceGlassPresetId(value));
+  await writePref("glassPresetId", coerceGlassPresetId(value));
 }
 
 export async function setGlassImageId(value: string | null): Promise<void> {
-  await writePref(KEY_GLASS_IMAGE_ID, coerceGlassImageId(value));
+  await writePref("glassImageId", coerceGlassImageId(value));
 }
 
 export async function setGlassImageHistory(value: string[]): Promise<void> {
-  await writePref(KEY_GLASS_IMAGE_HISTORY, coerceGlassImageHistory(value));
+  await writePref("glassImageHistory", coerceGlassImageHistory(value));
 }
 
 export async function setGlassBlurPx(value: number): Promise<void> {
-  await writePref(KEY_GLASS_BLUR_PX, clampGlassBlur(value));
+  await writePref("glassBlurPx", clampGlassBlur(value));
 }
 
 export async function setGlassDimOpacity(value: number): Promise<void> {
-  await writePref(KEY_GLASS_DIM_OPACITY, clampGlassDim(value));
+  await writePref("glassDimOpacity", clampGlassDim(value));
 }
 
 export async function setEditorTheme(value: EditorThemePref): Promise<void> {
-  await writePref(KEY_EDITOR_THEME, value);
+  await writePref("editorTheme", value);
 }
 
 export async function setWorkspaceRoots(value: string[]): Promise<void> {
-  await writePref(KEY_WORKSPACE_ROOTS, normalizeWorkspaceRoots(value));
+  await writePref("workspaceRoots", normalizeWorkspaceRoots(value));
 }
 
 export async function setActiveWorkspaceRoot(
   value: string | null,
 ): Promise<void> {
-  await writePref(KEY_ACTIVE_WORKSPACE_ROOT, normalizeWorkspaceRoot(value));
+  await writePref("activeWorkspaceRoot", normalizeWorkspaceRoot(value));
 }
 
 export function clampEditorFontSize(value: number): number {
@@ -604,11 +538,11 @@ export function clampEditorFontSize(value: number): number {
 }
 
 export async function setEditorFontSize(value: number): Promise<void> {
-  await writePref(KEY_EDITOR_FONT_SIZE, clampEditorFontSize(value));
+  await writePref("editorFontSize", clampEditorFontSize(value));
 }
 
 export async function setEditorWordWrap(value: boolean): Promise<void> {
-  await writePref(KEY_EDITOR_WORD_WRAP, value);
+  await writePref("editorWordWrap", value);
 }
 
 export function clampEditorWordWrapColumn(value: number): number {
@@ -620,41 +554,38 @@ export function clampEditorWordWrapColumn(value: number): number {
 }
 
 export async function setEditorWordWrapColumn(value: number): Promise<void> {
-  await writePref(
-    KEY_EDITOR_WORD_WRAP_COLUMN,
-    clampEditorWordWrapColumn(value),
-  );
+  await writePref("editorWordWrapColumn", clampEditorWordWrapColumn(value));
 }
 
 /** 持久化新打开 Markdown 文件的默认阅读模式。 */
 export async function setMarkdownDefaultView(
   value: MarkdownDefaultView,
 ): Promise<void> {
-  await writePref(KEY_MARKDOWN_DEFAULT_VIEW, value);
+  await writePref("markdownDefaultView", value);
 }
 
 export async function setShowHidden(value: boolean): Promise<void> {
-  await writePref(KEY_SHOW_HIDDEN, value);
+  await writePref("showHidden", value);
 }
 
 export async function setGitUiEnabled(value: boolean): Promise<void> {
-  await writePref(KEY_GIT_UI_ENABLED, value);
+  await writePref("gitUiEnabled", value);
 }
 
 export async function setGitTreeBadges(value: boolean): Promise<void> {
-  await writePref(KEY_GIT_TREE_BADGES, value);
+  await writePref("gitTreeBadges", value);
 }
 
 export async function setAgentBranchPillEnabled(value: boolean): Promise<void> {
-  await writePref(KEY_AGENT_BRANCH_PILL_ENABLED, value);
+  await writePref("agentBranchPillEnabled", value);
 }
 
 export async function setGitInboxEnabled(value: boolean): Promise<void> {
-  await writePref(KEY_GIT_INBOX_ENABLED, value);
+  await writePref("gitInboxEnabled", value);
 }
 
 export async function setTerminalCursorBlink(value: boolean): Promise<void> {
-  await writePref(KEY_TERMINAL_CURSOR_BLINK, value);
+  await writePref("terminalCursorBlink", value);
 }
 
 export function coerceTerminalCursorStyle(value: unknown): TerminalCursorStyle {
@@ -664,11 +595,11 @@ export function coerceTerminalCursorStyle(value: unknown): TerminalCursorStyle {
 }
 
 export async function setTerminalCursorStyle(value: unknown): Promise<void> {
-  await writePref(KEY_TERMINAL_CURSOR_STYLE, coerceTerminalCursorStyle(value));
+  await writePref("terminalCursorStyle", coerceTerminalCursorStyle(value));
 }
 
 export async function setTerminalFontFamily(value: string): Promise<void> {
-  await writePref(KEY_TERMINAL_FONT_FAMILY, value.trim());
+  await writePref("terminalFontFamily", value.trim());
 }
 
 const TERMINAL_FONT_WEIGHT_VALUES = new Set(["normal", "500", "600", "bold"]);
@@ -679,18 +610,18 @@ export function coerceFontWeight(value: string): string {
 }
 
 export async function setTerminalFontWeight(value: string): Promise<void> {
-  await writePref(KEY_TERMINAL_FONT_WEIGHT, coerceFontWeight(value));
+  await writePref("terminalFontWeight", coerceFontWeight(value));
 }
 
 export async function setTerminalShell(value: string): Promise<void> {
-  await writePref(KEY_TERMINAL_SHELL, value.trim());
+  await writePref("terminalShell", value.trim());
 }
 
 export async function setTerminalLetterSpacing(value: number): Promise<void> {
   const clamped = Number.isFinite(value)
     ? Math.max(-10, Math.min(10, Math.round(value)))
     : 0;
-  await writePref(KEY_TERMINAL_LETTER_SPACING, clamped);
+  await writePref("terminalLetterSpacing", clamped);
 }
 
 export async function setTerminalFontSize(value: number): Promise<void> {
@@ -700,7 +631,7 @@ export async function setTerminalFontSize(value: number): Promise<void> {
         Math.max(TERMINAL_FONT_SIZE_MIN, Math.round(value)),
       )
     : TERMINAL_FONT_SIZE_DEFAULT;
-  await writePref(KEY_TERMINAL_FONT_SIZE, clamped);
+  await writePref("terminalFontSize", clamped);
 }
 
 function clampScrollback(value: number): number {
@@ -712,21 +643,21 @@ function clampScrollback(value: number): number {
 }
 
 export async function setTerminalScrollback(value: number): Promise<void> {
-  await writePref(KEY_TERMINAL_SCROLLBACK, clampScrollback(value));
+  await writePref("terminalScrollback", clampScrollback(value));
 }
 
 export async function setConfirmCloseRunningTerminal(
   value: boolean,
 ): Promise<void> {
-  await writePref(KEY_CONFIRM_CLOSE_RUNNING_TERMINAL, value);
+  await writePref("confirmCloseRunningTerminal", value);
 }
 
 export async function setLastWslDistro(value: string | null): Promise<void> {
-  await writePref(KEY_LAST_WSL_DISTRO, value);
+  await writePref("lastWslDistro", value);
 }
 
 export async function setZoomLevel(value: number): Promise<void> {
-  await writePref(KEY_ZOOM_LEVEL, value);
+  await writePref("zoomLevel", value);
 }
 
 export const AUTO_SAVE_DELAY_MIN = 100;
@@ -741,74 +672,27 @@ export function clampAutoSaveDelay(v: number): number {
 }
 
 export async function setEditorAutoSave(value: boolean): Promise<void> {
-  await writePref(KEY_EDITOR_AUTO_SAVE, value);
+  await writePref("editorAutoSave", value);
 }
 
 export async function setEditorAutoSaveDelay(value: number): Promise<void> {
-  await writePref(KEY_EDITOR_AUTO_SAVE_DELAY, clampAutoSaveDelay(value));
+  await writePref("editorAutoSaveDelay", clampAutoSaveDelay(value));
 }
 
 export async function setDefaultWorkspaceEnv(value: string): Promise<void> {
-  await writePref(KEY_DEFAULT_WORKSPACE_ENV, value);
+  await writePref("defaultWorkspaceEnv", value);
 }
 
 export async function setShortcuts(
   value: Record<ShortcutId, KeyBinding[]> | {},
 ): Promise<void> {
-  await writePref(KEY_SHORTCUTS, value);
+  await writePref("shortcuts", value as Record<ShortcutId, KeyBinding[]>);
 }
-
-export type PrefKey = keyof Preferences;
 
 /** Subscribe to changes from any window (settings → main). */
 export async function onPreferencesChange(
   cb: (key: PrefKey, value: unknown) => void,
 ): Promise<UnlistenFn> {
-  const map: Record<string, PrefKey> = {
-    autoCheckUpdates: "autoCheckUpdates",
-    autoDownloadUpdates: "autoDownloadUpdates",
-    updateCheckHours: "updateCheckHours",
-    [KEY_LOCALE]: "locale",
-    [KEY_THEME]: "theme",
-    [KEY_THEME_ID]: "themeId",
-    [KEY_BG_KIND]: "backgroundKind",
-    [KEY_BG_IMAGE_ID]: "backgroundImageId",
-    [KEY_BG_OPACITY]: "backgroundOpacity",
-    [KEY_BG_BLUR]: "backgroundBlur",
-    [KEY_GLASS_BACKDROP_MODE]: "glassBackdropMode",
-    [KEY_GLASS_PRESET_ID]: "glassPresetId",
-    [KEY_GLASS_IMAGE_ID]: "glassImageId",
-    [KEY_GLASS_IMAGE_HISTORY]: "glassImageHistory",
-    [KEY_GLASS_BLUR_PX]: "glassBlurPx",
-    [KEY_GLASS_DIM_OPACITY]: "glassDimOpacity",
-    [KEY_EDITOR_THEME]: "editorTheme",
-    [KEY_EDITOR_FONT_SIZE]: "editorFontSize",
-    [KEY_EDITOR_WORD_WRAP]: "editorWordWrap",
-    [KEY_EDITOR_WORD_WRAP_COLUMN]: "editorWordWrapColumn",
-    [KEY_MARKDOWN_DEFAULT_VIEW]: "markdownDefaultView",
-    [KEY_SHOW_HIDDEN]: "showHidden",
-    [KEY_GIT_UI_ENABLED]: "gitUiEnabled",
-    [KEY_GIT_TREE_BADGES]: "gitTreeBadges",
-    [KEY_AGENT_BRANCH_PILL_ENABLED]: "agentBranchPillEnabled",
-    [KEY_GIT_INBOX_ENABLED]: "gitInboxEnabled",
-    [KEY_WORKSPACE_ROOTS]: "workspaceRoots",
-    [KEY_ACTIVE_WORKSPACE_ROOT]: "activeWorkspaceRoot",
-    [KEY_TERMINAL_CURSOR_BLINK]: "terminalCursorBlink",
-    [KEY_TERMINAL_CURSOR_STYLE]: "terminalCursorStyle",
-    [KEY_TERMINAL_FONT_FAMILY]: "terminalFontFamily",
-    [KEY_TERMINAL_FONT_WEIGHT]: "terminalFontWeight",
-    [KEY_TERMINAL_SHELL]: "terminalShell",
-    [KEY_TERMINAL_LETTER_SPACING]: "terminalLetterSpacing",
-    [KEY_TERMINAL_FONT_SIZE]: "terminalFontSize",
-    [KEY_TERMINAL_SCROLLBACK]: "terminalScrollback",
-    [KEY_CONFIRM_CLOSE_RUNNING_TERMINAL]: "confirmCloseRunningTerminal",
-    [KEY_LAST_WSL_DISTRO]: "lastWslDistro",
-    [KEY_ZOOM_LEVEL]: "zoomLevel",
-    [KEY_DEFAULT_WORKSPACE_ENV]: "defaultWorkspaceEnv",
-    [KEY_SHORTCUTS]: "shortcuts",
-    [KEY_EDITOR_AUTO_SAVE]: "editorAutoSave",
-    [KEY_EDITOR_AUTO_SAVE_DELAY]: "editorAutoSaveDelay",
-  };
   // Same-process writes still fire onChange immediately; cross-window writes
   // arrive via the Tauri event emitted by writePref().
   return subscribeStoreChange<{ key: string; value: unknown }>(
@@ -816,12 +700,12 @@ export async function onPreferencesChange(
     PREFS_CHANGED_EVENT,
     {
       onLocal: (key, value) => {
-        const mapped = map[key];
-        if (mapped) cb(mapped, value);
+        if (KNOWN_PREF_KEYS.has(key)) cb(key as PrefKey, value);
       },
       onRemote: (payload) => {
-        const mapped = map[payload.key];
-        if (mapped) cb(mapped, payload.value);
+        if (KNOWN_PREF_KEYS.has(payload.key)) {
+          cb(payload.key as PrefKey, payload.value);
+        }
       },
     },
   );
