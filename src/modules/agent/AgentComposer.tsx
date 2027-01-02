@@ -1,17 +1,20 @@
 import { readJson, STORAGE_KEYS, writeJson } from "@/lib/clientStorage";
-import { HOST_OPS, type HostOperation } from "@/shared/host-rpc";
+import type { HostOperation } from "@/shared/host-rpc";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { VoiceInputButton } from "@/modules/voice";
 import { BrowserGrantButton, BrowserNotice, resolveBrowserGrantForSend, useThreadBrowser } from "./BrowserControls";
 import { SessionReferences } from "./SessionReferenceChips";
-import {
-  ComposerCompletions,
-  type ComposerInvocation as Invocation,
-  type ComposerInvocationTrigger as InvocationTrigger,
-  invocationTrigger,
-} from "./ComposerCompletions";
-import { ComposerModelControls } from "./ComposerModelControls";
 import {
   ComposerQuoteBar,
   formatQuotedPrompt,
@@ -20,6 +23,7 @@ import {
 import {
   mergeReferences,
   referenceChoices,
+  referenceTrigger,
   splitReferences,
 } from "./sessionReferences";
 import { SkillMentionInput } from "@/modules/agent/SkillMentionInput";
@@ -30,9 +34,15 @@ import {
   prepareAgentImageFromFile,
   withAttachmentPrompt,
 } from "./attachments";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { HugeiconsIcon } from "@hugeicons/react";
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import Refresh01Icon from "@hugeicons/core-free-icons/Refresh01Icon";
 import {
   notifyAgent,
   resolveAgentImageSupport,
@@ -44,6 +54,7 @@ import { BranchDropdown } from "@/modules/vcs";
 import { describeToolCall } from "./toolFormat";
 import { findAwaitingBackgroundTools } from "./turnTimeline";
 import {
+  choices,
   isBusy,
   isChatWorkspace,
   isPiHarness,
@@ -52,6 +63,7 @@ import {
 } from "./types";
 import "./agent.css";
 import { AgentComposerQueue } from "./AgentComposerQueue";
+import { HOST_OPS } from "@/shared/host-rpc";
 
 type Skill = {
   name: string;
@@ -65,6 +77,39 @@ export type ComposerBotOption = {
   description?: string;
   roleLabel: string;
 };
+
+type Invocation = {
+  token: string;
+  label: string;
+  description?: string;
+  group: "命令" | "技能" | "线程" | "Bot";
+  source: string;
+  local?: "compact" | "fork";
+};
+type InvocationTrigger = {
+  prefix: "/" | "$" | "@";
+  start: number;
+  end: number;
+  query: string;
+};
+
+function invocationTrigger(
+  text: string,
+  cursor: number,
+): InvocationTrigger | null {
+  const before = text.slice(0, cursor);
+  const slash = before.match(/^\/([^\s/]*)$/u);
+  if (slash) return { prefix: "/", start: 0, end: cursor, query: slash[1] };
+  const dollar = before.match(/(?:^|\s)\$([^\s$]*)$/u);
+  if (dollar)
+    return {
+      prefix: "$",
+      start: cursor - dollar[1].length - 1,
+      end: cursor,
+      query: dollar[1],
+    };
+  return referenceTrigger(before);
+}
 
 const EMPTY_QUOTES: readonly QuoteSnippet[] = [];
 
@@ -114,6 +159,7 @@ export function AgentComposer({
     session.harnessId;
   const activeHarness = harnesses.find((h) => h.id === session.harnessId);
   const nativePi = isPiHarness(activeHarness ?? session.harnessId);
+  const [filter, setFilter] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const waitingToSend = useAgentStore(
@@ -1002,51 +1048,328 @@ export function AgentComposer({
           }}
         />
         {trigger && (
-          <ComposerCompletions
-            trigger={trigger}
-            pickingThread={pickingThread}
-            session={session}
-            skillsLoading={skillsLoading}
-            matches={matches}
-            busy={busy}
-            menuIndex={menuIndex}
-            allWorkspaces={allWorkspaces}
-            menuRef={menu}
-            threadSearchRef={threadSearch}
-            onQueryChange={(query) => {
-              setTrigger({ ...trigger, query });
-              setMenuIndex(0);
-            }}
-            onMenuKeyDown={handleMenuKey}
-            onAllWorkspacesChange={(checked) => {
-              setAllWorkspaces(checked);
-              setMenuIndex(0);
-              threadSearch.current?.focus();
-            }}
-            onHoverIndex={setMenuIndex}
-            onChoose={chooseInvocation}
-          />
+          <div
+            data-web-overlay="true"
+            className="agent-invocation-menu flex flex-col"
+            ref={menu}
+          >
+            {pickingThread && (
+              <div className="mb-1 flex shrink-0 items-center gap-3 border-b border-border/70 px-1.5 pt-1 pb-2">
+                <label
+                  data-glass-input=""
+                  className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 text-muted-foreground focus-within:border-ring"
+                >
+                  <HugeiconsIcon icon={Search01Icon} size={14} className="shrink-0" />
+                  <input
+                    ref={threadSearch}
+                    type="search"
+                    aria-label="搜索引用线程"
+                    placeholder="搜索线程关键词"
+                    className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+                    value={trigger.query}
+                    onChange={(e) => {
+                      setTrigger({ ...trigger, query: e.target.value });
+                      setMenuIndex(0);
+                    }}
+                    onKeyDown={handleMenuKey}
+                  />
+                </label>
+                <label
+                  className="flex shrink-0 cursor-pointer items-center gap-2 pr-1 text-[11px] text-muted-foreground"
+                  title="开启后搜索全部工作区，关闭后仅搜索当前工作区"
+                >
+                  <Switch
+                    size="sm"
+                    aria-label="全局搜索"
+                    checked={allWorkspaces}
+                    onCheckedChange={(checked) => {
+                      setAllWorkspaces(checked);
+                      setMenuIndex(0);
+                      threadSearch.current?.focus();
+                    }}
+                  />
+                  {allWorkspaces ? "全部工作区" : "当前工作区"}
+                </label>
+              </div>
+            )}
+            <div
+              className="reader-scrollbar min-h-0 overflow-y-auto"
+              role="listbox"
+              aria-label={pickingThread ? "引用线程" : trigger.prefix === "$" ? "技能" : "命令与技能"}
+            >
+              {!pickingThread && (session.state === "starting" || skillsLoading) ? (
+                <div className="agent-invocation-empty">正在加载…</div>
+              ) : !pickingThread && !session.instanceId ? (
+                <div className="agent-invocation-empty">代理未连接</div>
+              ) : matches.length === 0 ? (
+                <div className="agent-invocation-empty">
+                  没有匹配的{pickingThread ? "线程" : trigger.prefix === "$" ? "技能" : "命令或技能"}
+                </div>
+              ) : (
+                matches.map((entry, index) => (
+                  <button
+                    key={`${entry.source}:${entry.token}`}
+                    type="button"
+                    role="option"
+                    aria-selected={index === menuIndex % matches.length}
+                    disabled={!!entry.local && busy}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setMenuIndex(index)}
+                    onClick={() => chooseInvocation(entry)}
+                  >
+                    <span className="agent-invocation-name max-w-[55%] truncate" title={entry.label}>
+                      {entry.group === "Bot" ? `@${entry.label}` : entry.label}
+                    </span>
+                    <span className="agent-invocation-description">
+                      {entry.description}
+                    </span>
+                    <span className="agent-invocation-source">
+                      {entry.local
+                        ? "Codev"
+                        : entry.group === "Bot"
+                          ? `Bot · ${entry.source}`
+                          : entry.group === "技能"
+                            ? `${entry.source} · 技能`
+                            : entry.source}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
         )}
         <div className="agent-composer-controls">
-          <ComposerModelControls
-            session={session}
-            nativePi={nativePi}
-            connected={connected}
-            starting={starting}
-            busy={busy}
-            modelOpen={modelOpen}
-            modelLoading={modelLoading}
-            modelLabel={modelLabel}
-            activeModelName={activeModelName}
-            modelPending={modelPending}
-            modelOrThinkingDisabled={modelOrThinkingDisabled}
-            configDisabled={configDisabled}
-            modelConfigurationError={modelConfigurationError}
-            deferHint={deferHint}
-            onOpenModelPicker={openModelPicker}
-            onCloseModelPicker={() => setModelOpen(false)}
-            onAction={action}
-          />
+          {(nativePi || session.capabilities.supportsModelSelection) && (
+            <Popover open={modelOpen} onOpenChange={openModelPicker}>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={
+                    nativePi
+                      ? !connected ||
+                        starting ||
+                        modelLoading ||
+                        session.readOnly
+                      : modelOrThinkingDisabled
+                  }
+                  className="agent-model-trigger"
+                  title={
+                    (session.model
+                      ? `${session.model.provider ?? ""} / ${session.model.id}`
+                      : "选择当前代理的模型") + deferHint
+                  }
+                >
+                  {modelLabel}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                className="w-64 max-w-[85vw] gap-1.5 rounded-xl p-2.5"
+              >
+                {nativePi && busy && activeModelName && (
+                  <p className="truncate px-1 text-[11px] text-muted-foreground">
+                    本轮使用：{activeModelName}
+                  </p>
+                )}
+                {modelConfigurationError && (
+                  <p role="status" className="px-1 text-xs text-destructive">
+                    {modelConfigurationError}
+                  </p>
+                )}
+                {nativePi && !session.instanceId && session.error && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void action(HOST_OPS.sessionConnect)}
+                  >
+                    重新连接当前会话
+                  </Button>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <div className="relative min-w-0 flex-1">
+                    <HugeiconsIcon
+                      icon={Search01Icon}
+                      size={13}
+                      className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground/75"
+                    />
+                    <Input
+                      autoFocus
+                      aria-label="搜索模型"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                      className="h-7 w-full rounded-lg pl-7 pr-2 text-xs!"
+                    />
+                  </div>
+                  {nativePi && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                      disabled={modelLoading}
+                      title={modelLoading ? "刷新中…" : "刷新模型列表"}
+                      aria-label={modelLoading ? "刷新中…" : "刷新模型列表"}
+                      onClick={() => openModelPicker(true)}
+                    >
+                      <HugeiconsIcon
+                        icon={Refresh01Icon}
+                        size={13}
+                        className={modelLoading ? "animate-spin" : undefined}
+                      />
+                    </Button>
+                  )}
+                </div>
+                {nativePi && !session.models.length && (
+                  <p className="p-1.5 text-xs text-muted-foreground">
+                    无可用模型，请检查模型配置。
+                  </p>
+                )}
+                <div className="reader-scrollbar max-h-64 overflow-y-auto">
+                  {session.models
+                    .filter((m) =>
+                      `${m.provider ?? ""} ${m.name ?? ""} ${m.id}`
+                        .toLowerCase()
+                        .includes(filter.toLowerCase()),
+                    )
+                    .map((model) => (
+                      <button
+                        key={`${model.provider}:${model.id}`}
+                        className="agent-model-option"
+                        type="button"
+                        disabled={
+                          modelLoading || Boolean(session.modelCatalogError)
+                        }
+                        aria-current={
+                          model.id === session.model?.id &&
+                          model.provider === session.model?.provider
+                        }
+                        onClick={() => {
+                          setModelOpen(false);
+                          void action(HOST_OPS.sessionModel, {
+                            provider: model.provider,
+                            modelId: model.id,
+                          });
+                        }}
+                      >
+                        <span>{model.name || model.id}</span>
+                        <small>
+                          {model.provider ? `${model.provider} / ` : ""}
+                          {model.id}
+                          {model.requiresReload ? " · 使用前加载新配置" : ""}
+                        </small>
+                      </button>
+                    ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
+          {(session.capabilities.supportsThinking ||
+            modelPending ||
+            (nativePi && session.modelPending)) && (
+            <Select
+              disabled={modelOrThinkingDisabled}
+              value={session.thinkingLevel || undefined}
+              onValueChange={(level) =>
+                void action(HOST_OPS.sessionThinking, { level })
+              }
+            >
+              <SelectTrigger
+                size="sm"
+                className="agent-composer-select"
+                aria-label="思考等级"
+                title={`思考等级${deferHint}`}
+              >
+                <SelectValue
+                  placeholder={modelPending ? "思考等级加载中…" : "思考等级"}
+                >
+                  {modelPending && session.thinkingLevel
+                    ? session.thinkingLevel
+                    : undefined}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
+                {session.thinkingLevels.map((level) => (
+                  <SelectItem key={level} value={level}>
+                    {level}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {session.configOptions
+            .filter(
+              (o) =>
+                o.category !== "model" &&
+                o.category !== "thought_level" &&
+                o.category !== "thinking" &&
+                !o.id.includes("thinking") &&
+                o.id !== "model" &&
+                !(
+                  session.capabilities.hidesModeConfigOption &&
+                  (o.id === "collaboration_mode" || o.id === "fast-mode")
+                ),
+            )
+            .map((option) => {
+              const optionChoices = choices(option);
+              if (option.type === "boolean") {
+                const checked = option.currentValue === "true";
+                return (
+                  <label
+                    key={option.id}
+                    className="agent-setting-pill cursor-pointer"
+                    title={`${option.name}${deferHint}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={configDisabled}
+                      onChange={(e) =>
+                        void action(HOST_OPS.sessionConfig, {
+                          configId: option.id,
+                          value: e.target.checked ? "true" : "false",
+                        })
+                      }
+                    />
+                    <span className="agent-setting-pill-label">
+                      {option.name}
+                    </span>
+                  </label>
+                );
+              }
+              const selectableChoices = optionChoices.filter(
+                (choice) => choice.value,
+              );
+              if (!selectableChoices.length) return null;
+              return (
+                <Select
+                  key={option.id}
+                  disabled={configDisabled}
+                  value={option.currentValue || undefined}
+                  onValueChange={(value) =>
+                    void action(HOST_OPS.sessionConfig, {
+                      configId: option.id,
+                      value,
+                    })
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="agent-composer-select"
+                    aria-label={option.name}
+                    title={`${option.name}${deferHint}`}
+                  >
+                    <SelectValue placeholder={option.name} />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="start">
+                    {selectableChoices.map((choice) => (
+                      <SelectItem key={choice.value} value={choice.value}>
+                        {choice.name || choice.label || choice.value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              );
+            })}
           {!mobile && <BrowserGrantButton sessionId={session.id} grant={draft.browser} task={browserTask} disabled={busy || !connected || session.readOnly} />}
           {!chatMode && !compact && (
             <BranchDropdown

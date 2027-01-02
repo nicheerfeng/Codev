@@ -87,18 +87,9 @@ type HarnessDocEntry = {
 };
 
 type DocsInfo = {
-  docs?: HarnessDocEntry[];
-  piAppendSystemPath: string;
-  piAppendSystem: string;
-  piRustAppendSystemPath: string;
-  piRustAppendSystem: string | null;
-  piRustAppendSystemError: string | null;
+  docs: HarnessDocEntry[];
   piModelsPath: string;
   piModelsProviders: string[];
-  codexAgentsPath: string;
-  codexAgents: string;
-  antigravityAgentsPath: string;
-  antigravityAgents: string;
 };
 
 const PANEL_HEADER_META: Record<
@@ -125,44 +116,6 @@ const PANEL_HEADER_META: Record<
   skills: { title: "Built-in Skills", translateTitle: true },
   remote: { title: "Remote Access", translateTitle: true },
 };
-
-function normalizeDocs(docs: DocsInfo): HarnessDocEntry[] {
-  if (Array.isArray(docs.docs)) return docs.docs;
-  return [
-    {
-      harnessId: "pi",
-      target: "piAppendSystem",
-      label: "Pi global appended instructions",
-      path: docs.piAppendSystemPath,
-      content: docs.piAppendSystem,
-      error: null,
-    },
-    {
-      harnessId: "pi-rust",
-      target: "piRustAppendSystem",
-      label: "Pi Rust global appended instructions",
-      path: docs.piRustAppendSystemPath,
-      content: docs.piRustAppendSystem,
-      error: docs.piRustAppendSystemError,
-    },
-    {
-      harnessId: "acp:codex",
-      target: "codexAgents",
-      label: "Codex global instructions",
-      path: docs.codexAgentsPath,
-      content: docs.codexAgents,
-      error: null,
-    },
-    {
-      harnessId: "acp:antigravity",
-      target: "antigravityAgents",
-      label: "Antigravity global instructions",
-      path: docs.antigravityAgentsPath,
-      content: docs.antigravityAgents,
-      error: null,
-    },
-  ];
-}
 
 type HarnessTab = "general" | "models" | "skills" | "plugins";
 
@@ -298,11 +251,10 @@ export function AgentSettings({
       const docs = await useAgentStore
         .getState()
         .command<DocsInfo>(HOST_OPS.harnessDocsRead);
-      const normalized = normalizeDocs(docs);
-      setDocsInfo({ ...docs, docs: normalized });
+      setDocsInfo(docs);
       setDocDrafts(
         Object.fromEntries(
-          normalized.map((entry) => [entry.target, entry.content ?? ""]),
+          docs.docs.map((entry) => [entry.target, entry.content ?? ""]),
         ),
       );
     } catch (e) {
@@ -410,8 +362,7 @@ export function AgentSettings({
   };
 
   const close = async () => {
-    const docEntries = docsInfo ? normalizeDocs(docsInfo) : [];
-    const docsDirty = docEntries.some(
+    const docsDirty = (docsInfo?.docs ?? []).some(
       (entry) =>
         entry.content != null &&
         (docDrafts[entry.target] ?? "") !== entry.content,
@@ -431,9 +382,7 @@ export function AgentSettings({
   };
 
   const saveDocument = async (target: string, content: string) => {
-    const entry = docsInfo
-      ? normalizeDocs(docsInfo).find((item) => item.target === target)
-      : undefined;
+    const entry = docsInfo?.docs.find((item) => item.target === target);
     if (!entry || entry.content == null) return;
     if (
       await act(HOST_OPS.harnessDocsSave, {
@@ -442,18 +391,21 @@ export function AgentSettings({
         expected: entry.content,
       })
     ) {
-      setDocsInfo((value) => {
-        if (!value) return value;
-        const nextDocs = normalizeDocs(value).map((item) =>
-          item.target === target ? { ...item, content } : item,
-        );
-        return { ...value, docs: nextDocs };
-      });
+      setDocsInfo((value) =>
+        value
+          ? {
+              ...value,
+              docs: value.docs.map((item) =>
+                item.target === target ? { ...item, content } : item,
+              ),
+            }
+          : value,
+      );
       toast.success(t("Saved"));
     }
   };
 
-  const docEntries = docsInfo ? normalizeDocs(docsInfo) : [];
+  const docEntries = docsInfo?.docs ?? [];
   const docByHarness = (harnessId: string) =>
     docEntries.find((entry) => entry.harnessId === harnessId);
 

@@ -659,27 +659,20 @@ impl Host {
                                 .map(|o| o.keys().cloned().collect::<Vec<_>>())
                         })
                         .unwrap_or_default();
-                    let pi_append_str = read_opt(pi_append_path.as_ref())?;
-                    let codex_agents_str = read_opt(codex_agents_path.as_ref())?;
-                    let agy_agents_str = read_opt(antigravity_agents_path.as_ref())?;
-                    let pi_append_disp = pi_append_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default();
-                    let pi_rust_disp = super::metadata::display_path(&pi_rust_append_path);
-                    let codex_disp = codex_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default();
-                    let agy_disp = antigravity_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default();
                     let docs = json!([
                         {
                             "harnessId": "pi",
                             "target": "piAppendSystem",
                             "label": "Pi global appended instructions",
-                            "path": pi_append_disp,
-                            "content": pi_append_str,
+                            "path": pi_append_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
+                            "content": read_opt(pi_append_path.as_ref())?,
                             "error": Value::Null,
                         },
                         {
                             "harnessId": "pi-rust",
                             "target": "piRustAppendSystem",
                             "label": "Pi Rust global appended instructions",
-                            "path": pi_rust_disp,
+                            "path": super::metadata::display_path(&pi_rust_append_path),
                             "content": pi_rust_append.as_ref().ok(),
                             "error": pi_rust_append.as_ref().err(),
                         },
@@ -687,32 +680,23 @@ impl Host {
                             "harnessId": "acp:codex",
                             "target": "codexAgents",
                             "label": "Codex global instructions",
-                            "path": codex_disp,
-                            "content": codex_agents_str,
+                            "path": codex_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
+                            "content": read_opt(codex_agents_path.as_ref())?,
                             "error": Value::Null,
                         },
                         {
                             "harnessId": "acp:antigravity",
                             "target": "antigravityAgents",
                             "label": "Antigravity global instructions",
-                            "path": agy_disp,
-                            "content": agy_agents_str,
+                            "path": antigravity_agents_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
+                            "content": read_opt(antigravity_agents_path.as_ref())?,
                             "error": Value::Null,
                         },
                     ]);
                     Ok(json!({
                         "docs": docs,
-                        "piAppendSystemPath": pi_append_disp,
-                        "piAppendSystem": pi_append_str,
-                        "piRustAppendSystemPath": pi_rust_disp,
-                        "piRustAppendSystem": pi_rust_append.as_ref().ok(),
-                        "piRustAppendSystemError": pi_rust_append.as_ref().err(),
                         "piModelsPath": pi_models_path.as_ref().map(|p| super::metadata::display_path(p)).unwrap_or_default(),
                         "piModelsProviders": pi_models_providers,
-                        "codexAgentsPath": codex_disp,
-                        "codexAgents": codex_agents_str,
-                        "antigravityAgentsPath": agy_disp,
-                        "antigravityAgents": agy_agents_str,
                     }))
                 })
                 .await
