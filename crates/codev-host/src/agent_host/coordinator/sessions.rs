@@ -7,10 +7,11 @@ impl Host {
             let mut events_to_send = Vec::new();
             let ids = state.dirty.drain().collect::<Vec<_>>();
             for id in ids {
-                let Some((view, order, changed, summary_val, instance_id)) = ({
+                let Some((view, order, changed, summary_val, instance_id, base_revision)) = ({
                     let state_ref = &mut *state;
                     state_ref.sessions.get(&id).map(|session| {
                         let dirty_set = state_ref.dirty_messages.remove(&id);
+                        let base_revision = state_ref.published_revisions.insert(id.clone(), session.revision);
                         let published = state_ref.published_messages.entry(id.clone()).or_default();
                         let mut changed = Vec::new();
                         let mut order = Vec::with_capacity(session.messages.len());
@@ -39,7 +40,7 @@ impl Host {
                             }
                         }
                         let instance_id = session.instance_id.clone();
-                        (view, order, changed, summary_val, instance_id)
+                        (view, order, changed, summary_val, instance_id, base_revision)
                     })
                 }) else {
                     state.dirty_messages.remove(&id);
@@ -53,6 +54,7 @@ impl Host {
                     session_id: Some(id),
                     instance_id,
                     payload: json!({
+                        "baseRevision": base_revision,
                         "view": view,
                         "messageOrder": order,
                         "messageUpserts": changed,
@@ -536,6 +538,7 @@ impl Host {
             state.dirty.remove(&id);
             state.dirty_messages.remove(&id);
             state.published_messages.remove(&id);
+            state.published_revisions.remove(&id);
             changed = true;
         }
         state.global_dirty |= changed;

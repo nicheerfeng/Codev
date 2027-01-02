@@ -17,16 +17,38 @@ import { clearUnreadIds, markTaskRead } from "../reminders/unreadTasks";
 import { handleSessionReminders } from "./reminders";
 import type { AgentState } from "./types";
 import {
-  guardUnexpectedMessageVanish,
-  requestSessionResync,
-} from "./vanishGuard";
-import {
   notifyEvictedViews,
   pruneViewsMap,
   resetWarmViewOrder,
   syncOpened,
   touchWarmView,
 } from "./viewportLayout";
+
+let sessionResyncHandler: ((sessionId: string) => void) | null = null;
+const resyncInflight = new Set<string>();
+
+export function setSessionResyncHandler(
+  handler: ((sessionId: string) => void) | null,
+): void {
+  sessionResyncHandler = handler;
+  if (!handler) {
+    resyncInflight.clear();
+  }
+}
+
+export function requestSessionResync(sessionId: string): void {
+  if (!sessionResyncHandler || !sessionId || resyncInflight.has(sessionId)) {
+    return;
+  }
+  resyncInflight.add(sessionId);
+  queueMicrotask(() => {
+    try {
+      sessionResyncHandler?.(sessionId);
+    } finally {
+      resyncInflight.delete(sessionId);
+    }
+  });
+}
 
 type StoreHandle = Pick<StoreApi<AgentState>, "getState" | "setState">;
 
@@ -76,10 +98,10 @@ export function shareMessage(
     previous.isError === next.isError &&
     previous.sourceEventId === next.sourceEventId &&
     previous.kind === next.kind &&
-    JSON.stringify(previous.arguments) === JSON.stringify(next.arguments) &&
-    JSON.stringify(previous.diff) === JSON.stringify(next.diff) &&
-    JSON.stringify(previous.locations) === JSON.stringify(next.locations) &&
-    JSON.stringify(previous.images) === JSON.stringify(next.images)
+    previous.arguments === next.arguments &&
+    previous.diff === next.diff &&
+    previous.locations === next.locations &&
+    previous.images === next.images
     ? previous
     : next;
 }
@@ -473,6 +495,7 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
   let view: SessionView;
   if (event.kind === "session.patch") {
     const patch = event.payload as {
+      baseRevision?: number | null;
       view: SessionView;
       messageUpserts: AgentMessage[];
       messageOrder: string[];
@@ -484,9 +507,28 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
       (previous?.revision ?? 0) > (patch.view.revision ?? 0)
     )
       return;
+    const baseMismatch =
+      previous !== undefined &&
+      previous.instanceId === patch.view.instanceId &&
+      typeof patch.baseRevision === "number" &&
+      (previous.revision ?? 0) < patch.baseRevision;
+    if (baseMismatch) {
+      console.warn(
+        `[HostProjection] session=${patch.view.id} baseRevision mismatch (local=${previous.revision ?? 0}, expected=${patch.baseRevision}, next=${patch.view.revision}); requesting full resync`,
+      );
+      const prevSummary = state.sessions[patch.view.id];
+      const nextSummary = toSessionSummary(
+        prevSummary ? { ...prevSummary, ...patch.view } : patch.view,
+      );
+      store.setState((s) => ({
+        sessions: { ...s.sessions, [patch.view.id]: nextSummary },
+      }));
+      requestSessionResync(patch.view.id);
+      return;
+    }
     const messages = new Map(previous?.messages.map((m) => [m.id, m]) ?? []);
     for (const message of patch.messageUpserts)
-      messages.set(message.id, shareMessage(messages.get(message.id), message));
+      messages.set(message.id, message);
     const missingIds = patch.messageOrder.filter((id) => !messages.has(id));
     if (missingIds.length > 0) {
       // Missing baseline: Host emitted an incremental patch against a warm
@@ -503,22 +545,13 @@ export function applyHostFrame(store: StoreHandle, frame: Frame) {
       requestSessionResync(patch.view.id);
       return;
     }
-    const rawView: SessionView = {
+    view = {
       ...patch.view,
       _messageOrder: patch.messageOrder,
       messages: patch.messageOrder
         .map((id) => messages.get(id))
         .filter((m): m is AgentMessage => !!m),
     };
-    const guarded = guardUnexpectedMessageVanish(
-      previous,
-      rawView,
-      patch.reason,
-    );
-    view = guarded.view;
-    if (guarded.vanishedCount > 0) {
-      requestSessionResync(patch.view.id);
-    }
   } else view = event.payload as SessionView;
   const previous = state.sessions[view.id];
   const prevView = state.views[view.id];

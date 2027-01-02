@@ -170,6 +170,7 @@ pub struct State {
     pub dirty_messages: HashMap<String, HashSet<String>>,
     pub global_dirty: bool,
     pub published_messages: HashMap<String, HashMap<String, Message>>,
+    pub published_revisions: HashMap<String, u64>,
 }
 pub type Outcome = Result<Value, String>;
 pub struct CachedRequest {
@@ -634,6 +635,7 @@ impl Host {
                 dirty_messages: HashMap::new(),
                 global_dirty: false,
                 published_messages: HashMap::new(),
+                published_revisions: HashMap::new(),
             }),
             store: Mutex::new(store),
             runtimes: Mutex::new(HashMap::new()),

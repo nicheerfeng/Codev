@@ -24,6 +24,7 @@ import { flushPendingDraftSave, scheduleSaveDrafts } from "./store/drafts";
 import {
   applyHostFrame,
   mergeView,
+  setSessionResyncHandler,
   shareMessage,
   syncSummaryIntoView,
   toSessionSummary,
@@ -35,10 +36,6 @@ import {
   notifyAgent,
 } from "./store/reminders";
 import type { AgentNoticeLevel, AgentState, Draft } from "./store/types";
-import {
-  guardUnexpectedMessageVanish,
-  setSessionResyncHandler,
-} from "./store/vanishGuard";
 import {
   canAcceptViewportSlot,
   MAX_AGENT_VIEWPORTS,
@@ -52,7 +49,6 @@ import {
 export {
   canAcceptViewportSlot,
   flushPendingDraftSave,
-  guardUnexpectedMessageVanish,
   MAX_AGENT_VIEWPORTS,
   MAX_WARM_BG_VIEWS,
   mergeView,

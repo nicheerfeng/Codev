@@ -971,6 +971,7 @@ impl Host {
             let mut st = lock(&self.state);
             st.sessions.remove(id);
             st.published_messages.remove(id);
+            st.published_revisions.remove(id);
             st.dirty.remove(id);
             st.global_dirty = true;
         }
@@ -983,6 +984,7 @@ impl Host {
         let mut st = lock(&self.state);
         st.sessions.remove(id);
         st.published_messages.remove(id);
+        st.published_revisions.remove(id);
         st.dirty.remove(id);
         st.global_dirty = true;
         let _ = lock(&self.store).remove_session(id);

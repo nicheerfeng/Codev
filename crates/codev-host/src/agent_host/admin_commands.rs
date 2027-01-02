@@ -71,6 +71,7 @@ impl Host {
                 for sid in &ids {
                     st.sessions.remove(sid);
                     st.published_messages.remove(sid);
+                    st.published_revisions.remove(sid);
                     st.dirty.remove(sid);
                     st.dirty_messages.remove(sid);
                 }

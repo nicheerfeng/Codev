@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand";
 import type { AgentMessage, SessionSummary, SessionView } from "@/shared/host-rpc";
-import { applyHostFrame, syncSummaryIntoView } from "./hostProjection";
-import type { AgentState } from "./types";
 import {
-  guardUnexpectedMessageVanish,
+  applyHostFrame,
   setSessionResyncHandler,
-} from "./vanishGuard";
+  shareMessage,
+  syncSummaryIntoView,
+} from "./hostProjection";
+import type { AgentState } from "./types";
 
 function makeMessage(overrides: Partial<AgentMessage> = {}): AgentMessage {
   return {
@@ -207,7 +208,7 @@ describe("syncSummaryIntoView", () => {
   });
 });
 
-describe("VanishGuard and missing-baseline patch protection", () => {
+describe("baseRevision and missing-baseline patch protection", () => {
   it("does not store a truncated view when session.patch arrives with missing baseline", async () => {
     const resync = vi.fn();
     setSessionResyncHandler(resync);
@@ -237,24 +238,57 @@ describe("VanishGuard and missing-baseline patch protection", () => {
     }
   });
 
-  it("restores unexpectedly dropped durable messages in relative order", () => {
+  it("rejects patches whose baseRevision diverges from local revision and requests full resync", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const resync = vi.fn();
+    setSessionResyncHandler(resync);
     try {
       const m1 = makeMessage({ id: "m1", text: "first" });
       const m2 = makeMessage({ id: "m2", text: "second" });
-      const m3 = makeMessage({ id: "m3", text: "third" });
-      const prev = makeView({ revision: 2, messages: [m1, m2, m3] });
-      const incoming = makeView({ revision: 3, messages: [m1, m3] });
-      const guarded = guardUnexpectedMessageVanish(prev, incoming);
-      expect(guarded.vanishedCount).toBe(1);
-      expect(guarded.view.messages.map((m) => m.id)).toEqual([
+      const prev = makeView({ revision: 2, messages: [m1, m2] });
+      const store = makeStore({ views: { s1: prev }, sessions: {} });
+      applyHostFrame(store, {
+        type: "event",
+        event: {
+          protocolVersion: 1,
+          sequence: 11,
+          kind: "session.patch",
+          sessionId: "s1",
+          instanceId: "inst-1",
+          payload: {
+            baseRevision: 4,
+            view: makeView({ revision: 5, state: "working" }),
+            messageUpserts: [],
+            messageOrder: ["m1"],
+          },
+        },
+      });
+      expect(store.getState().views.s1?.messages.map((m) => m.id)).toEqual([
         "m1",
         "m2",
-        "m3",
       ]);
       expect(warn).toHaveBeenCalledTimes(1);
+      await Promise.resolve();
+      expect(resync).toHaveBeenCalledWith("s1");
     } finally {
+      setSessionResyncHandler(null);
       warn.mockRestore();
     }
+  });
+
+  it("shareMessage reuses references without JSON.stringify when nested refs match", () => {
+    const args = { path: "a.ts" };
+    const locations: AgentMessage["locations"] = [];
+    const images: AgentMessage["images"] = [];
+    const prev = makeMessage({ id: "m1", arguments: args, locations, images });
+    const next = makeMessage({ id: "m1", arguments: args, locations, images });
+    expect(shareMessage(prev, next)).toBe(prev);
+    const changed = makeMessage({
+      id: "m1",
+      arguments: { path: "b.ts" },
+      locations,
+      images,
+    });
+    expect(shareMessage(prev, changed)).toBe(changed);
   });
 });
